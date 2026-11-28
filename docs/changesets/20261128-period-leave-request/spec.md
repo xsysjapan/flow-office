@@ -1,6 +1,6 @@
 # period-leave-request(段階③b: 期間・複数日の休暇を1つの申請にする)
 
-ステータス: 実装中
+ステータス: 完了
 
 ## 変更要望と決定(ユーザーの回答 2026-11-28)
 - 期間の休暇の申請は1つの申請として、どれか1日でも拒否されたら全部申請しない。
@@ -104,3 +104,4 @@ backend(2026-11-28 実装):
 - 休暇3種の申請(集約・イベント(`dates`・`targetDate`・`days()`)・Command・Handler・Projector・日の子テーブル `*_request_days`)、口座3種(消化の対応表を(申請 ID, 日)→消化 ID、`LeaveUsageId::forDate`)、勤怠(Reactor が日ごとに Command、`AttendanceDayLeaves::findByRequest` に日、休暇ビューの一意のキー)、出勤率(一意のキーに work_date)、`LeaveUsageQuery`、API(`dates`・`target_date` 互換・応答の `dates`)、ワークフローの subject、勤怠の日の応答の `request_dates`、mcp の説明。
 - migration 2本(`2026_11_28_000030`・`000031`)。既存の申請の日の子テーブルは `read-models:rebuild` で作られる(migration では作らない)。
 - テスト: `tests/Feature/Leave/PeriodLeaveRequestScenarioTest.php`・`PeriodLeaveRebuildTest.php`、`tests/Unit/Leave/LeaveRequestDatesTest.php` ほか既存テストの更新。
+- 委譲元の検証: backend 全件(CI と同じ条件)2415件成功、frontend 単体 1910件成功(初回は backend と同時に流して1件タイムアウト、単独で成功)、tsc 成功。E2E 8本(scenario-02・03・06・07・09・15・16・99)34件すべて成功、spec の修正なし。コミット: `c2c88139`。リリースの手順は docs/27 の 3.11(migrate の直後に ReadModel の作り直し)。
