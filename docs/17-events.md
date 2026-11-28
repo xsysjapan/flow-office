@@ -337,6 +337,14 @@ docs/changesets/20260906-paid-leave-domain-redesign/spec.md)で、旧`paid_leave
   workflowRequestId)。差戻しからの再提出(内容は変えない。残数側は新しい消化記録を作る)。
 - `paid_leave_request.cancelled` → `PaidLeaveRequestLifecycleCancelled`(cancelledByUserId, reason, userId)。
   申請中・差戻し・承認済みからの取消。承認済みの取消でも承認(ワークフロー)は取り消さない(設計原則13)。
+- `paid_leave_request.cancellation_requested` → `PaidLeaveRequestLifecycleCancellationRequested`(userId, workflowRequestId, approverUserId, reason)。
+  承認済みの休暇の取消の申請の開始(変更セット`20261128-leave-cancellation-request`)。workflowRequestIdは取消の申請のワークフロー
+  (subject_type=`paid_leave_cancellation`、subject_idは元の休暇の申請ID)。休暇の状態は変わらない。申請中は2つ目を出せない。
+  `special_leave.cancellation_requested`・`compensatory_leave.cancellation_requested`も同じ。
+- `paid_leave_request.cancellation_ended` → `PaidLeaveRequestLifecycleCancellationEnded`(userId, workflowRequestId, outcome, endedByUserId)。
+  取消の申請の終わり。outcomeは`approved`(承認。続けて`cancelled`を理由「取消の申請の承認による取消」で記録する)・`returned`(差戻し)・
+  `cancelled`(取下げ・休暇の取消に伴う自動の取下げ)。`returned`・`cancelled`では休暇は承認済みのまま。
+  `special_leave.cancellation_ended`・`compensatory_leave.cancellation_ended`も同じ。
 - (`paid_leave_request.migrated`は削除。本変更前の申請は作り直しで`paid_leave_request.*`の状態機械のイベントに変換済み)
 
 ## SpecialLeaveAccount(特別休暇の利用者単位の口座集約、`App\Domain\SpecialLeaveAccount\Events\`)
@@ -472,6 +480,7 @@ docs/changesets/20260906-paid-leave-schedule-assessment/spec.md参照)。
 - `special_leave.request_approved`
 - `special_leave.request_returned`
 - `special_leave.request_cancelled`
+- `special_leave.cancellation_requested`・`special_leave.cancellation_ended` (承認済みの取消の申請の開始・終わり。`paid_leave_request.cancellation_*`と同じ)
 
 旧イベント(`special_leave.granted`・`usage_designated`・`used`・`usage_reversed`・`grant_revoked`)は削除した。
 作り直しで`special_leave_account.*`へ変換済みであり、現在の`stored_events`には記録されない。
@@ -493,6 +502,7 @@ docs/changesets/20260906-paid-leave-schedule-assessment/spec.md参照)。
 - `compensatory_leave.request_approved`
 - `compensatory_leave.request_returned`
 - `compensatory_leave.request_cancelled`
+- `compensatory_leave.cancellation_requested`・`compensatory_leave.cancellation_ended` (承認済みの取消の申請の開始・終わり。`paid_leave_request.cancellation_*`と同じ)
 
 旧イベント(`compensatory_leave.grant_synced`・`grant_removed`・`grant_confirmed`・`grant_cancelled`・
 `usage_designated`・`used`・`usage_reversed`・`manually_granted`)は削除した。作り直しで`compensatory_leave_account.*`へ

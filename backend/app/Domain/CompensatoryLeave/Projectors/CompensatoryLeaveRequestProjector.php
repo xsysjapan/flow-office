@@ -4,12 +4,15 @@ namespace App\Domain\CompensatoryLeave\Projectors;
 
 use App\Domain\CompensatoryLeave\Events\CompensatoryLeaveRequestApproved;
 use App\Domain\CompensatoryLeave\Events\CompensatoryLeaveRequestCancelled;
+use App\Domain\CompensatoryLeave\Events\CompensatoryLeaveRequestCancellationEnded;
+use App\Domain\CompensatoryLeave\Events\CompensatoryLeaveRequestCancellationRequested;
 use App\Domain\CompensatoryLeave\Events\CompensatoryLeaveRequested;
 use App\Domain\CompensatoryLeave\Events\CompensatoryLeaveRequestResubmitted;
 use App\Domain\CompensatoryLeave\Events\CompensatoryLeaveRequestReturned;
 use App\Models\CompensatoryLeaveRequest;
 use App\Models\CompensatoryLeaveRequestDay;
 use App\Models\CompensatoryLeaveRequestStatus;
+use App\Domain\Leave\Support\LeaveCancellationRequestStatus;
 use Spatie\EventSourcing\EventHandlers\Projectors\Projector;
 
 /**
@@ -70,6 +73,27 @@ class CompensatoryLeaveRequestProjector extends Projector
         CompensatoryLeaveRequest::query()->whereKey($event->aggregateRootUuid())->update([
             'status' => CompensatoryLeaveRequestStatus::CANCELLED,
             'cancelled_at' => $event->createdAt(),
+        ]);
+    }
+
+    /**
+     * 取消の申請(承認済みの休暇の取消。段階③c)の開始: 最新の取消の申請のワークフローIDと状態(submitted)を持つ。
+     * 休暇の申請の状態(status)は変えない。
+     */
+    public function onCompensatoryLeaveRequestCancellationRequested(CompensatoryLeaveRequestCancellationRequested $event): void
+    {
+        CompensatoryLeaveRequest::query()->whereKey($event->aggregateRootUuid())->update([
+            'cancellation_workflow_request_id' => $event->workflowRequestId,
+            'cancellation_status' => LeaveCancellationRequestStatus::SUBMITTED,
+        ]);
+    }
+
+    /** 取消の申請の終わり: 状態を approved / returned / cancelled にする(ワークフローIDは最新のまま残す)。 */
+    public function onCompensatoryLeaveRequestCancellationEnded(CompensatoryLeaveRequestCancellationEnded $event): void
+    {
+        CompensatoryLeaveRequest::query()->whereKey($event->aggregateRootUuid())->update([
+            'cancellation_workflow_request_id' => $event->workflowRequestId,
+            'cancellation_status' => $event->outcome,
         ]);
     }
 

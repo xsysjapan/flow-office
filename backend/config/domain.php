@@ -228,10 +228,14 @@ use App\Domain\BackOffice\Handlers\CreateBackOfficeTaskFromAttendanceMonthApprov
 use App\Domain\BackOffice\Handlers\CreateBackOfficeTaskFromExpenseClaimApprovalHandler;
 use App\Domain\CompensatoryLeave\Commands\ApproveCompensatoryLeaveRequest;
 use App\Domain\CompensatoryLeave\Commands\CancelCompensatoryLeaveRequest;
+use App\Domain\CompensatoryLeave\Commands\EndCompensatoryLeaveCancellationRequest;
+use App\Domain\CompensatoryLeave\Commands\RequestCompensatoryLeaveCancellation;
 use App\Domain\CompensatoryLeave\Commands\RequestCompensatoryLeave;
 use App\Domain\CompensatoryLeave\Commands\ReturnCompensatoryLeaveRequest;
 use App\Domain\CompensatoryLeave\Handlers\ApproveCompensatoryLeaveRequestHandler;
 use App\Domain\CompensatoryLeave\Handlers\CancelCompensatoryLeaveRequestHandler;
+use App\Domain\CompensatoryLeave\Handlers\EndCompensatoryLeaveCancellationRequestHandler;
+use App\Domain\CompensatoryLeave\Handlers\RequestCompensatoryLeaveCancellationHandler;
 use App\Domain\CompensatoryLeave\Handlers\RequestCompensatoryLeaveHandler;
 use App\Domain\CompensatoryLeave\Handlers\ReturnCompensatoryLeaveRequestHandler;
 use App\Domain\CompensatoryLeaveAccount\Commands\ApproveCompensatoryLeaveGrantCancellation;
@@ -314,12 +318,16 @@ use App\Domain\Notification\Commands\ConfirmNotification;
 use App\Domain\Notification\Handlers\ConfirmNotificationHandler;
 use App\Domain\PaidLeave\Commands\ApprovePaidLeaveRequest;
 use App\Domain\PaidLeave\Commands\CancelPaidLeaveRequest;
+use App\Domain\PaidLeave\Commands\EndPaidLeaveCancellationRequest;
+use App\Domain\PaidLeave\Commands\RequestPaidLeaveCancellation;
 use App\Domain\PaidLeave\Commands\RequestPaidLeave;
 use App\Domain\PaidLeave\Commands\ReturnPaidLeaveRequest;
 use App\Domain\PaidLeave\Commands\WarnExpiringPaidLeave;
 use App\Domain\PaidLeave\Commands\WarnFiveDayObligation;
 use App\Domain\PaidLeave\Handlers\ApprovePaidLeaveRequestHandler;
 use App\Domain\PaidLeave\Handlers\CancelPaidLeaveRequestHandler;
+use App\Domain\PaidLeave\Handlers\EndPaidLeaveCancellationRequestHandler;
+use App\Domain\PaidLeave\Handlers\RequestPaidLeaveCancellationHandler;
 use App\Domain\PaidLeave\Handlers\RequestPaidLeaveHandler;
 use App\Domain\PaidLeave\Handlers\ReturnPaidLeaveRequestHandler;
 use App\Domain\PaidLeave\Handlers\WarnExpiringPaidLeaveHandler;
@@ -374,6 +382,8 @@ use App\Domain\ShiftSwap\Handlers\RequestShiftSwapHandler;
 use App\Domain\ShiftSwap\Handlers\ReturnShiftSwapRequestHandler;
 use App\Domain\SpecialLeave\Commands\ApproveSpecialLeaveRequest;
 use App\Domain\SpecialLeave\Commands\CancelSpecialLeaveRequest;
+use App\Domain\SpecialLeave\Commands\EndSpecialLeaveCancellationRequest;
+use App\Domain\SpecialLeave\Commands\RequestSpecialLeaveCancellation;
 use App\Domain\SpecialLeave\Commands\GrantScheduledSpecialLeave;
 use App\Domain\SpecialLeave\Commands\GrantSpecialLeave;
 use App\Domain\SpecialLeave\Commands\GrantSpecialLeaveToUsers;
@@ -382,6 +392,8 @@ use App\Domain\SpecialLeave\Commands\ReturnSpecialLeaveRequest;
 use App\Domain\SpecialLeave\Commands\RevokeSpecialLeaveGrant;
 use App\Domain\SpecialLeave\Handlers\ApproveSpecialLeaveRequestHandler;
 use App\Domain\SpecialLeave\Handlers\CancelSpecialLeaveRequestHandler;
+use App\Domain\SpecialLeave\Handlers\EndSpecialLeaveCancellationRequestHandler;
+use App\Domain\SpecialLeave\Handlers\RequestSpecialLeaveCancellationHandler;
 use App\Domain\SpecialLeave\Handlers\GrantScheduledSpecialLeaveHandler;
 use App\Domain\SpecialLeave\Handlers\GrantSpecialLeaveHandler;
 use App\Domain\SpecialLeave\Handlers\GrantSpecialLeaveToUsersHandler;
@@ -696,6 +708,8 @@ return [
         ApprovePaidLeaveRequest::class => ApprovePaidLeaveRequestHandler::class,
         ReturnPaidLeaveRequest::class => ReturnPaidLeaveRequestHandler::class,
         CancelPaidLeaveRequest::class => CancelPaidLeaveRequestHandler::class,
+        RequestPaidLeaveCancellation::class => RequestPaidLeaveCancellationHandler::class,
+        EndPaidLeaveCancellationRequest::class => EndPaidLeaveCancellationRequestHandler::class,
 
         GrantPaidLeave::class => PaidLeaveAccountGrantPaidLeaveHandler::class,
         GrantPaidLeaves::class => GrantPaidLeavesHandler::class,
@@ -728,6 +742,8 @@ return [
         ApproveSpecialLeaveRequest::class => ApproveSpecialLeaveRequestHandler::class,
         ReturnSpecialLeaveRequest::class => ReturnSpecialLeaveRequestHandler::class,
         CancelSpecialLeaveRequest::class => CancelSpecialLeaveRequestHandler::class,
+        RequestSpecialLeaveCancellation::class => RequestSpecialLeaveCancellationHandler::class,
+        EndSpecialLeaveCancellationRequest::class => EndSpecialLeaveCancellationRequestHandler::class,
         RevokeSpecialLeaveGrant::class => RevokeSpecialLeaveGrantHandler::class,
         RegisterSpecialLeaveGrant::class => RegisterSpecialLeaveGrantHandler::class,
         ChangeSpecialLeaveGrantAmount::class => ChangeSpecialLeaveGrantAmountHandler::class,
@@ -745,6 +761,8 @@ return [
         ApproveCompensatoryLeaveRequest::class => ApproveCompensatoryLeaveRequestHandler::class,
         ReturnCompensatoryLeaveRequest::class => ReturnCompensatoryLeaveRequestHandler::class,
         CancelCompensatoryLeaveRequest::class => CancelCompensatoryLeaveRequestHandler::class,
+        RequestCompensatoryLeaveCancellation::class => RequestCompensatoryLeaveCancellationHandler::class,
+        EndCompensatoryLeaveCancellationRequest::class => EndCompensatoryLeaveCancellationRequestHandler::class,
 
         SyncCompensatoryLeaveAccountGrant::class => SyncCompensatoryLeaveAccountGrantHandler::class,
         GrantCompensatoryLeave::class => GrantCompensatoryLeaveHandler::class,

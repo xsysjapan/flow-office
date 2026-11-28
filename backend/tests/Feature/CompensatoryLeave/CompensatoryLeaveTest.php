@@ -566,6 +566,8 @@ class CompensatoryLeaveTest extends TestCase
             'user_id' => $employee->id, 'work_date' => '2026-09-10', 'leave_kind' => 'compensatory', 'request_status' => 'approved',
         ]);
 
+        SystemSetting::current()->update(['compensatory_leave_requires_approval' => false]); // 承認不要の設定なら承認済みの休暇を直接取り消せる(承認が必要な設定は取消の申請から。LeaveCancellationRequestScenarioTest)
+
         $response = $this->actingAs($employee)->postJson("/api/compensatory-leave/requests/{$requestId}/cancel");
         $response->assertOk();
         $response->assertJsonPath('status', 'cancelled');
@@ -604,6 +606,8 @@ class CompensatoryLeaveTest extends TestCase
 
         $day = AttendanceDay::query()->where('user_id', $employee->id)->whereDate('work_date', '2026-09-10')->first();
         $day->update(['actual_start_at' => '2026-09-10 13:00:00', 'actual_end_at' => '2026-09-10 18:00:00', 'status' => 'clocked_out']);
+
+        SystemSetting::current()->update(['compensatory_leave_requires_approval' => false]); // 承認不要の設定なら承認済みの休暇を直接取り消せる(承認が必要な設定は取消の申請から。LeaveCancellationRequestScenarioTest)
 
         $this->actingAs($employee)->postJson("/api/compensatory-leave/requests/{$requestId}/cancel")->assertOk();
 

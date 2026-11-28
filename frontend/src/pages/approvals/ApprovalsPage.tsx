@@ -49,6 +49,9 @@ const SUBJECT_TYPE_LABELS: Record<Exclude<WorkflowRequestSubjectType, null>, str
   special_leave_request: '特別休暇',
   shift_swap_request: '振替休日',
   compensatory_leave_request: '代休',
+  paid_leave_cancellation: '有給休暇の取消の申請',
+  special_leave_cancellation: '特別休暇の取消の申請',
+  compensatory_leave_cancellation: '代休の取消の申請',
 }
 
 function subjectTypeLabel(subjectType: WorkflowRequestSubjectType): string {
@@ -70,6 +73,15 @@ function subjectSubtitle(request: WorkflowRequest): string | null {
   if (request.subject_type === 'expense_claim' && 'total_amount' in summary) {
     const amount = `${summary.total_amount.toLocaleString()}円`
     return request.applicant?.name ? `${request.applicant.name} / ${amount}` : amount
+  }
+  if (
+    (request.subject_type === 'paid_leave_cancellation' || request.subject_type === 'compensatory_leave_cancellation') &&
+    'leave_type_label' in summary
+  ) {
+    return [formatLeavePeriod(leaveDatesOf(summary)), summary.leave_type_label].filter(Boolean).join(' ') || null
+  }
+  if (request.subject_type === 'special_leave_cancellation' && 'special_leave_type_name' in summary) {
+    return [formatLeavePeriod(leaveDatesOf(summary)), summary.special_leave_type_name].filter(Boolean).join(' ') || null
   }
   if (request.subject_type === 'special_leave_request' && 'special_leave_type_name' in summary) {
     return [formatLeavePeriod(leaveDatesOf(summary)), summary.special_leave_type_name].filter(Boolean).join(' ') || null

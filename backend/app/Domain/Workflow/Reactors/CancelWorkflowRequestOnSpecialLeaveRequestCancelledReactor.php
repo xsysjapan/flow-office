@@ -23,8 +23,26 @@ class CancelWorkflowRequestOnSpecialLeaveRequestCancelledReactor extends Reactor
 
     public function onSpecialLeaveRequestCancelled(SpecialLeaveRequestCancelled $event): void
     {
+        // 申請自身のワークフロー(申請中・差戻し中のものだけ)。
+        $this->cancelWorkflow(
+            WorkflowRequestNotificationContent::SPECIAL_LEAVE_REQUEST,
+            $event,
+            '特別休暇申請が取り消されました。',
+        );
+
+        // 取消の申請中のワークフロー(承認済みの休暇の取消の申請)。休暇が別の経路(管理者の取消など)で取り消されたら、
+        // 申請中の取消の申請を自動で取り下げる(逆方向の連携。取消の申請の承認による取消のときは承認済みで対象外)。
+        $this->cancelWorkflow(
+            WorkflowRequestNotificationContent::SPECIAL_LEAVE_CANCELLATION,
+            $event,
+            '特別休暇申請が取り消されたため、取消の申請を取り下げました。',
+        );
+    }
+
+    private function cancelWorkflow(string $subjectType, SpecialLeaveRequestCancelled $event, string $reason): void
+    {
         $workflowRequest = WorkflowRequest::query()
-            ->where('subject_type', WorkflowRequestNotificationContent::SPECIAL_LEAVE_REQUEST)
+            ->where('subject_type', $subjectType)
             ->where('subject_id', $event->aggregateRootUuid())
             ->whereIn('status', WorkflowRequestStatus::cancellable())
             ->first();
@@ -38,7 +56,7 @@ class CancelWorkflowRequestOnSpecialLeaveRequestCancelledReactor extends Reactor
         $this->commandBus->dispatch(new CancelWorkflowRequest(
             workflowRequestId: $workflowRequest->id,
             cancelledByUserId: $cancelledByUserId,
-            reason: '特別休暇申請が取り消されました。',
+            reason: $reason,
             viaReactor: true,
             initiatedByUserId: $cancelledByUserId,
         ));

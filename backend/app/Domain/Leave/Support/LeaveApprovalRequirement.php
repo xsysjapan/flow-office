@@ -34,6 +34,16 @@ final class LeaveApprovalRequirement
         WorkflowRequestNotificationContent::SPECIAL_LEAVE_REQUEST => self::SPECIAL_LEAVE,
         WorkflowRequestNotificationContent::COMPENSATORY_LEAVE_REQUEST => self::COMPENSATORY_LEAVE,
         WorkflowRequestNotificationContent::SHIFT_SWAP_REQUEST => self::SHIFT_SWAP,
+        WorkflowRequestNotificationContent::PAID_LEAVE_CANCELLATION => self::PAID_LEAVE,
+        WorkflowRequestNotificationContent::SPECIAL_LEAVE_CANCELLATION => self::SPECIAL_LEAVE,
+        WorkflowRequestNotificationContent::COMPENSATORY_LEAVE_CANCELLATION => self::COMPENSATORY_LEAVE,
+    ];
+
+    /** 承認済みの休暇の取消の申請のsubject_type(休暇の種類ごと)。 */
+    private const CANCELLATION_SUBJECT_TYPES = [
+        WorkflowRequestNotificationContent::PAID_LEAVE_CANCELLATION,
+        WorkflowRequestNotificationContent::SPECIAL_LEAVE_CANCELLATION,
+        WorkflowRequestNotificationContent::COMPENSATORY_LEAVE_CANCELLATION,
     ];
 
     /** 申請に承認が必要か(全体の設定)。 */
@@ -48,6 +58,12 @@ final class LeaveApprovalRequirement
             self::SHIFT_SWAP => (bool) $settings->shift_swap_requires_approval,
             default => throw new InvalidArgumentException("不明な休暇の種類です: {$kind}"),
         };
+    }
+
+    /** ワークフローのsubject_typeが承認済みの休暇の取消の申請か。 */
+    public function isCancellationSubjectType(?string $subjectType): bool
+    {
+        return in_array($subjectType, self::CANCELLATION_SUBJECT_TYPES, true);
     }
 
     /** ワークフローのsubject_typeに対応する休暇の種類。休暇・振替休日以外はnull。 */
@@ -69,13 +85,31 @@ final class LeaveApprovalRequirement
             : null;
     }
 
-    /** ワークフローの下書きの入口で、承認が不要な設定なら拒否する文言を返す(休暇・振替休日以外・拒否しないならnull)。 */
+    /**
+     * 承認済みの休暇の直接の取消(申請者本人の操作)の入口で、承認が必要な設定なら拒否する文言を返す(拒否しないならnull)。
+     * 承認が必要な休暇は取消の申請(承認者を指定)から取り消す。管理者の取消・申請中の取り下げには使わない。
+     */
+    public function directCancelRejection(string $kind): ?string
+    {
+        return $this->isRequired($kind)
+            ? '承認が必要な休暇の取消は、取消の申請から承認者を指定して申請してください。'
+            : null;
+    }
+
+    /**
+     * ワークフローの下書きの入口で、承認が不要な設定なら拒否する文言を返す(休暇・振替休日以外・拒否しないならnull)。
+     * 取消の申請(subject_typeが*_cancellation)の下書きも同じ設定で判断し、文言は直接の取消を案内する。
+     */
     public function workflowDraftRejection(?string $subjectType): ?string
     {
         $kind = $this->kindForSubjectType($subjectType);
 
         if ($kind === null || $this->isRequired($kind)) {
             return null;
+        }
+
+        if ($this->isCancellationSubjectType($subjectType)) {
+            return '承認が不要な休暇は直接取り消せます。';
         }
 
         return $this->label($kind).'は承認が不要です。直接申請してください。';

@@ -3,18 +3,24 @@
 namespace App\Domain\Attendance\Projectors;
 
 use App\Domain\CompensatoryLeave\Events\CompensatoryLeaveRequestApproved;
+use App\Domain\CompensatoryLeave\Events\CompensatoryLeaveRequestCancellationEnded;
+use App\Domain\CompensatoryLeave\Events\CompensatoryLeaveRequestCancellationRequested;
 use App\Domain\CompensatoryLeave\Events\CompensatoryLeaveRequestCancelled;
 use App\Domain\CompensatoryLeave\Events\CompensatoryLeaveRequested;
 use App\Domain\CompensatoryLeave\Events\CompensatoryLeaveRequestResubmitted;
 use App\Domain\CompensatoryLeave\Events\CompensatoryLeaveRequestReturned;
 use App\Domain\CompensatoryLeave\Events\CompensatoryLeaveRequestShared;
 use App\Domain\PaidLeaveRequest\Events\PaidLeaveRequestLifecycleApproved;
+use App\Domain\PaidLeaveRequest\Events\PaidLeaveRequestLifecycleCancellationEnded;
+use App\Domain\PaidLeaveRequest\Events\PaidLeaveRequestLifecycleCancellationRequested;
 use App\Domain\PaidLeaveRequest\Events\PaidLeaveRequestLifecycleCancelled;
 use App\Domain\PaidLeaveRequest\Events\PaidLeaveRequestLifecycleRequested;
 use App\Domain\PaidLeaveRequest\Events\PaidLeaveRequestLifecycleResubmitted;
 use App\Domain\PaidLeaveRequest\Events\PaidLeaveRequestLifecycleReturned;
 use App\Domain\PaidLeaveRequest\Events\PaidLeaveRequestLifecycleShared;
 use App\Domain\SpecialLeave\Events\SpecialLeaveRequestApproved;
+use App\Domain\SpecialLeave\Events\SpecialLeaveRequestCancellationEnded;
+use App\Domain\SpecialLeave\Events\SpecialLeaveRequestCancellationRequested;
 use App\Domain\SpecialLeave\Events\SpecialLeaveRequestCancelled;
 use App\Domain\SpecialLeave\Events\SpecialLeaveRequested;
 use App\Domain\SpecialLeave\Events\SpecialLeaveRequestResubmitted;
@@ -33,6 +39,9 @@ use Spatie\EventSourcing\EventHandlers\Projectors\Projector;
  * 入力は休暇申請のイベント(有給は`paid_leave_request.*`、特別休暇は`special_leave.*`、代休は`compensatory_leave.*`)
  * だけで、口座・ワークフローのイベントは読まない。差戻し・取消でも行は削除せず request_status を変える。
  * 有効な休暇の判定は AttendanceDayLeaves が行う。全て upsert/update で書くため再処理しても結果は同じ。
+ *
+ * 取消の申請(承認済みの休暇の取消。段階③c)の開始・終わり(`*.cancellation_requested`/`*.cancellation_ended`)で、
+ * 申請の全行の cancellation_status を submitted(取消の申請中)/null(終わり)にする(勤怠の日の応答の leaves[] の派生)。
  */
 class AttendanceDayLeaveProjector extends Projector
 {
@@ -91,6 +100,18 @@ class AttendanceDayLeaveProjector extends Projector
         ]);
     }
 
+    public function onPaidLeaveRequestLifecycleCancellationRequested(PaidLeaveRequestLifecycleCancellationRequested $event): void
+    {
+        $this->transition(AttendanceDayLeave::KIND_PAID, $event->aggregateRootUuid(), [
+            'cancellation_status' => AttendanceDayLeave::CANCELLATION_SUBMITTED,
+        ]);
+    }
+
+    public function onPaidLeaveRequestLifecycleCancellationEnded(PaidLeaveRequestLifecycleCancellationEnded $event): void
+    {
+        $this->transition(AttendanceDayLeave::KIND_PAID, $event->aggregateRootUuid(), ['cancellation_status' => null]);
+    }
+
     // ---- 特別休暇 ----
 
     public function onSpecialLeaveRequested(SpecialLeaveRequested $event): void
@@ -145,6 +166,18 @@ class AttendanceDayLeaveProjector extends Projector
         $this->transition(AttendanceDayLeave::KIND_SPECIAL, $event->aggregateRootUuid(), [
             'workflow_request_id' => $event->workflowRequestId,
         ]);
+    }
+
+    public function onSpecialLeaveRequestCancellationRequested(SpecialLeaveRequestCancellationRequested $event): void
+    {
+        $this->transition(AttendanceDayLeave::KIND_SPECIAL, $event->aggregateRootUuid(), [
+            'cancellation_status' => AttendanceDayLeave::CANCELLATION_SUBMITTED,
+        ]);
+    }
+
+    public function onSpecialLeaveRequestCancellationEnded(SpecialLeaveRequestCancellationEnded $event): void
+    {
+        $this->transition(AttendanceDayLeave::KIND_SPECIAL, $event->aggregateRootUuid(), ['cancellation_status' => null]);
     }
 
     // ---- 代休 ----
@@ -202,6 +235,18 @@ class AttendanceDayLeaveProjector extends Projector
         $this->transition(AttendanceDayLeave::KIND_COMPENSATORY, $event->aggregateRootUuid(), [
             'workflow_request_id' => $event->workflowRequestId,
         ]);
+    }
+
+    public function onCompensatoryLeaveRequestCancellationRequested(CompensatoryLeaveRequestCancellationRequested $event): void
+    {
+        $this->transition(AttendanceDayLeave::KIND_COMPENSATORY, $event->aggregateRootUuid(), [
+            'cancellation_status' => AttendanceDayLeave::CANCELLATION_SUBMITTED,
+        ]);
+    }
+
+    public function onCompensatoryLeaveRequestCancellationEnded(CompensatoryLeaveRequestCancellationEnded $event): void
+    {
+        $this->transition(AttendanceDayLeave::KIND_COMPENSATORY, $event->aggregateRootUuid(), ['cancellation_status' => null]);
     }
 
     /**

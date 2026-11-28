@@ -204,6 +204,8 @@ class PaidLeaveRequestScenarioTest extends TestCase
         $this->actingAs($this->approver)->postJson("/api/paid-leave/requests/{$requestId}/approve")->assertOk();
         $this->assertRemainingDays($this->employee, 9.0);
 
+        SystemSetting::current()->update(['paid_leave_requires_approval' => false]); // 承認不要の設定なら承認済みの休暇を直接取り消せる(承認が必要な設定は取消の申請から。LeaveCancellationRequestScenarioTest)
+
         $this->actingAs($this->employee)->postJson("/api/paid-leave/requests/{$requestId}/cancel")->assertOk();
 
         // 承認済みのワークフローは状態を変えない(承認の取消は作らない。設計原則13)。

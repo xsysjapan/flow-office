@@ -1,9 +1,11 @@
 import { useMemo } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import type { RequestLeaveCancellationInput } from '../api/types'
 import {
   adminCancelSpecialLeaveRequest,
   bulkGrantSpecialLeave,
   cancelSpecialLeaveRequest,
+  requestSpecialLeaveCancellation,
   createSpecialLeaveGrantRule,
   createSpecialLeaveRequest,
   createSpecialLeaveWorkflowRequest,
@@ -182,6 +184,16 @@ export function useCancelSpecialLeaveRequest() {
 
   return useMutation({
     mutationFn: (id: string) => cancelSpecialLeaveRequest(id),
+    onSuccess: () => invalidate(),
+  })
+}
+
+/** 承認が必要な設定の承認済みの休暇の取消の申請(承認者を指定)。 */
+export function useRequestSpecialLeaveCancellation() {
+  const invalidate = useInvalidateSpecialLeaveRequests()
+
+  return useMutation({
+    mutationFn: ({ id, ...input }: { id: string } & RequestLeaveCancellationInput) => requestSpecialLeaveCancellation(id, input),
     onSuccess: () => invalidate(),
   })
 }

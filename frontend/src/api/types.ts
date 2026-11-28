@@ -268,6 +268,9 @@ export type WorkflowRequestSubjectType =
   | "special_leave_request"
   | "shift_swap_request"
   | "compensatory_leave_request"
+  | "paid_leave_cancellation"
+  | "special_leave_cancellation"
+  | "compensatory_leave_cancellation"
   | null;
 
 /** 一覧(GET /workflow-requests/mine, /to-approve)に含まれる、対象ドメインの要約表示。 */
@@ -462,7 +465,27 @@ export interface WorkflowRequestShiftSwapRequestSubject {
   cancelled_at: string | null;
 }
 
+/**
+ * 休暇の取消の申請(subject_type が *_cancellation)の詳細。元の休暇の申請の内容(期間・種類・日数)を、
+ * 元の休暇の申請の subject と同じ形で持つ(`type` だけが *_cancellation)。
+ */
+export type WorkflowRequestPaidLeaveCancellationSubject = Omit<WorkflowRequestPaidLeaveRequestSubject, "type"> & {
+  type: "paid_leave_cancellation";
+};
+export type WorkflowRequestSpecialLeaveCancellationSubject = Omit<WorkflowRequestSpecialLeaveRequestSubject, "type"> & {
+  type: "special_leave_cancellation";
+};
+export type WorkflowRequestCompensatoryLeaveCancellationSubject = Omit<
+  WorkflowRequestCompensatoryLeaveRequestSubject,
+  "type"
+> & {
+  type: "compensatory_leave_cancellation";
+};
+
 export type WorkflowRequestSubject =
+  | WorkflowRequestPaidLeaveCancellationSubject
+  | WorkflowRequestSpecialLeaveCancellationSubject
+  | WorkflowRequestCompensatoryLeaveCancellationSubject
   | WorkflowRequestAttendanceMonthSubject
   | WorkflowRequestExpenseClaimSubject
   | WorkflowRequestPaidLeaveRequestSubject
@@ -701,6 +724,8 @@ export interface AttendanceDayLeave {
   request_status: "submitted" | "approved";
   /** この休暇の申請の日の一覧(昇順。2日以上の申請の取消の確認文に期間を出す)。無ければ(旧形式)その日だけの申請として扱う。 */
   request_dates?: string[];
+  /** 取消の申請中なら'submitted'(取消の申請を取り下げる・承認されるまで操作できない)。 */
+  cancellation_status?: "submitted" | null;
 }
 
 export type PunchType = "clock_in" | "break_start" | "break_end" | "clock_out";
@@ -978,12 +1003,26 @@ export interface CompensatoryLeaveRequest {
   approved_at: string | null;
   returned_at: string | null;
   cancelled_at: string | null;
+  /** 取消の申請(承認が必要な休暇の承認済みの取消)。無ければnull。 */
+  cancellation?: LeaveCancellation | null;
 }
 
 export type PaidLeaveType = "full" | "am_half" | "pm_half" | "hourly";
 
 export type PaidLeaveRequestStatus =
   "submitted" | "approved" | "returned" | "cancelled";
+
+/** 休暇の申請に付く取消の申請の状態(workflow_request_id は取消の申請のワークフロー)。 */
+export interface LeaveCancellation {
+  workflow_request_id: string;
+  status: PaidLeaveRequestStatus;
+}
+
+/** 取消の申請の入力(承認者は必須)。 */
+export interface RequestLeaveCancellationInput {
+  approver_user_id: string;
+  reason?: string;
+}
 
 export interface PaidLeaveRequest {
   id: string;
@@ -1004,6 +1043,8 @@ export interface PaidLeaveRequest {
   approved_at: string | null;
   returned_at: string | null;
   cancelled_at: string | null;
+  /** 取消の申請(承認が必要な休暇の承認済みの取消)。無ければnull。 */
+  cancellation?: LeaveCancellation | null;
 }
 
 export interface PaidLeaveGrantRule {
@@ -1244,6 +1285,8 @@ export interface SpecialLeaveRequest {
   approved_at: string | null;
   returned_at: string | null;
   cancelled_at: string | null;
+  /** 取消の申請(承認が必要な休暇の承認済みの取消)。無ければnull。 */
+  cancellation?: LeaveCancellation | null;
 }
 
 export type ShiftSwapRequestStatus =

@@ -125,6 +125,12 @@ Projectorと集約が今までどおり読む(作り直しで同じ状態にな�
 
 ## 実装上のポイント
 
+- **取消の申請の種類(`subject_type`)**: 承認済みの休暇の取消の申請は、休暇の種類ごとの`paid_leave_cancellation`・
+  `special_leave_cancellation`・`compensatory_leave_cancellation`(`subject_id`は元の休暇の申請ID。変更セット
+  `20261128-leave-cancellation-request`)。休暇の申請自身(`*_leave_request`)とは別のワークフローで、承認の設定が
+  承認不要なら下書きを拒否する(「承認が不要な休暇は直接取り消せます。」)。詳細の応答の`subject`・`subject_summary`は
+  元の休暇の申請の内容(期間・種類・日数)で、`subject.type`は取消の申請の`subject_type`。承認で休暇が取り消され、差戻し・取下げでは
+  休暇は承認済みのまま。休暇側のReactorは対応表の用途(`cancellation`)で取消の申請のワークフローを特定する(docs/09)。
 - **「申請(ワークフロー)」と「業務」を分離する**: `workflow_requests`が扱うのは
   誰が・何を・いつ申請し誰が承認するかという進行状況のみで、各ドメイン固有の未確定
   ステート・金額計算・残高計算・確定処理などの業務ロジックは専用ドメイン

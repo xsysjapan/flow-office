@@ -607,6 +607,8 @@ class SpecialLeaveRequestTest extends TestCase
         $day = AttendanceDay::query()->where('user_id', $employee->id)->whereDate('work_date', '2026-08-10')->first();
         $this->assertSame('full', $this->specialLeaveOn($employee->id, '2026-08-10')?->unit);
 
+        SystemSetting::current()->update(['special_leave_requires_approval' => false]); // 承認不要の設定なら承認済みの休暇を直接取り消せる(承認が必要な設定は取消の申請から。LeaveCancellationRequestScenarioTest)
+
         $response = $this->actingAs($employee)->postJson("/api/special-leave/requests/{$requestId}/cancel");
         $response->assertOk();
         $response->assertJsonPath('status', 'cancelled');
@@ -644,6 +646,8 @@ class SpecialLeaveRequestTest extends TestCase
 
         $day = AttendanceDay::query()->where('user_id', $employee->id)->whereDate('work_date', '2026-08-10')->first();
         $day->update(['actual_start_at' => '2026-08-10 13:00:00', 'actual_end_at' => '2026-08-10 18:00:00', 'status' => 'clocked_out']);
+
+        SystemSetting::current()->update(['special_leave_requires_approval' => false]); // 承認不要の設定なら承認済みの休暇を直接取り消せる(承認が必要な設定は取消の申請から。LeaveCancellationRequestScenarioTest)
 
         $this->actingAs($employee)->postJson("/api/special-leave/requests/{$requestId}/cancel")->assertOk();
 

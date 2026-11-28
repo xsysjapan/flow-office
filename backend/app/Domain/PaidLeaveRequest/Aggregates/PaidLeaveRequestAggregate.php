@@ -3,6 +3,7 @@
 namespace App\Domain\PaidLeaveRequest\Aggregates;
 
 use App\Domain\EventSourcing\Exceptions\DomainRuleException;
+use App\Domain\Leave\Support\LeaveCancellationRequestStatus;
 use App\Domain\Leave\Support\LeaveRequestDates;
 use App\Domain\PaidLeaveRequest\Events\PaidLeaveRequestLifecycleApproved;
 use App\Domain\PaidLeaveRequest\Events\PaidLeaveRequestLifecycleCancelled;
@@ -10,6 +11,8 @@ use App\Domain\PaidLeaveRequest\Events\PaidLeaveRequestLifecycleRequested;
 use App\Domain\PaidLeaveRequest\Events\PaidLeaveRequestLifecycleResubmitted;
 use App\Domain\PaidLeaveRequest\Events\PaidLeaveRequestLifecycleReturned;
 use App\Domain\PaidLeaveRequest\Events\PaidLeaveRequestLifecycleShared;
+use App\Domain\PaidLeaveRequest\Events\PaidLeaveRequestLifecycleCancellationEnded;
+use App\Domain\PaidLeaveRequest\Events\PaidLeaveRequestLifecycleCancellationRequested;
 use Spatie\EventSourcing\AggregateRoots\AggregateRoot;
 
 /**
@@ -19,6 +22,8 @@ use Spatie\EventSourcing\AggregateRoots\AggregateRoot;
  *
  * 状態遷移: none → submitted(申請中) → approved / returned / cancelled、
  * approved → cancelled。returnedは終わり(取消・再提出なし。再申請は新しい申請)。旧イベントのResubmittedはapplyだけ残す。
+ * 承認済みの休暇は取消の申請(requestCancellation)を出せる(取消の申請中は2つ目を出せない)。承認(approveCancellation)で取消、
+ * 差戻し・取下げ(endCancellationRequest)で承認済みのまま(取消の申請が終わる)。
  *
  * 冪等性(viaReactorの既に目的の状態なら何もしない)は呼び出し側(Handler)が
  * isXxx()で判断する。本集約は不正な遷移を DomainRuleException で拒否する。
@@ -37,6 +42,12 @@ class PaidLeaveRequestAggregate extends AggregateRoot
     private const STATUS_CANCELLED = 'cancelled';
 
     private string $status = self::STATUS_NONE;
+
+    /** 取消の申請中か(承認済みの休暇の取消の申請。開始から承認・差戻し・取下げまで)。 */
+    private bool $cancellationPending = false;
+
+    /** 取消の申請中のワークフローID(取消の申請中でなければnull)。 */
+    private ?string $cancellationWorkflowRequestId = null;
 
     /** 申請者。 */
     private ?string $userId = null;
@@ -141,6 +152,92 @@ class PaidLeaveRequestAggregate extends AggregateRoot
         return $this;
     }
 
+    /**
+     * 承認済みの有給の取消の申請を開始する。承認済みで、取消の申請中でなく、申請者本人であること。
+     * 締められた日を含むかの判定は勤怠文脈のReactor(PaidLeaveRequestLifecycleCancellationRequestedを受ける)が行い、例外で拒否する。
+     */
+    public function requestCancellation(string $requestedByUserId, string $workflowRequestId, ?string $approverUserId, ?string $reason): self
+    {
+        $this->assertStatus([self::STATUS_APPROVED], '取消の申請ができるのは承認済みの有給申請だけです。');
+
+        if ($this->userId !== $requestedByUserId) {
+            throw new DomainRuleException('自分の有給申請のみ取消を申請できます。');
+        }
+
+        if ($this->cancellationPending) {
+            throw new DomainRuleException('この有給申請は既に取消を申請中です。');
+        }
+
+        $this->recordThat(new PaidLeaveRequestLifecycleCancellationRequested(
+            userId: $this->userId,
+            workflowRequestId: $workflowRequestId,
+            approverUserId: $approverUserId,
+            reason: $reason,
+        ));
+
+        return $this;
+    }
+
+    /**
+     * 取消の申請の承認: 取消の申請の終わり(approved)を記録し、続けて有給を取り消す(取消の理由は専用の文言)。
+     * 残数の戻し・勤怠の解除は取消のイベントを受けた各文脈のReactorが行う。
+     */
+    public function approveCancellation(string $workflowRequestId, ?string $approvedByUserId): self
+    {
+        $this->assertCancellationPending($workflowRequestId);
+        $this->assertStatus([self::STATUS_APPROVED], '承認済みでない有給申請は取消の申請の承認で取り消せません。');
+
+        $this->recordThat(new PaidLeaveRequestLifecycleCancellationEnded(
+            userId: $this->userId,
+            workflowRequestId: $workflowRequestId,
+            outcome: LeaveCancellationRequestStatus::APPROVED,
+            endedByUserId: $approvedByUserId,
+        ));
+
+        return $this->cancel((string) ($approvedByUserId ?? $this->userId), LeaveCancellationRequestStatus::APPROVAL_CANCEL_REASON);
+    }
+
+    /**
+     * 取消の申請の終わり(差戻し・取下げ)を記録する。有給申請の状態は変えない。
+     * outcomeはreturned・cancelled(承認はapproveCancellation)。
+     */
+    public function endCancellationRequest(string $workflowRequestId, string $outcome, ?string $endedByUserId): self
+    {
+        if (! in_array($outcome, [LeaveCancellationRequestStatus::RETURNED, LeaveCancellationRequestStatus::CANCELLED], true)) {
+            throw new DomainRuleException('取消の申請の終わりの種類が不正です。');
+        }
+
+        $this->assertCancellationPending($workflowRequestId);
+
+        $this->recordThat(new PaidLeaveRequestLifecycleCancellationEnded(
+            userId: $this->userId,
+            workflowRequestId: $workflowRequestId,
+            outcome: $outcome,
+            endedByUserId: $endedByUserId,
+        ));
+
+        return $this;
+    }
+
+    /** 取消の申請中か。 */
+    public function isCancellationPending(): bool
+    {
+        return $this->cancellationPending;
+    }
+
+    /** 指定のワークフローが、今の取消の申請中のものか(Reactorからの冪等な終わりの判定に使う)。 */
+    public function isCancellationPendingFor(string $workflowRequestId): bool
+    {
+        return $this->cancellationPending && $this->cancellationWorkflowRequestId === $workflowRequestId;
+    }
+
+    private function assertCancellationPending(string $workflowRequestId): void
+    {
+        if (! $this->isCancellationPendingFor($workflowRequestId)) {
+            throw new DomainRuleException('この取消の申請は申請中ではありません。');
+        }
+    }
+
     /** 現在の状態。申請前は'none'。 */
     public function status(): string
     {
@@ -226,6 +323,18 @@ class PaidLeaveRequestAggregate extends AggregateRoot
     protected function applyPaidLeaveRequestLifecycleCancelled(PaidLeaveRequestLifecycleCancelled $event): void
     {
         $this->status = self::STATUS_CANCELLED;
+    }
+
+    protected function applyPaidLeaveRequestLifecycleCancellationRequested(PaidLeaveRequestLifecycleCancellationRequested $event): void
+    {
+        $this->cancellationPending = true;
+        $this->cancellationWorkflowRequestId = $event->workflowRequestId;
+    }
+
+    protected function applyPaidLeaveRequestLifecycleCancellationEnded(PaidLeaveRequestLifecycleCancellationEnded $event): void
+    {
+        $this->cancellationPending = false;
+        $this->cancellationWorkflowRequestId = null;
     }
 
     private function applyDetails(

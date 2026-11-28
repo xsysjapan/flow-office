@@ -472,6 +472,7 @@ class LeaveCrossContextScenarioTest extends TestCase
         $this->assertSame($expected, AttendanceSpecialLeaveShortage::query()->orderBy('usage_id')->get()->toArray());
 
         // 承認後の取消で、ビューの行は消え、警告も出なくなる。
+        SystemSetting::current()->update(['special_leave_requires_approval' => false]); // 承認不要の設定なら承認済みの休暇を直接取り消せる(承認が必要な設定は取消の申請から。LeaveCancellationRequestScenarioTest)
         $this->transition('special', 'cancel', $employee, $requestId);
         $this->assertSame(0, AttendanceSpecialLeaveShortage::query()->count());
         $this->actingAs($employee)->getJson('/api/attendance/months/2026-08')->assertOk()

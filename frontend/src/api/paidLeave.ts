@@ -10,6 +10,7 @@ import type {
   PaidLeaveGrantRuleTargetUser,
   PaidLeaveProportionalGrantPolicyStep,
   PaidLeaveRequest,
+  RequestLeaveCancellationInput,
   PaidLeaveScheduleAssessmentRunStatus,
   ManualBulkGrantResponse,
   ManualGrantTargetInput,
@@ -162,6 +163,11 @@ export function createPaidLeaveWorkflowRequest(input: CreatePaidLeaveRequestInpu
 
 export function cancelPaidLeaveRequest(id: string): Promise<PaidLeaveRequest> {
   return apiFetch(`/paid-leave/requests/${id}/cancel`, { method: 'POST' })
+}
+
+/** 承認が必要な設定の承認済みの休暇の取消の申請(承認者を指定)。承認不要の設定・取消の申請中・締められた日を含む休暇は422。応答は元の休暇の申請(cancellation付き)。 */
+export function requestPaidLeaveCancellation(id: string, input: RequestLeaveCancellationInput): Promise<PaidLeaveRequest> {
+  return apiFetch(`/paid-leave/requests/${id}/cancellation-requests`, { method: 'POST', body: input })
 }
 
 /** 管理者・人事担当者が対象社員の有給消化記録(usage)一覧を取得する(使用日の新しい順)。 */

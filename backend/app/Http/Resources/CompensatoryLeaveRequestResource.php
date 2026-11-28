@@ -2,6 +2,7 @@
 
 namespace App\Http\Resources;
 
+use App\Domain\Leave\Support\LeaveCancellationRequestStatus;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -33,6 +34,8 @@ class CompensatoryLeaveRequestResource extends JsonResource
             'approved_at' => $this->approved_at?->toIso8601String(),
             'returned_at' => $this->returned_at?->toIso8601String(),
             'cancelled_at' => $this->cancelled_at?->toIso8601String(),
+            // 取消の申請(承認済みの休暇の取消の申請)の最新。無ければnull。status: submitted / approved / returned / cancelled。
+            'cancellation' => LeaveCancellationRequestStatus::summary($this->cancellation_workflow_request_id, $this->cancellation_status),
         ];
     }
 }

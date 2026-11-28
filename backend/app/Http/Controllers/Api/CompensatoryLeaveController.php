@@ -436,6 +436,54 @@ class CompensatoryLeaveController extends Controller
     }
 
     /**
+     * 承認済みの代休の取消を申請する(承認が必要な設定)。`DraftWorkflowRequest`を1つdispatchするだけで、承認の要否は読まない
+     * (取消の申請のワークフローの下書きを代休の文脈のReactorが受けて取消の申請を開始し、提出する)。
+     * 承認不要の設定では下書きのHandlerが422で拒否する(直接の取消 POST /compensatory-leave/requests/{id}/cancel を使う)。
+     * 承認済みでない・他人の・取消の申請中・締められた日を含む代休申請は422。
+     */
+    #[OA\Post(
+        path: '/compensatory-leave/requests/{compensatoryLeaveRequest}/cancellation-requests',
+        operationId: 'compensatoryLeave.requests.cancellationRequests.store',
+        summary: '承認済みの代休の取消を申請する(承認が必要な設定。承認者を指定する)',
+        description: '承認が必要な設定のときに使う。承認不要の設定では422(承認が不要な休暇は直接取り消せます)になるため、POST /compensatory-leave/requests/{id}/cancel を使う。取消は申請の単位(期間全体)。承認で代休が取り消され、差戻し・取下げ(POST /workflow-requests/{id}/cancel)では承認済みのまま。応答の cancellation に取消の申請のワークフローIDと状態を含む。',
+        tags: ['代休'],
+        parameters: [new OA\Parameter(name: 'compensatoryLeaveRequest', in: 'path', required: true, schema: new OA\Schema(type: 'string', format: 'uuid'))],
+        requestBody: new OA\RequestBody(required: true, content: new OA\JsonContent(required: ['approver_user_id'], properties: [new OA\Property(property: 'approver_user_id', type: 'string', format: 'uuid'), new OA\Property(property: 'reason', type: 'string', nullable: true)])),
+        responses: [new OA\Response(response: 201, description: 'Created'), new OA\Response(response: 401, description: 'Unauthenticated'), new OA\Response(response: 422, description: 'Validation error')],
+    )]
+    public function storeCancellationRequest(Request $request, CompensatoryLeaveRequest $compensatoryLeaveRequest, CommandBus $commandBus, LeaveRequestWorkflowLinks $links): JsonResponse
+    {
+        $data = $request->validate([
+            'approver_user_id' => ['required', 'string', 'exists:users,id'],
+            'reason' => ['nullable', 'string'],
+        ]);
+
+        // 取消の申請は取消の申請のワークフロー(subject_type=compensatory_leave_cancellation。subject_idは元の代休申請のID)の下書きを起点にする。
+        // 代休申請の集約への取消の申請の開始は代休の文脈のReactorが発行する(原則9・15・17)。
+        $dates = $compensatoryLeaveRequest->days->map(fn ($day): string => substr((string) $day->work_date, 0, 10))->values()->all();
+
+        $commandBus->dispatch(new DraftWorkflowRequest(
+            requestTypeCode: null,
+            applicantUserId: $request->user()->id,
+            title: LeaveRequestDates::label($dates).' の代休の取消',
+            formData: [
+                'dates' => $dates,
+                'leave_type' => $compensatoryLeaveRequest->leave_type,
+                'requested_days' => (float) $compensatoryLeaveRequest->requested_days,
+                'reason' => $data['reason'] ?? null,
+            ],
+            approverUserId: $data['approver_user_id'],
+            subjectType: WorkflowRequestNotificationContent::COMPENSATORY_LEAVE_CANCELLATION,
+            subjectId: $compensatoryLeaveRequest->id,
+        ));
+
+        $compensatoryLeaveRequest = $compensatoryLeaveRequest->refresh()->load('user', 'approver');
+        $links->attachWorkflowRequestIds(LeaveRequestWorkflowLink::KIND_COMPENSATORY, [$compensatoryLeaveRequest]);
+
+        return (new CompensatoryLeaveRequestResource($compensatoryLeaveRequest))->response()->setStatusCode(201);
+    }
+
+    /**
      * 管理者が対象社員の代休申請を取り消す(自分の申請のみ取消可能な`cancelRequest`とは別に、
      * 管理者は他者の承認済み申請も取り消せる。cancelledByUserIdは申請者本人ではなく操作者
      * (管理者)のIDを渡す)。

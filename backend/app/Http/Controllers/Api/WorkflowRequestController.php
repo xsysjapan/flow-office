@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Domain\AccessControl\Services\EffectiveAccessResolver;
 use App\Domain\EventSourcing\CommandBus;
+use App\Domain\Leave\Support\LeaveCancellationRequestStatus;
 use App\Domain\Leave\Support\LeaveUsageQuery;
 use App\Domain\Workflow\Commands\ApproveWorkflowRequest;
 use App\Domain\Workflow\Commands\ApproveWorkflowRequests;
@@ -193,9 +194,9 @@ class WorkflowRequestController extends Controller
         $data['subject'] = match ($workflowRequest->subject_type) {
             'attendance_month' => $this->buildAttendanceMonthSubject($workflowRequest->subject_id),
             'expense_claim' => $this->buildExpenseClaimSubject($workflowRequest->subject_id),
-            'paid_leave_request' => $this->buildPaidLeaveRequestSubject($workflowRequest->subject_id),
-            'special_leave_request' => $this->buildSpecialLeaveRequestSubject($workflowRequest->subject_id),
-            'compensatory_leave_request' => $this->buildCompensatoryLeaveRequestSubject($workflowRequest->subject_id),
+            'paid_leave_request', 'paid_leave_cancellation' => $this->buildPaidLeaveRequestSubject($workflowRequest->subject_id, $workflowRequest->subject_type),
+            'special_leave_request', 'special_leave_cancellation' => $this->buildSpecialLeaveRequestSubject($workflowRequest->subject_id, $workflowRequest->subject_type),
+            'compensatory_leave_request', 'compensatory_leave_cancellation' => $this->buildCompensatoryLeaveRequestSubject($workflowRequest->subject_id, $workflowRequest->subject_type),
             default => null,
         };
 
@@ -305,7 +306,7 @@ class WorkflowRequestController extends Controller
     /**
      * @return array<string, mixed>|null
      */
-    private function buildPaidLeaveRequestSubject(?string $subjectId): ?array
+    private function buildPaidLeaveRequestSubject(?string $subjectId, string $type = 'paid_leave_request'): ?array
     {
         $request = PaidLeaveRequest::query()->with(['user', 'approver', 'days'])->find($subjectId);
 
@@ -314,7 +315,8 @@ class WorkflowRequestController extends Controller
         }
 
         return [
-            'type' => 'paid_leave_request',
+            // 取消の申請のワークフローでは*_leave_cancellation(元の休暇の申請の内容と取消の申請の状態を返す)。
+            'type' => $type,
             'id' => $request->id,
             'user_id' => $request->user_id,
             'status' => $request->status,
@@ -330,6 +332,7 @@ class WorkflowRequestController extends Controller
             'approved_at' => $request->approved_at?->toIso8601String(),
             'returned_at' => $request->returned_at?->toIso8601String(),
             'cancelled_at' => $request->cancelled_at?->toIso8601String(),
+            'cancellation' => LeaveCancellationRequestStatus::summary($request->cancellation_workflow_request_id, $request->cancellation_status),
             'request_group_dates' => $this->requestGroupDates(PaidLeaveRequest::class, $request->request_group_id),
             'used_days_last_year' => LeaveUsageQuery::usedDaysWithinPastYear($request->user_id, PaidLeaveRequest::class),
             ...$this->leaveUsageBreakdownFields($request->user_id, PaidLeaveRequest::class),
@@ -339,7 +342,7 @@ class WorkflowRequestController extends Controller
     /**
      * @return array<string, mixed>|null
      */
-    private function buildSpecialLeaveRequestSubject(?string $subjectId): ?array
+    private function buildSpecialLeaveRequestSubject(?string $subjectId, string $type = 'special_leave_request'): ?array
     {
         $request = SpecialLeaveRequest::query()->with(['user', 'approver', 'specialLeaveType', 'days'])->find($subjectId);
 
@@ -348,7 +351,8 @@ class WorkflowRequestController extends Controller
         }
 
         return [
-            'type' => 'special_leave_request',
+            // 取消の申請のワークフローでは*_leave_cancellation(元の休暇の申請の内容と取消の申請の状態を返す)。
+            'type' => $type,
             'id' => $request->id,
             'user_id' => $request->user_id,
             'status' => $request->status,
@@ -366,6 +370,7 @@ class WorkflowRequestController extends Controller
             'approved_at' => $request->approved_at?->toIso8601String(),
             'returned_at' => $request->returned_at?->toIso8601String(),
             'cancelled_at' => $request->cancelled_at?->toIso8601String(),
+            'cancellation' => LeaveCancellationRequestStatus::summary($request->cancellation_workflow_request_id, $request->cancellation_status),
             'request_group_dates' => $this->requestGroupDates(SpecialLeaveRequest::class, $request->request_group_id),
             'used_days_last_year' => LeaveUsageQuery::usedDaysWithinPastYear(
                 $request->user_id,
@@ -418,7 +423,7 @@ class WorkflowRequestController extends Controller
     /**
      * @return array<string, mixed>|null
      */
-    private function buildCompensatoryLeaveRequestSubject(?string $subjectId): ?array
+    private function buildCompensatoryLeaveRequestSubject(?string $subjectId, string $type = 'compensatory_leave_request'): ?array
     {
         $request = CompensatoryLeaveRequest::query()->with(['user', 'approver', 'days'])->find($subjectId);
 
@@ -427,7 +432,8 @@ class WorkflowRequestController extends Controller
         }
 
         return [
-            'type' => 'compensatory_leave_request',
+            // 取消の申請のワークフローでは*_leave_cancellation(元の休暇の申請の内容と取消の申請の状態を返す)。
+            'type' => $type,
             'id' => $request->id,
             'user_id' => $request->user_id,
             'status' => $request->status,
@@ -443,6 +449,7 @@ class WorkflowRequestController extends Controller
             'approved_at' => $request->approved_at?->toIso8601String(),
             'returned_at' => $request->returned_at?->toIso8601String(),
             'cancelled_at' => $request->cancelled_at?->toIso8601String(),
+            'cancellation' => LeaveCancellationRequestStatus::summary($request->cancellation_workflow_request_id, $request->cancellation_status),
             'request_group_dates' => $this->requestGroupDates(CompensatoryLeaveRequest::class, $request->request_group_id),
             'used_days_last_year' => LeaveUsageQuery::usedDaysWithinPastYear($request->user_id, CompensatoryLeaveRequest::class),
             ...$this->leaveUsageBreakdownFields($request->user_id, CompensatoryLeaveRequest::class),

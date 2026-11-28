@@ -82,6 +82,44 @@ describe('WorkflowRequestListPage', () => {
     expect(within(screen.getByRole('table')).getByText('承認済み')).toBeInTheDocument()
   })
 
+  it('labels a leave cancellation request as 取消の申請 with the period and kind of the original leave', async () => {
+    const withData: Paginated<WorkflowRequest> = {
+      data: [
+        {
+          id: 'workflow-request-2',
+          title: '8月の休暇の取消',
+          status: 'submitted',
+          form_data: {},
+          submitted_at: null,
+          approved_at: null,
+          returned_at: null,
+          cancelled_at: null,
+          created_at: null,
+          subject_type: 'special_leave_cancellation',
+          subject_summary: {
+            target_date: '2026-08-10',
+            dates: ['2026-08-10'],
+            leave_type: 'full',
+            leave_type_label: '全休',
+            special_leave_type_name: '誕生日休暇',
+            hours: null,
+            requested_days: 1,
+            reason: null,
+          },
+        },
+      ],
+      meta: { current_page: 1, last_page: 1, total: 1 },
+      links: { next: null, prev: null },
+    }
+    vi.spyOn(workflowRequestsApi, 'fetchMyWorkflowRequests').mockResolvedValue(withData)
+
+    renderPage()
+
+    await screen.findByRole('link', { name: '8月の休暇の取消' })
+    expect(screen.getByText('特別休暇の取消の申請')).toBeInTheDocument()
+    expect(screen.getByText('2026-08-10 誕生日休暇')).toBeInTheDocument()
+  })
+
   it('does not show a selection checkbox for requests that cannot be cancelled', async () => {
     const withData: Paginated<WorkflowRequest> = {
       data: [

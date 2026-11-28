@@ -839,6 +839,54 @@ class PaidLeaveController extends Controller
     }
 
     /**
+     * 承認済みの有給の取消を申請する(承認が必要な設定)。`DraftWorkflowRequest`を1つdispatchするだけで、承認の要否は読まない
+     * (取消の申請のワークフローの下書きを有給の文脈のReactorが受けて取消の申請を開始し、提出する)。
+     * 承認不要の設定では下書きのHandlerが422で拒否する(直接の取消 POST /paid-leave/requests/{id}/cancel を使う)。
+     * 承認済みでない・他人の・取消の申請中・締められた日を含む有給申請は422。
+     */
+    #[OA\Post(
+        path: '/paid-leave/requests/{paidLeaveRequest}/cancellation-requests',
+        operationId: 'paidLeave.requests.cancellationRequests.store',
+        summary: '承認済みの有給の取消を申請する(承認が必要な設定。承認者を指定する)',
+        description: '承認が必要な設定のときに使う。承認不要の設定では422(承認が不要な休暇は直接取り消せます)になるため、POST /paid-leave/requests/{id}/cancel を使う。取消は申請の単位(期間全体)。承認で有給が取り消され、差戻し・取下げ(POST /workflow-requests/{id}/cancel)では承認済みのまま。応答の cancellation に取消の申請のワークフローIDと状態を含む。',
+        tags: ['有給休暇'],
+        parameters: [new OA\Parameter(name: 'paidLeaveRequest', in: 'path', required: true, schema: new OA\Schema(type: 'string', format: 'uuid'))],
+        requestBody: new OA\RequestBody(required: true, content: new OA\JsonContent(required: ['approver_user_id'], properties: [new OA\Property(property: 'approver_user_id', type: 'string', format: 'uuid'), new OA\Property(property: 'reason', type: 'string', nullable: true)])),
+        responses: [new OA\Response(response: 201, description: 'Created'), new OA\Response(response: 401, description: 'Unauthenticated'), new OA\Response(response: 422, description: 'Validation error')],
+    )]
+    public function storeCancellationRequest(Request $request, PaidLeaveRequest $paidLeaveRequest, CommandBus $commandBus, LeaveRequestWorkflowLinks $links): JsonResponse
+    {
+        $data = $request->validate([
+            'approver_user_id' => ['required', 'string', 'exists:users,id'],
+            'reason' => ['nullable', 'string'],
+        ]);
+
+        // 取消の申請は取消の申請のワークフロー(subject_type=paid_leave_cancellation。subject_idは元の有給申請のID)の下書きを起点にする。
+        // 有給申請の集約への取消の申請の開始は有給の文脈のReactorが発行する(原則9・15・17)。
+        $dates = $paidLeaveRequest->days->map(fn ($day): string => substr((string) $day->work_date, 0, 10))->values()->all();
+
+        $commandBus->dispatch(new DraftWorkflowRequest(
+            requestTypeCode: null,
+            applicantUserId: $request->user()->id,
+            title: LeaveRequestDates::label($dates).' の有給の取消',
+            formData: [
+                'dates' => $dates,
+                'leave_type' => $paidLeaveRequest->leave_type,
+                'requested_days' => (float) $paidLeaveRequest->requested_days,
+                'reason' => $data['reason'] ?? null,
+            ],
+            approverUserId: $data['approver_user_id'],
+            subjectType: WorkflowRequestNotificationContent::PAID_LEAVE_CANCELLATION,
+            subjectId: $paidLeaveRequest->id,
+        ));
+
+        $paidLeaveRequest = $paidLeaveRequest->refresh()->load('user', 'approver');
+        $links->attachWorkflowRequestIds(LeaveRequestWorkflowLink::KIND_PAID, [$paidLeaveRequest]);
+
+        return (new PaidLeaveRequestResource($paidLeaveRequest))->response()->setStatusCode(201);
+    }
+
+    /**
      * 管理者が対象社員の有給申請を取り消す(自分の申請のみ取消可能な`cancelRequest`とは別に、
      * 管理者は他者の承認済み申請も取り消せる。実際に取消操作をしたのは管理者自身のため、
      * cancelledByUserIdは申請者本人ではなく操作者(管理者)のIDを渡す)。

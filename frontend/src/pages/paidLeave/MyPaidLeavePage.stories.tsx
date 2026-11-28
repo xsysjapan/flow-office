@@ -145,3 +145,15 @@ export const WithGrantsAndRequests: Story = {
 export const Empty: Story = {
   render: withSeeded([], []),
 }
+
+/** 承認済みの休暇が取消の申請中(「取消を申請中」と申請詳細への導線を出し、操作を出さない)。 */
+export const WithCancellationPending: Story = {
+  render: withSeeded(
+    grants,
+    requests.map((request) =>
+      request.status === 'approved'
+        ? { ...request, cancellation: { workflow_request_id: 'cancel-wf-1', status: 'submitted' as const } }
+        : request,
+    ),
+  ),
+}

@@ -11,6 +11,7 @@ use App\Models\SpecialLeaveType;
 use App\Models\User;
 use App\Models\WorkflowRequest;
 use App\Models\WorkStyle;
+use App\Models\SystemSetting;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use PhpOffice\PhpSpreadsheet\IOFactory;
 use PhpOffice\PhpSpreadsheet\Worksheet\Worksheet;
@@ -217,6 +218,7 @@ class AttendanceExcelLeaveNoteTest extends TestCase
 
         $requestId = $this->requestSpecialLeave($employee, $approver, $type, '2026-09-06');
         $this->approveSpecialLeave($approver, $requestId);
+        SystemSetting::current()->update(['special_leave_requires_approval' => false]); // 承認不要の設定なら承認済みの休暇を直接取り消せる(承認が必要な設定は取消の申請から。LeaveCancellationRequestScenarioTest)
         $this->actingAs($employee)->postJson("/api/special-leave/requests/{$requestId}/cancel")->assertOk();
         $this->closeMonth($employee);
 

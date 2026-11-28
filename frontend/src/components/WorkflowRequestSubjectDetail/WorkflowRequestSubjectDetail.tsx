@@ -1,10 +1,13 @@
 import type {
   WorkflowRequest,
   WorkflowRequestAttendanceMonthSubject,
+  WorkflowRequestCompensatoryLeaveCancellationSubject,
   WorkflowRequestCompensatoryLeaveRequestSubject,
   WorkflowRequestExpenseClaimSubject,
+  WorkflowRequestPaidLeaveCancellationSubject,
   WorkflowRequestPaidLeaveRequestSubject,
   WorkflowRequestShiftSwapRequestSubject,
+  WorkflowRequestSpecialLeaveCancellationSubject,
   WorkflowRequestSpecialLeaveRequestSubject,
 } from '../../api/types'
 import { AttendanceMonthReferenceTabs } from '../../pages/attendance/AttendanceReferencePage'
@@ -228,6 +231,50 @@ export function SpecialLeaveRequestSubjectView({ subject }: { subject: WorkflowR
   )
 }
 
+/**
+ * 休暇の取消の申請(subject_type が *_cancellation)。取消の対象の休暇(元の休暇の申請の期間・種類・日数)と、
+ * 承認すると休暇が取り消され消化した残数が戻ることを出す。
+ */
+export function LeaveCancellationSubjectView({
+  subject,
+}: {
+  subject:
+    | WorkflowRequestPaidLeaveCancellationSubject
+    | WorkflowRequestSpecialLeaveCancellationSubject
+    | WorkflowRequestCompensatoryLeaveCancellationSubject
+}) {
+  const dates = leaveDatesOf(subject)
+
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="flex items-center gap-2">
+        <Badge tone="info">取消の申請</Badge>
+      </div>
+
+      <div className="rounded-md border border-info/40 bg-info/10 p-3 text-sm text-foreground">
+        承認済みの休暇の取消の申請です。承認すると休暇が取り消され、消化した残数が戻ります。
+      </div>
+
+      <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 text-sm">
+        <dt className="font-medium text-muted-foreground">取り消す休暇の{dates.length > 1 ? '期間' : '対象日'}</dt>
+        <dd className="text-foreground">{formatLeavePeriod(dates) || '-'}</dd>
+        {subject.type === 'special_leave_cancellation' && (
+          <>
+            <dt className="font-medium text-muted-foreground">休暇種別</dt>
+            <dd className="text-foreground">{subject.special_leave_type_name ?? '-'}</dd>
+          </>
+        )}
+        <dt className="font-medium text-muted-foreground">種別</dt>
+        <dd className="text-foreground">{subject.leave_type_label}</dd>
+        <dt className="font-medium text-muted-foreground">日数/時間</dt>
+        <dd className="text-foreground">{leaveRequestedAmountLabel(subject)}</dd>
+        <dt className="font-medium text-muted-foreground">理由</dt>
+        <dd className="text-foreground">{subject.reason ?? '-'}</dd>
+      </dl>
+    </div>
+  )
+}
+
 export function ShiftSwapRequestSubjectView({ subject }: { subject: WorkflowRequestShiftSwapRequestSubject }) {
   const { label, tone } = shiftSwapRequestStatusLabel(subject.status)
 
@@ -286,6 +333,13 @@ export function WorkflowRequestSubjectDetail({ request }: WorkflowRequestSubject
   }
   if (request.subject_type === 'compensatory_leave_request' && request.subject?.type === 'compensatory_leave_request') {
     return <CompensatoryLeaveRequestSubjectView subject={request.subject} />
+  }
+  if (
+    (request.subject_type === 'paid_leave_cancellation' && request.subject?.type === 'paid_leave_cancellation') ||
+    (request.subject_type === 'special_leave_cancellation' && request.subject?.type === 'special_leave_cancellation') ||
+    (request.subject_type === 'compensatory_leave_cancellation' && request.subject?.type === 'compensatory_leave_cancellation')
+  ) {
+    return <LeaveCancellationSubjectView subject={request.subject} />
   }
   return null
 }

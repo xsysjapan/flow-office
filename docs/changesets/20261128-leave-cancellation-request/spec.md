@@ -79,3 +79,15 @@
 
 ## 実装結果
 未着手
+
+### frontend(担当分)
+- api/hooks: 3種に `request{Paid,Special,Compensatory}LeaveCancellation`(POST `/{kind}/requests/{id}/cancellation-requests`)と `useRequest*LeaveCancellation`、型 `LeaveCancellation`・`cancellation_status`・`*_cancellation` の subject。
+- 部品: `LeaveCancelDialog`(withdraw/cancel/request の確認 Dialog。承認者は UserPicker、422 は Dialog の error)・`LeaveCancelAction`(申請一覧の行。取消の申請中は「取消を申請中」+申請詳細リンク)・`utils/leaveCancel.ts`(承認の設定から操作を決める)。
+- 画面: 休暇3画面の申請一覧、勤怠の日の「この日の操作」(承認が必要なら「の取消を申請する」、取消の申請中は押せず「取消の申請中です。」)、承認の画面(`LeaveCancellationSubjectView`)と申請・承認一覧のラベル。
+- テスト: 上記の部品・3画面・勤怠の日・承認/申請一覧・subject 表示を追加。取消の subject の形(`type: *_cancellation`、元の休暇の申請の subject と同じ項目)は backend の応答と要突き合わせ。
+
+### backend(担当分)
+- 休暇の集約(3種)に `requestCancellation`・`approveCancellation`(取消の申請の終わり approved + 休暇の取消、理由「取消の申請の承認による取消」)・`endCancellationRequest`(returned/cancelled)。イベント `*.cancellation_requested`・`*.cancellation_ended` を新設(config/event-sourcing.php・docs/17・履歴の型の書き出し済み)。Command は `Request{X}Cancellation`・`End{X}CancellationRequest`。
+- 取消の申請のワークフロー(`*_leave_cancellation`)は休暇側の専用 Reactor(`*CancellationOnWorkflowRequestReactor`)が受け、対応表 `leave_request_workflow_links.purpose`(request/cancellation。`find` は申請の行だけ)で休暇の申請の連鎖から分離(H4)。休暇の取消(管理者の取消等)で申請中の取消の申請を自動で取り下げ(`CancelWorkflowRequestOn*LeaveRequestCancelledReactor`)。直接の取消は承認が必要な設定で承認済みなら Handler が 422。
+- 読み取り: 休暇の申請の3テーブルに `cancellation_workflow_request_id`・`cancellation_status`(各 Projector)、勤怠の休暇ビュー `attendance_day_leaves.cancellation_status`(勤怠の Projector。leaves[] の `cancellation_status`)。月次の提出のガードは取消の申請中の休暇(3種)を拒否。締められた日は勤怠の Reactor(`AssertLeaveDaysMutableOnLeaveCancellationRequestedReactor`)が取消の申請の開始時に拒否。
+- テスト: `tests/Unit/Leave/LeaveCancellationRequestAggregateTest.php`、`tests/Feature/Leave/LeaveCancellationRequestScenarioTest.php`、`LeaveCancellationRebuildTest.php`。

@@ -20,6 +20,7 @@ use App\Models\User;
 use App\Models\WorkflowRequest;
 use App\Models\WorkflowRequestStatus;
 use App\Models\WorkStyle;
+use App\Models\SystemSetting;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Str;
 use Tests\Support\DraftsLegacySiblingLeaveRequests;
@@ -241,6 +242,8 @@ class SpecialLeaveScenarioTest extends TestCase
         $requestId = $this->requestSpecialLeave($employee, $approver, $type, self::DATE);
         $workflowRequestId = $this->workflowRequestIdFor($requestId);
         $this->approve($approver, $requestId);
+
+        SystemSetting::current()->update(['special_leave_requires_approval' => false]); // 承認不要の設定なら承認済みの休暇を直接取り消せる(承認が必要な設定は取消の申請から。LeaveCancellationRequestScenarioTest)
 
         $this->actingAs($employee)->postJson("/api/special-leave/requests/{$requestId}/cancel")
             ->assertOk()

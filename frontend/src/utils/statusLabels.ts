@@ -382,6 +382,9 @@ const leaveEventSuffixMeta: Record<
   cancelled: { label: '取消', tone: 'danger' },
   resubmitted: { label: '再申請', tone: 'info' },
   shared: { label: '連携', tone: 'neutral' },
+  /** 承認済みの休暇の取消の申請(承認が必要な設定)の開始・終わり(承認・差戻し・取下げ)。 */
+  cancellation_requested: { label: '取消の申請', tone: 'info' },
+  cancellation_ended: { label: '取消の申請の終了', tone: 'neutral' },
   request_approved: { label: '承認', tone: 'success' },
   request_returned: { label: '差戻し', tone: 'warning' },
   request_cancelled: { label: '取消', tone: 'danger' },
@@ -392,6 +395,13 @@ const leaveEventSuffixMeta: Record<
   usage_cancelled: { label: '消化取消', tone: 'warning' },
   usage_allocated: { label: '充当', tone: 'info' },
   usage_allocation_released: { label: '充当取消', tone: 'warning' },
+}
+
+/** 取消の申請の終わりの詳細文(outcome: approved=承認、returned=差戻し、cancelled=取下げ等)。 */
+function cancellationEndedDetail(domainLabel: string, outcome: unknown): string {
+  if (outcome === 'approved') return `${domainLabel}の取消の申請が承認されました`
+  if (outcome === 'returned') return `${domainLabel}の取消の申請が差し戻されました(休暇はそのままです)`
+  return `${domainLabel}の取消の申請が取り下げられました(休暇はそのままです)`
 }
 
 /** 実行時に未知の種別が来た場合の表示名。イベントコードは利用者に見せない。 */
@@ -499,6 +509,10 @@ function leaveEventDetail(event: StoredEvent, domainLabel: string): string {
       return `${domainLabel}の消化を取り消しました`
     case 'grant_warning_raised':
       return String(payload.message)
+    case 'cancellation_requested':
+      return `${domainLabel}の取消を申請しました`
+    case 'cancellation_ended':
+      return cancellationEndedDetail(domainLabel, payload.outcome)
     default: {
       // 生成された種別の全件を扱っていれば never になる。種別を足して詳細文を足し忘れると tsc が失敗する。
       const unhandled: never = suffix
@@ -561,6 +575,10 @@ export function compensatoryLeaveEventDetail(event: StoredEvent): string {
       return '代休申請が再提出されました'
     case 'request_shared':
       return '申請がワークフローに連携されました'
+    case 'cancellation_requested':
+      return '代休の取消を申請しました'
+    case 'cancellation_ended':
+      return cancellationEndedDetail('代休', payload.outcome)
     default: {
       // 生成された種別の全件を扱っていれば never になる。種別を足して詳細文を足し忘れると tsc が失敗する。
       const unhandled: never = suffix

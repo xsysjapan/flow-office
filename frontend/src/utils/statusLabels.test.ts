@@ -223,6 +223,20 @@ describe('statusLabels', () => {
     ).toBe('付与日数を3.5日に変更')
   })
 
+  it('formats the leave cancellation request events (start and each way it ends) without event codes', () => {
+    expect(paidLeaveEventTypeLabel('paid_leave_request.cancellation_requested')).toEqual({ label: '取消の申請', tone: 'info' })
+    expect(paidLeaveEventDetail(buildEvent('paid_leave_request.cancellation_requested', {}))).toBe('有給の取消を申請しました')
+    expect(paidLeaveEventDetail(buildEvent('paid_leave_request.cancellation_ended', { outcome: 'approved' }))).toBe(
+      '有給の取消の申請が承認されました',
+    )
+    expect(specialLeaveEventDetail(buildEvent('special_leave.cancellation_ended', { outcome: 'returned' }))).toBe(
+      '特別休暇の取消の申請が差し戻されました(休暇はそのままです)',
+    )
+    expect(compensatoryLeaveEventDetail(buildEvent('compensatory_leave.cancellation_ended', { outcome: 'cancelled' }))).toBe(
+      '代休の取消の申請が取り下げられました(休暇はそのままです)',
+    )
+  })
+
   it('formats grant revoke, date/expiry change, usage and workflow share events without event codes', () => {
     expect(paidLeaveEventDetail(buildEvent('paid_leave_account.grant_revoked', { reason: '誤登録' }))).toBe('付与を取り消しました(誤登録)')
     expect(paidLeaveEventDetail(buildEvent('paid_leave_account.grant_revoked', { reason: null }))).toBe('付与を取り消しました')

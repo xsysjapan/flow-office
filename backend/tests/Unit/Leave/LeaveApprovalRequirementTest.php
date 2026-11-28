@@ -92,4 +92,39 @@ class LeaveApprovalRequirementTest extends TestCase
 
         (new LeaveApprovalRequirement)->isRequired('unknown');
     }
+
+    public function test_a_direct_cancel_of_an_approved_leave_is_rejected_only_when_approval_is_required(): void
+    {
+        $requirement = new LeaveApprovalRequirement;
+
+        SystemSetting::current()->update(['paid_leave_requires_approval' => true]);
+        $this->assertSame('承認が必要な休暇の取消は、取消の申請から承認者を指定して申請してください。', $requirement->directCancelRejection(LeaveApprovalRequirement::PAID_LEAVE));
+
+        SystemSetting::current()->update(['paid_leave_requires_approval' => false]);
+        $this->assertNull($requirement->directCancelRejection(LeaveApprovalRequirement::PAID_LEAVE));
+    }
+
+    /** @return array<string, array{0: string, 1: string}> */
+    public static function cancellationSubjects(): array
+    {
+        return [
+            'paid' => [WorkflowRequestNotificationContent::PAID_LEAVE_CANCELLATION, 'paid_leave_requires_approval'],
+            'special' => [WorkflowRequestNotificationContent::SPECIAL_LEAVE_CANCELLATION, 'special_leave_requires_approval'],
+            'compensatory' => [WorkflowRequestNotificationContent::COMPENSATORY_LEAVE_CANCELLATION, 'compensatory_leave_requires_approval'],
+        ];
+    }
+
+    #[DataProvider('cancellationSubjects')]
+    public function test_a_cancellation_request_draft_follows_the_setting_of_its_own_kind(string $subjectType, string $column): void
+    {
+        $requirement = new LeaveApprovalRequirement;
+
+        SystemSetting::current()->update([$column => true]);
+        $this->assertNull($requirement->workflowDraftRejection($subjectType));
+
+        SystemSetting::current()->update([$column => false]);
+        $this->assertSame('承認が不要な休暇は直接取り消せます。', $requirement->workflowDraftRejection($subjectType));
+        $this->assertTrue($requirement->isCancellationSubjectType($subjectType));
+        $this->assertFalse($requirement->isCancellationSubjectType(WorkflowRequestNotificationContent::PAID_LEAVE_REQUEST));
+    }
 }

@@ -69,9 +69,9 @@ class HistoryEventTypesExporterTest extends TestCase
     {
         $content = (new HistoryEventTypesExporter)->render();
 
-        $this->assertSame(17, $this->countEntries($content, 'paidLeaveHistoryEventTypes'));
-        $this->assertSame(12, $this->countEntries($content, 'specialLeaveHistoryEventTypes'));
-        $this->assertSame(14, $this->countEntries($content, 'compensatoryLeaveHistoryEventTypes'));
+        $this->assertSame(19, $this->countEntries($content, 'paidLeaveHistoryEventTypes'));
+        $this->assertSame(14, $this->countEntries($content, 'specialLeaveHistoryEventTypes'));
+        $this->assertSame(16, $this->countEntries($content, 'compensatoryLeaveHistoryEventTypes'));
         $this->assertSame(17, $this->countEntries($content, 'assetHistoryEventTypes'));
     }
 

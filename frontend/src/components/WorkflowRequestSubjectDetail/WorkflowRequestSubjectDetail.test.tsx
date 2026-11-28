@@ -145,4 +145,81 @@ describe('WorkflowRequestSubjectDetail', () => {
 
     expect(container).toBeEmptyDOMElement()
   })
+
+  it('renders a leave cancellation request as a cancellation of the original leave (period, kind, days)', () => {
+    render(
+      <WorkflowRequestSubjectDetail
+        request={{
+          ...baseRequest,
+          title: '有給休暇の取消の申請',
+          subject_type: 'paid_leave_cancellation',
+          subject: {
+            type: 'paid_leave_cancellation',
+            id: 'paid-leave-3',
+            user_id: 'applicant-1',
+            status: 'approved',
+            target_date: '2026-08-10',
+            dates: ['2026-08-10', '2026-08-11', '2026-08-12'],
+            leave_type: 'full',
+            leave_type_label: '全休',
+            hours: null,
+            requested_days: 3,
+            reason: null,
+            submitted_at: '2026-08-01T00:00:00+09:00',
+            approved_at: '2026-08-02T00:00:00+09:00',
+            returned_at: null,
+            cancelled_at: null,
+            request_group_dates: null,
+            used_days_last_year: 3,
+            pending_days_last_year: 0,
+            approved_days_last_year: 3,
+          },
+        }}
+      />,
+    )
+
+    expect(screen.getByText('取消の申請')).toBeInTheDocument()
+    expect(screen.getByText('承認済みの休暇の取消の申請です。承認すると休暇が取り消され、消化した残数が戻ります。')).toBeInTheDocument()
+    expect(screen.getByText('取り消す休暇の期間')).toBeInTheDocument()
+    expect(screen.getByText('2026-08-10〜2026-08-12(3日)')).toBeInTheDocument()
+    expect(screen.getByText('全休')).toBeInTheDocument()
+    expect(screen.getByText('3日')).toBeInTheDocument()
+  })
+
+  it('shows the special leave type name in a special leave cancellation request', () => {
+    render(
+      <WorkflowRequestSubjectDetail
+        request={{
+          ...baseRequest,
+          subject_type: 'special_leave_cancellation',
+          subject: {
+            type: 'special_leave_cancellation',
+            id: 'special-leave-1',
+            user_id: 'applicant-1',
+            status: 'approved',
+            target_date: '2026-08-10',
+            dates: ['2026-08-10'],
+            leave_type: 'full',
+            leave_type_label: '全休',
+            special_leave_type_id: '1',
+            special_leave_type_name: '誕生日休暇',
+            hours: null,
+            requested_days: 1,
+            reason: null,
+            submitted_at: null,
+            approved_at: null,
+            returned_at: null,
+            cancelled_at: null,
+            request_group_dates: null,
+            used_days_last_year: 1,
+            pending_days_last_year: 0,
+            approved_days_last_year: 1,
+          },
+        }}
+      />,
+    )
+
+    expect(screen.getByText('誕生日休暇')).toBeInTheDocument()
+    expect(screen.getByText('取消の申請')).toBeInTheDocument()
+  })
 })

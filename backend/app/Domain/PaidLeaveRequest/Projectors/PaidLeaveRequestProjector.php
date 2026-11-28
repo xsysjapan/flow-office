@@ -4,12 +4,15 @@ namespace App\Domain\PaidLeaveRequest\Projectors;
 
 use App\Domain\PaidLeaveRequest\Events\PaidLeaveRequestLifecycleApproved;
 use App\Domain\PaidLeaveRequest\Events\PaidLeaveRequestLifecycleCancelled;
+use App\Domain\PaidLeaveRequest\Events\PaidLeaveRequestLifecycleCancellationEnded;
+use App\Domain\PaidLeaveRequest\Events\PaidLeaveRequestLifecycleCancellationRequested;
 use App\Domain\PaidLeaveRequest\Events\PaidLeaveRequestLifecycleRequested;
 use App\Domain\PaidLeaveRequest\Events\PaidLeaveRequestLifecycleResubmitted;
 use App\Domain\PaidLeaveRequest\Events\PaidLeaveRequestLifecycleReturned;
 use App\Models\PaidLeaveRequest;
 use App\Models\PaidLeaveRequestDay;
 use App\Models\PaidLeaveRequestStatus;
+use App\Domain\Leave\Support\LeaveCancellationRequestStatus;
 use Spatie\EventSourcing\EventHandlers\Projectors\Projector;
 
 /**
@@ -98,6 +101,27 @@ class PaidLeaveRequestProjector extends Projector
     private function transition(string $requestId, array $attributes): void
     {
         PaidLeaveRequest::query()->whereKey($requestId)->update($attributes);
+    }
+
+    /**
+     * 取消の申請(承認済みの休暇の取消。段階③c)の開始: 最新の取消の申請のワークフローIDと状態(submitted)を持つ。
+     * 休暇の申請の状態(status)は変えない。
+     */
+    public function onPaidLeaveRequestLifecycleCancellationRequested(PaidLeaveRequestLifecycleCancellationRequested $event): void
+    {
+        PaidLeaveRequest::query()->whereKey($event->aggregateRootUuid())->update([
+            'cancellation_workflow_request_id' => $event->workflowRequestId,
+            'cancellation_status' => LeaveCancellationRequestStatus::SUBMITTED,
+        ]);
+    }
+
+    /** 取消の申請の終わり: 状態を approved / returned / cancelled にする(ワークフローIDは最新のまま残す)。 */
+    public function onPaidLeaveRequestLifecycleCancellationEnded(PaidLeaveRequestLifecycleCancellationEnded $event): void
+    {
+        PaidLeaveRequest::query()->whereKey($event->aggregateRootUuid())->update([
+            'cancellation_workflow_request_id' => $event->workflowRequestId,
+            'cancellation_status' => $event->outcome,
+        ]);
     }
 
     /**

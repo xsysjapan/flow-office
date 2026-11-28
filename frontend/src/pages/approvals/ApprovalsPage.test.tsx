@@ -337,6 +337,35 @@ describe('ApprovalsPage', () => {
     expect(screen.getByText('2026-08-12 半休')).toBeInTheDocument()
   })
 
+  it('labels a leave cancellation request as 取消の申請 with the period and kind of the original leave', async () => {
+    const cancellationRow: WorkflowRequest = {
+      ...paidLeaveRow,
+      id: 'workflow-request-7',
+      title: '8月の休暇の取消',
+      subject_type: 'paid_leave_cancellation',
+      subject_summary: {
+        target_date: '2026-08-10',
+        dates: ['2026-08-10', '2026-08-11'],
+        leave_type: 'full',
+        leave_type_label: '全休',
+        hours: null,
+        requested_days: 2,
+        reason: null,
+      },
+    }
+    vi.spyOn(workflowRequestsApi, 'fetchWorkflowRequestsToApprove').mockResolvedValue({
+      data: [cancellationRow],
+      meta: { current_page: 1, last_page: 1, total: 1, status_counts: statusCounts },
+      links: { next: null, prev: null },
+    })
+
+    renderPage()
+
+    await screen.findByText('8月の休暇の取消')
+    expect(screen.getByText('有給休暇の取消の申請')).toBeInTheDocument()
+    expect(screen.getByText('2026-08-10〜2026-08-11(2日) 全休')).toBeInTheDocument()
+  })
+
   it('shows the period and days of a multi-day leave request in the subtitle', async () => {
     const multiDayRow: WorkflowRequest = {
       ...paidLeaveRow,

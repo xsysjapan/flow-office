@@ -96,7 +96,7 @@ class WorkflowRequestResource extends JsonResource
                 'status' => $subject->status,
                 'total_amount' => $subject->total_amount,
             ],
-            'paid_leave_request' => [
+            'paid_leave_request', 'paid_leave_cancellation' => [
                 'dates' => $subject->days->map(fn ($day): string => substr((string) $day->work_date, 0, 10))->values()->all(),
                 'target_date' => $subject->target_date?->toDateString(),
                 'leave_type' => $subject->leave_type,
@@ -105,7 +105,7 @@ class WorkflowRequestResource extends JsonResource
                 'requested_days' => (float) $subject->requested_days,
                 'reason' => $subject->reason,
             ],
-            'special_leave_request' => [
+            'special_leave_request', 'special_leave_cancellation' => [
                 'dates' => $subject->days->map(fn ($day): string => substr((string) $day->work_date, 0, 10))->values()->all(),
                 'target_date' => $subject->target_date?->toDateString(),
                 'leave_type' => $subject->leave_type,
@@ -115,7 +115,7 @@ class WorkflowRequestResource extends JsonResource
                 'requested_days' => (float) $subject->requested_days,
                 'reason' => $subject->reason,
             ],
-            'compensatory_leave_request' => [
+            'compensatory_leave_request', 'compensatory_leave_cancellation' => [
                 'dates' => $subject->days->map(fn ($day): string => substr((string) $day->work_date, 0, 10))->values()->all(),
                 'target_date' => $subject->target_date?->toDateString(),
                 'leave_type' => $subject->leave_type,

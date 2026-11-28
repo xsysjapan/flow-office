@@ -1,7 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import type { RequestLeaveCancellationInput } from '../api/types'
 import {
   adminCancelCompensatoryLeaveRequest,
   cancelCompensatoryLeaveRequest,
+  requestCompensatoryLeaveCancellation,
   createCompensatoryLeaveRequest,
   createCompensatoryLeaveWorkflowRequest,
   fetchCompensatoryLeaveGrantsForUser,
@@ -97,6 +99,16 @@ export function useCancelCompensatoryLeaveRequest() {
 
   return useMutation({
     mutationFn: (id: string) => cancelCompensatoryLeaveRequest(id),
+    onSuccess: () => invalidate(),
+  })
+}
+
+/** 承認が必要な設定の承認済みの休暇の取消の申請(承認者を指定)。 */
+export function useRequestCompensatoryLeaveCancellation() {
+  const invalidate = useInvalidateCompensatoryLeaveRequests()
+
+  return useMutation({
+    mutationFn: ({ id, ...input }: { id: string } & RequestLeaveCancellationInput) => requestCompensatoryLeaveCancellation(id, input),
     onSuccess: () => invalidate(),
   })
 }

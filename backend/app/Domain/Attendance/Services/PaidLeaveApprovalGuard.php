@@ -12,6 +12,9 @@ use Illuminate\Support\Carbon;
  *
  * 判定は勤怠の休暇ビュー(attendance_day_leaves)の有給・申請中(submitted)の行で行う。
  * 差し戻された有給は申請前の状態のため対象外(論点8)。承認済み・取消済みも対象外。
+ *
+ * あわせて、取消の申請中(承認済みの休暇の取消の申請。有給・特別休暇・代休のどれか)の休暇がある月も提出できない
+ * (先に取消の申請の承認・差戻し・取下げを済ませる。段階③c)。
  */
 class PaidLeaveApprovalGuard
 {
@@ -31,6 +34,10 @@ class PaidLeaveApprovalGuard
 
         if ($hasUnapprovedRequest) {
             throw new DomainRuleException('対象月に未承認の有給申請があります。有給申請の承認を完了してから月次勤怠を提出してください。');
+        }
+
+        if ($this->leaves->hasCancellationRequestedIn($userId, $periodStart->toDateString(), $periodEnd->toDateString())) {
+            throw new DomainRuleException('対象月に取消を申請中の休暇があります。取消の申請の承認・差戻しを済ませてから月次勤怠を提出してください。');
         }
     }
 }

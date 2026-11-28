@@ -98,6 +98,8 @@ use App\Domain\BackOffice\Events\BackOfficeTaskCreated;
 use App\Domain\BackOffice\Events\BackOfficeTaskStatusChanged;
 use App\Domain\CompensatoryLeave\Events\CompensatoryLeaveRequestApproved;
 use App\Domain\CompensatoryLeave\Events\CompensatoryLeaveRequestCancelled;
+use App\Domain\CompensatoryLeave\Events\CompensatoryLeaveRequestCancellationEnded;
+use App\Domain\CompensatoryLeave\Events\CompensatoryLeaveRequestCancellationRequested;
 use App\Domain\CompensatoryLeave\Events\CompensatoryLeaveRequested;
 use App\Domain\CompensatoryLeave\Events\CompensatoryLeaveRequestResubmitted;
 use App\Domain\CompensatoryLeave\Events\CompensatoryLeaveRequestReturned;
@@ -160,6 +162,8 @@ use App\Domain\PaidLeaveAccount\Events\PaidLeaveUsageConfirmed as PaidLeaveAccou
 use App\Domain\PaidLeaveAccount\Events\PaidLeaveUsageDesignated as PaidLeaveAccountUsageDesignated;
 use App\Domain\PaidLeaveRequest\Events\PaidLeaveRequestLifecycleApproved;
 use App\Domain\PaidLeaveRequest\Events\PaidLeaveRequestLifecycleCancelled;
+use App\Domain\PaidLeaveRequest\Events\PaidLeaveRequestLifecycleCancellationEnded;
+use App\Domain\PaidLeaveRequest\Events\PaidLeaveRequestLifecycleCancellationRequested;
 use App\Domain\PaidLeaveRequest\Events\PaidLeaveRequestLifecycleRequested;
 use App\Domain\PaidLeaveRequest\Events\PaidLeaveRequestLifecycleResubmitted;
 use App\Domain\PaidLeaveRequest\Events\PaidLeaveRequestLifecycleReturned;
@@ -178,6 +182,8 @@ use App\Domain\ShiftSwap\Events\ShiftSwapRequestReturned;
 use App\Domain\ShiftSwap\Events\ShiftSwapRequestShared;
 use App\Domain\SpecialLeave\Events\SpecialLeaveRequestApproved;
 use App\Domain\SpecialLeave\Events\SpecialLeaveRequestCancelled;
+use App\Domain\SpecialLeave\Events\SpecialLeaveRequestCancellationEnded;
+use App\Domain\SpecialLeave\Events\SpecialLeaveRequestCancellationRequested;
 use App\Domain\SpecialLeave\Events\SpecialLeaveRequested;
 use App\Domain\SpecialLeave\Events\SpecialLeaveRequestResubmitted;
 use App\Domain\SpecialLeave\Events\SpecialLeaveRequestReturned;
@@ -524,6 +530,8 @@ return [
         'paid_leave_request.returned' => PaidLeaveRequestLifecycleReturned::class,
         'paid_leave_request.resubmitted' => PaidLeaveRequestLifecycleResubmitted::class,
         'paid_leave_request.cancelled' => PaidLeaveRequestLifecycleCancelled::class,
+        'paid_leave_request.cancellation_requested' => PaidLeaveRequestLifecycleCancellationRequested::class,
+        'paid_leave_request.cancellation_ended' => PaidLeaveRequestLifecycleCancellationEnded::class,
 
         // PaidLeaveScheduleAggregate(社員単位の付与予定Schedule/Assessment集約。
         // docs/changesets/20260906-paid-leave-schedule-assessment/spec.md参照)。
@@ -539,6 +547,8 @@ return [
         'special_leave.request_approved' => SpecialLeaveRequestApproved::class,
         'special_leave.request_returned' => SpecialLeaveRequestReturned::class,
         'special_leave.request_cancelled' => SpecialLeaveRequestCancelled::class,
+        'special_leave.cancellation_requested' => SpecialLeaveRequestCancellationRequested::class,
+        'special_leave.cancellation_ended' => SpecialLeaveRequestCancellationEnded::class,
         'special_leave.request_resubmitted' => SpecialLeaveRequestResubmitted::class,
         'special_leave.request_shared' => SpecialLeaveRequestShared::class,
 
@@ -567,6 +577,8 @@ return [
         'compensatory_leave.request_approved' => CompensatoryLeaveRequestApproved::class,
         'compensatory_leave.request_returned' => CompensatoryLeaveRequestReturned::class,
         'compensatory_leave.request_cancelled' => CompensatoryLeaveRequestCancelled::class,
+        'compensatory_leave.cancellation_requested' => CompensatoryLeaveRequestCancellationRequested::class,
+        'compensatory_leave.cancellation_ended' => CompensatoryLeaveRequestCancellationEnded::class,
         'compensatory_leave.request_resubmitted' => CompensatoryLeaveRequestResubmitted::class,
 
         'shift_swap.requested' => ShiftSwapRequested::class,

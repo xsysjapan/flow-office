@@ -122,7 +122,14 @@ function LocationProbe() {
   )
 }
 
-function renderPage(days: AttendanceDay[] = [recordedDay], routeDate = date, shiftSwapRequiresApproval = true, initialState?: unknown) {
+/** leaveRequiresApproval: 有給・特別休暇・代休の承認の設定(既定は承認不要=承認済みの休暇は直接取り消す)。 */
+function renderPage(
+  days: AttendanceDay[] = [recordedDay],
+  routeDate = date,
+  shiftSwapRequiresApproval = true,
+  initialState?: unknown,
+  leaveRequiresApproval = false,
+) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   vi.spyOn(attendanceApi, 'fetchWeek').mockResolvedValue(days)
   vi.spyOn(employeeShiftAssignmentsApi, 'fetchShiftAssignments').mockResolvedValue([])
@@ -132,12 +139,12 @@ function renderPage(days: AttendanceDay[] = [recordedDay], routeDate = date, shi
       <AppSettingsContext.Provider
         value={{
           systemSettings: {
-            paid_leave_requires_approval: true,
-            special_leave_requires_approval: true,
+            paid_leave_requires_approval: leaveRequiresApproval,
+            special_leave_requires_approval: leaveRequiresApproval,
             shift_swap_requires_approval: shiftSwapRequiresApproval,
             attendance_requires_approval: true,
             expense_claim_requires_approval: true,
-            compensatory_leave_requires_approval: true,
+            compensatory_leave_requires_approval: leaveRequiresApproval,
             default_timezone: 'Asia/Tokyo',
             default_work_style_id: null,
             default_work_style: null,
@@ -944,6 +951,98 @@ describe('AttendanceDayPage', () => {
       const item = await screen.findByRole('menuitem', { name: '有給休暇(午前半休)を取り消す' })
       expect(item).toHaveAttribute('data-disabled')
       expect(screen.getByText('月次勤怠が提出済みのため、この日は取り消せません。')).toBeInTheDocument()
+    })
+
+    describe('承認が必要な設定の承認済みの休暇は取消の申請にする', () => {
+      const approver: User = {
+        id: 'approver-1',
+        name: '承認者花子',
+        email: 'hanako@example.com',
+        department: null,
+        job_title: null,
+        employment_status: 'active',
+        last_login_at: null,
+      }
+      const approverSearchResult: Paginated<User> = {
+        data: [approver],
+        meta: { current_page: 1, last_page: 1, total: 1 },
+        links: { next: null, prev: null },
+      }
+      const requestedLeave = { id: 'paid-request-1' } as PaidLeaveRequest
+
+      async function pickApprover() {
+        await userEvent.click(screen.getByLabelText('承認者'))
+        await userEvent.type(screen.getByPlaceholderText('氏名またはメールアドレスで検索'), '承認者')
+        await userEvent.click(await screen.findByRole('option', { name: '承認者花子(hanako@example.com)' }))
+      }
+
+      beforeEach(() => {
+        vi.spyOn(usersApi, 'searchUsers').mockResolvedValue(approverSearchResult)
+      })
+
+      it('shows the request-cancellation item instead of the direct cancel item', async () => {
+        renderPage([dayWith(paidLeave())], date, true, undefined, true)
+        await openMenu()
+
+        expect(await screen.findByRole('menuitem', { name: '有給休暇(午前半休)の取消を申請する' })).toBeEnabled()
+        expect(screen.queryByRole('menuitem', { name: '有給休暇(午前半休)を取り消す' })).not.toBeInTheDocument()
+      })
+
+      it('picks an approver and calls the cancellation-requests entry once, never the direct cancel', async () => {
+        vi.spyOn(paidLeaveApi, 'requestPaidLeaveCancellation').mockResolvedValue(requestedLeave)
+        vi.spyOn(paidLeaveApi, 'cancelPaidLeaveRequest')
+        renderPage([dayWith(paidLeave())], date, true, undefined, true)
+        await openMenu()
+        await userEvent.click(await screen.findByRole('menuitem', { name: '有給休暇(午前半休)の取消を申請する' }))
+
+        expect(await screen.findByText('有給休暇(午前半休)の取消を申請します。')).toBeInTheDocument()
+        expect(screen.getByText('承認されると休暇が取り消され、消化した残数が戻ります。')).toBeInTheDocument()
+        // 承認者を選ぶまでは申請できず、理由を出す。
+        expect(screen.getByRole('button', { name: '取消を申請する' })).toBeDisabled()
+        expect(screen.getByText('承認者を選択してください。')).toBeInTheDocument()
+
+        await pickApprover()
+        await userEvent.click(screen.getByRole('button', { name: '取消を申請する' }))
+
+        await waitFor(() => expect(paidLeaveApi.requestPaidLeaveCancellation).toHaveBeenCalledTimes(1))
+        expect(paidLeaveApi.requestPaidLeaveCancellation).toHaveBeenCalledWith('paid-request-1', {
+          approver_user_id: 'approver-1',
+          reason: undefined,
+        })
+        expect(paidLeaveApi.cancelPaidLeaveRequest).not.toHaveBeenCalled()
+        expect(notify.success).toHaveBeenCalledWith('有給休暇(午前半休)の取消を申請しました')
+      })
+
+      it('shows a 422 from the cancellation request in the dialog and keeps it open', async () => {
+        vi.spyOn(specialLeaveApi, 'requestSpecialLeaveCancellation').mockRejectedValue(
+          new ApiError(422, '締められた日を含む休暇の取消は申請できません。', {}),
+        )
+        renderPage([dayWith(specialLeave())], date, true, undefined, true)
+        await openMenu()
+        await userEvent.click(await screen.findByRole('menuitem', { name: '特別休暇(慶弔・全休)の取消を申請する' }))
+        await pickApprover()
+        await userEvent.click(screen.getByRole('button', { name: '取消を申請する' }))
+
+        const dialog = await screen.findByRole('dialog')
+        expect(await within(dialog).findByText(/締められた日を含む休暇の取消は申請できません。/)).toBeInTheDocument()
+        expect(notify.success).not.toHaveBeenCalled()
+      })
+
+      it('disables the item with the reason while a cancellation request is pending', async () => {
+        renderPage([dayWith(paidLeave({ cancellation_status: 'submitted' }))], date, true, undefined, true)
+        await openMenu()
+
+        const item = await screen.findByRole('menuitem', { name: '有給休暇(午前半休)の取消を申請する' })
+        expect(item).toHaveAttribute('data-disabled')
+        expect(screen.getByText('取消の申請中です。')).toBeInTheDocument()
+      })
+
+      it('keeps the withdraw wording for a submitted (pending) leave even when approval is required', async () => {
+        renderPage([dayWith(compensatoryLeave({ request_status: 'submitted' }))], date, true, undefined, true)
+        await openMenu()
+
+        expect(await screen.findByRole('menuitem', { name: '代休(午後半休)を取り消す' })).toBeEnabled()
+      })
     })
 
     it('hides the special-leave request item when there is no active special leave type', async () => {

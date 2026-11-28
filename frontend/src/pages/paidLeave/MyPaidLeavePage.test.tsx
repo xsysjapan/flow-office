@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, waitFor } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, useLocation } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -510,6 +510,87 @@ describe('MyPaidLeavePage', () => {
         resubmission_of: 'wf-1',
       }),
     )
+  })
+
+  describe('承認済みの休暇の取消', () => {
+    const approvedRequest = { ...submittedRequest, status: 'approved' as const, approved_at: '2026-08-02T00:00:00+09:00' }
+
+    async function pickApprover() {
+      await userEvent.click(within(screen.getByRole('dialog')).getByLabelText('承認者'))
+      await userEvent.type(screen.getByPlaceholderText('氏名またはメールアドレスで検索'), '承認者')
+      await userEvent.click(await screen.findByRole('option', { name: '承認者花子(hanako@example.com)' }))
+    }
+
+    beforeEach(() => {
+      vi.spyOn(paidLeaveApi, 'fetchMyPaidLeaveGrants').mockResolvedValue([])
+    })
+
+    it('cancels directly after confirming when approval is not required', async () => {
+      vi.spyOn(paidLeaveApi, 'cancelPaidLeaveRequest').mockResolvedValue({ ...approvedRequest, status: 'cancelled' })
+      vi.spyOn(paidLeaveApi, 'requestPaidLeaveCancellation')
+
+      renderPage([approvedRequest], false)
+
+      expect(await screen.findByText('2026-08-10')).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: '取消を申請する' })).not.toBeInTheDocument()
+      await userEvent.click(screen.getByRole('button', { name: '取り消す' }))
+
+      expect(await screen.findByText('2026-08-10の有給休暇を取り消しますか?')).toBeInTheDocument()
+      expect(screen.getByText('取り消すと、消化した残数が戻ります。')).toBeInTheDocument()
+      await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: '取り消す' }))
+
+      await waitFor(() => expect(paidLeaveApi.cancelPaidLeaveRequest).toHaveBeenCalledTimes(1))
+      expect(paidLeaveApi.cancelPaidLeaveRequest).toHaveBeenCalledWith(approvedRequest.id)
+      expect(paidLeaveApi.requestPaidLeaveCancellation).not.toHaveBeenCalled()
+    })
+
+    it('requests the cancellation with an approver once when approval is required', async () => {
+      vi.spyOn(paidLeaveApi, 'cancelPaidLeaveRequest')
+      vi.spyOn(paidLeaveApi, 'requestPaidLeaveCancellation').mockResolvedValue(approvedRequest)
+
+      renderPage([approvedRequest], true)
+
+      expect(await screen.findByText('2026-08-10')).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: '取り消す' })).not.toBeInTheDocument()
+      await userEvent.click(screen.getByRole('button', { name: '取消を申請する' }))
+
+      expect(await screen.findByText('2026-08-10の有給休暇の取消を申請します。')).toBeInTheDocument()
+      expect(screen.getByText('承認されると休暇が取り消され、消化した残数が戻ります。')).toBeInTheDocument()
+      const dialog = screen.getByRole('dialog')
+      expect(within(dialog).getByRole('button', { name: '取消を申請する' })).toBeDisabled()
+
+      await pickApprover()
+      await userEvent.click(within(dialog).getByRole('button', { name: '取消を申請する' }))
+
+      await waitFor(() => expect(paidLeaveApi.requestPaidLeaveCancellation).toHaveBeenCalledTimes(1))
+      expect(paidLeaveApi.requestPaidLeaveCancellation).toHaveBeenCalledWith(approvedRequest.id, { approver_user_id: approver.id, reason: undefined })
+      expect(paidLeaveApi.cancelPaidLeaveRequest).not.toHaveBeenCalled()
+    })
+
+    it('shows a 422 from the cancellation request in the dialog and keeps it open', async () => {
+      vi.spyOn(paidLeaveApi, 'requestPaidLeaveCancellation').mockRejectedValue(
+        new ApiError(422, '取消の申請中の休暇は取消を申請できません。', {}),
+      )
+
+      renderPage([approvedRequest], true)
+
+      await screen.findByText('2026-08-10')
+      await userEvent.click(screen.getByRole('button', { name: '取消を申請する' }))
+      await pickApprover()
+      await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: '取消を申請する' }))
+
+      expect(await within(screen.getByRole('dialog')).findByText(/取消の申請中の休暇は取消を申請できません。/)).toBeInTheDocument()
+    })
+
+    it('shows 取消を申請中 with a link to the request detail and no operation while the cancellation is pending', async () => {
+      renderPage([{ ...approvedRequest, cancellation: { workflow_request_id: 'cancel-wf-1', status: 'submitted' } }], true)
+
+      expect(await screen.findByText('取消を申請中')).toBeInTheDocument()
+      expect(screen.getByRole('link', { name: '申請詳細を開く' })).toHaveAttribute('href', '/requests/cancel-wf-1')
+      expect(screen.queryByRole('button', { name: '取り消す' })).not.toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: '取消を申請する' })).not.toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: '取消' })).not.toBeInTheDocument()
+    })
   })
 
   it('shows the pagination below the request list', async () => {

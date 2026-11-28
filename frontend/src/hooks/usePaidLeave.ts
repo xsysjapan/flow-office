@@ -5,6 +5,7 @@ import {
   bulkGrantPaidLeave,
   bulkGrantPaidLeaveScheduleEntries,
   cancelPaidLeaveRequest,
+  requestPaidLeaveCancellation,
   createPaidLeaveGrantPolicyVersion,
   createPaidLeaveGrantRule,
   createPaidLeaveProportionalGrantPolicyVersion,
@@ -40,7 +41,7 @@ import {
   type PaidLeaveScheduleEntriesParams,
   type FetchMyPaidLeaveRequestsParams,
 } from '../api/paidLeave'
-import type { PaidLeaveGrantPolicyStep, PaidLeaveProportionalGrantPolicyStep, PaidLeaveScheduleAssessmentRun } from '../api/types'
+import type { PaidLeaveGrantPolicyStep, PaidLeaveProportionalGrantPolicyStep, PaidLeaveScheduleAssessmentRun, RequestLeaveCancellationInput } from '../api/types'
 
 /** 実行中の自動判定の状態を取り直す間隔(ms)。実行中のときだけポーリングする。 */
 export const SCHEDULE_ASSESSMENT_RUN_POLL_INTERVAL_MS = 5000
@@ -237,6 +238,16 @@ export function useCancelPaidLeaveRequest() {
 
   return useMutation({
     mutationFn: (id: string) => cancelPaidLeaveRequest(id),
+    onSuccess: () => invalidate(),
+  })
+}
+
+/** 承認が必要な設定の承認済みの休暇の取消の申請(承認者を指定)。 */
+export function useRequestPaidLeaveCancellation() {
+  const invalidate = useInvalidatePaidLeaveRequests()
+
+  return useMutation({
+    mutationFn: ({ id, ...input }: { id: string } & RequestLeaveCancellationInput) => requestPaidLeaveCancellation(id, input),
     onSuccess: () => invalidate(),
   })
 }

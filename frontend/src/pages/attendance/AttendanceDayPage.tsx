@@ -1,5 +1,5 @@
 import { formatLeavePeriod } from '../../utils/leaveDates'
-import { useEffect, useRef, useState } from 'react'
+import { Fragment, useEffect, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { CalendarRange, ChevronLeft, ChevronRight, MoreVertical } from 'lucide-react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
@@ -11,6 +11,8 @@ import { Badge } from '../../components/Badge/Badge'
 import { Button } from '../../components/Button/Button'
 import { Card } from '../../components/Card/Card'
 import { ConfirmActionDialog } from '../../components/ConfirmActionDialog/ConfirmActionDialog'
+import { LeaveCancelDialog } from '../../components/LeaveCancelDialog/LeaveCancelDialog'
+import { leaveCancelMode } from '../../utils/leaveCancel'
 import { DatePicker } from '../../components/DatePicker/DatePicker'
 import { Duration } from '../../components/Duration/Duration'
 import { EmptyState } from '../../components/EmptyState/EmptyState'
@@ -49,7 +51,6 @@ import type {
 } from '../../api/types'
 import type { AttendanceDayPunchLogAction } from '../../api/attendance'
 import { useAppSettings } from '../../contexts/useAppSettings'
-import { useCancelCompensatoryLeaveRequest } from '../../hooks/useCompensatoryLeave'
 import { useEditableRows } from '../../hooks/useEditableRows'
 import { useUnsavedChangesGuard } from '../../hooks/useUnsavedChangesGuard'
 import { isCalculationAdjustDirty, isDayFormDirty } from './attendanceDayDirty'
@@ -67,11 +68,9 @@ import {
   useWeek,
 } from '../../hooks/useAttendance'
 import { useShiftAssignments } from '../../hooks/useEmployeeShiftAssignments'
-import { useCancelPaidLeaveRequest } from '../../hooks/usePaidLeave'
 import { RESUBMISSION_OF_PARAM } from '../../utils/resubmission'
 import { useCreateShiftSwapRequest } from '../../hooks/useShiftSwap'
 import {
-  useCancelSpecialLeaveRequest,
   useSpecialLeaveTypeNames,
   useSpecialLeaveTypes,
 } from '../../hooks/useSpecialLeave'
@@ -1293,60 +1292,49 @@ function leaveCancelName(leave: AttendanceDayLeave, specialLeaveTypeNames: Reado
   return leave.leave_kind === 'special' && typeName ? label.replace('特別休暇(', `特別休暇(${typeName}・`) : label
 }
 
-/** 「この日の操作」のメニューから、その日の休暇(申請中・承認済み)を1件取り消す確認(1回の操作=1つのCommand)。 */
+/** 休暇の種類の承認の設定(公開の設定の *_requires_approval)。 */
+function leaveApprovalRequired(
+  leave: AttendanceDayLeave,
+  settings: { paid_leave_requires_approval: boolean; special_leave_requires_approval: boolean; compensatory_leave_requires_approval: boolean },
+): boolean {
+  return leave.leave_kind === 'special'
+    ? settings.special_leave_requires_approval
+    : leave.leave_kind === 'compensatory'
+      ? settings.compensatory_leave_requires_approval
+      : settings.paid_leave_requires_approval
+}
+
+/**
+ * 「この日の操作」のメニューから、その日の休暇を1件取り消す確認(1回の操作=1つのCommand)。
+ * 申請中は取り下げ、承認済みは承認の設定に従って直接の取消(承認不要)か取消の申請(承認が必要。承認者を選ぶ)。
+ */
 function CancelLeaveDialog({
   target,
   name,
+  approvalRequired,
   onOpenChange,
   onCancelled,
 }: {
   target: AttendanceDayLeave | null
   name: string
+  approvalRequired: boolean
   onOpenChange: (open: boolean) => void
   onCancelled: () => void
 }) {
-  const cancelPaidLeave = useCancelPaidLeaveRequest()
-  const cancelSpecialLeave = useCancelSpecialLeaveRequest()
-  const cancelCompensatoryLeave = useCancelCompensatoryLeaveRequest()
-  const mutation =
-    target?.leave_kind === 'special' ? cancelSpecialLeave : target?.leave_kind === 'compensatory' ? cancelCompensatoryLeave : cancelPaidLeave
+  if (!target) return null
   // 2日以上の申請は申請の単位(日の一覧全体)で取り消すので、確認文に期間を出す。
-  const requestDates = target?.request_dates ?? []
+  const requestDates = target.request_dates ?? []
 
   return (
-    <ConfirmActionDialog
-      open={target !== null}
-      onOpenChange={(open) => {
-        if (!open) {
-          cancelPaidLeave.reset()
-          cancelSpecialLeave.reset()
-          cancelCompensatoryLeave.reset()
-        }
-        onOpenChange(open)
-      }}
-      title={
-        requestDates.length > 1
-          ? `${formatLeavePeriod(requestDates)}の${name}を取り消しますか?`
-          : `${name}を取り消しますか?`
-      }
-      description={
-        target?.request_status === 'approved'
-          ? '取り消すと、消化した残数が戻ります。'
-          : '取り消すと、承認の依頼も取り消されます。'
-      }
-      confirmLabel="取り消す"
-      confirmVariant="danger"
-      isPending={mutation.isPending}
-      error={mutation.error ?? undefined}
-      onConfirm={() => {
-        if (!target) return
-        mutation.mutate(target.request_id, {
-          onSuccess: () => {
-            notify.success(`${name}を取り消しました`)
-            onCancelled()
-          },
-        })
-      }}
+    <LeaveCancelDialog
+      kind={target.leave_kind}
+      requestId={target.request_id}
+      mode={leaveCancelMode(target.request_status, approvalRequired)}
+      periodLabel={requestDates.length > 1 ? formatLeavePeriod(requestDates) : undefined}
+      leaveName={name}
+      open
+      onOpenChange={onOpenChange}
+      onDone={onCancelled}
     />
   )
 }
@@ -1386,6 +1374,7 @@ function AttendanceDayContent() {
   const [isShiftSwapOpen, setIsShiftSwapOpen] = useState(shiftSwapPrefill !== undefined)
   const [cancelTarget, setCancelTarget] = useState<AttendanceDayLeave | null>(null)
   const specialLeaveTypeNames = useSpecialLeaveTypeNames()
+  const { systemSettings } = useAppSettings()
 
   const monday = date ? formatDate(mondayOf(new Date(`${date}T00:00:00`))) : ''
   const { data: weekDays, isLoading, error } = useWeek(monday)
@@ -1488,15 +1477,22 @@ function AttendanceDayContent() {
                   <Link to={`/compensatory-leave?date=${date}`} state={forwardState}>代休を申請する</Link>
                 </DropdownMenuItem>
                 {cancellableLeaves.length > 0 && <DropdownMenuSeparator />}
-                {cancellableLeaves.map((leave) => (
-                  <DropdownMenuItem
-                    key={leave.request_id}
-                    disabled={cancelDisabledReason !== null}
-                    onSelect={() => setCancelTarget(leave)}
-                  >
-                    {leaveCancelName(leave, specialLeaveTypeNames)}を取り消す
-                  </DropdownMenuItem>
-                ))}
+                {cancellableLeaves.map((leave) => {
+                  const name = leaveCancelName(leave, specialLeaveTypeNames)
+                  const cancelling = leave.cancellation_status === 'submitted'
+                  const mode = leaveCancelMode(leave.request_status, leaveApprovalRequired(leave, systemSettings))
+                  return (
+                    <Fragment key={leave.request_id}>
+                      <DropdownMenuItem
+                        disabled={cancelDisabledReason !== null || cancelling}
+                        onSelect={() => setCancelTarget(leave)}
+                      >
+                        {mode === 'request' ? `${name}の取消を申請する` : `${name}を取り消す`}
+                      </DropdownMenuItem>
+                      {cancelling && <p className="px-2 py-1.5 text-xs text-muted-foreground">取消の申請中です。</p>}
+                    </Fragment>
+                  )
+                })}
                 {cancellableLeaves.length > 0 && cancelDisabledReason && (
                   <p className="px-2 py-1.5 text-xs text-muted-foreground">{cancelDisabledReason}</p>
                 )}
@@ -1518,6 +1514,7 @@ function AttendanceDayContent() {
         <CancelLeaveDialog
           target={cancelTarget}
           name={cancelTarget ? leaveCancelName(cancelTarget, specialLeaveTypeNames) : ''}
+          approvalRequired={cancelTarget ? leaveApprovalRequired(cancelTarget, systemSettings) : false}
           onOpenChange={(open) => !open && setCancelTarget(null)}
           onCancelled={() => {
             setCancelTarget(null)

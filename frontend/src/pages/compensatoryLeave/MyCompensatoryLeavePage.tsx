@@ -7,6 +7,7 @@ import { Button } from '../../components/Button/Button'
 import { Card } from '../../components/Card/Card'
 import { ConfirmActionDialog } from '../../components/ConfirmActionDialog/ConfirmActionDialog'
 import { RESUBMISSION_OF_PARAM } from '../../utils/resubmission'
+import { LeaveCancelAction } from '../../components/LeaveCancelAction/LeaveCancelAction'
 import { LeaveReturnedNotice } from '../../components/LeaveReturnedNotice/LeaveReturnedNotice'
 import { DatePicker } from '../../components/DatePicker/DatePicker'
 import { LeaveTargetDates } from '../../components/LeaveTargetDates/LeaveTargetDates'
@@ -262,6 +263,8 @@ function CompensatoryLeaveRequestForm() {
 }
 
 function MyCompensatoryLeaveRequestList() {
+  const { systemSettings } = useAppSettings()
+  const approvalRequired = systemSettings.compensatory_leave_requires_approval
   const [searchParams, setSearchParams] = useSearchParamsKeepingBackState()
   const requestPageParam = searchParams.get('requestPage')
   const requestPage = isValidPageParam(requestPageParam) ? Number(requestPageParam) : 1
@@ -331,6 +334,17 @@ function MyCompensatoryLeaveRequestList() {
                       await cancelRequest.mutateAsync(req.id)
                       notify.success(`${formatLeavePeriod(leaveDatesOf(req))}の代休申請を取り消しました`)
                     }}
+                  />
+                )}
+                {/* 承認済みの休暇の取消は、その休暇の種類の承認の設定に従う(承認不要: 直接取り消す、承認が必要: 取消を申請する)。 */}
+                {req.status === 'approved' && (
+                  <LeaveCancelAction
+                    kind="compensatory"
+                    requestId={req.id}
+                    periodLabel={formatLeavePeriod(leaveDatesOf(req))}
+                    leaveName={'代休'}
+                    approvalRequired={approvalRequired}
+                    cancellation={req.cancellation}
                   />
                 )}
               </div>

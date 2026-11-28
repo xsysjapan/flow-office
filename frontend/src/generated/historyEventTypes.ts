@@ -20,6 +20,8 @@ export const paidLeaveHistoryEventTypes = [
   'paid_leave_request.returned',
   'paid_leave_request.resubmitted',
   'paid_leave_request.cancelled',
+  'paid_leave_request.cancellation_requested',
+  'paid_leave_request.cancellation_ended',
 ] as const
 export type PaidLeaveHistoryEventType = (typeof paidLeaveHistoryEventTypes)[number]
 
@@ -28,6 +30,8 @@ export const specialLeaveHistoryEventTypes = [
   'special_leave.request_approved',
   'special_leave.request_returned',
   'special_leave.request_cancelled',
+  'special_leave.cancellation_requested',
+  'special_leave.cancellation_ended',
   'special_leave.request_resubmitted',
   'special_leave.request_shared',
   'special_leave_account.grant_registered',
@@ -53,6 +57,8 @@ export const compensatoryLeaveHistoryEventTypes = [
   'compensatory_leave.request_approved',
   'compensatory_leave.request_returned',
   'compensatory_leave.request_cancelled',
+  'compensatory_leave.cancellation_requested',
+  'compensatory_leave.cancellation_ended',
   'compensatory_leave.request_resubmitted',
 ] as const
 export type CompensatoryLeaveHistoryEventType = (typeof compensatoryLeaveHistoryEventTypes)[number]

@@ -47,16 +47,16 @@ class WorkflowRequest extends Model
     /**
      * subject_type/subject_idが指す他ドメインの正データを都度取得する。一覧・詳細表示の
      * 都度呼ばれる想定のため、キャッシュはしない(呼び出し側でN+1を気にする必要がある場合は
-     * 個別に対応する)。
+     * 個別に対応する)。取消の申請(*_leave_cancellation)のsubject_idは元の休暇の申請ID。
      */
     public function subjectModel(): AttendanceMonth|CompensatoryLeaveRequest|ExpenseClaim|PaidLeaveRequest|SpecialLeaveRequest|null
     {
         return match ($this->subject_type) {
             'attendance_month' => AttendanceMonth::query()->find($this->subject_id),
             'expense_claim' => ExpenseClaim::query()->find($this->subject_id),
-            'paid_leave_request' => PaidLeaveRequest::query()->with(['user'])->find($this->subject_id),
-            'special_leave_request' => SpecialLeaveRequest::query()->with(['user', 'specialLeaveType'])->find($this->subject_id),
-            'compensatory_leave_request' => CompensatoryLeaveRequest::query()->with(['user'])->find($this->subject_id),
+            'paid_leave_request', 'paid_leave_cancellation' => PaidLeaveRequest::query()->with(['user'])->find($this->subject_id),
+            'special_leave_request', 'special_leave_cancellation' => SpecialLeaveRequest::query()->with(['user', 'specialLeaveType'])->find($this->subject_id),
+            'compensatory_leave_request', 'compensatory_leave_cancellation' => CompensatoryLeaveRequest::query()->with(['user'])->find($this->subject_id),
             default => null,
         };
     }

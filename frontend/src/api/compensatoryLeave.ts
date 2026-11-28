@@ -1,5 +1,5 @@
 import { apiFetch } from './client'
-import type { CompensatoryLeaveGrant, CompensatoryLeaveRequest, ManualBulkGrantResponse, CompensatoryLeaveUsage, Paginated, PaidLeaveType, StoredEvent } from './types'
+import type { CompensatoryLeaveGrant, CompensatoryLeaveRequest, ManualBulkGrantResponse, CompensatoryLeaveUsage, Paginated, PaidLeaveType, RequestLeaveCancellationInput, StoredEvent } from './types'
 
 /** UC相当: 自分の代休残数(付与)を取得する。付与は休日出勤の勤怠実績から自動導出されるため、付与のCRUDは無い。 */
 export function fetchMyCompensatoryLeaveGrants(): Promise<CompensatoryLeaveGrant[]> {
@@ -41,6 +41,11 @@ export function createCompensatoryLeaveWorkflowRequest(input: CreateCompensatory
 
 export function cancelCompensatoryLeaveRequest(id: string): Promise<CompensatoryLeaveRequest> {
   return apiFetch(`/compensatory-leave/requests/${id}/cancel`, { method: 'POST' })
+}
+
+/** 承認が必要な設定の承認済みの休暇の取消の申請(承認者を指定)。承認不要の設定・取消の申請中・締められた日を含む休暇は422。応答は元の休暇の申請(cancellation付き)。 */
+export function requestCompensatoryLeaveCancellation(id: string, input: RequestLeaveCancellationInput): Promise<CompensatoryLeaveRequest> {
+  return apiFetch(`/compensatory-leave/requests/${id}/cancellation-requests`, { method: 'POST', body: input })
 }
 
 /** 管理者・人事担当者が対象社員の代休消化記録(usage)一覧を取得する(使用日の新しい順)。 */

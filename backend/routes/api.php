@@ -436,6 +436,7 @@ Route::middleware(['auth:sanctum', 'account.active', 'feature.route'])->group(fu
     Route::post('/paid-leave/requests/{paidLeaveRequest}/approve', [PaidLeaveController::class, 'approveRequest'])->middleware('permission:approval.execute');
     Route::post('/paid-leave/requests/{paidLeaveRequest}/return', [PaidLeaveController::class, 'returnRequest'])->middleware('permission:approval.execute');
     Route::post('/paid-leave/requests/{paidLeaveRequest}/cancel', [PaidLeaveController::class, 'cancelRequest']);
+    Route::post('/paid-leave/requests/{paidLeaveRequest}/cancellation-requests', [PaidLeaveController::class, 'storeCancellationRequest'])->middleware('ability:leave:self:create');
     Route::middleware('permission:leave.manage,any')->group(function () {
         Route::post('/paid-leave/grant-rules', [PaidLeaveController::class, 'storeRule']);
         Route::get('/paid-leave/grants/user/{userId}', [PaidLeaveController::class, 'grantsForUser']);
@@ -475,6 +476,7 @@ Route::middleware(['auth:sanctum', 'account.active', 'feature.route'])->group(fu
     Route::post('/special-leave/requests/{specialLeaveRequest}/approve', [SpecialLeaveController::class, 'approveRequest'])->middleware('permission:approval.execute');
     Route::post('/special-leave/requests/{specialLeaveRequest}/return', [SpecialLeaveController::class, 'returnRequest'])->middleware('permission:approval.execute');
     Route::post('/special-leave/requests/{specialLeaveRequest}/cancel', [SpecialLeaveController::class, 'cancelRequest']);
+    Route::post('/special-leave/requests/{specialLeaveRequest}/cancellation-requests', [SpecialLeaveController::class, 'storeCancellationRequest']);
     Route::middleware('permission:leave.manage,any')->group(function () {
         Route::post('/special-leave/types', [SpecialLeaveController::class, 'storeType']);
         Route::put('/special-leave/types/{specialLeaveType}', [SpecialLeaveController::class, 'updateType']);
@@ -500,6 +502,7 @@ Route::middleware(['auth:sanctum', 'account.active', 'feature.route'])->group(fu
     Route::post('/compensatory-leave/requests/{compensatoryLeaveRequest}/approve', [CompensatoryLeaveController::class, 'approveRequest'])->middleware('permission:approval.execute');
     Route::post('/compensatory-leave/requests/{compensatoryLeaveRequest}/return', [CompensatoryLeaveController::class, 'returnRequest'])->middleware('permission:approval.execute');
     Route::post('/compensatory-leave/requests/{compensatoryLeaveRequest}/cancel', [CompensatoryLeaveController::class, 'cancelRequest']);
+    Route::post('/compensatory-leave/requests/{compensatoryLeaveRequest}/cancellation-requests', [CompensatoryLeaveController::class, 'storeCancellationRequest']);
     Route::post('/compensatory-leave/grants/{grant}/request-cancellation', [CompensatoryLeaveController::class, 'requestGrantCancellation']);
     Route::post('/compensatory-leave/grant-cancellations/{cancellationId}/approve', [CompensatoryLeaveController::class, 'approveGrantCancellation'])->middleware('permission:approval.execute');
     Route::middleware('permission:leave.manage,any')->group(function () {

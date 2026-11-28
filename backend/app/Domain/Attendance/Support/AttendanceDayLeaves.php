@@ -11,7 +11,7 @@ use Illuminate\Database\Eloquent\Builder;
  *
  * 戻り値は値の配列(LeaveDayConflictPolicy・LeaveCalculationInput へそのまま渡せる形):
  * leave_kind, leave_request_id, user_id, work_date(Y-m-d), unit, hours, minutes,
- * special_leave_type_id, workflow_request_id, request_status
+ * special_leave_type_id, workflow_request_id, request_status, cancellation_status(取消の申請中ならsubmitted。無ければnull)
  */
 final class AttendanceDayLeaves
 {
@@ -78,6 +78,20 @@ final class AttendanceDayLeaves
     }
 
     /**
+     * 期間内(両端を含む)に、取消の申請中(承認済みの休暇の取消の申請。種類は問わない)の休暇があるか。
+     * 月次勤怠の提出のガードが使う。取消の申請が終わった(承認・差戻し・取下げ)行は含まない。
+     */
+    public function hasCancellationRequestedIn(string $userId, string $from, string $to): bool
+    {
+        return AttendanceDayLeave::query()
+            ->where('user_id', $userId)
+            ->where('cancellation_status', AttendanceDayLeave::CANCELLATION_SUBMITTED)
+            ->whereIn('request_status', [AttendanceDayLeave::STATUS_SUBMITTED, AttendanceDayLeave::STATUS_APPROVED])
+            ->whereBetween('work_date', [$from, $to])
+            ->exists();
+    }
+
+    /**
      * 休暇の申請(申請ID)の指定の日の行を状態によらず返す。差戻し・取消の行も返す(利用者・取得単位を引くため)。
      * 行が無ければ null。
      *
@@ -136,6 +150,7 @@ final class AttendanceDayLeaves
             'special_leave_type_id' => $leave->special_leave_type_id,
             'workflow_request_id' => $leave->workflow_request_id,
             'request_status' => $leave->request_status,
+            'cancellation_status' => $leave->cancellation_status,
         ];
     }
 }
