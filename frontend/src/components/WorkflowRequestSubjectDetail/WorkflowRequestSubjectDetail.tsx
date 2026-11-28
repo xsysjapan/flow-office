@@ -16,6 +16,7 @@ import {
   shiftSwapRequestStatusLabel,
 } from '../../utils/statusLabels'
 import { Badge } from '../Badge/Badge'
+import { formatLeavePeriod, leaveDatesOf } from '../../utils/leaveDates'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../ui/table'
 
 function SectionHeading({ children }: { children: string }) {
@@ -147,8 +148,8 @@ export function PaidLeaveRequestSubjectView({ subject }: { subject: WorkflowRequ
       <RequestGroupNotice dates={subject.request_group_dates} />
 
       <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 text-sm">
-        <dt className="font-medium text-muted-foreground">対象日</dt>
-        <dd className="text-foreground">{subject.target_date ?? '-'}</dd>
+        <dt className="font-medium text-muted-foreground">{leaveDatesOf(subject).length > 1 ? '期間' : '対象日'}</dt>
+        <dd className="text-foreground">{formatLeavePeriod(leaveDatesOf(subject)) || '-'}</dd>
         <dt className="font-medium text-muted-foreground">種別</dt>
         <dd className="text-foreground">{subject.leave_type_label}</dd>
         <dt className="font-medium text-muted-foreground">日数/時間</dt>
@@ -177,8 +178,8 @@ export function CompensatoryLeaveRequestSubjectView({ subject }: { subject: Work
       <RequestGroupNotice dates={subject.request_group_dates} />
 
       <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 text-sm">
-        <dt className="font-medium text-muted-foreground">対象日</dt>
-        <dd className="text-foreground">{subject.target_date ?? '-'}</dd>
+        <dt className="font-medium text-muted-foreground">{leaveDatesOf(subject).length > 1 ? '期間' : '対象日'}</dt>
+        <dd className="text-foreground">{formatLeavePeriod(leaveDatesOf(subject)) || '-'}</dd>
         <dt className="font-medium text-muted-foreground">種別</dt>
         <dd className="text-foreground">{subject.leave_type_label}</dd>
         <dt className="font-medium text-muted-foreground">日数/時間</dt>
@@ -207,8 +208,8 @@ export function SpecialLeaveRequestSubjectView({ subject }: { subject: WorkflowR
       <RequestGroupNotice dates={subject.request_group_dates} />
 
       <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 text-sm">
-        <dt className="font-medium text-muted-foreground">対象日</dt>
-        <dd className="text-foreground">{subject.target_date ?? '-'}</dd>
+        <dt className="font-medium text-muted-foreground">{leaveDatesOf(subject).length > 1 ? '期間' : '対象日'}</dt>
+        <dd className="text-foreground">{formatLeavePeriod(leaveDatesOf(subject)) || '-'}</dd>
         <dt className="font-medium text-muted-foreground">休暇種別</dt>
         <dd className="text-foreground">{subject.special_leave_type_name ?? '-'}</dd>
         <dt className="font-medium text-muted-foreground">種別</dt>

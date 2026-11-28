@@ -1,3 +1,4 @@
+import { formatLeavePeriod, leaveDatesOf } from '../../utils/leaveDates'
 import { useEffect, useState } from 'react'
 import { ApprovalDetailPanel } from '../../components/ApprovalDetailPanel/ApprovalDetailPanel'
 import { Badge } from '../../components/Badge/Badge'
@@ -71,16 +72,16 @@ function subjectSubtitle(request: WorkflowRequest): string | null {
     return request.applicant?.name ? `${request.applicant.name} / ${amount}` : amount
   }
   if (request.subject_type === 'special_leave_request' && 'special_leave_type_name' in summary) {
-    return [summary.target_date, summary.special_leave_type_name].filter(Boolean).join(' ') || null
+    return [formatLeavePeriod(leaveDatesOf(summary)), summary.special_leave_type_name].filter(Boolean).join(' ') || null
   }
   if (request.subject_type === 'paid_leave_request' && 'leave_type_label' in summary) {
-    return [summary.target_date, summary.leave_type_label].filter(Boolean).join(' ') || null
+    return [formatLeavePeriod(leaveDatesOf(summary)), summary.leave_type_label].filter(Boolean).join(' ') || null
   }
   if (request.subject_type === 'shift_swap_request' && 'substitute_date' in summary) {
     return [summary.target_date, '→', summary.substitute_date].filter(Boolean).join(' ') || null
   }
   if (request.subject_type === 'compensatory_leave_request' && 'leave_type_label' in summary) {
-    return [summary.target_date, summary.leave_type_label].filter(Boolean).join(' ') || null
+    return [formatLeavePeriod(leaveDatesOf(summary)), summary.leave_type_label].filter(Boolean).join(' ') || null
   }
   return null
 }

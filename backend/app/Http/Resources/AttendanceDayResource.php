@@ -65,7 +65,7 @@ class AttendanceDayResource extends JsonResource
     }
 
     /**
-     * @return list<array{leave_kind: string, unit: string, hours: float|null, minutes: int|null, special_leave_type_id: int|null, request_id: string, workflow_request_id: string|null, request_status: string}>
+     * @return list<array{leave_kind: string, unit: string, hours: float|null, minutes: int|null, special_leave_type_id: int|null, request_id: string, request_dates: list<string>, workflow_request_id: string|null, request_status: string}>
      */
     private function leavesOn(?string $workDate): array
     {
@@ -81,6 +81,8 @@ class AttendanceDayResource extends JsonResource
                 'minutes' => $leave['minutes'],
                 'special_leave_type_id' => $leave['special_leave_type_id'],
                 'request_id' => $leave['leave_request_id'],
+                // 同じ申請の日の一覧(昇順。勤怠の休暇ビューの同じ申請の行から集める。1日の申請は日が1つ)。
+                'request_dates' => app(AttendanceDayLeaves::class)->datesOfRequest($leave['leave_kind'], $leave['leave_request_id']),
                 'workflow_request_id' => $leave['workflow_request_id'],
                 'request_status' => $leave['request_status'],
             ])

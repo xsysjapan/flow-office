@@ -656,7 +656,11 @@ docs/07-usecases-attendance.md「裁量労働制・管理監督者」参照)に�
 休暇を判定する。勤怠の正は日次実績・日次計算であり、休暇の値を勤怠日へコピーしない(設計原則2・15)。
 
 - **休暇の反映・解除**: 申請・再申請・承認・差戻し・取消のイベントを勤怠文脈のReactorが受け、
-  `ApplyLeaveToAttendanceDay`/`ReleaseLeaveFromAttendanceDay`を発行する。日次計算は休暇の変化のたびに
+  `ApplyLeaveToAttendanceDay`/`RecalculateAttendanceDayForLeave`/`ReleaseLeaveFromAttendanceDay`を日ごとに発行し、
+  日(`workDate`)を渡す。期間・複数日の1つの申請は休暇ビューに日ごとの行を持ち(一意のキーは
+  `(leave_kind, leave_request_id, work_date)`)、Handlerは(種類, 申請ID, 日)で行を引く。承認・差戻し・取消は日を持たない
+  ため、Reactorは勤怠の休暇ビューのその申請の行の日ごとにCommandを出す。どれか1日でも拒否(勤務予定日でない・同じ日の
+  休暇との衝突・締め)なら連鎖全体が戻る。勤怠の日の応答の`leaves[]`は同じ申請の日の一覧`request_dates`を持つ。日次計算は休暇の変化のたびに
   やり直す。
 - **休暇だけの日**: 勤怠日が無ければ勤怠が`source=leave`の勤怠日を作る(status=not_started、実績なし)。
   打刻・日次編集は通常どおり上書きでき、打刻の取り込みで`source=punch`に変わる。

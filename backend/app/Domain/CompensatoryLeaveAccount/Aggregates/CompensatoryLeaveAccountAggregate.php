@@ -34,11 +34,11 @@ use Spatie\EventSourcing\AggregateRoots\AggregateRoot;
  *   ※ 下書きの削除(GrantRemoved)は連想配列から取り除く。
  * - usages: usageId => [requestId, usedOn, usageType, usedDays, usedMinutes, status(designated|confirmed|cancelled),
  *           allocations(grantId => [allocatedDays, allocatedMinutes]), unallocatedDays(float), unallocatedMinutes(int)]
- * - requestIndex: requestId => 最後に作成されたusageId(再申請で新しい消化記録に差し替わる)
+ * - requestIndex: requestId => 日(Y-m-d) => 最後に作成されたusageId(期間・複数日の申請は日ごとに消化記録を持つ)
  *
  * 不変条件:
  * 1. 付与の残数(付与量 - 充当合計)は0未満にならない(充当は残数の範囲内のみ)。
- * 2. 同じ申請の有効な消化記録は1件だけ(取消後の再申請は新しいusageIdで作成可能)。
+ * 2. 同じ申請・同じ日の有効な消化記録は1件だけ。
  * 3. 確定は1回だけ・取消済みは確定不可、取消は1回だけ。取消で充当を全て解除する。
  * 4. 消化済み(充当合計>0)の付与は取り消せない。
  * 5. 確定済みの付与・取消済みの付与は充当に使わない(利用日時点で失効していない確定済みの付与だけを使う)。
@@ -75,7 +75,7 @@ class CompensatoryLeaveAccountAggregate extends AggregateRoot
     /** @var array<string, array{requestId: string, usedOn: string, usageType: string, usedDays: float, usedMinutes: ?int, status: string, allocations: array<string, array{allocatedDays: float, allocatedMinutes: int}>, unallocatedDays: float, unallocatedMinutes: int}> */
     private array $usages = [];
 
-    /** @var array<string, string> */
+    /** @var array<string, array<string, string>> */
     private array $requestIndex = [];
 
     /** 集約が対象とする利用者(forUserで束縛する。イベントの利用者IDに使う)。 */
@@ -317,10 +317,10 @@ class CompensatoryLeaveAccountAggregate extends AggregateRoot
             throw new DomainRuleException('時間単位の代休消化には消化分数が必要です。');
         }
 
-        $currentUsageId = $this->requestIndex[$requestId] ?? null;
+        $currentUsageId = $this->usageIdForRequestDate($requestId, $usedOn);
 
         if ($currentUsageId !== null && $this->activeUsage($currentUsageId)) {
-            throw new DomainRuleException("申請 [{$requestId}] の消化記録は既に存在します。");
+            throw new DomainRuleException("申請 [{$requestId}] の{$usedOn}の消化記録は既に存在します。");
         }
 
         $this->recordThat(new CompensatoryLeaveAccountUsageDesignated(
@@ -428,27 +428,34 @@ class CompensatoryLeaveAccountAggregate extends AggregateRoot
     // ---- 引き継ぎ ----
 
     /**
-     * 同じ申請IDに対して、これまでに消化記録を指定した回数(取消済みを含む)を返す。
-     * 再提出の回数に当たり、消化記録のusageIdの採番(LeaveUsageId)に使う(論点18 2.1)。
+     * 申請の日ごとの(最後に作成された)usageIdの一覧を日の昇順で返す(取消済みも含む)。無ければ空。
+     *
+     * @return list<string>
      */
-    public function designationCountForRequest(string $requestId): int
+    public function usageIdsForRequest(string $requestId): array
     {
-        $count = 0;
-        foreach ($this->usages as $usage) {
-            if ($usage['requestId'] === $requestId) {
-                $count++;
-            }
-        }
+        $byDate = $this->requestIndex[$requestId] ?? [];
+        ksort($byDate);
 
-        return $count;
+        return array_values($byDate);
     }
 
     /**
-     * 申請に対応する最後の消化記録のusageIdを返す(取消済みも含む)。無ければnull。
+     * 申請の指定の日に最後に作成されたusageIdを返す(取消済みも含む)。無ければnull。
      */
-    public function usageIdForRequest(string $requestId): ?string
+    public function usageIdForRequestDate(string $requestId, string $date): ?string
     {
-        return $this->requestIndex[$requestId] ?? null;
+        return $this->requestIndex[$requestId][substr($date, 0, 10)] ?? null;
+    }
+
+    /**
+     * 申請の指定の日に有効な消化記録(申請中・確定)があるか。Reactor経由の二重作成を防ぐ冪等判定に使う。
+     */
+    public function hasActiveUsageForRequestDate(string $requestId, string $date): bool
+    {
+        $usageId = $this->usageIdForRequestDate($requestId, $date);
+
+        return $usageId !== null && $this->activeUsage($usageId);
     }
 
     public function hasUsage(string $usageId): bool
@@ -605,7 +612,7 @@ class CompensatoryLeaveAccountAggregate extends AggregateRoot
             'unallocatedMinutes' => 0,
         ];
 
-        $this->requestIndex[$event->requestId] = $event->usageId;
+        $this->requestIndex[$event->requestId][substr($event->usedOn, 0, 10)] = $event->usageId;
     }
 
     protected function applyCompensatoryLeaveAccountUsageConfirmed(CompensatoryLeaveAccountUsageConfirmed $event): void

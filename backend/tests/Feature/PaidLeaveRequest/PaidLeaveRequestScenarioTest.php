@@ -21,6 +21,7 @@ use App\Models\WorkStyle;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Tests\Support\DraftsLegacySiblingLeaveRequests;
 use Tests\TestCase;
 
 /**
@@ -32,6 +33,7 @@ use Tests\TestCase;
  */
 class PaidLeaveRequestScenarioTest extends TestCase
 {
+    use DraftsLegacySiblingLeaveRequests;
     use RefreshDatabase;
 
     private const DATE = '2026-08-10';
@@ -271,7 +273,7 @@ class PaidLeaveRequestScenarioTest extends TestCase
         $requestIds = [];
         $workflowRequestIds = [];
         foreach ([self::DATE, '2026-08-11', '2026-08-12'] as $date) {
-            $requestId = $this->submitRequest($this->employee, ['target_date' => $date, 'request_group_id' => $groupId]);
+            $requestId = $this->draftLegacySiblingLeaveRequest('paid', $this->employee->id, $this->approver->id, $date, $groupId);
             $requestIds[] = $requestId;
             $workflowRequestIds[] = $this->workflowRequestIdOf($requestId);
         }
@@ -296,7 +298,7 @@ class PaidLeaveRequestScenarioTest extends TestCase
         $requestIds = [];
         $workflowRequestIds = [];
         foreach ([self::DATE, '2026-08-11', '2026-08-12'] as $date) {
-            $requestId = $this->submitRequest($this->employee, ['target_date' => $date, 'request_group_id' => $groupId]);
+            $requestId = $this->draftLegacySiblingLeaveRequest('paid', $this->employee->id, $this->approver->id, $date, $groupId);
             $requestIds[] = $requestId;
             $workflowRequestIds[] = $this->workflowRequestIdOf($requestId);
         }
@@ -345,7 +347,7 @@ class PaidLeaveRequestScenarioTest extends TestCase
         $commandBus->dispatch(new RequestPaidLeave(
             requestId: $requestId,
             userId: $this->employee->id,
-            targetDate: self::DATE,
+            dates: [self::DATE],
             leaveType: 'full',
             hours: null,
             approverUserId: $this->approver->id,

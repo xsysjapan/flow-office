@@ -7,6 +7,7 @@ use App\Domain\EventSourcing\Contracts\Command;
 use App\Domain\EventSourcing\Contracts\CommandHandler;
 use App\Domain\EventSourcing\Exceptions\DomainRuleException;
 use App\Domain\Leave\Support\LeaveApprovalRequirement;
+use App\Domain\Leave\Support\LeaveRequestDates;
 use App\Domain\SpecialLeave\Aggregates\SpecialLeaveRequestAggregate;
 use App\Domain\SpecialLeave\Commands\RequestSpecialLeave;
 use App\Domain\SpecialLeave\Services\SpecialLeaveRequestApprover;
@@ -58,12 +59,13 @@ class RequestSpecialLeaveHandler implements CommandHandler
             throw new DomainRuleException('無効な特別休暇種別です。');
         }
 
-        $requestedDays = $this->resolveRequestedDays($command);
+        $dates = LeaveRequestDates::normalize($command->dates, $command->leaveType);
+        $requestedDays = $this->resolveRequestedDays($command, $dates);
 
         $aggregate->request(
             userId: $command->userId,
             specialLeaveTypeId: $command->specialLeaveTypeId,
-            targetDate: $command->targetDate,
+            dates: $dates,
             leaveType: $command->leaveType,
             hours: $command->hours,
             requestedDays: $requestedDays,
@@ -96,8 +98,16 @@ class RequestSpecialLeaveHandler implements CommandHandler
         }
     }
 
-    private function resolveRequestedDays(RequestSpecialLeave $command): float
+    /**
+     * @param  list<string>  $dates  正規化済みの日の一覧
+     */
+    private function resolveRequestedDays(RequestSpecialLeave $command, array $dates): float
     {
+        // 期間・複数日は全日だけ(LeaveRequestDates)。日数は日の数。
+        if (count($dates) > 1) {
+            return (float) count($dates);
+        }
+
         if ($command->leaveType === PaidLeaveType::FULL) {
             return 1.0;
         }
@@ -113,7 +123,7 @@ class RequestSpecialLeaveHandler implements CommandHandler
 
             // 日数への換算に所定労働時間が要る(換算だけをここで行う)。勤務予定日・時間数の妥当性の判定は
             // 勤怠文脈の休暇の反映(ApplyLeaveToAttendanceDay)が行う。
-            $workStyle = $this->scheduledWorkingDayResolver->resolveWorkStyle($command->userId, Carbon::parse($command->targetDate));
+            $workStyle = $this->scheduledWorkingDayResolver->resolveWorkStyle($command->userId, Carbon::parse($dates[0]));
 
             if ($workStyle === null) {
                 throw new DomainRuleException('働き方が特定できないため時間単位の特別休暇を申請できません。');

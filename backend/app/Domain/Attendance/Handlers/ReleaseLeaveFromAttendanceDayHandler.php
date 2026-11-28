@@ -34,9 +34,9 @@ class ReleaseLeaveFromAttendanceDayHandler implements CommandHandler
     {
         assert($command instanceof ReleaseLeaveFromAttendanceDay);
 
-        $leave = $this->leaves->findByRequest($command->leaveKind, $command->leaveRequestId);
+        $leave = $this->leaves->findByRequest($command->leaveKind, $command->leaveRequestId, $command->workDate);
         if ($leave === null) {
-            // 休暇ビューに行が無い(対象日が分からない)。申請時に勤怠日を作っていないため何もしない。
+            // 休暇ビューに(種類, 申請ID, 日)の行が無い。申請時に勤怠日を作っていないため何もしない。
             return null;
         }
 

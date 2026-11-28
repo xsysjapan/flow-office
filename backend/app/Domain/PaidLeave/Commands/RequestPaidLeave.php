@@ -21,7 +21,8 @@ class RequestPaidLeave implements Command
     public function __construct(
         public readonly string $requestId,
         public readonly string $userId,
-        public readonly string $targetDate,
+        /** @var list<string> 申請する日(Y-m-d、1日以上。期間・複数日は全日のみ) */
+        public readonly array $dates,
         public readonly string $leaveType,
         public readonly ?float $hours,
         public readonly ?string $approverUserId,

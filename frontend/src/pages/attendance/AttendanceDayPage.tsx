@@ -1,3 +1,4 @@
+import { formatLeavePeriod } from '../../utils/leaveDates'
 import { useEffect, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { CalendarRange, ChevronLeft, ChevronRight, MoreVertical } from 'lucide-react'
@@ -1309,6 +1310,8 @@ function CancelLeaveDialog({
   const cancelCompensatoryLeave = useCancelCompensatoryLeaveRequest()
   const mutation =
     target?.leave_kind === 'special' ? cancelSpecialLeave : target?.leave_kind === 'compensatory' ? cancelCompensatoryLeave : cancelPaidLeave
+  // 2日以上の申請は申請の単位(日の一覧全体)で取り消すので、確認文に期間を出す。
+  const requestDates = target?.request_dates ?? []
 
   return (
     <ConfirmActionDialog
@@ -1321,7 +1324,11 @@ function CancelLeaveDialog({
         }
         onOpenChange(open)
       }}
-      title={`${name}を取り消しますか?`}
+      title={
+        requestDates.length > 1
+          ? `${formatLeavePeriod(requestDates)}の${name}を取り消しますか?`
+          : `${name}を取り消しますか?`
+      }
       description={
         target?.request_status === 'approved'
           ? '取り消すと、消化した残数が戻ります。'

@@ -95,3 +95,12 @@
 
 ## 実装結果
 未着手
+- frontend(2026-11-28): 休暇3画面は期間・個別の日のどちらも選んだ日を `LeaveTargetDates` で一覧にし、`dates` で1回だけ送信(日ごとのループ・`request_group_id` を廃止)。勤務予定の無い日は `useLeaveNonWorkingDates`(既存の `useShiftAssignments`=`/employee-calendar-entries` の `is_working_day === false`)でその場に示して送信不可。422は `dates` の項目の下に表示。
+- 期間の表示: 申請の一覧・承認の詳細(`WorkflowRequestSubjectDetail`)・承認/申請一覧の要約・履歴の文・申請し直す(`?dates=`)・勤怠の日の取消の確認文(`AttendanceDayLeave.request_dates` が2日以上のとき)を `formatLeavePeriod` に統一(`utils/leaveDates.ts`)。
+- テスト: 3画面・`LeaveTargetDates`・`leaveDates`・承認の要約・詳細・勤怠の日の取消・resubmission・statusLabels を追加/更新。tsc・関連 vitest 565件 通過。未解決: `AttendanceDayLeave.request_dates`(勤怠の日のAPI)は backend 側に要確認、e2e の休暇申請 spec(scenario-03 ほか)は勤務予定の無い日を選ぶと送信できなくなる点の確認が必要。
+
+
+backend(2026-11-28 実装):
+- 休暇3種の申請(集約・イベント(`dates`・`targetDate`・`days()`)・Command・Handler・Projector・日の子テーブル `*_request_days`)、口座3種(消化の対応表を(申請 ID, 日)→消化 ID、`LeaveUsageId::forDate`)、勤怠(Reactor が日ごとに Command、`AttendanceDayLeaves::findByRequest` に日、休暇ビューの一意のキー)、出勤率(一意のキーに work_date)、`LeaveUsageQuery`、API(`dates`・`target_date` 互換・応答の `dates`)、ワークフローの subject、勤怠の日の応答の `request_dates`、mcp の説明。
+- migration 2本(`2026_11_28_000030`・`000031`)。既存の申請の日の子テーブルは `read-models:rebuild` で作られる(migration では作らない)。
+- テスト: `tests/Feature/Leave/PeriodLeaveRequestScenarioTest.php`・`PeriodLeaveRebuildTest.php`、`tests/Unit/Leave/LeaveRequestDatesTest.php` ほか既存テストの更新。

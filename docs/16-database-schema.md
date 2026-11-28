@@ -1197,19 +1197,28 @@ Aggregateをreplayして行う(docs/changesets/20260906-paid-leave-domain-redesi
 再設計の対象外で、引き続き旧構造のまま実装されている)。取り消した付与(`status=revoked`)は
 `remaining_days`も0になる。
 
+## paid_leave_request_days・special_leave_request_days・compensatory_leave_request_days (休暇申請の日の子テーブル。Projection)
+
+期間・複数日の1つの申請が持つ日(1日の申請は1行)。各休暇申請のProjectorが申請のイベント(`days()`)から作る。
+外部キーは付けない(作り直しは外部キーの検査を切って全表を空にして再生するため)。
+
+- id、request_id (申請ID)、work_date (`Y-m-d`)
+- unique(request_id, work_date。`plr_days_request_date_unique`・`slr_days_...`・`clr_days_...`)、index(work_date)
+- 自分の申請一覧の`target_date`絞り込み・取得日数(`LeaveUsageQuery`)・応答の`dates`はこの表から作る。
+
 ## paid_leave_requests (有給申請の申請テーブル。Projection)
 
 - id
-- request_group_id (nullable。期間指定でまとめて申請した複数日分(1日1行)を束ねるID。
-  単日申請ではnull。承認者がこのうち1件を承認すると、同じIDを持つ他の提出中の行も
+- request_group_id (nullable。既存の「期間でまとめて申請された日ごとの申請」(1日1行)を束ねるID。
+  新しい期間・複数日の申請は1行で、このIDを持たない。承認者がこのうち1件を承認すると、同じIDを持つ他の提出中の行も
   まとめて承認される)
 - user_id
 - approver_user_id
 - status (`submitted` / `approved` / `returned` / `cancelled`)
 - leave_type (`full` / `am_half` / `pm_half` / `hourly`)
-- target_date
+- target_date (日の一覧の最初の日。日の一覧は`paid_leave_request_days`)
 - hours (leave_type=hourlyのときのみ使用)
-- requested_days (取得日数。full=1.0、half=0.5、hourly=hours÷所定労働時間から計算)
+- requested_days (取得日数。full=1.0、half=0.5、hourly=hours÷所定労働時間から計算。期間・複数日は日の数)
 - reason
 - submitted_at / approved_at / returned_at / cancelled_at
 - created_at / updated_at
@@ -1343,8 +1352,8 @@ Aggregateをreplayして行う)。
   `workflow_request.drafted`と各休暇の`*.shared`から作り、`workflow_requests`を読まない。
 - `attendance_day_leaves` (Projection。勤怠の休暇ビュー): id、leave_kind、leave_request_id、user_id、
   work_date、unit (full/am_half/pm_half/hourly)、hours、minutes、special_leave_type_id、workflow_request_id、
-  request_status (submitted/approved/returned/cancelled)、timestamps。unique(leave_kind, leave_request_id)、index(user_id, work_date)。
-  差戻し・取消では行を削除せずrequest_statusを更新する(画面で履歴を追えるようにするため)。
+  request_status (submitted/approved/returned/cancelled)、timestamps。unique(leave_kind, leave_request_id, work_date)、index(user_id, work_date)。期間・複数日の申請は日ごとに1行。
+  差戻し・取消では行を削除せずrequest_statusを更新する(その申請の全行を更新する)(画面で履歴を追えるようにするため)。
   読み手は申請中・承認済みの行だけを扱う。`work_type`・勤怠日の休暇値の代わりに休暇の有無・種類・取得単位を持つ。
 - `attendance_special_leave_shortages` (Projection。勤怠側の特別休暇の残数不足ビュー。マイグレーション`2026_10_11_000003`): usage_id (PK)、
   user_id、work_date、special_leave_request_id、special_leave_type_id、used_days、used_minutes (nullable)、
@@ -1376,7 +1385,7 @@ Aggregateをreplayして行う)。
   is_working_day (分母)、has_attended (分子の出勤)、full_leave_kinds・partial_leave_kinds (json)。unique(user_id, work_date)。
 - `leave_attendance_rate_leaves` (Projection): id、leave_kind、leave_request_id、user_id、work_date、unit、
   workflow_request_id (nullable)、request_status。
-  unique(leave_kind, leave_request_id)、index(user_id, work_date)。
+  unique(leave_kind, leave_request_id, work_date)、index(user_id, work_date)。期間・複数日の申請は日ごとに1行。
 - `leave_attendance_rate_attendance_days` (Projection): id (勤怠日ID、PK)、user_id、work_date、has_clocked_out。
   index(user_id, work_date)。
 - `special_leave_attendance_rate_days`・`special_leave_attendance_rate_leaves`・`special_leave_attendance_rate_attendance_days`

@@ -1108,8 +1108,8 @@ class CompensatoryLeaveAccountAggregateTest extends TestCase
             ])
             ->when(function (CompensatoryLeaveAccountAggregate $aggregate) use (&$results) {
                 $results = [
-                    'request_r1' => $aggregate->usageIdForRequest('r1'),
-                    'request_r9' => $aggregate->usageIdForRequest('r9'),
+                    'request_r1' => $aggregate->usageIdForRequestDate('r1', '2026-10-10'),
+                    'request_r9' => $aggregate->usageIdForRequestDate('r9', '2026-10-10'),
                     'has_u1' => $aggregate->hasUsage('u1'),
                     'has_u9' => $aggregate->hasUsage('u9'),
                     'status_u1' => $aggregate->usageStatus('u1'),
@@ -1119,7 +1119,7 @@ class CompensatoryLeaveAccountAggregateTest extends TestCase
                 ];
 
                 $aggregate->cancelUsage('u1', null);
-                $results['request_r1_after_cancel'] = $aggregate->usageIdForRequest('r1');
+                $results['request_r1_after_cancel'] = $aggregate->usageIdForRequestDate('r1', '2026-10-10');
                 $results['status_u1_after_cancel'] = $aggregate->usageStatus('u1');
             });
 

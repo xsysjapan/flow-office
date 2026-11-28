@@ -6,6 +6,7 @@ use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 /**
  * 有給申請 (docs/09-usecases-paid-leave.md UC-P003/UC-P004)。承認とバックオフィス処理を
@@ -50,5 +51,15 @@ class PaidLeaveRequest extends Model
     public function approver(): BelongsTo
     {
         return $this->belongsTo(User::class, 'approver_user_id');
+    }
+
+    /**
+     * 申請の日(期間・複数日の申請は日ごとに1行。日の昇順)。
+     *
+     * @return HasMany<PaidLeaveRequestDay, $this>
+     */
+    public function days(): HasMany
+    {
+        return $this->hasMany(PaidLeaveRequestDay::class, 'request_id')->orderBy('work_date');
     }
 }

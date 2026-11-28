@@ -886,6 +886,18 @@ describe('AttendanceDayPage', () => {
       await waitFor(() => expect(screen.queryByText('有給休暇(午前半休)を取り消しますか?')).not.toBeInTheDocument())
     })
 
+    it('shows the whole period in the confirmation when the request spans several days', async () => {
+      vi.spyOn(paidLeaveApi, 'cancelPaidLeaveRequest').mockResolvedValue(cancelledRequest)
+      renderPage([dayWith(paidLeave({ unit: 'full', request_dates: ['2026-08-10', '2026-08-11', '2026-08-12'] }))])
+      await openMenu()
+      await userEvent.click(await screen.findByRole('menuitem', { name: '有給休暇(全休)を取り消す' }))
+
+      expect(await screen.findByText('2026-08-10〜2026-08-12(3日)の有給休暇(全休)を取り消しますか?')).toBeInTheDocument()
+      await userEvent.click(screen.getByRole('button', { name: '取り消す' }))
+
+      await waitFor(() => expect(paidLeaveApi.cancelPaidLeaveRequest).toHaveBeenCalledWith('paid-request-1'))
+    })
+
     it('cancels a submitted (pending) leave and explains that the approval request is cancelled too', async () => {
       vi.spyOn(compensatoryLeaveApi, 'cancelCompensatoryLeaveRequest').mockResolvedValue({
         status: 'cancelled',

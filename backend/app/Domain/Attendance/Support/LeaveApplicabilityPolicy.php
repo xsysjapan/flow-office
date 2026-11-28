@@ -9,7 +9,7 @@ use App\Models\PaidLeaveType;
  * 休暇(有給・特別休暇・代休)を勤怠の日に適用してよいかの判定(勤怠文脈の業務ルール)。UI・DBに依存しない純粋な判定。
  *
  * 規則:
- * - 勤務予定日でない日には休暇を適用できない(休暇の種類ごとの文言)。
+ * - 勤務予定日でない日には休暇を適用できない(文言に日付を含める)。
  * - 有給・特別休暇の時間休は、その日の所定労働時間が特定でき、時間数が所定労働時間の1日未満(0より大きい)であること。
  *   (代休の時間単位は時間数が正であることのみ確認済みで、所定労働時間との整合は問わない)
  */
@@ -21,16 +21,13 @@ final class LeaveApplicabilityPolicy
      * @param  ?int  $minutes  時間休の分数(時間休のみ)
      * @param  bool  $isWorkingDay  対象日が勤務予定日か
      * @param  int  $prescribedMinutes  対象日の所定労働時間(分。特定できなければ0)
+     * @param  string  $workDate  対象日(Y-m-d。勤務予定日でない場合の文言に使う。期間・複数日の申請でどの日が拒否されたかを示す)
      * @return string|null 適用できない場合は理由、できればnull
      */
-    public function check(string $leaveKind, string $unit, ?int $minutes, bool $isWorkingDay, int $prescribedMinutes): ?string
+    public function check(string $leaveKind, string $unit, ?int $minutes, bool $isWorkingDay, int $prescribedMinutes, string $workDate): ?string
     {
         if (! $isWorkingDay) {
-            return match ($leaveKind) {
-                AttendanceDayLeave::KIND_PAID => '勤務予定日ではないため有給を申請できません。',
-                AttendanceDayLeave::KIND_SPECIAL => '勤務予定日ではないため特別休暇を申請できません。',
-                default => '勤務予定日ではないため代休を申請できません。',
-            };
+            return "{$workDate}は勤務予定日ではないため申請できません。";
         }
 
         if ($unit !== PaidLeaveType::HOURLY || $leaveKind === AttendanceDayLeave::KIND_COMPENSATORY) {

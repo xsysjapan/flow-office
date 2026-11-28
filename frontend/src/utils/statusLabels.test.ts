@@ -269,6 +269,16 @@ describe('statusLabels', () => {
         buildEvent('paid_leave_request.requested', { target_date: '2026-08-10', leave_type: 'full', requested_days: 1 }),
       ),
     ).toBe('対象日 2026-08-10 の全休を申請(1日)')
+    expect(
+      paidLeaveEventDetail(
+        buildEvent('paid_leave_request.requested', {
+          target_date: '2026-08-10',
+          dates: ['2026-08-10', '2026-08-11', '2026-08-12'],
+          leave_type: 'full',
+          requested_days: 3,
+        }),
+      ),
+    ).toBe('対象日 2026-08-10〜2026-08-12(3日) の全休を申請(3日)')
     expect(paidLeaveEventDetail(buildEvent('paid_leave_request.approved', {}))).toBe('有給申請が承認されました')
     expect(paidLeaveEventDetail(buildEvent('paid_leave_request.returned', { comment: '確認してください' }))).toBe(
       '有給申請が差し戻されました: 確認してください',

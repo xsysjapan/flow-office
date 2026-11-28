@@ -26,10 +26,10 @@ class LeaveApplicabilityPolicyTest extends TestCase
 
         return [
             'paid full on a working day is allowed' => [$paid, $full, null, true, self::P, null],
-            'paid full on a non-working day is rejected' => [$paid, $full, null, false, self::P, '勤務予定日ではないため有給を申請できません。'],
-            'special full on a non-working day is rejected' => [$special, $full, null, false, self::P, '勤務予定日ではないため特別休暇を申請できません。'],
-            'compensatory full on a non-working day is rejected' => [$comp, $full, null, false, self::P, '勤務予定日ではないため代休を申請できません。'],
-            'paid half on a non-working day is rejected' => [$paid, PaidLeaveType::AM_HALF, null, false, self::P, '勤務予定日ではないため有給を申請できません。'],
+            'paid full on a non-working day is rejected' => [$paid, $full, null, false, self::P, '2026-10-12は勤務予定日ではないため申請できません。'],
+            'special full on a non-working day is rejected' => [$special, $full, null, false, self::P, '2026-10-12は勤務予定日ではないため申請できません。'],
+            'compensatory full on a non-working day is rejected' => [$comp, $full, null, false, self::P, '2026-10-12は勤務予定日ではないため申請できません。'],
+            'paid half on a non-working day is rejected' => [$paid, PaidLeaveType::AM_HALF, null, false, self::P, '2026-10-12は勤務予定日ではないため申請できません。'],
 
             'paid hourly 60 minutes is allowed' => [$paid, $hourly, 60, true, self::P, null],
             'paid hourly just under a day is allowed (rounds to 0.9)' => [$paid, $hourly, 432, true, self::P, null],
@@ -43,13 +43,21 @@ class LeaveApplicabilityPolicyTest extends TestCase
             'special hourly without a prescribed time is rejected' => [$special, $hourly, 60, true, 0, '働き方が特定できないため時間単位の特別休暇を申請できません。'],
 
             'compensatory hourly is not checked against the prescribed time' => [$comp, $hourly, 600, true, self::P, null],
-            'a non-working day is checked before the hourly range' => [$paid, $hourly, 600, false, self::P, '勤務予定日ではないため有給を申請できません。'],
+            'a non-working day is checked before the hourly range' => [$paid, $hourly, 600, false, self::P, '2026-10-12は勤務予定日ではないため申請できません。'],
         ];
     }
 
     #[DataProvider('cases')]
     public function test_check(string $kind, string $unit, ?int $minutes, bool $isWorkingDay, int $prescribed, ?string $expected): void
     {
-        $this->assertSame($expected, (new LeaveApplicabilityPolicy)->check($kind, $unit, $minutes, $isWorkingDay, $prescribed));
+        $this->assertSame($expected, (new LeaveApplicabilityPolicy)->check($kind, $unit, $minutes, $isWorkingDay, $prescribed, '2026-10-12'));
+    }
+
+    public function test_the_rejection_names_the_rejected_day(): void
+    {
+        $policy = new LeaveApplicabilityPolicy;
+
+        $this->assertSame('2026-10-13は勤務予定日ではないため申請できません。', $policy->check(AttendanceDayLeave::KIND_PAID, PaidLeaveType::FULL, null, false, self::P, '2026-10-13'));
+        $this->assertNull($policy->check(AttendanceDayLeave::KIND_PAID, PaidLeaveType::FULL, null, true, self::P, '2026-10-13'));
     }
 }

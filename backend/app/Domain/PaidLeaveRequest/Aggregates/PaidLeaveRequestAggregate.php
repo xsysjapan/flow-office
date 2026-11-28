@@ -3,6 +3,7 @@
 namespace App\Domain\PaidLeaveRequest\Aggregates;
 
 use App\Domain\EventSourcing\Exceptions\DomainRuleException;
+use App\Domain\Leave\Support\LeaveRequestDates;
 use App\Domain\PaidLeaveRequest\Events\PaidLeaveRequestLifecycleApproved;
 use App\Domain\PaidLeaveRequest\Events\PaidLeaveRequestLifecycleCancelled;
 use App\Domain\PaidLeaveRequest\Events\PaidLeaveRequestLifecycleRequested;
@@ -59,7 +60,7 @@ class PaidLeaveRequestAggregate extends AggregateRoot
 
     public function request(
         string $userId,
-        string $targetDate,
+        array $dates,
         string $leaveType,
         ?float $hours,
         float $requestedDays,
@@ -72,9 +73,12 @@ class PaidLeaveRequestAggregate extends AggregateRoot
             throw new DomainRuleException('既に申請されている有給申請です。');
         }
 
+        $dates = LeaveRequestDates::normalize($dates, $leaveType);
+
         $this->recordThat(new PaidLeaveRequestLifecycleRequested(
             userId: $userId,
-            targetDate: $targetDate,
+            targetDate: $dates[0],
+            dates: $dates,
             leaveType: $leaveType,
             hours: $hours,
             requestedDays: $requestedDays,
@@ -189,7 +193,7 @@ class PaidLeaveRequestAggregate extends AggregateRoot
         $this->applyDetails(
             $event->userId,
             $event->approverUserId,
-            $event->targetDate,
+            $event->days()[0],
             $event->leaveType,
             $event->hours,
             $event->requestedDays,

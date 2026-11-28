@@ -8,6 +8,7 @@ use App\Domain\PaidLeaveRequest\Events\PaidLeaveRequestLifecycleRequested;
 use App\Domain\PaidLeaveRequest\Events\PaidLeaveRequestLifecycleResubmitted;
 use App\Domain\PaidLeaveRequest\Events\PaidLeaveRequestLifecycleReturned;
 use App\Models\PaidLeaveRequest;
+use App\Models\PaidLeaveRequestDay;
 use App\Models\PaidLeaveRequestStatus;
 use Spatie\EventSourcing\EventHandlers\Projectors\Projector;
 
@@ -33,7 +34,7 @@ class PaidLeaveRequestProjector extends Projector
                 'approver_user_id' => $this->approverOf($event->approverUserId, $event->userId),
                 'status' => PaidLeaveRequestStatus::SUBMITTED,
                 'leave_type' => $event->leaveType,
-                'target_date' => $event->targetDate,
+                'target_date' => $event->days()[0] ?? null,
                 'hours' => $event->hours,
                 'requested_days' => $event->requestedDays,
                 'reason' => $event->reason,
@@ -44,6 +45,8 @@ class PaidLeaveRequestProjector extends Projector
                 'cancelled_at' => null,
             ],
         );
+
+        $this->replaceDays($event->aggregateRootUuid(), $event->days());
     }
 
     public function onPaidLeaveRequestLifecycleResubmitted(PaidLeaveRequestLifecycleResubmitted $event): void
@@ -95,5 +98,19 @@ class PaidLeaveRequestProjector extends Projector
     private function transition(string $requestId, array $attributes): void
     {
         PaidLeaveRequest::query()->whereKey($requestId)->update($attributes);
+    }
+
+    /**
+     * 申請の日の子テーブルを、イベントの日の一覧に置き換える(同じイベントを再適用しても同じ状態)。
+     *
+     * @param  list<string>  $dates
+     */
+    private function replaceDays(string $requestId, array $dates): void
+    {
+        PaidLeaveRequestDay::query()->where('request_id', $requestId)->delete();
+
+        foreach ($dates as $date) {
+            PaidLeaveRequestDay::query()->create(['request_id' => $requestId, 'work_date' => $date]);
+        }
     }
 }

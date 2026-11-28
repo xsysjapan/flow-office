@@ -30,6 +30,7 @@ const baseRequest: WorkflowRequest = {
     user_id: 'applicant-1',
     status: 'submitted',
     target_date: '2026-08-10',
+    dates: ['2026-08-10'],
     leave_type: 'full',
     leave_type_label: '全休',
     hours: null,

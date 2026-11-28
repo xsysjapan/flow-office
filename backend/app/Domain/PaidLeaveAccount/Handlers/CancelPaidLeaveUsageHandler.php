@@ -19,31 +19,35 @@ class CancelPaidLeaveUsageHandler implements CommandHandler
 
         $aggregate = PaidLeaveAccountAggregate::retrieve(PaidLeaveAccountAggregate::streamIdFor($command->userId))->forUser($command->userId);
 
-        $usageId = $command->usageId
-            ?? ($command->paidLeaveRequestId !== null
-                ? $aggregate->usageIdForRequest($command->paidLeaveRequestId)
-                : null);
+        // usageId指定ならその1件、申請ID指定ならその申請の日ごとの消化記録すべて(期間・複数日の申請)。
+        $usageIds = $command->usageId !== null
+            ? [$command->usageId]
+            : ($command->paidLeaveRequestId !== null
+                ? $aggregate->usageIdsForRequest($command->paidLeaveRequestId)
+                : []);
 
-        // viaReactor=true: 消化記録が無い・既に取消済みなら何もしない。
-        if ($command->viaReactor) {
-            $status = $usageId === null ? null : $aggregate->usageStatus($usageId);
-
-            if ($status === null || $status === 'cancelled') {
-                return null;
-            }
-        }
-
-        if ($usageId === null) {
+        if ($usageIds === [] && ! $command->viaReactor) {
             throw new DomainRuleException("有給申請 [{$command->paidLeaveRequestId}] に対応する消化記録が存在しません。");
         }
 
-        $aggregate
-            ->cancelUsage(
+        foreach ($usageIds as $usageId) {
+            // viaReactor=true: 消化記録が無い・既に取消済みなら何もしない。
+            if ($command->viaReactor) {
+                $status = $aggregate->usageStatus($usageId);
+
+                if ($status === null || $status === 'cancelled') {
+                    continue;
+                }
+            }
+
+            $aggregate->cancelUsage(
                 usageId: $usageId,
                 cancelledByUserId: $command->cancelledByUserId,
                 reason: $command->reason,
-            )
-            ->persist();
+            );
+        }
+
+        $aggregate->persist();
 
         return null;
     }

@@ -20,6 +20,7 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Tests\Support\AssertsSingleTopLevelCommand;
+use Tests\Support\DraftsLegacySiblingLeaveRequests;
 use Tests\TestCase;
 
 /**
@@ -30,6 +31,7 @@ use Tests\TestCase;
 class WorkflowRequestBulkOperationsTest extends TestCase
 {
     use AssertsSingleTopLevelCommand;
+    use DraftsLegacySiblingLeaveRequests;
     use RefreshDatabase;
 
     private User $applicant;
@@ -201,10 +203,7 @@ class WorkflowRequestBulkOperationsTest extends TestCase
 
         $workflowIds = [];
         foreach (['2026-08-10', '2026-08-11', '2026-08-12'] as $date) {
-            $requestId = $this->actingAs($this->applicant)->postJson('/api/paid-leave/requests/workflow', [
-                'target_date' => $date, 'leave_type' => 'full', 'approver_user_id' => $this->approver->id,
-                'reason' => '私用', 'request_group_id' => $groupId,
-            ])->assertCreated()->json('id');
+            $requestId = $this->draftLegacySiblingLeaveRequest('paid', $this->applicant->id, $this->approver->id, $date, $groupId, ['reason' => '私用']);
             $workflowIds[] = $this->workflowIdOf('paid_leave_request', $requestId);
         }
 

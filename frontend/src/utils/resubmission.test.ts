@@ -38,6 +38,23 @@ describe('resubmissionPath', () => {
     expect(path).toBe('/paid-leave?resubmissionOf=wf-1&date=2026-08-10&leaveType=hourly&hours=2&reason=%E7%A7%81%E7%94%A8&approver=approver-1')
   })
 
+  it('passes every date of a multi-day leave as ?dates=', () => {
+    const path = resubmissionPath({
+      ...base,
+      subject_type: 'paid_leave_request',
+      subject: {
+        type: 'paid_leave_request',
+        target_date: '2026-08-10',
+        dates: ['2026-08-10', '2026-08-11'],
+        leave_type: 'full',
+        hours: null,
+        reason: null,
+      } as never,
+    })
+    expect(path).toContain('dates=2026-08-10%2C2026-08-11')
+    expect(path).not.toContain('&date=')
+  })
+
   it('opens the shift swap dialog on the target day', () => {
     const path = resubmissionPath({
       ...base,

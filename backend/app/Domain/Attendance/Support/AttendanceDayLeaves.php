@@ -78,19 +78,38 @@ final class AttendanceDayLeaves
     }
 
     /**
-     * 休暇1件(申請ID)の行を状態によらず返す。差戻し・取消の行も返す(対象日・利用者を引くため)。
+     * 休暇の申請(申請ID)の指定の日の行を状態によらず返す。差戻し・取消の行も返す(利用者・取得単位を引くため)。
      * 行が無ければ null。
      *
      * @return array<string, mixed>|null
      */
-    public function findByRequest(string $leaveKind, string $leaveRequestId): ?array
+    public function findByRequest(string $leaveKind, string $leaveRequestId, string $workDate): ?array
     {
         $leave = AttendanceDayLeave::query()
             ->where('leave_kind', $leaveKind)
             ->where('leave_request_id', $leaveRequestId)
+            ->whereDate('work_date', $workDate)
             ->first();
 
         return $leave === null ? null : $this->toArray($leave);
+    }
+
+    /**
+     * 休暇の申請(申請ID)の日の一覧(Y-m-d、昇順)を状態によらず返す(期間・複数日の申請は日ごとに行を持つ)。
+     * 承認・差戻し・取消のイベントは日を持たないため、Reactorがここから日ごとにCommandを出す。
+     *
+     * @return list<string>
+     */
+    public function datesOfRequest(string $leaveKind, string $leaveRequestId): array
+    {
+        return AttendanceDayLeave::query()
+            ->where('leave_kind', $leaveKind)
+            ->where('leave_request_id', $leaveRequestId)
+            ->orderBy('work_date')
+            ->get()
+            ->map(fn (AttendanceDayLeave $leave): string => substr((string) $leave->work_date, 0, 10))
+            ->values()
+            ->all();
     }
 
     private function activeQuery(string $userId): Builder

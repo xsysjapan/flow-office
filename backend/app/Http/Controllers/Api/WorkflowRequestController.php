@@ -307,7 +307,7 @@ class WorkflowRequestController extends Controller
      */
     private function buildPaidLeaveRequestSubject(?string $subjectId): ?array
     {
-        $request = PaidLeaveRequest::query()->with(['user', 'approver'])->find($subjectId);
+        $request = PaidLeaveRequest::query()->with(['user', 'approver', 'days'])->find($subjectId);
 
         if ($request === null) {
             return null;
@@ -318,6 +318,8 @@ class WorkflowRequestController extends Controller
             'id' => $request->id,
             'user_id' => $request->user_id,
             'status' => $request->status,
+            // 日の一覧(昇順。期間・複数日の申請は2日以上。日数はrequested_days)。target_dateは日の一覧の最初の日(互換)。
+            'dates' => $request->days->map(fn ($day): string => substr((string) $day->work_date, 0, 10))->values()->all(),
             'target_date' => $request->target_date?->toDateString(),
             'leave_type' => $request->leave_type,
             'leave_type_label' => WorkflowRequestResource::leaveTypeLabel($request->leave_type),
@@ -339,7 +341,7 @@ class WorkflowRequestController extends Controller
      */
     private function buildSpecialLeaveRequestSubject(?string $subjectId): ?array
     {
-        $request = SpecialLeaveRequest::query()->with(['user', 'approver', 'specialLeaveType'])->find($subjectId);
+        $request = SpecialLeaveRequest::query()->with(['user', 'approver', 'specialLeaveType', 'days'])->find($subjectId);
 
         if ($request === null) {
             return null;
@@ -350,6 +352,8 @@ class WorkflowRequestController extends Controller
             'id' => $request->id,
             'user_id' => $request->user_id,
             'status' => $request->status,
+            // 日の一覧(昇順。期間・複数日の申請は2日以上。日数はrequested_days)。target_dateは日の一覧の最初の日(互換)。
+            'dates' => $request->days->map(fn ($day): string => substr((string) $day->work_date, 0, 10))->values()->all(),
             'target_date' => $request->target_date?->toDateString(),
             'leave_type' => $request->leave_type,
             'leave_type_label' => WorkflowRequestResource::leaveTypeLabel($request->leave_type),
@@ -391,8 +395,8 @@ class WorkflowRequestController extends Controller
     }
 
     /**
-     * 同じ`request_group_id`を持つ全行の対象日一覧(期間指定の複数日申請であることを
-     * 承認者に示すため)。単日申請(request_group_idがnull)の場合はnullを返す。
+     * 同じ`request_group_id`を持つ全行の対象日一覧(既存の「期間でまとめて申請された日ごとの申請」(兄弟の申請)であることを
+     * 承認者に示すため。新しい期間・複数日の申請は1つの申請でdatesを持つ)。request_group_idがnullの場合はnullを返す。
      *
      * @param  class-string<PaidLeaveRequest>|class-string<SpecialLeaveRequest>  $requestModelClass
      * @return list<string>|null
@@ -416,7 +420,7 @@ class WorkflowRequestController extends Controller
      */
     private function buildCompensatoryLeaveRequestSubject(?string $subjectId): ?array
     {
-        $request = CompensatoryLeaveRequest::query()->with(['user', 'approver'])->find($subjectId);
+        $request = CompensatoryLeaveRequest::query()->with(['user', 'approver', 'days'])->find($subjectId);
 
         if ($request === null) {
             return null;
@@ -427,6 +431,8 @@ class WorkflowRequestController extends Controller
             'id' => $request->id,
             'user_id' => $request->user_id,
             'status' => $request->status,
+            // 日の一覧(昇順。期間・複数日の申請は2日以上。日数はrequested_days)。target_dateは日の一覧の最初の日(互換)。
+            'dates' => $request->days->map(fn ($day): string => substr((string) $day->work_date, 0, 10))->values()->all(),
             'target_date' => $request->target_date?->toDateString(),
             'leave_type' => $request->leave_type,
             'leave_type_label' => WorkflowRequestResource::leaveTypeLabel($request->leave_type),

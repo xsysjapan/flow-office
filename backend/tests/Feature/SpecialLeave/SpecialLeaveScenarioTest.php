@@ -22,6 +22,7 @@ use App\Models\WorkflowRequestStatus;
 use App\Models\WorkStyle;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Str;
+use Tests\Support\DraftsLegacySiblingLeaveRequests;
 use Tests\TestCase;
 
 /**
@@ -31,6 +32,7 @@ use Tests\TestCase;
  */
 class SpecialLeaveScenarioTest extends TestCase
 {
+    use DraftsLegacySiblingLeaveRequests;
     use RefreshDatabase;
     use SpecialLeaveTestHelpers;
 
@@ -66,6 +68,11 @@ class SpecialLeaveScenarioTest extends TestCase
     /** 特別休暇を申請し、申請ID(workflow経由のため申請の作成はReactorが行う)を返す。 */
     private function requestSpecialLeave(User $employee, User $approver, SpecialLeaveType $type, string $date, string $leaveType = 'full', ?string $groupId = null, ?string $resubmissionOf = null): string
     {
+        // 期間でまとめて申請された日ごとの申請(兄弟)は旧い入口と同じ形で作る(新しい申請のAPIはrequest_group_idを無視する)。
+        if ($groupId !== null) {
+            return $this->draftLegacySiblingLeaveRequest('special', $employee->id, $approver->id, $date, $groupId, ['special_leave_type_id' => $type->id, 'leave_type' => $leaveType]);
+        }
+
         $response = $this->actingAs($employee)->postJson('/api/special-leave/requests/workflow', array_filter([
             'special_leave_type_id' => $type->id,
             'target_date' => $date,

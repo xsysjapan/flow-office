@@ -5,6 +5,7 @@ namespace App\Domain\Attendance\Reactors;
 use App\Domain\Attendance\Commands\ApplyLeaveToAttendanceDay;
 use App\Domain\Attendance\Commands\RecalculateAttendanceDayForLeave;
 use App\Domain\Attendance\Commands\ReleaseLeaveFromAttendanceDay;
+use App\Domain\Attendance\Support\AttendanceDayLeaves;
 use App\Domain\EventSourcing\CommandBus;
 use App\Domain\PaidLeaveRequest\Events\PaidLeaveRequestLifecycleApproved;
 use App\Domain\PaidLeaveRequest\Events\PaidLeaveRequestLifecycleCancelled;
@@ -23,64 +24,81 @@ use Spatie\EventSourcing\EventHandlers\Reactors\Reactor;
  *
  * 休暇ビュー(attendance_day_leaves)のProjectorは同じイベントのReactorより先に処理される前提で、
  * 対象日・取得単位は休暇ビューの行から読む。特別休暇・代休はこのReactorの対象外(配線替えのときに追加する)。
+ * 期間・複数日の申請は日ごとにCommandを出す(requested は`days()`の日、approved・returned・cancelled は日を持たないため、自文脈の休暇ビューの申請の行の日)。
  * 全て viaReactor=true で発行し、initiatedByUserId は連鎖の起点の操作者を引き継ぐ。
  * 例外は連鎖全体(申請・承認の状態変更を含む)を取り消す。
  */
 class AttendanceDayOnPaidLeaveRequestReactor extends Reactor
 {
-    public function __construct(private readonly CommandBus $commandBus) {}
+    public function __construct(
+        private readonly CommandBus $commandBus,
+        private readonly AttendanceDayLeaves $leaves,
+    ) {}
 
     public function onPaidLeaveRequestLifecycleRequested(PaidLeaveRequestLifecycleRequested $event): void
     {
-        $this->commandBus->dispatch(new ApplyLeaveToAttendanceDay(
-            userId: $event->userId,
-            workDate: $event->targetDate,
-            leaveKind: AttendanceDayLeave::KIND_PAID,
-            leaveRequestId: $event->aggregateRootUuid(),
-            viaReactor: true,
-            initiatedByUserId: $event->userId,
-        ));
+        foreach ($event->days() as $workDate) {
+            $this->commandBus->dispatch(new ApplyLeaveToAttendanceDay(
+                userId: $event->userId,
+                workDate: $workDate,
+                leaveKind: AttendanceDayLeave::KIND_PAID,
+                leaveRequestId: $event->aggregateRootUuid(),
+                viaReactor: true,
+                initiatedByUserId: $event->userId,
+            ));
+        }
     }
 
     public function onPaidLeaveRequestLifecycleResubmitted(PaidLeaveRequestLifecycleResubmitted $event): void
     {
-        $this->commandBus->dispatch(new ApplyLeaveToAttendanceDay(
-            userId: $event->userId,
-            workDate: $event->targetDate,
-            leaveKind: AttendanceDayLeave::KIND_PAID,
-            leaveRequestId: $event->aggregateRootUuid(),
-            viaReactor: true,
-            initiatedByUserId: $event->resubmittedByUserId ?? $event->userId,
-        ));
+        foreach ([$event->targetDate] as $workDate) {
+            $this->commandBus->dispatch(new ApplyLeaveToAttendanceDay(
+                userId: $event->userId,
+                workDate: $workDate,
+                leaveKind: AttendanceDayLeave::KIND_PAID,
+                leaveRequestId: $event->aggregateRootUuid(),
+                viaReactor: true,
+                initiatedByUserId: $event->resubmittedByUserId ?? $event->userId,
+            ));
+        }
     }
 
     public function onPaidLeaveRequestLifecycleApproved(PaidLeaveRequestLifecycleApproved $event): void
     {
-        $this->commandBus->dispatch(new RecalculateAttendanceDayForLeave(
-            leaveKind: AttendanceDayLeave::KIND_PAID,
-            leaveRequestId: $event->aggregateRootUuid(),
-            viaReactor: true,
-            initiatedByUserId: $event->approvedByUserId,
-        ));
+        foreach ($this->leaves->datesOfRequest(AttendanceDayLeave::KIND_PAID, $event->aggregateRootUuid()) as $workDate) {
+            $this->commandBus->dispatch(new RecalculateAttendanceDayForLeave(
+                leaveKind: AttendanceDayLeave::KIND_PAID,
+                leaveRequestId: $event->aggregateRootUuid(),
+                workDate: $workDate,
+                viaReactor: true,
+                initiatedByUserId: $event->approvedByUserId,
+            ));
+        }
     }
 
     public function onPaidLeaveRequestLifecycleReturned(PaidLeaveRequestLifecycleReturned $event): void
     {
-        $this->commandBus->dispatch(new ReleaseLeaveFromAttendanceDay(
-            leaveKind: AttendanceDayLeave::KIND_PAID,
-            leaveRequestId: $event->aggregateRootUuid(),
-            viaReactor: true,
-            initiatedByUserId: $event->returnedByUserId,
-        ));
+        foreach ($this->leaves->datesOfRequest(AttendanceDayLeave::KIND_PAID, $event->aggregateRootUuid()) as $workDate) {
+            $this->commandBus->dispatch(new ReleaseLeaveFromAttendanceDay(
+                leaveKind: AttendanceDayLeave::KIND_PAID,
+                leaveRequestId: $event->aggregateRootUuid(),
+                workDate: $workDate,
+                viaReactor: true,
+                initiatedByUserId: $event->returnedByUserId,
+            ));
+        }
     }
 
     public function onPaidLeaveRequestLifecycleCancelled(PaidLeaveRequestLifecycleCancelled $event): void
     {
-        $this->commandBus->dispatch(new ReleaseLeaveFromAttendanceDay(
-            leaveKind: AttendanceDayLeave::KIND_PAID,
-            leaveRequestId: $event->aggregateRootUuid(),
-            viaReactor: true,
-            initiatedByUserId: $event->cancelledByUserId,
-        ));
+        foreach ($this->leaves->datesOfRequest(AttendanceDayLeave::KIND_PAID, $event->aggregateRootUuid()) as $workDate) {
+            $this->commandBus->dispatch(new ReleaseLeaveFromAttendanceDay(
+                leaveKind: AttendanceDayLeave::KIND_PAID,
+                leaveRequestId: $event->aggregateRootUuid(),
+                workDate: $workDate,
+                viaReactor: true,
+                initiatedByUserId: $event->cancelledByUserId,
+            ));
+        }
     }
 }

@@ -5,8 +5,9 @@ import { MemoryRouter, useLocation } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError } from '../../api/client'
 import * as paidLeaveApi from '../../api/paidLeave'
+import * as shiftApi from '../../api/employeeShiftAssignments'
 import * as usersApi from '../../api/users'
-import type { PaidLeaveGrant, PaidLeaveRequest, Paginated, User } from '../../api/types'
+import type { PaidLeaveGrant, PaidLeaveRequest, Paginated, User, EmployeeShiftAssignment } from '../../api/types'
 import { AppSettingsContext } from '../../contexts/AppSettingsContext'
 import { pickDate } from '../../test-support/pickerInteractions'
 import { MyPaidLeavePage } from './MyPaidLeavePage'
@@ -34,6 +35,7 @@ const submittedRequest: PaidLeaveRequest = {
   status: 'submitted',
   leave_type: 'full',
   target_date: '2026-08-10',
+  dates: ['2026-08-10'],
   hours: null,
   requested_days: 1,
   reason: null,
@@ -63,6 +65,7 @@ function renderPage(
   initialState?: unknown,
 ) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  vi.spyOn(shiftApi, 'fetchShiftAssignments').mockImplementation(async () => scheduleDays)
   vi.spyOn(usersApi, 'searchUsers').mockResolvedValue(approverSearchResult)
   vi.spyOn(paidLeaveApi, 'fetchMyPaidLeaveRequests').mockImplementation(async (params) => ({
     data: requests,
@@ -142,10 +145,20 @@ async function pickDateRange(
 }
 
 vi.mock('../../lib/notify', () => ({ notify: { success: vi.fn() } }))
+vi.mock('../../auth/useAuth', () => ({ useAuth: () => ({ user: { id: 'user-1' } }) }))
+
+/** 勤務予定の無い日(所定の休日)を返す勤怠の予定の応答。 */
+function offDay(date: string): EmployeeShiftAssignment {
+  return { work_date: date, is_working_day: false } as EmployeeShiftAssignment
+}
+
+// fetchShiftAssignmentsが返す勤務予定(テストごとに差し替える。空なら全日が申請できる)。
+let scheduleDays: EmployeeShiftAssignment[] = []
 
 describe('MyPaidLeavePage', () => {
   beforeEach(() => {
     vi.restoreAllMocks()
+    scheduleDays = []
   })
 
   it('shows an empty state when there are no grants', async () => {
@@ -220,7 +233,7 @@ describe('MyPaidLeavePage', () => {
 
     await waitFor(() =>
       expect(paidLeaveApi.createPaidLeaveWorkflowRequest).toHaveBeenCalledWith({
-        target_date: '2026-08-10',
+        dates: ['2026-08-10'],
         leave_type: 'full',
         hours: undefined,
         approver_user_id: approver.id,
@@ -248,7 +261,7 @@ describe('MyPaidLeavePage', () => {
     vi.spyOn(paidLeaveApi, 'fetchMyPaidLeaveGrants').mockResolvedValue([])
     vi.spyOn(paidLeaveApi, 'createPaidLeaveWorkflowRequest').mockRejectedValue(
       new ApiError(422, '最初のエラーの文です。', {
-        target_date: ['対象日のエラー'],
+        dates: ['対象日のエラー'],
         leave_type: ['取得単位のエラー'],
         hours: ['取得時間のエラー'],
         approver_user_id: ['承認者のエラー'],
@@ -298,7 +311,7 @@ describe('MyPaidLeavePage', () => {
 
     await waitFor(() =>
       expect(paidLeaveApi.createPaidLeaveRequest).toHaveBeenCalledWith({
-        target_date: '2026-08-10',
+        dates: ['2026-08-10'],
         leave_type: 'full',
         hours: undefined,
         approver_user_id: undefined,
@@ -309,7 +322,13 @@ describe('MyPaidLeavePage', () => {
     expect(paidLeaveApi.createPaidLeaveWorkflowRequest).not.toHaveBeenCalled()
   })
 
-  it('creates one request per day when submitting a date range', async () => {
+  async function fillApprover(user: ReturnType<typeof userEvent.setup>) {
+    await user.click(screen.getByLabelText('承認者'))
+    await user.type(screen.getByPlaceholderText('氏名またはメールアドレスで検索'), '承認者')
+    await user.click(await screen.findByRole('option', { name: '承認者花子(hanako@example.com)' }))
+  }
+
+  it('sends a date range once as one request with the expanded dates', async () => {
     vi.spyOn(paidLeaveApi, 'fetchMyPaidLeaveGrants').mockResolvedValue([])
     vi.spyOn(paidLeaveApi, 'createPaidLeaveWorkflowRequest').mockResolvedValue(submittedRequest)
 
@@ -319,44 +338,79 @@ describe('MyPaidLeavePage', () => {
     const user = userEvent.setup()
     await user.selectOptions(screen.getByLabelText('対象日の指定方法'), '期間を指定')
     await pickDateRange(user, '対象日(期間)', '2026-08-10', '2026-08-12')
-    await user.click(screen.getByLabelText('承認者'))
-    await user.type(screen.getByPlaceholderText('氏名またはメールアドレスで検索'), '承認者')
-    await user.click(await screen.findByRole('option', { name: '承認者花子(hanako@example.com)' }))
+    expect(screen.getByText('3日分を1つの申請として送信します。')).toBeInTheDocument()
+    await fillApprover(user)
     await user.click(screen.getByRole('button', { name: '申請する' }))
 
-    await waitFor(() => expect(paidLeaveApi.createPaidLeaveWorkflowRequest).toHaveBeenCalledTimes(3))
-    expect(paidLeaveApi.createPaidLeaveWorkflowRequest).toHaveBeenNthCalledWith(1, {
-      target_date: '2026-08-10',
-      leave_type: 'full',
-      hours: undefined,
-      approver_user_id: approver.id,
-      reason: undefined,
-      request_group_id: expect.any(String),
+    await waitFor(() => expect(paidLeaveApi.createPaidLeaveWorkflowRequest).toHaveBeenCalledTimes(1))
+    expect(paidLeaveApi.createPaidLeaveWorkflowRequest).toHaveBeenCalledWith({
+        dates: ['2026-08-10', '2026-08-11', '2026-08-12'],
+        leave_type: 'full',
+        hours: undefined,
+        approver_user_id: approver.id,
+        reason: undefined,
     })
-    expect(paidLeaveApi.createPaidLeaveWorkflowRequest).toHaveBeenNthCalledWith(2, {
-      target_date: '2026-08-11',
-      leave_type: 'full',
-      hours: undefined,
-      approver_user_id: approver.id,
-      reason: undefined,
-      request_group_id: expect.any(String),
-    })
-    expect(paidLeaveApi.createPaidLeaveWorkflowRequest).toHaveBeenNthCalledWith(3, {
-      target_date: '2026-08-12',
-      leave_type: 'full',
-      hours: undefined,
-      approver_user_id: approver.id,
-      reason: undefined,
-      request_group_id: expect.any(String),
-    })
-
-    // 3日分すべて同じrequest_group_idで束ねられていることを確認する
-    // (承認者が1回の操作でまとめて承認できるようにするため)。
-    const calls = vi.mocked(paidLeaveApi.createPaidLeaveWorkflowRequest).mock.calls
-    const groupIds = calls.map(([input]) => input.request_group_id)
-    expect(new Set(groupIds).size).toBe(1)
-
     await waitFor(() => expect(notify.success).toHaveBeenCalledWith('3日分の有給申請を送信しました'))
+  })
+
+  it('sends individually selected (non-consecutive) dates once as one request', async () => {
+    vi.spyOn(paidLeaveApi, 'fetchMyPaidLeaveGrants').mockResolvedValue([])
+    vi.spyOn(paidLeaveApi, 'createPaidLeaveWorkflowRequest').mockResolvedValue(submittedRequest)
+
+    renderPage()
+    await screen.findByText('有給申請はまだありません。')
+
+    const user = userEvent.setup()
+    await pickDate(user, '対象日', '2026-08-12')
+    await pickDate(user, '対象日', '2026-08-10')
+    await fillApprover(user)
+    await user.click(screen.getByRole('button', { name: '申請する' }))
+
+    await waitFor(() => expect(paidLeaveApi.createPaidLeaveWorkflowRequest).toHaveBeenCalledTimes(1))
+    expect(paidLeaveApi.createPaidLeaveWorkflowRequest).toHaveBeenCalledWith({
+        dates: ['2026-08-10', '2026-08-12'],
+        leave_type: 'full',
+        hours: undefined,
+        approver_user_id: approver.id,
+        reason: undefined,
+    })
+  })
+
+  it('shows a date without a work schedule on the spot and blocks submitting', async () => {
+    vi.spyOn(paidLeaveApi, 'fetchMyPaidLeaveGrants').mockResolvedValue([])
+    vi.spyOn(paidLeaveApi, 'createPaidLeaveWorkflowRequest').mockResolvedValue(submittedRequest)
+    scheduleDays = [offDay('2026-08-11')]
+
+    renderPage()
+    await screen.findByText('有給申請はまだありません。')
+
+    const user = userEvent.setup()
+    await user.selectOptions(screen.getByLabelText('対象日の指定方法'), '期間を指定')
+    await pickDateRange(user, '対象日(期間)', '2026-08-10', '2026-08-12')
+    await fillApprover(user)
+
+    expect(await screen.findByText('2026-08-11は勤務予定日ではないため申請できません。')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '申請する' })).toBeDisabled()
+    expect(paidLeaveApi.createPaidLeaveWorkflowRequest).not.toHaveBeenCalled()
+  })
+
+  it('shows the 422 message about a non-working date under the dates field once', async () => {
+    vi.spyOn(paidLeaveApi, 'fetchMyPaidLeaveGrants').mockResolvedValue([])
+    vi.spyOn(paidLeaveApi, 'createPaidLeaveWorkflowRequest').mockRejectedValue(
+      new ApiError(422, '2026-08-10は勤務予定日ではないため申請できません。', {
+        dates: ['2026-08-10は勤務予定日ではないため申請できません。'],
+      }),
+    )
+
+    renderPage()
+    await screen.findByText('有給申請はまだありません。')
+
+    const user = userEvent.setup()
+    await pickDate(user, '対象日', '2026-08-10')
+    await fillApprover(user)
+    await user.click(screen.getByRole('button', { name: '申請する' }))
+
+    expect(await screen.findAllByText('2026-08-10は勤務予定日ではないため申請できません。')).toHaveLength(1)
   })
 
   it('hides the leave-type select once the target date range spans multiple days', async () => {
@@ -448,7 +502,7 @@ describe('MyPaidLeavePage', () => {
 
     await waitFor(() =>
       expect(paidLeaveApi.createPaidLeaveWorkflowRequest).toHaveBeenCalledWith({
-        target_date: '2026-08-10',
+        dates: ['2026-08-10'],
         leave_type: 'hourly',
         hours: 2,
         approver_user_id: approver.id,

@@ -322,8 +322,11 @@ docs/changesets/20260906-paid-leave-domain-redesign/spec.md)で、旧`paid_leave
 承認・差戻し・取消は`userId`を持つ(旧イベントに無い項目は作り直しで補完する)。
 
 - `paid_leave_request.requested` → `PaidLeaveRequestLifecycleRequested`
-  (userId, targetDate, leaveType, hours, requestedDays, approverUserId, reason, requestGroupId,
-  workflowRequestId)。申請の作成(申請中)。
+  (userId, leaveType, hours, requestedDays, approverUserId, reason, requestGroupId,
+  workflowRequestId, targetDate, dates)。申請の作成(申請中)。日は`dates`(昇順。期間・複数日の申請)。
+  旧イベントは`dates`が無く`targetDate`(1日)だけで、どちらも既定値付きで持ち`days()`が日の一覧を返す
+  (旧イベントは[targetDate]。購読側は`days()`だけを使う。`stored_events`は書き換えない)。
+  `special_leave.requested`・`compensatory_leave.requested`も同じ(変更セット`20261128-period-leave-request`)。
 - `paid_leave_request.shared` → `PaidLeaveRequestLifecycleShared`(workflowRequestId)。
   申請・承認文脈のReactor(`SubmitWorkflowRequestOnPaidLeaveRequestSharedReactor`)がワークフローを提出する。
 - `paid_leave_request.approved` → `PaidLeaveRequestLifecycleApproved`(approvedByUserId, userId)。

@@ -356,7 +356,7 @@ class AttendanceLeaveScenarioTest extends TestCase
         $this->approveLeave($approver, $requestId);
         $afterApprove = $this->snapshotState();
         $bus->dispatch(new RecalculateAttendanceDayForLeave(
-            leaveKind: 'paid', leaveRequestId: $requestId, viaReactor: true, initiatedByUserId: $approver->id,
+            leaveKind: 'paid', leaveRequestId: $requestId, workDate: '2026-08-10', viaReactor: true, initiatedByUserId: $approver->id,
         ));
         $this->assertSame($afterApprove['calculations'], $this->snapshotState()['calculations']);
         $this->assertSame($afterApprove['attendance_days'], $this->snapshotState()['attendance_days']);
@@ -365,7 +365,7 @@ class AttendanceLeaveScenarioTest extends TestCase
         $this->assertNull($this->dayOn($employee, '2026-08-10'));
 
         $bus->dispatch(new ReleaseLeaveFromAttendanceDay(
-            leaveKind: 'paid', leaveRequestId: $requestId, viaReactor: true, initiatedByUserId: $employee->id,
+            leaveKind: 'paid', leaveRequestId: $requestId, workDate: '2026-08-10', viaReactor: true, initiatedByUserId: $employee->id,
         ));
         $this->assertNull($this->dayOn($employee, '2026-08-10'));
         $this->assertSame(0, AttendanceDay::query()->count());

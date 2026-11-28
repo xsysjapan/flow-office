@@ -6,6 +6,7 @@ use App\Domain\CompensatoryLeave\Commands\CancelCompensatoryLeaveRequest;
 use App\Domain\CompensatoryLeave\Commands\RequestCompensatoryLeave;
 use App\Domain\CompensatoryLeave\Commands\ReturnCompensatoryLeaveRequest;
 use App\Domain\EventSourcing\CommandBus;
+use App\Domain\Leave\Support\LeaveRequestDates;
 use App\Domain\LeaveRequestLink\LeaveRequestWorkflowLinks;
 use App\Domain\Workflow\Events\WorkflowRequestCancelled;
 use App\Domain\Workflow\Events\WorkflowRequestDrafted;
@@ -46,7 +47,7 @@ class CompensatoryLeaveRequestOnWorkflowRequestReactor extends Reactor
 
         $this->commandBus->dispatch(new RequestCompensatoryLeave(
             userId: $event->applicantUserId,
-            targetDate: (string) ($formData['target_date'] ?? ''),
+            dates: LeaveRequestDates::fromInput($formData),
             leaveType: (string) ($formData['leave_type'] ?? ''),
             hours: isset($formData['hours']) ? (float) $formData['hours'] : null,
             approverUserId: $event->approverUserId,

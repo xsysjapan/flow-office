@@ -62,7 +62,7 @@ class HalfDayLeavePrescribedMinutesTest extends TestCase
         app(CommandBus::class)->dispatch(new RequestSpecialLeave(
             userId: $user->id,
             specialLeaveTypeId: $type->id,
-            targetDate: $workDate,
+            dates: [$workDate],
             leaveType: $unit,
             hours: $hours,
             approverUserId: $approver->id,

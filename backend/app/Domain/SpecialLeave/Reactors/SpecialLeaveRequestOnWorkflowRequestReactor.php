@@ -3,6 +3,7 @@
 namespace App\Domain\SpecialLeave\Reactors;
 
 use App\Domain\EventSourcing\CommandBus;
+use App\Domain\Leave\Support\LeaveRequestDates;
 use App\Domain\LeaveRequestLink\LeaveRequestWorkflowLinks;
 use App\Domain\SpecialLeave\Commands\CancelSpecialLeaveRequest;
 use App\Domain\SpecialLeave\Commands\RequestSpecialLeave;
@@ -47,7 +48,7 @@ class SpecialLeaveRequestOnWorkflowRequestReactor extends Reactor
         $this->commandBus->dispatch(new RequestSpecialLeave(
             userId: $event->applicantUserId,
             specialLeaveTypeId: (int) ($formData['special_leave_type_id'] ?? 0),
-            targetDate: (string) ($formData['target_date'] ?? ''),
+            dates: LeaveRequestDates::fromInput($formData),
             leaveType: (string) ($formData['leave_type'] ?? ''),
             hours: isset($formData['hours']) ? (float) $formData['hours'] : null,
             approverUserId: $event->approverUserId,

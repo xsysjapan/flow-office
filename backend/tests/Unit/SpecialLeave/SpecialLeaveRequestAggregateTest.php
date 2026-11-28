@@ -30,7 +30,7 @@ class SpecialLeaveRequestAggregateTest extends TestCase
         return $aggregate->request(
             userId: self::USER,
             specialLeaveTypeId: self::TYPE,
-            targetDate: '2026-10-10',
+            dates: ['2026-10-10'],
             leaveType: 'full',
             hours: null,
             requestedDays: 1.0,
@@ -45,6 +45,7 @@ class SpecialLeaveRequestAggregateTest extends TestCase
             userId: self::USER,
             specialLeaveTypeId: self::TYPE,
             targetDate: '2026-10-10',
+            dates: ['2026-10-10'],
             leaveType: 'full',
             hours: null,
             requestedDays: 1.0,

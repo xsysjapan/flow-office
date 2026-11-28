@@ -1,3 +1,4 @@
+import { formatLeavePeriod, leaveDatesOf } from './leaveDates'
 import type { BadgeTone } from '../components/Badge/Badge'
 import type {
   AssetHistoryEventType,
@@ -414,6 +415,13 @@ export function specialLeaveEventTypeLabel(eventType: string): StatusMeta {
   return leaveEventTypeLabel(eventType)
 }
 
+/** 申請イベントの日の表示(`dates`があればその期間、旧イベントは`target_date`の1日)。 */
+function requestedDatesLabel(payload: Record<string, unknown>): string {
+  const dates = Array.isArray(payload.dates) ? (payload.dates as string[]) : []
+  const targetDate = typeof payload.target_date === 'string' ? payload.target_date : null
+  return formatLeavePeriod(leaveDatesOf({ dates, target_date: targetDate }))
+}
+
 /**
  * 有給・特別休暇履歴の各イベントを、payloadの内容を使って人が読める1行に整形する。
  * イベントの種類ごとにpayloadの形が異なるため(docs/17-events.md参照)、末尾の種別
@@ -472,7 +480,7 @@ function leaveEventDetail(event: StoredEvent, domainLabel: string): string {
     case 'request_shared':
       return '申請がワークフローに連携されました'
     case 'requested':
-      return `対象日 ${payload.target_date} の${paidLeaveTypeLabel(payload.leave_type as PaidLeaveType)}を申請(${payload.requested_days}日)`
+      return `対象日 ${requestedDatesLabel(payload)} の${paidLeaveTypeLabel(payload.leave_type as PaidLeaveType)}を申請(${payload.requested_days}日)`
     case 'approved':
     case 'request_approved':
       return `${domainLabel}申請が承認されました`
@@ -542,7 +550,7 @@ export function compensatoryLeaveEventDetail(event: StoredEvent): string {
     case 'usage_cancelled':
       return '代休の消化を取り消しました'
     case 'requested':
-      return `対象日 ${payload.target_date} の${paidLeaveTypeLabel(payload.leave_type as PaidLeaveType)}を申請(${payload.requested_days}日)`
+      return `対象日 ${requestedDatesLabel(payload)} の${paidLeaveTypeLabel(payload.leave_type as PaidLeaveType)}を申請(${payload.requested_days}日)`
     case 'request_approved':
       return '代休申請が承認されました'
     case 'request_returned':

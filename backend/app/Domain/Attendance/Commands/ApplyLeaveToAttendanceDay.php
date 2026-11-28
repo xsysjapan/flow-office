@@ -7,7 +7,7 @@ use App\Domain\EventSourcing\Contracts\Command;
 /**
  * 休暇の申請・再提出を勤怠へ反映する(休暇申請文脈のイベントから発行するReactorのCommand)。
  *
- * 休暇の内容(取得単位・時間数)は休暇ビュー(attendance_day_leaves)の行から読む(Projectorは
+ * 休暇の内容(取得単位・時間数)は休暇ビュー(attendance_day_leaves)の(休暇の種類, 申請ID, 日)の行から読む(期間・複数日の申請は日ごとに1回)(Projectorは
  * Reactorより先に処理される)。処理内容: (a) 締め判定、(b) 同じ日の有効な休暇との衝突判定
  * (今回の休暇自身は除く。違反なら例外)、(c) 勤怠日が無ければ source=leave で作成、(d) 日次計算の記録。
  *

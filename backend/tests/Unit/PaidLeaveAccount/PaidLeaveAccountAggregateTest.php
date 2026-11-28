@@ -1041,18 +1041,18 @@ class PaidLeaveAccountAggregateTest extends TestCase
         return $result;
     }
 
-    public function test_usage_id_for_request_returns_the_designated_usage(): void
+    public function test_usage_id_for_request_date_returns_the_designated_usage(): void
     {
         $events = [
             new PaidLeaveGrantCreated(self::USER, 'g1', '2025-04-01', '2027-04-01', 10.0, null, 'manual'),
             new PaidLeaveUsageDesignated(self::USER, 'u1', 'wf-1', 'day-1', '2025-05-01', 1.0, 'full', 'pr-1'),
         ];
 
-        $this->assertSame('u1', $this->queryAfter($events, fn (PaidLeaveAccountAggregate $a) => $a->usageIdForRequest('pr-1')));
-        $this->assertNull($this->queryAfter($events, fn (PaidLeaveAccountAggregate $a) => $a->usageIdForRequest('pr-unknown')));
+        $this->assertSame('u1', $this->queryAfter($events, fn (PaidLeaveAccountAggregate $a) => $a->usageIdForRequestDate('pr-1', '2025-05-01')));
+        $this->assertNull($this->queryAfter($events, fn (PaidLeaveAccountAggregate $a) => $a->usageIdForRequestDate('pr-unknown', '2025-05-01')));
     }
 
-    public function test_usage_id_for_request_still_returns_cancelled_usage_and_latest_after_redesignation(): void
+    public function test_usage_id_for_request_date_still_returns_cancelled_usage_and_latest_after_redesignation(): void
     {
         $cancelled = [
             new PaidLeaveGrantCreated(self::USER, 'g1', '2025-04-01', '2027-04-01', 10.0, null, 'manual'),
@@ -1061,13 +1061,42 @@ class PaidLeaveAccountAggregateTest extends TestCase
         ];
 
         // 取消後も最後に指定されたusageIdを返す。
-        $this->assertSame('u1', $this->queryAfter($cancelled, fn (PaidLeaveAccountAggregate $a) => $a->usageIdForRequest('pr-1')));
+        $this->assertSame('u1', $this->queryAfter($cancelled, fn (PaidLeaveAccountAggregate $a) => $a->usageIdForRequestDate('pr-1', '2025-05-01')));
 
         // 再提出で新しいusageが指定されたら、そちらを返す。
         $resubmitted = array_merge($cancelled, [
             new PaidLeaveUsageDesignated(self::USER, 'u2', 'wf-2', 'day-1', '2025-05-01', 1.0, 'full', 'pr-1'),
         ]);
-        $this->assertSame('u2', $this->queryAfter($resubmitted, fn (PaidLeaveAccountAggregate $a) => $a->usageIdForRequest('pr-1')));
+        $this->assertSame('u2', $this->queryAfter($resubmitted, fn (PaidLeaveAccountAggregate $a) => $a->usageIdForRequestDate('pr-1', '2025-05-01')));
+    }
+
+    public function test_usage_ids_for_request_lists_each_day_of_a_period_request_in_date_order(): void
+    {
+        $events = [
+            new PaidLeaveGrantCreated(self::USER, 'g1', '2025-04-01', '2027-04-01', 10.0, null, 'manual'),
+            new PaidLeaveUsageDesignated(self::USER, 'u2', 'wf-1', null, '2025-05-03', 1.0, 'full', 'pr-1'),
+            new PaidLeaveUsageDesignated(self::USER, 'u1', 'wf-1', null, '2025-05-01', 1.0, 'full', 'pr-1'),
+            new PaidLeaveUsageDesignated(self::USER, 'u9', 'wf-9', null, '2025-05-01', 1.0, 'full', 'pr-other'),
+        ];
+
+        $this->assertSame(['u1', 'u2'], $this->queryAfter($events, fn (PaidLeaveAccountAggregate $a) => $a->usageIdsForRequest('pr-1')));
+        $this->assertSame('u2', $this->queryAfter($events, fn (PaidLeaveAccountAggregate $a) => $a->usageIdForRequestDate('pr-1', '2025-05-03')));
+        $this->assertNull($this->queryAfter($events, fn (PaidLeaveAccountAggregate $a) => $a->usageIdForRequestDate('pr-1', '2025-05-02')));
+        $this->assertSame([], $this->queryAfter($events, fn (PaidLeaveAccountAggregate $a) => $a->usageIdsForRequest('pr-unknown')));
+    }
+
+    public function test_has_active_usage_for_request_date_is_decided_per_day(): void
+    {
+        $events = [
+            new PaidLeaveGrantCreated(self::USER, 'g1', '2025-04-01', '2027-04-01', 10.0, null, 'manual'),
+            new PaidLeaveUsageDesignated(self::USER, 'u1', 'wf-1', null, '2025-05-01', 1.0, 'full', 'pr-1'),
+            new PaidLeaveUsageDesignated(self::USER, 'u2', 'wf-1', null, '2025-05-02', 1.0, 'full', 'pr-1'),
+            new PaidLeaveUsageCancelled(self::USER, 'u1', 'user-1', null),
+        ];
+
+        $this->assertFalse($this->queryAfter($events, fn (PaidLeaveAccountAggregate $a) => $a->hasActiveUsageForRequestDate('pr-1', '2025-05-01')));
+        $this->assertTrue($this->queryAfter($events, fn (PaidLeaveAccountAggregate $a) => $a->hasActiveUsageForRequestDate('pr-1', '2025-05-02')));
+        $this->assertFalse($this->queryAfter($events, fn (PaidLeaveAccountAggregate $a) => $a->hasActiveUsageForRequestDate('pr-1', '2025-05-03')));
     }
 
     public function test_usage_status_reports_designated_confirmed_cancelled_and_null(): void

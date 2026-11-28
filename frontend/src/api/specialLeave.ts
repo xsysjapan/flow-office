@@ -124,16 +124,13 @@ export function fetchMySpecialLeaveRequests(params: FetchMySpecialLeaveRequestsP
 
 export interface CreateSpecialLeaveRequestInput {
   special_leave_type_id: number
-  target_date: string
+  /** 申請する日(Y-m-d、1日以上、昇順)。2日以上は取得単位が全休だけで、1回の送信が1つの申請になる。 */
+  dates: string[]
   leave_type: PaidLeaveType
   hours?: number
   /** system_settings.special_leave_requires_approval が false の場合は省略可(承認不要)。 */
   approver_user_id?: string
   reason?: string
-  /** 複数日をまとめて申請する場合、同一の申請操作内で生成した同じ値を全日分に渡す
-   *  (承認者は対応するworkflow_requestのいずれか1件を承認するだけで、この値を共有する
-   *  他の申請もまとめて承認できるようになる)。単日申請では省略する。 */
-  request_group_id?: string
   /** 「申請し直す」の元の(差戻しされた)申請のワークフローID(承認が必要な設定の申請だけが使う)。 */
   resubmission_of?: string
 }

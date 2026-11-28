@@ -9,6 +9,7 @@ use App\Domain\CompensatoryLeave\Events\CompensatoryLeaveRequestResubmitted;
 use App\Domain\CompensatoryLeave\Events\CompensatoryLeaveRequestReturned;
 use App\Domain\CompensatoryLeave\Events\CompensatoryLeaveRequestShared;
 use App\Domain\EventSourcing\Exceptions\DomainRuleException;
+use App\Domain\Leave\Support\LeaveRequestDates;
 use Spatie\EventSourcing\AggregateRoots\AggregateRoot;
 
 /**
@@ -60,7 +61,7 @@ class CompensatoryLeaveRequestAggregate extends AggregateRoot
 
     public function request(
         string $userId,
-        string $targetDate,
+        array $dates,
         string $leaveType,
         ?float $hours,
         float $requestedDays,
@@ -73,9 +74,12 @@ class CompensatoryLeaveRequestAggregate extends AggregateRoot
             throw new DomainRuleException('既に申請されている代休申請です。');
         }
 
+        $dates = LeaveRequestDates::normalize($dates, $leaveType);
+
         $this->recordThat(new CompensatoryLeaveRequested(
             userId: $userId,
-            targetDate: $targetDate,
+            targetDate: $dates[0],
+            dates: $dates,
             leaveType: $leaveType,
             hours: $hours,
             requestedDays: $requestedDays,
@@ -188,7 +192,7 @@ class CompensatoryLeaveRequestAggregate extends AggregateRoot
         $this->status = self::STATUS_SUBMITTED;
         $this->applyDetails(
             $event->userId,
-            $event->targetDate,
+            $event->days()[0],
             $event->leaveType,
             $event->hours,
             $event->requestedDays,

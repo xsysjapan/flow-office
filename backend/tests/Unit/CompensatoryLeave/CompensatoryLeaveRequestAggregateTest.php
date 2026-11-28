@@ -28,7 +28,7 @@ class CompensatoryLeaveRequestAggregateTest extends TestCase
     {
         return $aggregate->request(
             userId: self::USER,
-            targetDate: '2026-10-10',
+            dates: ['2026-10-10'],
             leaveType: 'full',
             hours: null,
             requestedDays: 1.0,
@@ -43,6 +43,7 @@ class CompensatoryLeaveRequestAggregateTest extends TestCase
         return new CompensatoryLeaveRequested(
             userId: self::USER,
             targetDate: '2026-10-10',
+            dates: ['2026-10-10'],
             leaveType: 'full',
             hours: null,
             requestedDays: 1.0,

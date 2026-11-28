@@ -9,6 +9,7 @@ use App\Domain\EventSourcing\Contracts\Command;
 use App\Domain\EventSourcing\Contracts\CommandHandler;
 use App\Domain\EventSourcing\Exceptions\DomainRuleException;
 use App\Domain\Leave\Support\LeaveApprovalRequirement;
+use App\Domain\Leave\Support\LeaveRequestDates;
 use App\Models\PaidLeaveType;
 use App\Models\SystemSetting;
 use Illuminate\Support\Str;
@@ -52,11 +53,12 @@ class RequestCompensatoryLeaveHandler implements CommandHandler
         $unit = SystemSetting::current()->compensatory_leave_unit;
         $this->assertLeaveTypeAllowed($unit, $command->leaveType);
 
-        [$requestedDays, $requestedMinutes] = $this->resolveRequestedAmount($command);
+        $dates = LeaveRequestDates::normalize($command->dates, $command->leaveType);
+        [$requestedDays, $requestedMinutes] = $this->resolveRequestedAmount($command, $dates);
 
         $aggregate->request(
             userId: $command->userId,
-            targetDate: $command->targetDate,
+            dates: $dates,
             leaveType: $command->leaveType,
             hours: $command->hours,
             requestedDays: $requestedDays,
@@ -105,10 +107,16 @@ class RequestCompensatoryLeaveHandler implements CommandHandler
     }
 
     /**
+     * @param  list<string>  $dates  正規化済みの日の一覧
      * @return array{0: float, 1: ?int}
      */
-    private function resolveRequestedAmount(RequestCompensatoryLeave $command): array
+    private function resolveRequestedAmount(RequestCompensatoryLeave $command, array $dates): array
     {
+        // 期間・複数日は全日だけ(LeaveRequestDates)。日数は日の数。
+        if (count($dates) > 1) {
+            return [(float) count($dates), null];
+        }
+
         if ($command->leaveType === PaidLeaveType::FULL) {
             return [1.0, null];
         }

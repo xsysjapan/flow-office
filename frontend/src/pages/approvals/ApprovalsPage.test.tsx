@@ -337,6 +337,31 @@ describe('ApprovalsPage', () => {
     expect(screen.getByText('2026-08-12 半休')).toBeInTheDocument()
   })
 
+  it('shows the period and days of a multi-day leave request in the subtitle', async () => {
+    const multiDayRow: WorkflowRequest = {
+      ...paidLeaveRow,
+      id: 'workflow-request-6',
+      subject_summary: {
+        target_date: '2026-08-10',
+        dates: ['2026-08-10', '2026-08-11', '2026-08-12'],
+        leave_type: 'full',
+        leave_type_label: '全休',
+        hours: null,
+        requested_days: 3,
+        reason: null,
+      },
+    }
+    vi.spyOn(workflowRequestsApi, 'fetchWorkflowRequestsToApprove').mockResolvedValue({
+      data: [multiDayRow],
+      meta: { current_page: 1, last_page: 1, total: 1, status_counts: statusCounts },
+      links: { next: null, prev: null },
+    })
+
+    renderPage()
+
+    expect(await screen.findByText('2026-08-10〜2026-08-12(3日) 全休')).toBeInTheDocument()
+  })
+
   it('shows the year_month subtitle for an attendance month row', async () => {
     const withData: WorkflowRequestsToApproveResult = {
       data: [attendanceRow],

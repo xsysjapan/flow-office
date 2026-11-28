@@ -334,9 +334,9 @@ class LeaveRequestEntrypointsTest extends TestCase
         $requestId = (string) Str::uuid();
 
         $command = match ($kind) {
-            'paid' => new RequestPaidLeave($requestId, $employee->id, $payload['target_date'], $payload['leave_type'], null, $approver->id, null, viaReactor: true, initiatedByUserId: $employee->id),
-            'special' => new RequestSpecialLeave($employee->id, $payload['special_leave_type_id'], $payload['target_date'], $payload['leave_type'], null, $approver->id, null, requestId: $requestId, viaReactor: true, initiatedByUserId: $employee->id),
-            'compensatory' => new RequestCompensatoryLeave($employee->id, $payload['target_date'], $payload['leave_type'], null, $approver->id, null, requestId: $requestId, viaReactor: true, initiatedByUserId: $employee->id),
+            'paid' => new RequestPaidLeave($requestId, $employee->id, [$payload['target_date']], $payload['leave_type'], null, $approver->id, null, viaReactor: true, initiatedByUserId: $employee->id),
+            'special' => new RequestSpecialLeave($employee->id, $payload['special_leave_type_id'], [$payload['target_date']], $payload['leave_type'], null, $approver->id, null, requestId: $requestId, viaReactor: true, initiatedByUserId: $employee->id),
+            'compensatory' => new RequestCompensatoryLeave($employee->id, [$payload['target_date']], $payload['leave_type'], null, $approver->id, null, requestId: $requestId, viaReactor: true, initiatedByUserId: $employee->id),
         };
         app(CommandBus::class)->dispatch($command);
 

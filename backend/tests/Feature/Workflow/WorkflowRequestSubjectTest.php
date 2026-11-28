@@ -25,6 +25,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
+use Tests\Support\DraftsLegacySiblingLeaveRequests;
 use Tests\TestCase;
 
 /**
@@ -46,6 +47,7 @@ use Tests\TestCase;
  */
 class WorkflowRequestSubjectTest extends TestCase
 {
+    use DraftsLegacySiblingLeaveRequests;
     use RefreshDatabase;
 
     /**
@@ -305,13 +307,15 @@ class WorkflowRequestSubjectTest extends TestCase
             app(CommandBus::class)->dispatch(new GrantPaidLeave($employee->id, '2025-07-01', '2027-06-30', 10.0, null));
         }
 
-        $requestId = $this->actingAs($employee)->postJson('/api/paid-leave/requests/workflow', [
-            'target_date' => $targetDate,
-            'leave_type' => 'full',
-            'approver_user_id' => $approver->id,
-            'reason' => '私用のため',
-            'request_group_id' => $requestGroupId,
-        ])->assertCreated()->json('id');
+        // 期間でまとめて申請された日ごとの申請(兄弟)は旧い入口と同じ形で作る(新しい申請のAPIはrequest_group_idを無視する)。
+        $requestId = $requestGroupId !== null
+            ? $this->draftLegacySiblingLeaveRequest('paid', $employee->id, $approver->id, $targetDate, $requestGroupId, ['reason' => '私用のため'])
+            : $this->actingAs($employee)->postJson('/api/paid-leave/requests/workflow', [
+                'target_date' => $targetDate,
+                'leave_type' => 'full',
+                'approver_user_id' => $approver->id,
+                'reason' => '私用のため',
+            ])->assertCreated()->json('id');
 
         $request = WorkflowRequest::query()
             ->where('subject_type', 'paid_leave_request')
@@ -344,14 +348,15 @@ class WorkflowRequestSubjectTest extends TestCase
             ));
         }
 
-        $requestId = $this->actingAs($employee)->postJson('/api/special-leave/requests/workflow', [
-            'special_leave_type_id' => $type->id,
-            'target_date' => $targetDate,
-            'leave_type' => 'full',
-            'approver_user_id' => $approver->id,
-            'reason' => '結婚式のため',
-            'request_group_id' => $requestGroupId,
-        ])->assertCreated()->json('id');
+        $requestId = $requestGroupId !== null
+            ? $this->draftLegacySiblingLeaveRequest('special', $employee->id, $approver->id, $targetDate, $requestGroupId, ['special_leave_type_id' => $type->id, 'reason' => '結婚式のため'])
+            : $this->actingAs($employee)->postJson('/api/special-leave/requests/workflow', [
+                'special_leave_type_id' => $type->id,
+                'target_date' => $targetDate,
+                'leave_type' => 'full',
+                'approver_user_id' => $approver->id,
+                'reason' => '結婚式のため',
+            ])->assertCreated()->json('id');
 
         $request = WorkflowRequest::query()
             ->where('subject_type', 'special_leave_request')

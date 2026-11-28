@@ -3,6 +3,7 @@
 namespace App\Domain\PaidLeaveRequest\Reactors;
 
 use App\Domain\EventSourcing\CommandBus;
+use App\Domain\Leave\Support\LeaveRequestDates;
 use App\Domain\LeaveRequestLink\LeaveRequestWorkflowLinks;
 use App\Domain\PaidLeave\Commands\CancelPaidLeaveRequest;
 use App\Domain\PaidLeave\Commands\RequestPaidLeave;
@@ -47,7 +48,7 @@ class PaidLeaveRequestOnWorkflowRequestReactor extends Reactor
         $this->commandBus->dispatch(new RequestPaidLeave(
             requestId: $event->subjectId,
             userId: $event->applicantUserId,
-            targetDate: (string) ($formData['target_date'] ?? ''),
+            dates: LeaveRequestDates::fromInput($formData),
             leaveType: (string) ($formData['leave_type'] ?? ''),
             hours: isset($formData['hours']) ? (float) $formData['hours'] : null,
             approverUserId: $event->approverUserId,

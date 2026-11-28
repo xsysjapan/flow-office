@@ -32,4 +32,23 @@ class LeaveUsageIdTest extends TestCase
         $this->expectException(InvalidArgumentException::class);
         LeaveUsageId::for('paid_leave', 'req-1', -1);
     }
+
+    public function test_for_date_is_deterministic_and_differs_by_kind_request_and_date(): void
+    {
+        $base = LeaveUsageId::forDate('paid_leave', 'req-1', '2026-08-10');
+
+        $this->assertSame($base, LeaveUsageId::forDate('paid_leave', 'req-1', '2026-08-10'));
+        $this->assertNotSame($base, LeaveUsageId::forDate('paid_leave', 'req-1', '2026-08-11'));
+        $this->assertNotSame($base, LeaveUsageId::forDate('paid_leave', 'req-2', '2026-08-10'));
+        $this->assertNotSame($base, LeaveUsageId::forDate('special_leave', 'req-1', '2026-08-10'));
+        // 旧式の再提出の回数の採番とは衝突しない。
+        $this->assertNotSame($base, LeaveUsageId::for('paid_leave', 'req-1', 0));
+    }
+
+    public function test_for_date_rejects_a_non_date(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+
+        LeaveUsageId::forDate('paid_leave', 'req-1', '2026-08-10 00:00:00');
+    }
 }

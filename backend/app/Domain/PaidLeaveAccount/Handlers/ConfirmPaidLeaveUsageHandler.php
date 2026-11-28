@@ -19,24 +19,28 @@ class ConfirmPaidLeaveUsageHandler implements CommandHandler
 
         $aggregate = PaidLeaveAccountAggregate::retrieve(PaidLeaveAccountAggregate::streamIdFor($command->userId))->forUser($command->userId);
 
-        $usageId = $command->usageId
-            ?? $aggregate->usageIdForRequest((string) $command->paidLeaveRequestId);
+        // usageId指定ならその1件、申請ID指定ならその申請の日ごとの消化記録すべて(期間・複数日の申請)。
+        $usageIds = $command->usageId !== null
+            ? [$command->usageId]
+            : $aggregate->usageIdsForRequest((string) $command->paidLeaveRequestId);
 
-        if ($usageId === null) {
+        if ($usageIds === []) {
             throw new DomainRuleException("有給申請 [{$command->paidLeaveRequestId}] に対応する消化記録が存在しません。");
         }
 
-        // viaReactor=true: 既に確定済みなら何もしない。
-        if ($command->viaReactor && $aggregate->usageStatus($usageId) === 'confirmed') {
-            return null;
-        }
+        foreach ($usageIds as $usageId) {
+            // viaReactor=true: 既に確定済みなら何もしない。
+            if ($command->viaReactor && $aggregate->usageStatus($usageId) === 'confirmed') {
+                continue;
+            }
 
-        $aggregate
-            ->confirmUsage(
+            $aggregate->confirmUsage(
                 usageId: $usageId,
                 confirmedByUserId: $command->confirmedByUserId,
-            )
-            ->persist();
+            );
+        }
+
+        $aggregate->persist();
 
         return null;
     }

@@ -3,6 +3,7 @@
 namespace App\Domain\SpecialLeave\Aggregates;
 
 use App\Domain\EventSourcing\Exceptions\DomainRuleException;
+use App\Domain\Leave\Support\LeaveRequestDates;
 use App\Domain\SpecialLeave\Events\SpecialLeaveRequestApproved;
 use App\Domain\SpecialLeave\Events\SpecialLeaveRequestCancelled;
 use App\Domain\SpecialLeave\Events\SpecialLeaveRequested;
@@ -60,7 +61,7 @@ class SpecialLeaveRequestAggregate extends AggregateRoot
     public function request(
         string $userId,
         int $specialLeaveTypeId,
-        string $targetDate,
+        array $dates,
         string $leaveType,
         ?float $hours,
         float $requestedDays,
@@ -72,10 +73,13 @@ class SpecialLeaveRequestAggregate extends AggregateRoot
             throw new DomainRuleException('既に申請されている特別休暇申請です。');
         }
 
+        $dates = LeaveRequestDates::normalize($dates, $leaveType);
+
         $this->recordThat(new SpecialLeaveRequested(
             userId: $userId,
             specialLeaveTypeId: $specialLeaveTypeId,
-            targetDate: $targetDate,
+            targetDate: $dates[0],
+            dates: $dates,
             leaveType: $leaveType,
             hours: $hours,
             requestedDays: $requestedDays,
@@ -212,7 +216,7 @@ class SpecialLeaveRequestAggregate extends AggregateRoot
         $this->applyDetails(
             $event->userId,
             $event->specialLeaveTypeId,
-            $event->targetDate,
+            $event->days()[0],
             $event->leaveType,
             $event->hours,
             $event->requestedDays,

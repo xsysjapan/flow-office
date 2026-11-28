@@ -1,3 +1,4 @@
+import { leaveDatesOf } from './leaveDates'
 import type { WorkflowRequest } from '../api/types'
 
 /** 「申請し直す」で業務の画面へ渡す、元の(差戻しされた)ワークフローIDのクエリ名。 */
@@ -24,7 +25,9 @@ export function resubmissionPath(request: WorkflowRequest): string | null {
     case 'paid_leave_request':
     case 'compensatory_leave_request':
     case 'special_leave_request': {
-      if (subject.target_date) params.set('date', subject.target_date)
+      const dates = leaveDatesOf(subject)
+      if (dates.length > 1) params.set('dates', dates.join(','))
+      else if (dates.length === 1) params.set('date', dates[0])
       params.set('leaveType', subject.leave_type)
       if (subject.hours != null) params.set('hours', String(subject.hours))
       if (subject.reason) params.set('reason', subject.reason)

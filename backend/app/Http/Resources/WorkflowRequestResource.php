@@ -97,6 +97,7 @@ class WorkflowRequestResource extends JsonResource
                 'total_amount' => $subject->total_amount,
             ],
             'paid_leave_request' => [
+                'dates' => $subject->days->map(fn ($day): string => substr((string) $day->work_date, 0, 10))->values()->all(),
                 'target_date' => $subject->target_date?->toDateString(),
                 'leave_type' => $subject->leave_type,
                 'leave_type_label' => $this->leaveTypeLabel($subject->leave_type),
@@ -105,6 +106,7 @@ class WorkflowRequestResource extends JsonResource
                 'reason' => $subject->reason,
             ],
             'special_leave_request' => [
+                'dates' => $subject->days->map(fn ($day): string => substr((string) $day->work_date, 0, 10))->values()->all(),
                 'target_date' => $subject->target_date?->toDateString(),
                 'leave_type' => $subject->leave_type,
                 'leave_type_label' => $this->leaveTypeLabel($subject->leave_type),
@@ -114,6 +116,7 @@ class WorkflowRequestResource extends JsonResource
                 'reason' => $subject->reason,
             ],
             'compensatory_leave_request' => [
+                'dates' => $subject->days->map(fn ($day): string => substr((string) $day->work_date, 0, 10))->values()->all(),
                 'target_date' => $subject->target_date?->toDateString(),
                 'leave_type' => $subject->leave_type,
                 'leave_type_label' => $this->leaveTypeLabel($subject->leave_type),

@@ -39,6 +39,7 @@ describe('WorkflowRequestSubjectDetail', () => {
             user_id: 'applicant-1',
             status: 'submitted',
             target_date: '2026-08-10',
+            dates: ['2026-08-10'],
             leave_type: 'full',
             leave_type_label: '全休',
             hours: null,
@@ -61,6 +62,43 @@ describe('WorkflowRequestSubjectDetail', () => {
     expect(screen.getByText('全休')).toBeInTheDocument()
     expect(screen.getByText('1日')).toBeInTheDocument()
     expect(screen.getByText('私用のため')).toBeInTheDocument()
+  })
+
+  it('renders the period (dates and days) of a multi-day paid leave subject', () => {
+    render(
+      <WorkflowRequestSubjectDetail
+        request={{
+          ...baseRequest,
+          subject_type: 'paid_leave_request',
+          subject: {
+            type: 'paid_leave_request',
+            id: 'paid-leave-2',
+            user_id: 'applicant-1',
+            status: 'submitted',
+            target_date: '2026-08-10',
+            dates: ['2026-08-10', '2026-08-11', '2026-08-12'],
+            leave_type: 'full',
+            leave_type_label: '全休',
+            hours: null,
+            requested_days: 3,
+            reason: null,
+            submitted_at: '2026-08-01T00:00:00+09:00',
+            approved_at: null,
+            returned_at: null,
+            cancelled_at: null,
+            request_group_dates: null,
+            used_days_last_year: 0,
+            pending_days_last_year: 0,
+            approved_days_last_year: 0,
+          },
+        }}
+      />,
+    )
+
+    expect(screen.getByText('期間')).toBeInTheDocument()
+    expect(screen.getByText('2026-08-10〜2026-08-12(3日)')).toBeInTheDocument()
+    expect(screen.getByText('3日')).toBeInTheDocument()
+    expect(screen.queryByText(/まとめて申請されています/)).not.toBeInTheDocument()
   })
 
   it('renders the expense claim subject detail (total amount, line items)', () => {

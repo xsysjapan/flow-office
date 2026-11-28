@@ -284,6 +284,7 @@ export interface ExpenseClaimSubjectSummary {
 
 export interface PaidLeaveRequestSubjectSummary {
   target_date: string | null;
+  dates?: string[];
   leave_type: PaidLeaveType;
   leave_type_label: string;
   hours: number | null;
@@ -293,6 +294,7 @@ export interface PaidLeaveRequestSubjectSummary {
 
 export interface CompensatoryLeaveRequestSubjectSummary {
   target_date: string | null
+  dates?: string[]
   leave_type: PaidLeaveType
   leave_type_label: string
   hours: number | null
@@ -302,6 +304,7 @@ export interface CompensatoryLeaveRequestSubjectSummary {
 
 export interface SpecialLeaveRequestSubjectSummary {
   target_date: string | null;
+  dates?: string[];
   leave_type: PaidLeaveType;
   leave_type_label: string;
   special_leave_type_name: string | null;
@@ -379,6 +382,8 @@ export interface WorkflowRequestPaidLeaveRequestSubject {
   user_id: string;
   status: PaidLeaveRequestStatus;
   target_date: string | null;
+  /** 申請の日の一覧(昇順)。target_dateは最初の日(互換)。 */
+  dates: string[];
   leave_type: PaidLeaveType;
   leave_type_label: string;
   hours: number | null;
@@ -400,6 +405,8 @@ export interface WorkflowRequestCompensatoryLeaveRequestSubject {
   user_id: string;
   status: PaidLeaveRequestStatus;
   target_date: string | null;
+  /** 申請の日の一覧(昇順)。target_dateは最初の日(互換)。 */
+  dates: string[];
   leave_type: PaidLeaveType;
   leave_type_label: string;
   hours: number | null;
@@ -421,6 +428,8 @@ export interface WorkflowRequestSpecialLeaveRequestSubject {
   user_id: string;
   status: PaidLeaveRequestStatus;
   target_date: string | null;
+  /** 申請の日の一覧(昇順)。target_dateは最初の日(互換)。 */
+  dates: string[];
   leave_type: PaidLeaveType;
   leave_type_label: string;
   special_leave_type_id: string;
@@ -690,6 +699,8 @@ export interface AttendanceDayLeave {
   request_id: string;
   workflow_request_id: string | null;
   request_status: "submitted" | "approved";
+  /** この休暇の申請の日の一覧(昇順。2日以上の申請の取消の確認文に期間を出す)。無ければ(旧形式)その日だけの申請として扱う。 */
+  request_dates?: string[];
 }
 
 export type PunchType = "clock_in" | "break_start" | "break_end" | "clock_out";
@@ -955,6 +966,8 @@ export interface CompensatoryLeaveRequest {
   status: PaidLeaveRequestStatus;
   leave_type: PaidLeaveType;
   target_date: string;
+  /** 申請の日の一覧(昇順)。target_dateは最初の日(互換)。 */
+  dates: string[];
   hours: number | null;
   requested_days: number;
   requested_minutes: number | null;
@@ -980,6 +993,8 @@ export interface PaidLeaveRequest {
   status: PaidLeaveRequestStatus;
   leave_type: PaidLeaveType;
   target_date: string;
+  /** 申請の日の一覧(昇順)。target_dateは最初の日(互換)。 */
+  dates: string[];
   hours: number | null;
   requested_days: number;
   reason: string | null;
@@ -1218,6 +1233,8 @@ export interface SpecialLeaveRequest {
   status: PaidLeaveRequestStatus;
   leave_type: PaidLeaveType;
   target_date: string;
+  /** 申請の日の一覧(昇順)。target_dateは最初の日(互換)。 */
+  dates: string[];
   hours: number | null;
   requested_days: number;
   reason: string | null;

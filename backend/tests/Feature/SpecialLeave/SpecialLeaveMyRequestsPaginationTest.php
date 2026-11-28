@@ -22,7 +22,7 @@ class SpecialLeaveMyRequestsPaginationTest extends TestCase
 
     private function makeRequest(User $user, User $approver, string $targetDate): SpecialLeaveRequest
     {
-        return SpecialLeaveRequest::query()->create([
+        $request = SpecialLeaveRequest::query()->create([
             'user_id' => $user->id,
             'special_leave_type_id' => $this->typeId(),
             'approver_user_id' => $approver->id,
@@ -32,6 +32,10 @@ class SpecialLeaveMyRequestsPaginationTest extends TestCase
             'requested_days' => 1,
             'submitted_at' => now(),
         ]);
+        // 日の子テーブル(Projectorが作る派生データ)。target_dateでの絞り込みはこの表で行う。
+        \App\Models\SpecialLeaveRequestDay::query()->create(['request_id' => $request->id, 'work_date' => $targetDate]);
+
+        return $request;
     }
 
     public function test_requests_are_ordered_by_target_date_desc_then_id_desc(): void

@@ -28,7 +28,7 @@ class PaidLeaveRequestAggregateTest extends TestCase
             ->when(function (PaidLeaveRequestAggregate $aggregate) {
                 $aggregate->request(
                     userId: 'user-1',
-                    targetDate: '2026-10-12',
+                    dates: ['2026-10-12'],
                     leaveType: 'full',
                     hours: null,
                     requestedDays: 1.0,
@@ -42,6 +42,7 @@ class PaidLeaveRequestAggregateTest extends TestCase
                 new PaidLeaveRequestLifecycleRequested(
                     userId: 'user-1',
                     targetDate: '2026-10-12',
+                    dates: ['2026-10-12'],
                     leaveType: 'full',
                     hours: null,
                     requestedDays: 1.0,
@@ -70,8 +71,42 @@ class PaidLeaveRequestAggregateTest extends TestCase
         PaidLeaveRequestAggregate::fake(self::REQUEST_ID)
             ->given([$this->requested()])
             ->when(function (PaidLeaveRequestAggregate $aggregate) {
-                $aggregate->request('user-1', '2026-10-13', 'full', null, 1.0, 'approver-1', null);
+                $aggregate->request('user-1', ['2026-10-13'], 'full', null, 1.0, 'approver-1', null);
             });
+    }
+
+    public function test_request_records_the_sorted_days_of_a_period(): void
+    {
+        PaidLeaveRequestAggregate::fake(self::REQUEST_ID)
+            ->when(function (PaidLeaveRequestAggregate $aggregate) {
+                $aggregate->request('user-1', ['2026-10-14', '2026-10-12'], 'full', null, 2.0, 'approver-1', null);
+            })
+            ->assertRecorded([
+                new PaidLeaveRequestLifecycleRequested(
+                    userId: 'user-1',
+                    leaveType: 'full',
+                    hours: null,
+                    requestedDays: 2.0,
+                    approverUserId: 'approver-1',
+                    reason: null,
+                    targetDate: '2026-10-12',
+                    dates: ['2026-10-12', '2026-10-14'],
+                ),
+            ]);
+    }
+
+    public function test_request_rejects_duplicate_days_and_a_half_day_over_several_days(): void
+    {
+        foreach ([[['2026-10-12', '2026-10-12'], 'full'], [['2026-10-12', '2026-10-13'], 'am_half']] as [$dates, $unit]) {
+            try {
+                PaidLeaveRequestAggregate::fake(self::REQUEST_ID)->when(function (PaidLeaveRequestAggregate $aggregate) use ($dates, $unit) {
+                    $aggregate->request('user-1', $dates, $unit, null, 1.0, 'approver-1', null);
+                });
+                $this->fail('拒否されるはず');
+            } catch (DomainRuleException) {
+                $this->addToAssertionCount(1);
+            }
+        }
     }
 
     // ---- 提出(share) ----
@@ -360,6 +395,7 @@ class PaidLeaveRequestAggregateTest extends TestCase
         return new PaidLeaveRequestLifecycleRequested(
             userId: 'user-1',
             targetDate: '2026-10-12',
+            dates: ['2026-10-12'],
             leaveType: 'full',
             hours: null,
             requestedDays: 1.0,

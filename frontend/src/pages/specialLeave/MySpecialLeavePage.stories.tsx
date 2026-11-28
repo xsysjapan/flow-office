@@ -1,5 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { AuthContext, type AuthContextValue } from '../../auth/AuthContext'
 import type { Meta, StoryObj } from '@storybook/react-vite'
+import { fn } from 'storybook/test'
 import { MemoryRouter } from 'react-router-dom'
 import type { Paginated, SpecialLeaveGrant, SpecialLeaveRequest, SpecialLeaveType, User } from '../../api/types'
 import { MySpecialLeavePage } from './MySpecialLeavePage'
@@ -53,6 +55,7 @@ const requests: SpecialLeaveRequest[] = [
     status: 'submitted',
     leave_type: 'full',
     target_date: '2026-08-10',
+    dates: ['2026-08-10'],
     hours: null,
     requested_days: 1,
     reason: '誕生日のため',
@@ -70,6 +73,23 @@ const emptyUsers: Paginated<User> = {
   links: { next: null, prev: null },
 }
 
+const authValue: AuthContextValue = {
+  user: {
+    id: '11111111-1111-1111-1111-111111111111',
+    name: '本人太郎',
+    email: 'taro@example.com',
+    department: null,
+    job_title: null,
+    employment_status: 'active',
+    last_login_at: null,
+  },
+  status: 'authenticated',
+  login: fn(),
+  completeLogin: fn(),
+  applySession: fn(),
+  logout: fn(),
+}
+
 function withSeeded(typeData: SpecialLeaveType[], grantData: SpecialLeaveGrant[], requestData: SpecialLeaveRequest[]) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } })
   queryClient.setQueryData(['special-leave', 'types'], typeData)
@@ -80,9 +100,11 @@ function withSeeded(typeData: SpecialLeaveType[], grantData: SpecialLeaveGrant[]
   return function Decorator() {
     return (
       <QueryClientProvider client={queryClient}>
-        <MemoryRouter>
-          <MySpecialLeavePage />
-        </MemoryRouter>
+        <AuthContext.Provider value={authValue}>
+          <MemoryRouter>
+            <MySpecialLeavePage />
+          </MemoryRouter>
+        </AuthContext.Provider>
       </QueryClientProvider>
     )
   }

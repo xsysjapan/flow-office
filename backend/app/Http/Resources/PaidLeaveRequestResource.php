@@ -19,6 +19,8 @@ class PaidLeaveRequestResource extends JsonResource
             'approver' => new UserResource($this->whenLoaded('approver')),
             'status' => $this->status,
             'leave_type' => $this->leave_type,
+            // 日の一覧(昇順。期間・複数日の申請は2日以上)。target_dateは日の一覧の最初の日(互換)。
+            'dates' => $this->days->map(fn ($day): string => substr((string) $day->work_date, 0, 10))->values()->all(),
             'target_date' => $this->target_date?->toDateString(),
             'hours' => $this->hours !== null ? (float) $this->hours : null,
             'requested_days' => (float) $this->requested_days,

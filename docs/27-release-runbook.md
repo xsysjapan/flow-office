@@ -388,6 +388,17 @@ WHERE w.subject_type = 'shift_swap_request' AND w.status = 'submitted' AND s.sta
 
 開発のDB(`migrate:fresh --seed`)と既存のテストのデータでは、該当の並びは0件だった(2026-11-28)。
 
+### 3.11 期間の休暇を1つの申請にする(変更セット `20261128-period-leave-request`)のリリース手順
+
+`migrate`が、休暇の申請の日の子テーブル(`paid_leave_request_days`・`special_leave_request_days`・`compensatory_leave_request_days`)を作り、
+休暇ビュー・出勤率のテーブルの一意のキーに `work_date` を足す。**データ移行はmigrationでは行わない**(データ補正の規則)。
+既存の申請の日の行は、ReadModelの作り直しで、既存のイベント(旧イベントは `targetDate` 1つを日が1つの申請として読む)から作られる。
+
+1. 新しいコードを配備する(`php artisan migrate --force`)。
+2. **直後に**管理画面の運用コマンド「データの作り直し(ReadModel)」(`read-models:rebuild`)を実行する(先に試し実行で、変更のあるテーブルが日の子テーブルと休暇ビュー・出勤率のテーブルだけであることを確かめる)。
+   作り直しまでの間は、既存の申請の `dates` が空で、休暇の一覧の日付での絞り込みと取得日数の集計に既存の申請が含まれない。作り直しは配備と続けて行い、間に利用者の操作を待たない。
+3. 配備後の確認: 既存の休暇の申請(1日の申請・まとめて申請された兄弟)の一覧に日が出ること、取得日数(過去1年)が配備前と同じであること。
+
 ## 4. frontend/ のデプロイ手順
 
 ```
