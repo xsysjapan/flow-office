@@ -158,6 +158,11 @@ UC-L05と同じ確定パターンで、`POST /assets/bulk`を`operation=self_ret
 既存の`workflow_requests`の汎用操作(`WithdrawWorkflowRequest`/`CancelWorkflowRequest`)を
 そのまま使う。`asset_loan_requests.status`はそれぞれ`withdrawn`/`cancelled`に更新される。
 
+差戻し(`workflow_request.returned`)は貸出申請も終える: `AssetLoanRequestOnWorkflowRequestReactor`が`pending`を
+`returned`にする(承認待ちのまま残って備品の削除・管理区分の変更を妨げ続けないため)。差戻しのワークフローは提出も取消もできず、
+申請者は申請詳細の「申請し直す」で元の内容(フォームの値・添付)を複製した新しい下書きを作って出し直す
+(10章 UC-W004)。
+
 ## UC-L11: 自分の貸与状況を確認する
 
 **アクター**: 一般社員(Permission不要)
@@ -324,7 +329,8 @@ UC-L05と同じ確定パターンで、`POST /assets/bulk`を`operation=relocate
   `stored/installed ⇄ repair`。`stored/installed → lost → stored`。`stored → disposed`。
 - 貸出申請`asset_loan_requests.status`(すべて`workflow_requests`側イベントの反映結果で、
   備品ドメイン自身のCommandでは発生しない): `pending → approved → lent`、
-  `pending → withdrawn`、`approved → cancelled`、`pending → rejected`。
+  `pending → withdrawn`、`approved → cancelled`、`pending → rejected`、`pending → returned`
+  (承認者の差戻し。差戻しは終わりで、再申請は新しいワークフロー。既存の差し戻された行は補正しない)。
 
 ## 対象外
 

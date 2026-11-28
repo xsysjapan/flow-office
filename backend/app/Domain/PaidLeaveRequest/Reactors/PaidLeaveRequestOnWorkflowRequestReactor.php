@@ -6,12 +6,10 @@ use App\Domain\EventSourcing\CommandBus;
 use App\Domain\LeaveRequestLink\LeaveRequestWorkflowLinks;
 use App\Domain\PaidLeave\Commands\CancelPaidLeaveRequest;
 use App\Domain\PaidLeave\Commands\RequestPaidLeave;
-use App\Domain\PaidLeave\Commands\ResubmitPaidLeaveRequest;
 use App\Domain\PaidLeave\Commands\ReturnPaidLeaveRequest;
 use App\Domain\Workflow\Events\WorkflowRequestCancelled;
 use App\Domain\Workflow\Events\WorkflowRequestDrafted;
 use App\Domain\Workflow\Events\WorkflowRequestReturned;
-use App\Domain\Workflow\Events\WorkflowRequestSubmitted;
 use App\Domain\Workflow\Support\WorkflowRequestNotificationContent;
 use App\Models\LeaveRequestWorkflowLink;
 use Spatie\EventSourcing\EventHandlers\Reactors\Reactor;
@@ -22,7 +20,7 @@ use Spatie\EventSourcing\EventHandlers\Reactors\Reactor;
  * workflow_requestsは読まない。
  *
  * - drafted: subject_type=paid_leave_request の申請を、イベントの内容だけで申請する(`RequestPaidLeave`)。
- * - submitted: 差戻し中の申請の再提出(`ResubmitPaidLeaveRequest`。申請中なら何もしない)。
+ * - submitted: 使わない(差戻しは最終の結果で、同じワークフローの再提出は無い)。
  * - returned: 差戻し(`ReturnPaidLeaveRequest`)。
  * - cancelled: 申請・承認文脈での取消(`CancelPaidLeaveRequest`。既に取消済みなら何もしない)。
  *
@@ -58,21 +56,6 @@ class PaidLeaveRequestOnWorkflowRequestReactor extends Reactor
             requestGroupId: $formData['request_group_id'] ?? null,
             viaReactor: true,
             initiatedByUserId: $event->applicantUserId,
-        ));
-    }
-
-    public function onWorkflowRequestSubmitted(WorkflowRequestSubmitted $event): void
-    {
-        $paidLeaveRequestId = $this->paidLeaveRequestIdFor($event->aggregateRootUuid());
-        if ($paidLeaveRequestId === null) {
-            return;
-        }
-
-        $this->commandBus->dispatch(new ResubmitPaidLeaveRequest(
-            paidLeaveRequestId: $paidLeaveRequestId,
-            resubmittedByUserId: $event->submittedByUserId,
-            viaReactor: true,
-            initiatedByUserId: $event->submittedByUserId,
         ));
     }
 

@@ -4,14 +4,12 @@ namespace App\Domain\CompensatoryLeave\Reactors;
 
 use App\Domain\CompensatoryLeave\Commands\CancelCompensatoryLeaveRequest;
 use App\Domain\CompensatoryLeave\Commands\RequestCompensatoryLeave;
-use App\Domain\CompensatoryLeave\Commands\ResubmitCompensatoryLeaveRequest;
 use App\Domain\CompensatoryLeave\Commands\ReturnCompensatoryLeaveRequest;
 use App\Domain\EventSourcing\CommandBus;
 use App\Domain\LeaveRequestLink\LeaveRequestWorkflowLinks;
 use App\Domain\Workflow\Events\WorkflowRequestCancelled;
 use App\Domain\Workflow\Events\WorkflowRequestDrafted;
 use App\Domain\Workflow\Events\WorkflowRequestReturned;
-use App\Domain\Workflow\Events\WorkflowRequestSubmitted;
 use App\Domain\Workflow\Support\WorkflowRequestNotificationContent;
 use App\Models\LeaveRequestWorkflowLink;
 use Spatie\EventSourcing\EventHandlers\Reactors\Reactor;
@@ -22,7 +20,7 @@ use Spatie\EventSourcing\EventHandlers\Reactors\Reactor;
  * workflow_requestsは読まない。SpecialLeaveRequestOnWorkflowRequestReactorと同じ形。
  *
  * - drafted: subject_type=compensatory_leave_request の申請を、イベントの内容だけで申請する(`RequestCompensatoryLeave`)。
- * - submitted: 差戻し中の申請の再提出(`ResubmitCompensatoryLeaveRequest`。申請中なら何もしない)。
+ * - submitted: 使わない(差戻しは最終の結果で、同じワークフローの再提出は無い)。
  * - returned: 差戻し(`ReturnCompensatoryLeaveRequest`)。
  * - cancelled: 申請・承認文脈での取消(`CancelCompensatoryLeaveRequest`。既に取消済みなら何もしない)。
  *
@@ -58,21 +56,6 @@ class CompensatoryLeaveRequestOnWorkflowRequestReactor extends Reactor
             requestGroupId: $formData['request_group_id'] ?? null,
             viaReactor: true,
             initiatedByUserId: $event->applicantUserId,
-        ));
-    }
-
-    public function onWorkflowRequestSubmitted(WorkflowRequestSubmitted $event): void
-    {
-        $compensatoryLeaveRequestId = $this->compensatoryLeaveRequestIdFor($event->aggregateRootUuid());
-        if ($compensatoryLeaveRequestId === null) {
-            return;
-        }
-
-        $this->commandBus->dispatch(new ResubmitCompensatoryLeaveRequest(
-            compensatoryLeaveRequestId: $compensatoryLeaveRequestId,
-            resubmittedByUserId: $event->submittedByUserId,
-            viaReactor: true,
-            initiatedByUserId: $event->submittedByUserId,
         ));
     }
 

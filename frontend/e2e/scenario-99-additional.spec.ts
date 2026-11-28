@@ -59,11 +59,25 @@ test("§5-1: 承認差し戻し→再申請", async ({ browser }) => {
       approverPage.getByRole("status", { name: "差戻し" }),
     ).toBeVisible();
 
-    // 申請者が差戻しコメントを履歴で確認し、再提出する。
+    // 申請者が差戻しコメントを履歴で確認し、「申請し直す」で新しい申請を作って提出する。
+    // 差戻しは最終の結果のため、差戻しの申請には「提出する」「取消」が出ない。
     await applicantPage.reload();
     await expect(
       applicantPage.getByRole("status", { name: "差戻し" }),
     ).toBeVisible();
+    await expect(
+      applicantPage.getByRole("button", { name: "提出する" }),
+    ).toHaveCount(0);
+    await expect(applicantPage.getByRole("button", { name: "取消" })).toHaveCount(
+      0,
+    );
+    await applicantPage.getByRole("button", { name: "申請し直す" }).click();
+    // 元の内容を複製した新しい下書きが開く(承認者も引き継ぐ)。前回の差戻しの理由が表示される。
+    await expect(
+      applicantPage.getByRole("status", { name: "下書き" }),
+    ).toBeVisible();
+    await expect(applicantPage.getByText("前回の差戻しの理由")).toBeVisible();
+    await expect(applicantPage.getByText("内容を確認してください").first()).toBeVisible();
     await applicantPage.getByRole("button", { name: "提出する" }).click();
     await expect(
       applicantPage.getByRole("status", { name: "提出済み" }),

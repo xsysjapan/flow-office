@@ -5,7 +5,6 @@ namespace Tests\Feature\SpecialLeave;
 use App\Domain\EventSourcing\CommandBus;
 use App\Domain\PaidLeaveAccount\Commands\GrantPaidLeave;
 use App\Domain\SpecialLeave\Commands\ApproveSpecialLeaveRequest;
-use App\Domain\SpecialLeave\Commands\ResubmitSpecialLeaveRequest;
 use App\Domain\SpecialLeaveAccount\Commands\ConfirmSpecialLeaveUsage;
 use App\Models\AttendanceDay;
 use App\Models\AttendanceDayLeave;
@@ -65,7 +64,7 @@ class SpecialLeaveScenarioTest extends TestCase
     }
 
     /** 特別休暇を申請し、申請ID(workflow経由のため申請の作成はReactorが行う)を返す。 */
-    private function requestSpecialLeave(User $employee, User $approver, SpecialLeaveType $type, string $date, string $leaveType = 'full', ?string $groupId = null): string
+    private function requestSpecialLeave(User $employee, User $approver, SpecialLeaveType $type, string $date, string $leaveType = 'full', ?string $groupId = null, ?string $resubmissionOf = null): string
     {
         $response = $this->actingAs($employee)->postJson('/api/special-leave/requests/workflow', array_filter([
             'special_leave_type_id' => $type->id,
@@ -73,6 +72,7 @@ class SpecialLeaveScenarioTest extends TestCase
             'leave_type' => $leaveType,
             'approver_user_id' => $approver->id,
             'request_group_id' => $groupId,
+            'resubmission_of' => $resubmissionOf,
         ], fn ($value) => $value !== null));
 
         $response->assertCreated();
@@ -149,8 +149,8 @@ class SpecialLeaveScenarioTest extends TestCase
         $this->assertEquals(0.0, (float) $usage->unallocated_days);
     }
 
-    /** 差戻し→再提出→承認: 差戻しで残数が戻り、再提出の承認でも二重計上されない。 */
-    public function test_returned_request_restores_the_balance_and_resubmit_then_approve_does_not_double_count(): void
+    /** 差戻しは終わり: 残数が戻り、同じワークフローの提出・取消はできない。「申請し直す」は新しいワークフロー。 */
+    public function test_returned_request_is_final_and_resubmitting_creates_a_new_workflow(): void
     {
         $employee = User::factory()->create();
         $approver = User::factory()->create();
@@ -172,19 +172,27 @@ class SpecialLeaveScenarioTest extends TestCase
         $this->assertSame(0, SpecialLeaveUsage::query()->where('special_leave_request_id', $requestId)->count());
         $this->assertSame(3.0, $this->remainingOf($grant));
 
-        // 申請者の「提出する」で再提出: 申請中に戻り、消化記録が1件だけ作られる。
-        $this->actingAs($employee)->postJson("/api/workflow-requests/{$workflowRequestId}/submit")->assertSuccessful();
-        $this->assertSame('submitted', SpecialLeaveRequest::query()->findOrFail($requestId)->status);
-        $this->assertSame('submitted', $this->specialLeaveOn($employee->id, self::DATE)?->request_status);
-        $this->assertSame(1, SpecialLeaveUsage::query()->where('special_leave_request_id', $requestId)->count());
-        $this->assertSame(3.0, $this->remainingOf($grant));
+        // 同じワークフローの提出・取消、休暇の取消はできない。
+        $this->actingAs($employee)->postJson("/api/workflow-requests/{$workflowRequestId}/submit")->assertStatus(422);
+        $this->actingAs($employee)->postJson("/api/workflow-requests/{$workflowRequestId}/cancel", ['reason' => 'やめる'])->assertStatus(422);
+        $this->actingAs($employee)->postJson("/api/special-leave/requests/{$requestId}/cancel")->assertStatus(422);
+        $this->assertSame('returned', SpecialLeaveRequest::query()->findOrFail($requestId)->status);
 
-        $this->approve($approver, $requestId);
+        // 「申請し直す」: 新しい申請とワークフロー(元への参照・差戻しの理由)。
+        $newRequestId = $this->requestSpecialLeave($employee, $approver, $type, self::DATE, resubmissionOf: $workflowRequestId);
+        $newWorkflowId = $this->workflowRequestIdFor($newRequestId);
+        $this->assertNotSame($workflowRequestId, $newWorkflowId);
+        $this->assertSame($workflowRequestId, WorkflowRequest::query()->findOrFail($newWorkflowId)->resubmission_of);
+        $this->actingAs($approver)->getJson("/api/workflow-requests/{$newWorkflowId}")
+            ->assertOk()->assertJsonPath('resubmission_returned.comment', '日程を確認');
+        $this->assertSame(1, SpecialLeaveUsage::query()->where('special_leave_request_id', $newRequestId)->count());
 
-        // 承認: 残数は1日分だけ減る(差戻し前の消化と合算されない)。
+        $this->approve($approver, $newRequestId);
+
+        // 承認: 残数は1日分だけ減る。
         $this->assertSame(2.0, $this->remainingOf($grant));
-        $this->assertSame(1, SpecialLeaveUsage::query()->where('special_leave_request_id', $requestId)->count());
-        $this->assertSame('approved', $this->specialLeaveOn($employee->id, self::DATE)?->request_status);
+        $this->assertSame('approved', SpecialLeaveRequest::query()->findOrFail($newRequestId)->status);
+        $this->assertSame('returned', SpecialLeaveRequest::query()->findOrFail($requestId)->status);
     }
 
     /** 申請中の取消: 申請・ワークフロー・休暇ビュー・勤怠日(休暇だけの日)が取り消され、残数は変わらない。 */
@@ -394,7 +402,7 @@ class SpecialLeaveScenarioTest extends TestCase
         $this->assertSame('approved', $this->specialLeaveOn($employee->id, self::DATE)?->request_status);
     }
 
-    /** 冪等: 同じ承認・確定・再提出のCommandを再度処理しても、どの文脈の状態も変わらない。 */
+    /** 冪等: 同じ承認・確定のCommandを再度処理しても、どの文脈の状態も変わらない。 */
     public function test_replaying_the_reactor_commands_changes_nothing(): void
     {
         $employee = User::factory()->create();
@@ -416,7 +424,6 @@ class SpecialLeaveScenarioTest extends TestCase
             requiresGrant: true,
             viaReactor: true,
         ));
-        $commandBus->dispatch(new ResubmitSpecialLeaveRequest($requestId, null, viaReactor: true));
 
         $this->assertSame('approved', SpecialLeaveRequest::query()->findOrFail($requestId)->status);
         $this->assertSame(2.0, $this->remainingOf($grant));

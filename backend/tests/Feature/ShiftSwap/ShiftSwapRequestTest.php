@@ -401,4 +401,34 @@ class ShiftSwapRequestTest extends TestCase
         $this->actingAs($employee)->getJson('/api/shift-swap/requests/mine')->assertOk()->assertJsonCount(1);
         $this->actingAs($approver)->getJson('/api/shift-swap/requests/to-approve')->assertOk()->assertJsonCount(1);
     }
+
+    /** 差戻しは終わり: 同じワークフローの提出・取消はできず、「申請し直す」で新しいワークフロー(元への参照・差戻しの理由)を作る。 */
+    public function test_returned_request_is_final_and_resubmitting_creates_a_new_workflow(): void
+    {
+        $employee = User::factory()->create();
+        $approver = User::factory()->create();
+        $workStyle = $this->createWorkStyle(legalHolidayRule: WorkStyle::LEGAL_HOLIDAY_RULE_WEEKLY);
+        $this->createWeekdays($employee, $workStyle);
+        $this->createLegalHolidayAssignment($employee, $workStyle, '2026-08-16');
+        $payload = ['target_date' => '2026-08-16', 'substitute_date' => '2026-08-12', 'approver_user_id' => $approver->id];
+
+        $requestId = $this->actingAs($employee)->postJson('/api/shift-swap/requests/workflow', $payload)->assertCreated()->json('id');
+        $workflowId = \App\Models\WorkflowRequest::query()->where('subject_id', $requestId)->value('id');
+        $this->actingAs($approver)->postJson("/api/shift-swap/requests/{$requestId}/return", ['comment' => '振替先を再検討してください'])->assertOk();
+
+        $this->actingAs($employee)->postJson("/api/workflow-requests/{$workflowId}/submit")->assertStatus(422);
+        $this->actingAs($employee)->postJson("/api/workflow-requests/{$workflowId}/cancel", ['reason' => 'やめる'])->assertStatus(422);
+        $this->assertSame('returned', ShiftSwapRequest::query()->findOrFail($requestId)->status);
+
+        $newRequestId = $this->actingAs($employee)->postJson('/api/shift-swap/requests/workflow', $payload + ['resubmission_of' => $workflowId])
+            ->assertCreated()->json('id');
+        $newWorkflow = \App\Models\WorkflowRequest::query()->where('subject_id', $newRequestId)->firstOrFail();
+
+        $this->assertNotSame($workflowId, $newWorkflow->id);
+        $this->assertSame($workflowId, $newWorkflow->resubmission_of);
+        $this->assertSame('submitted', $newWorkflow->status);
+        $this->assertSame('returned', ShiftSwapRequest::query()->findOrFail($requestId)->status);
+        $this->actingAs($approver)->getJson("/api/workflow-requests/{$newWorkflow->id}")
+            ->assertOk()->assertJsonPath('resubmission_returned.comment', '振替先を再検討してください');
+    }
 }

@@ -347,6 +347,47 @@ WHERE m.status = 'submitted'
 
 0でなければ、先にその月を(旧コードのまま)承認してもらってからリリースする。
 
+### 3.10 差戻しを申請の最終の結果にする(変更セット `20261128-returned-is-final`)のリリース手順
+
+差戻しは申請(ワークフロー)の最終の結果になり、提出も取消もできなくなる。再申請は新しいワークフロー(`workflow_requests.resubmission_of`が元を指す)。
+`migrate`が`workflow_requests.resubmission_of`(nullable)を足す。データ移行はしない(今差戻し中のワークフローは、差戻しで終わった申請として扱う。
+備品の貸出の既存の差戻しの行も補正しない)。リリースの前に、本番で次を確かめる。
+
+(a) 「差戻しの後に同じワークフローが提出された」件数(種類ごと。0でなくても、旧コードが許していた並びで、作り直しで同じ状態になる)。
+
+```sql
+SELECT COALESCE(NULLIF(JSON_UNQUOTE(JSON_EXTRACT(d.event_properties, '$.subjectType')), 'null'),
+                CONCAT('generic:', COALESCE(NULLIF(JSON_UNQUOTE(JSON_EXTRACT(d.event_properties, '$.requestTypeCode')), 'null'), '-'))) AS kind,
+       COUNT(DISTINCT r.aggregate_uuid) AS returned_then_submitted
+FROM stored_events r
+JOIN stored_events s ON s.aggregate_uuid = r.aggregate_uuid AND s.event_class = 'workflow_request.submitted' AND s.id > r.id
+JOIN stored_events d ON d.aggregate_uuid = r.aggregate_uuid AND d.event_class = 'workflow_request.drafted'
+WHERE r.event_class = 'workflow_request.returned'
+GROUP BY kind;
+```
+
+(b) 月次勤怠・経費・振替休日で、ワークフローだけが申請中に戻った不整合(上の並びのうち、ワークフローが申請中なのに業務側が申請中でないもの)が0件であること。
+0でなければ、リリースを止めて相談する。
+
+```sql
+SELECT 'attendance_month' AS kind, COUNT(*) AS inconsistent
+FROM workflow_requests w JOIN attendance_months m ON m.id = w.subject_id
+WHERE w.subject_type = 'attendance_month' AND w.status = 'submitted' AND m.status <> 'submitted'
+  AND EXISTS (SELECT 1 FROM stored_events r WHERE r.aggregate_uuid = w.id AND r.event_class = 'workflow_request.returned')
+UNION ALL
+SELECT 'expense_claim', COUNT(*)
+FROM workflow_requests w JOIN expense_claims c ON c.id = w.subject_id
+WHERE w.subject_type = 'expense_claim' AND w.status = 'submitted' AND c.status <> 'in_review'
+  AND EXISTS (SELECT 1 FROM stored_events r WHERE r.aggregate_uuid = w.id AND r.event_class = 'workflow_request.returned')
+UNION ALL
+SELECT 'shift_swap_request', COUNT(*)
+FROM workflow_requests w JOIN shift_swap_requests s ON s.id = w.subject_id
+WHERE w.subject_type = 'shift_swap_request' AND w.status = 'submitted' AND s.status <> 'submitted'
+  AND EXISTS (SELECT 1 FROM stored_events r WHERE r.aggregate_uuid = w.id AND r.event_class = 'workflow_request.returned');
+```
+
+開発のDB(`migrate:fresh --seed`)と既存のテストのデータでは、該当の並びは0件だった(2026-11-28)。
+
 ## 4. frontend/ のデプロイ手順
 
 ```

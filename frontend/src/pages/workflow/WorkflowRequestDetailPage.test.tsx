@@ -231,6 +231,56 @@ describe('WorkflowRequestDetailPage', () => {
     expect(await screen.findByRole('button', { name: '差戻す' })).toBeDisabled()
   })
 
+  describe('returned request is final', () => {
+    const returnedRequest: WorkflowRequest = { ...submittedRequest, status: 'returned', returned_at: '2026-07-02T00:00:00+09:00' }
+
+    it('shows "申請し直す" but neither submit nor cancel for the applicant', async () => {
+      renderPage(returnedRequest)
+
+      expect(await screen.findByRole('button', { name: '申請し直す' })).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: '提出する' })).not.toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: '取消' })).not.toBeInTheDocument()
+    })
+
+    it('shows submit only for a draft', async () => {
+      renderPage({ ...submittedRequest, status: 'draft' })
+
+      expect(await screen.findByRole('button', { name: '提出する' })).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: '申請し直す' })).not.toBeInTheDocument()
+    })
+
+    it('creates a duplicated draft and opens it for a generic request', async () => {
+      vi.spyOn(workflowRequestsApi, 'resubmitDraftWorkflowRequest').mockResolvedValue({
+        ...submittedRequest,
+        id: 'workflow-request-2',
+        status: 'draft',
+        resubmission_of: 'workflow-request-1',
+      })
+
+      renderPage(returnedRequest)
+      await userEvent.click(await screen.findByRole('button', { name: '申請し直す' }))
+
+      await waitFor(() => expect(workflowRequestsApi.resubmitDraftWorkflowRequest).toHaveBeenCalledWith('workflow-request-1'))
+      await waitFor(() => expect(notify.success).toHaveBeenCalledWith('申請し直すための下書きを作成しました'))
+    })
+
+    it('shows the previous return reason on the new request', async () => {
+      renderPage({
+        ...submittedRequest,
+        resubmission_of: 'workflow-request-0',
+        resubmission_returned: {
+          comment: '金額を確認してください',
+          returned_by: { id: 'approver-1', name: '承認者花子' },
+          returned_at: '2026-06-30T00:00:00+09:00',
+        },
+      })
+
+      expect(await screen.findByText('前回の差戻しの理由')).toBeInTheDocument()
+      expect(screen.getByText('金額を確認してください')).toBeInTheDocument()
+      expect(screen.getByRole('link', { name: '前回の申請を開く' })).toHaveAttribute('href', '/requests/workflow-request-0')
+    })
+  })
+
   it('cancels the request with a reason via the confirmation dialog', async () => {
     vi.spyOn(workflowRequestsApi, 'cancelWorkflowRequest').mockResolvedValue({
       ...submittedRequest,

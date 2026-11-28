@@ -448,7 +448,7 @@ class WorkflowRequestController extends Controller
         operationId: 'workflowRequests.store',
         summary: '申請の下書きを作成する',
         tags: ['汎用申請'],
-        requestBody: new OA\RequestBody(required: true, content: new OA\JsonContent(required: ['request_type_code', 'title', 'form_data'], properties: [new OA\Property(property: 'request_type_code', type: 'string'), new OA\Property(property: 'title', type: 'string'), new OA\Property(property: 'form_data', type: 'object'), new OA\Property(property: 'approver_user_id', type: 'string', format: 'uuid', nullable: true)])),
+        requestBody: new OA\RequestBody(required: true, content: new OA\JsonContent(required: ['request_type_code', 'title', 'form_data'], properties: [new OA\Property(property: 'request_type_code', type: 'string'), new OA\Property(property: 'title', type: 'string'), new OA\Property(property: 'form_data', type: 'object'), new OA\Property(property: 'approver_user_id', type: 'string', format: 'uuid', nullable: true), new OA\Property(property: 'resubmission_of', type: 'string', format: 'uuid', nullable: true, description: '「申請し直す」の元の(差戻しされた)申請ID')])),
         responses: [new OA\Response(response: 201, description: 'Created'), new OA\Response(response: 401, description: 'Unauthenticated'), new OA\Response(response: 422, description: 'Validation error')],
     )]
     public function store(Request $request, CommandBus $commandBus): JsonResponse
@@ -458,6 +458,7 @@ class WorkflowRequestController extends Controller
             'title' => ['required', 'string', 'max:255'],
             'form_data' => ['present', 'array'],
             'approver_user_id' => ['nullable', 'string', 'exists:users,id'],
+            'resubmission_of' => ['nullable', 'string', 'exists:workflow_requests,id'],
         ]);
 
         $workflowRequest = $commandBus->dispatch(new DraftWorkflowRequest(
@@ -466,9 +467,35 @@ class WorkflowRequestController extends Controller
             title: $data['title'],
             formData: $data['form_data'],
             approverUserId: $data['approver_user_id'] ?? null,
+            resubmissionOf: $data['resubmission_of'] ?? null,
         ));
 
         $resource = new WorkflowRequestResource($workflowRequest->load(['requestType', 'applicant', 'approver']));
+
+        return $resource->response()->setStatusCode(201);
+    }
+
+    #[OA\Post(
+        path: '/workflow-requests/{workflowRequest}/resubmit-draft',
+        operationId: 'workflowRequests.resubmitDraft',
+        summary: '差し戻された汎用申請を「申請し直す」ための新しい下書きを作る(元のフォームの値・添付を複製する)',
+        tags: ['汎用申請'],
+        parameters: [new OA\Parameter(name: 'workflowRequest', in: 'path', required: true, schema: new OA\Schema(type: 'string', format: 'uuid'))],
+        responses: [new OA\Response(response: 201, description: 'Created'), new OA\Response(response: 401, description: 'Unauthenticated'), new OA\Response(response: 422, description: 'Validation error')],
+    )]
+    public function resubmitDraft(Request $request, WorkflowRequest $workflowRequest, CommandBus $commandBus): JsonResponse
+    {
+        // 申請者・差戻し・同じ種類の検証はDraftWorkflowRequestHandlerが行う。添付は添付の文脈のReactorが複製する。
+        $draft = $commandBus->dispatch(new DraftWorkflowRequest(
+            requestTypeCode: $workflowRequest->requestType?->code,
+            applicantUserId: $request->user()->id,
+            title: $workflowRequest->title,
+            formData: $workflowRequest->form_data ?? [],
+            approverUserId: $workflowRequest->approver_user_id,
+            resubmissionOf: $workflowRequest->id,
+        ));
+
+        $resource = new WorkflowRequestResource($draft->load(['requestType', 'applicant', 'approver', 'attachments']));
 
         return $resource->response()->setStatusCode(201);
     }

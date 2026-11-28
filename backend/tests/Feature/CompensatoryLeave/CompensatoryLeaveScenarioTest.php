@@ -83,7 +83,7 @@ class CompensatoryLeaveScenarioTest extends TestCase
         $this->assertSame(AttendanceDaySource::LEAVE, $day->source);
     }
 
-    public function test_returned_request_releases_the_balance_and_resubmitting_restores_it(): void
+    public function test_returned_request_releases_the_balance_and_resubmitting_creates_a_new_workflow(): void
     {
         $employee = User::factory()->create();
         $grant = $this->holidayWorkGrantedAndConfirmed($employee);
@@ -104,14 +104,27 @@ class CompensatoryLeaveScenarioTest extends TestCase
         $this->assertCount(1, $notifications);
         $this->assertStringEndsWith('/compensatory-leave', $notifications[0]['detail_url']);
 
-        // 再提出(申請詳細の「提出する」): 同じ内容で申請中に戻り、新しい消化記録が作られる(論点8)。
-        $this->actingAs($employee)->postJson('/api/workflow-requests/'.$this->workflowIdOf($requestId).'/submit')
-            ->assertSuccessful();
+        // 差戻しは終わり: 同じワークフローは提出も取消もできない。
+        $workflowId = $this->workflowIdOf($requestId);
+        $this->actingAs($employee)->postJson("/api/workflow-requests/{$workflowId}/submit")->assertStatus(422);
+        $this->actingAs($employee)->postJson("/api/workflow-requests/{$workflowId}/cancel", ['reason' => '取り下げ'])->assertStatus(422);
+        $this->actingAs($employee)->postJson("/api/compensatory-leave/requests/{$requestId}/cancel")->assertStatus(422);
+        $this->assertLeaveRow($employee, '2026-09-10', 'returned');
 
-        $this->assertLeaveRow($employee, '2026-09-10', 'submitted');
-        $this->assertSame(1, CompensatoryLeaveUsage::query()->where('compensatory_leave_request_id', $requestId)->count());
+        // 「申請し直す」: 新しい申請とワークフロー(元への参照・差戻しの理由)。新しい消化記録が作られる。
+        $newRequestId = $this->actingAs($employee)->postJson('/api/compensatory-leave/requests/workflow', [
+            'target_date' => '2026-09-10', 'leave_type' => 'full', 'approver_user_id' => $approver->id,
+            'reason' => '代休消化', 'resubmission_of' => $workflowId,
+        ])->assertCreated()->json('id');
+        $newWorkflowId = $this->workflowIdOf($newRequestId);
+        $this->assertNotSame($workflowId, $newWorkflowId);
+        $this->assertSame($workflowId, WorkflowRequest::query()->findOrFail($newWorkflowId)->resubmission_of);
+        $this->actingAs($approver)->getJson("/api/workflow-requests/{$newWorkflowId}")
+            ->assertOk()->assertJsonPath('resubmission_returned.comment', '日付を見直してください');
+        $this->assertSame(1, CompensatoryLeaveUsage::query()->where('compensatory_leave_request_id', $newRequestId)->count());
         $this->assertEquals(1.0, (float) $grant->refresh()->remaining_days);
 
+        $requestId = $newRequestId;
         $this->actingAs($approver)->postJson("/api/compensatory-leave/requests/{$requestId}/approve")->assertOk();
 
         $this->assertEquals(0.0, (float) $grant->refresh()->remaining_days);
@@ -282,8 +295,8 @@ class CompensatoryLeaveScenarioTest extends TestCase
         $this->assertEquals(1.0, (float) $grant->refresh()->remaining_days);
     }
 
-    /** ワークフロー側からの取消(差戻し中): 差戻しで消化記録と勤怠日は既に外れているため、申請と休暇ビューの状態だけが変わり、残数は変わらない。 */
-    public function test_cancelling_the_workflow_of_a_returned_request_cancels_the_request_and_keeps_the_balance(): void
+    /** 差戻し中のワークフローは取り消せない(差戻しは終わり): 申請・ワークフロー・休暇ビュー・残数は変わらない。 */
+    public function test_cancelling_the_workflow_of_a_returned_request_is_rejected_and_nothing_changes(): void
     {
         $employee = User::factory()->create();
         $grant = $this->holidayWorkGrantedAndConfirmed($employee);
@@ -293,19 +306,15 @@ class CompensatoryLeaveScenarioTest extends TestCase
         $this->actingAs($approver)->postJson("/api/compensatory-leave/requests/{$requestId}/return", [
             'comment' => '日付を見直してください',
         ])->assertOk();
-        $this->assertLeaveRow($employee, '2026-09-10', 'returned');
-        $this->assertSame(0, CompensatoryLeaveUsage::query()->where('compensatory_leave_request_id', $requestId)->count());
-        $this->assertEquals(1.0, (float) $grant->refresh()->remaining_days);
 
         $this->actingAs($employee)->postJson('/api/workflow-requests/'.$this->workflowIdOf($requestId).'/cancel', [
             'reason' => '取り下げ',
-        ])->assertSuccessful();
+        ])->assertStatus(422);
 
-        $this->assertSame('cancelled', CompensatoryLeaveRequest::query()->whereKey($requestId)->value('status'));
-        $this->assertSame('cancelled', WorkflowRequest::query()->where('subject_id', $requestId)->value('status'));
-        $this->assertLeaveRow($employee, '2026-09-10', 'cancelled');
+        $this->assertSame('returned', CompensatoryLeaveRequest::query()->whereKey($requestId)->value('status'));
+        $this->assertSame('returned', WorkflowRequest::query()->where('subject_id', $requestId)->value('status'));
+        $this->assertLeaveRow($employee, '2026-09-10', 'returned');
         $this->assertSame(0, CompensatoryLeaveUsage::query()->where('compensatory_leave_request_id', $requestId)->count());
-        $this->assertNull(AttendanceDay::query()->where('user_id', $employee->id)->whereDate('work_date', '2026-09-10')->first());
         $this->assertEquals(1.0, (float) $grant->refresh()->remaining_days);
     }
 

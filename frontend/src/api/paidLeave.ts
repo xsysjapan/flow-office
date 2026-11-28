@@ -149,6 +149,8 @@ export interface CreatePaidLeaveRequestInput {
    *  (承認者は対応するworkflow_requestのいずれか1件を承認するだけで、この値を共有する
    *  他の申請もまとめて承認できるようになる)。単日申請では省略する。 */
   request_group_id?: string
+  /** 「申請し直す」の元の(差戻しされた)申請のワークフローID(承認が必要な設定の申請だけが使う)。 */
+  resubmission_of?: string
 }
 
 /** 承認不要の設定(paid_leave_requires_approval=false)の直接の申請。承認が必要な設定では422になる。 */

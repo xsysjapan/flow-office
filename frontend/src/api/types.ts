@@ -478,6 +478,14 @@ export interface WorkflowRequest {
   rejection_reason?: string | null;
   created_at: string | null;
   attachments?: Attachment[];
+  /** 「申請し直す」で作った申請の元(差戻しされたワークフローのID)。 */
+  resubmission_of?: string | null;
+  /** 元の申請の差戻しの理由(`resubmission_of`があるとき)。 */
+  resubmission_returned?: {
+    comment: string | null;
+    returned_by: { id: string; name: string } | null;
+    returned_at: string | null;
+  } | null;
   /** 統合承認画面向け。一覧・詳細のいずれにも含まれる。未設定(古いレスポンス)はnull相当として扱う。 */
   subject_type?: WorkflowRequestSubjectType;
   /** 一覧でのみ設定される要約。詳細取得時はsubjectを使う。 */
@@ -2011,6 +2019,7 @@ export type AssetLoanRequestStatus =
   | "rejected"
   | "withdrawn"
   | "cancelled"
+  | "returned"
   | "lent";
 
 /**

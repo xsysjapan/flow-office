@@ -798,7 +798,7 @@ class AttendanceController extends Controller
         summary: '月次勤怠を提出する',
         tags: ['勤怠'],
         parameters: [new OA\Parameter(name: 'yearMonth', in: 'path', required: true, schema: new OA\Schema(type: 'string'))],
-        requestBody: new OA\RequestBody(required: true, content: new OA\JsonContent(required: ['approver_user_id'], properties: [new OA\Property(property: 'approver_user_id', type: 'string', format: 'uuid')])),
+        requestBody: new OA\RequestBody(required: true, content: new OA\JsonContent(required: ['approver_user_id'], properties: [new OA\Property(property: 'approver_user_id', type: 'string', format: 'uuid'), new OA\Property(property: 'resubmission_of', type: 'string', format: 'uuid', nullable: true, description: '「申請し直す」の元の(差戻しされた)申請のワークフローID')])),
         responses: [new OA\Response(response: 200, description: 'Successful response'), new OA\Response(response: 401, description: 'Unauthenticated')],
     )]
     public function submitMonth(
@@ -815,6 +815,7 @@ class AttendanceController extends Controller
 
         $data = $request->validate([
             'approver_user_id' => [$requiresApproval ? 'required' : 'nullable', 'string', 'exists:users,id'],
+            'resubmission_of' => ['nullable', 'string', 'exists:workflow_requests,id'],
         ]);
 
         // AttendanceMonthAggregate::submit()のapproverUserIdは非null必須のため、指定が無い場合は
@@ -839,6 +840,7 @@ class AttendanceController extends Controller
             approverUserId: $approverUserId,
             subjectType: 'attendance_month',
             subjectId: $attendanceMonthId,
+            resubmissionOf: $data['resubmission_of'] ?? null,
         ));
 
         $month = AttendanceMonth::query()->with('approver')->findOrFail($attendanceMonthId);

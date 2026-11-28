@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { CalendarRange, ChevronLeft, ChevronRight, MoreVertical } from 'lucide-react'
-import { Link, useNavigate, useParams } from 'react-router-dom'
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { BackLink } from '../../components/BackLink/BackLink'
 import { useBackTarget, useForwardState, useKeepBackState } from '../../navigation/backState'
 import { useAuth } from '../../auth/useAuth'
@@ -67,6 +67,7 @@ import {
 } from '../../hooks/useAttendance'
 import { useShiftAssignments } from '../../hooks/useEmployeeShiftAssignments'
 import { useCancelPaidLeaveRequest } from '../../hooks/usePaidLeave'
+import { RESUBMISSION_OF_PARAM } from '../../utils/resubmission'
 import { useCreateShiftSwapRequest } from '../../hooks/useShiftSwap'
 import {
   useCancelSpecialLeaveRequest,
@@ -1164,18 +1165,22 @@ function ShiftSwapRequestDialog({
   targetIsHoliday,
   open,
   onOpenChange,
+  prefill,
 }: {
   targetDate: string
   targetIsHoliday: boolean
   open: boolean
   onOpenChange: (open: boolean) => void
+  /** 「申請し直す」から来たときの元の内容(開き直すと破棄する)。 */
+  prefill?: { substituteDate?: string; reason: string; approverUserId?: string; resubmissionOf?: string }
 }) {
   const { systemSettings } = useAppSettings()
   const approvalRequired = systemSettings.shift_swap_requires_approval
 
-  const [substituteDate, setSubstituteDate] = useState<string | undefined>(undefined)
-  const [approverUserId, setApproverUserId] = useState<string | undefined>(undefined)
-  const [reason, setReason] = useState('')
+  const [substituteDate, setSubstituteDate] = useState<string | undefined>(prefill?.substituteDate)
+  const [approverUserId, setApproverUserId] = useState<string | undefined>(prefill?.approverUserId)
+  const [reason, setReason] = useState(prefill?.reason ?? '')
+  const [resubmissionOf, setResubmissionOf] = useState<string | undefined>(prefill?.resubmissionOf)
   const createRequest = useCreateShiftSwapRequest(approvalRequired)
   const swapErrors = fieldErrors(
     createRequest.error,
@@ -1196,6 +1201,7 @@ function ShiftSwapRequestDialog({
         substitute_date: substituteDate,
         approver_user_id: approverUserId || undefined,
         reason: reason || undefined,
+        resubmission_of: resubmissionOf,
       },
       {
         onSuccess: () => {
@@ -1216,6 +1222,7 @@ function ShiftSwapRequestDialog({
             setSubstituteDate(undefined)
             setApproverUserId(undefined)
             setReason('')
+            setResubmissionOf(undefined)
             createRequest.reset()
           }
         }}
@@ -1357,7 +1364,19 @@ function AttendanceDayContent() {
   const queryClient = useQueryClient()
   const [isEditing, setIsEditing] = useState(false)
   const [isAdjustingCalculation, setIsAdjustingCalculation] = useState(false)
-  const [isShiftSwapOpen, setIsShiftSwapOpen] = useState(false)
+  // 差し戻された振替休日の「申請し直す」から来たとき(元の内容を入れて振替の申請を開く)。
+  const [searchParams] = useSearchParams()
+  const [shiftSwapPrefill] = useState(() =>
+    searchParams.get('shiftSwap') === '1'
+      ? {
+          substituteDate: searchParams.get('substitute') ?? undefined,
+          reason: searchParams.get('reason') ?? '',
+          approverUserId: searchParams.get('approver') ?? undefined,
+          resubmissionOf: searchParams.get(RESUBMISSION_OF_PARAM) ?? undefined,
+        }
+      : undefined,
+  )
+  const [isShiftSwapOpen, setIsShiftSwapOpen] = useState(shiftSwapPrefill !== undefined)
   const [cancelTarget, setCancelTarget] = useState<AttendanceDayLeave | null>(null)
   const specialLeaveTypeNames = useSpecialLeaveTypeNames()
 
@@ -1486,6 +1505,7 @@ function AttendanceDayContent() {
           targetIsHoliday={isHoliday}
           open={isShiftSwapOpen}
           onOpenChange={setIsShiftSwapOpen}
+          prefill={shiftSwapPrefill}
         />
 
         <CancelLeaveDialog

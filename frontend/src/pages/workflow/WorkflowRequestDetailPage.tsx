@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { Link, useNavigate, useParams } from 'react-router-dom'
 import { ApiError } from '../../api/client'
 import { useAuth } from '../../auth/useAuth'
 import { AttachmentPanel } from '../../components/AttachmentPanel/AttachmentPanel'
@@ -23,11 +23,13 @@ import {
   useApproveWorkflowRequest,
   useCancelWorkflowRequest,
   useRejectWorkflowRequest,
+  useResubmitDraftWorkflowRequest,
   useReturnWorkflowRequest,
   useSubmitWorkflowRequest,
   useWorkflowRequest,
   useWorkflowRequestHistory,
 } from '../../hooks/useWorkflowRequests'
+import { resubmissionPath } from '../../utils/resubmission'
 import { workflowRequestHistoryActionLabel, workflowRequestStatusLabel } from '../../utils/statusLabels'
 
 function formatDateTime(value: string): string {
@@ -69,7 +71,9 @@ export function WorkflowRequestDetailPage() {
   const { user } = useAuth()
   const { data: request, isLoading, error } = useWorkflowRequest(requestId)
 
+  const navigate = useNavigate()
   const submitRequest = useSubmitWorkflowRequest()
+  const resubmitDraft = useResubmitDraftWorkflowRequest()
   const approveRequest = useApproveWorkflowRequest()
   const returnRequest = useReturnWorkflowRequest()
   const cancelRequest = useCancelWorkflowRequest()
@@ -94,6 +98,7 @@ export function WorkflowRequestDetailPage() {
   if (!request) return null
 
   const submitErrors = fieldErrors(submitRequest.error, [])
+  const resubmitErrors = fieldErrors(resubmitDraft.error, [])
   const cancelErrors = fieldErrors(cancelError, ['reason'])
   const returnErrors = fieldErrors(returnRequest.error, ['comment'])
   const rejectErrors = fieldErrors(rejectError, ['reason'])
@@ -146,6 +151,31 @@ export function WorkflowRequestDetailPage() {
           <dt className="font-medium text-muted-foreground">承認者</dt>
           <dd className="text-foreground">{request.approver?.name ?? '未指定'}</dd>
         </dl>
+
+        {request.resubmission_returned && (
+          <div className="rounded-md border border-warning/40 bg-warning/10 p-3 text-sm text-foreground">
+            <p className="font-medium">前回の差戻しの理由</p>
+            <p>{request.resubmission_returned.comment ?? '(コメントなし)'}</p>
+            <p className="text-xs text-muted-foreground">
+              {request.resubmission_returned.returned_by?.name ?? '承認者'}
+              {request.resubmission_returned.returned_at ? `・${formatDateTime(request.resubmission_returned.returned_at)}` : ''}
+              {request.resubmission_of && (
+                <>
+                  {' '}
+                  <Link to={`/requests/${request.resubmission_of}`} className="text-primary hover:underline">
+                    前回の申請を開く
+                  </Link>
+                </>
+              )}
+            </p>
+          </div>
+        )}
+
+        {request.status === 'returned' && (
+          <div className="rounded-md border border-warning/40 bg-warning/10 p-3 text-sm text-foreground">
+            差し戻された申請は、提出も取消もできません。「申請し直す」から新しい申請を作成してください。
+          </div>
+        )}
 
         {request.status === 'rejected' && request.rejection_reason && (
           <div className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-foreground">
@@ -215,7 +245,33 @@ export function WorkflowRequestDetailPage() {
             (入力内容・履歴)を確認した直後に選べる位置に置く方がFittsの法則的にも妥当なため、
             Detail Page下部への直置きを維持する。 */}
         <div className="flex flex-wrap items-center gap-3">
-          {isApplicant && (request.status === 'draft' || request.status === 'returned') && (
+          {isApplicant && request.status === 'returned' && (
+            <div className="flex flex-col gap-2">
+              <Button
+                isLoading={resubmitDraft.isPending}
+                onClick={() => {
+                  // 業務の画面を持つ種類は、元の内容を入れてその画面を開く。汎用の申請種別・備品の貸出は、
+                  // 元の内容(フォームの値・添付)を複製した新しい下書きを作って開く。
+                  const path = resubmissionPath(request)
+                  if (path !== null) {
+                    void navigate(path)
+                    return
+                  }
+                  resubmitDraft.mutate(requestId, {
+                    onSuccess: (draft) => {
+                      notify.success('申請し直すための下書きを作成しました')
+                      void navigate(`/requests/${draft.id}`)
+                    },
+                  })
+                }}
+              >
+                申請し直す
+              </Button>
+              {resubmitErrors.rest != null && <ErrorMessage error={resubmitErrors.rest} />}
+            </div>
+          )}
+
+          {isApplicant && request.status === 'draft' && (
             <div className="flex flex-col gap-2">
               <Button
                 isLoading={submitRequest.isPending}
@@ -229,7 +285,7 @@ export function WorkflowRequestDetailPage() {
             </div>
           )}
 
-          {isApplicant && canCancel && ['draft', 'submitted', 'returned'].includes(request.status) && (
+          {isApplicant && canCancel && ['draft', 'submitted'].includes(request.status) && (
             <ConfirmActionDialog
               triggerLabel="取消"
               triggerVariant="danger"

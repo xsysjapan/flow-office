@@ -139,6 +139,8 @@ API境界(リクエスト・レスポンスの両方)では常にオフセット
 - rejected_at (nullable。汎用「却下」機能(`RejectWorkflowRequest`/`WorkflowRequestRejected`)で
   設定する終端状態`REJECTED`の却下日時。docs/34-usecases-asset-management.md参照)
 - rejection_reason (nullable, text。却下理由)
+- subject_type / subject_id (nullable。業務側を持つ申請の種類・ID)
+- resubmission_of (nullable, uuid。「申請し直す」で作った新しい申請の元の(差戻しされた)ワークフローID。`workflow_request.drafted`の`resubmissionOf`から埋める)
 - created_at / updated_at
 
 ## request_types

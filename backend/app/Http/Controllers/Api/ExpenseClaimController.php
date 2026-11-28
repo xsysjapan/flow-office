@@ -314,7 +314,7 @@ class ExpenseClaimController extends Controller
         summary: '経費精算を申請する',
         tags: ['経費精算'],
         parameters: [new OA\Parameter(name: 'expenseClaim', in: 'path', required: true, schema: new OA\Schema(type: 'string', format: 'uuid'))],
-        requestBody: new OA\RequestBody(required: true, content: new OA\JsonContent(required: ['approver_user_id'], properties: [new OA\Property(property: 'approver_user_id', type: 'string', format: 'uuid')])),
+        requestBody: new OA\RequestBody(required: true, content: new OA\JsonContent(required: ['approver_user_id'], properties: [new OA\Property(property: 'approver_user_id', type: 'string', format: 'uuid'), new OA\Property(property: 'resubmission_of', type: 'string', format: 'uuid', nullable: true, description: '「申請し直す」の元の(差戻しされた)申請のワークフローID')])),
         responses: [new OA\Response(response: 200, description: 'Successful response'), new OA\Response(response: 401, description: 'Unauthenticated'), new OA\Response(response: 403, description: 'Forbidden'), new OA\Response(response: 422, description: 'Validation error')],
     )]
     public function submit(Request $request, ExpenseClaim $expenseClaim, CommandBus $commandBus): ExpenseClaimResource
@@ -328,6 +328,7 @@ class ExpenseClaimController extends Controller
 
         $data = $request->validate([
             'approver_user_id' => [$requiresApproval ? 'required' : 'nullable', 'string', 'exists:users,id'],
+            'resubmission_of' => ['nullable', 'string', 'exists:workflow_requests,id'],
         ]);
 
         // SubmitExpenseClaimHandlerの$autoApprove判定(承認不要設定時はapproverUserIdが
@@ -346,6 +347,7 @@ class ExpenseClaimController extends Controller
             approverUserId: $approverUserId,
             subjectType: WorkflowRequestNotificationContent::EXPENSE_CLAIM,
             subjectId: $expenseClaim->id,
+            resubmissionOf: $data['resubmission_of'] ?? null,
         ));
 
         return new ExpenseClaimResource($this->freshClaim($expenseClaim->id));

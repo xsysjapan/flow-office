@@ -40,7 +40,12 @@ class SubmitWorkflowRequestHandler implements CommandHandler
             throw new DomainRuleException('自分が作成した申請のみ申請できます。');
         }
 
-        if (! in_array($workflowRequest->status, [WorkflowRequestStatus::DRAFT, WorkflowRequestStatus::RETURNED], true)) {
+        // 差戻しは最終の結果で、同じワークフローは提出し直せない(再申請は「申請し直す」で新しいワークフローを作る)。
+        if ($workflowRequest->status === WorkflowRequestStatus::RETURNED) {
+            throw new DomainRuleException('差し戻された申請は提出できません。「申請し直す」から新しい申請を作成してください。');
+        }
+
+        if ($workflowRequest->status !== WorkflowRequestStatus::DRAFT) {
             throw new DomainRuleException('この申請は現在のステータスからは提出できません。');
         }
 

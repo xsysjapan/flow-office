@@ -419,6 +419,45 @@ describe('MyPaidLeavePage', () => {
     await waitFor(() => expect(paidLeaveApi.cancelPaidLeaveRequest).toHaveBeenCalledWith(submittedRequest.id))
   })
 
+  it('does not offer cancel for a returned request (returned is final)', async () => {
+    vi.spyOn(paidLeaveApi, 'fetchMyPaidLeaveGrants').mockResolvedValue([])
+
+    renderPage([{ ...submittedRequest, status: 'returned', workflow_request_id: 'wf-1' }])
+
+    expect(await screen.findByText('差戻し')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '取消' })).not.toBeInTheDocument()
+    expect(screen.getByText('差し戻されました。申請詳細の「申請し直す」で新しい申請を作れます。')).toBeInTheDocument()
+  })
+
+  it('opens prefilled from "申請し直す" and sends the origin workflow id with the new request', async () => {
+    vi.spyOn(paidLeaveApi, 'fetchMyPaidLeaveGrants').mockResolvedValue([])
+    vi.spyOn(paidLeaveApi, 'createPaidLeaveWorkflowRequest').mockResolvedValue(submittedRequest)
+
+    renderPage(
+      [],
+      true,
+      `/paid-leave?resubmissionOf=wf-1&date=2026-08-10&leaveType=hourly&hours=2&reason=${encodeURIComponent('私用')}&approver=${approver.id}`,
+    )
+    await screen.findByText('有給申請はまだありません。')
+
+    expect(screen.getByText('2026-08-10')).toBeInTheDocument()
+    expect(screen.getByLabelText('取得時間')).toHaveValue(2)
+    expect(screen.getByLabelText('理由(任意)')).toHaveValue('私用')
+
+    await userEvent.click(screen.getByRole('button', { name: '申請する' }))
+
+    await waitFor(() =>
+      expect(paidLeaveApi.createPaidLeaveWorkflowRequest).toHaveBeenCalledWith({
+        target_date: '2026-08-10',
+        leave_type: 'hourly',
+        hours: 2,
+        approver_user_id: approver.id,
+        reason: '私用',
+        resubmission_of: 'wf-1',
+      }),
+    )
+  })
+
   it('shows the pagination below the request list', async () => {
     vi.spyOn(paidLeaveApi, 'fetchMyPaidLeaveGrants').mockResolvedValue([])
 

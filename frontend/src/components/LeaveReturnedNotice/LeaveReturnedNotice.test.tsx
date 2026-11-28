@@ -15,7 +15,7 @@ describe('LeaveReturnedNotice', () => {
   it('explains that the request was returned and can be resubmitted from the request detail', () => {
     renderNotice('workflow-request-1')
 
-    expect(screen.getByText('差し戻されています。申請詳細の「提出する」で再提出できます。')).toBeInTheDocument()
+    expect(screen.getByText('差し戻されました。申請詳細の「申請し直す」で新しい申請を作れます。')).toBeInTheDocument()
   })
 
   it('links directly to the request detail of the workflow request', () => {
@@ -27,7 +27,7 @@ describe('LeaveReturnedNotice', () => {
   it('does not show the link when there is no workflow request', () => {
     renderNotice(null)
 
-    expect(screen.getByText('差し戻されています。申請詳細の「提出する」で再提出できます。')).toBeInTheDocument()
+    expect(screen.getByText('差し戻されました。申請詳細の「申請し直す」で新しい申請を作れます。')).toBeInTheDocument()
     expect(screen.queryByRole('link', { name: '申請詳細を開く' })).not.toBeInTheDocument()
   })
 })

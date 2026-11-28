@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { useAuth } from '../../auth/useAuth'
 import { BackLink } from '../../components/BackLink/BackLink'
 import { useForwardState } from '../../navigation/backState'
@@ -35,6 +35,7 @@ import {
   workLocationTypeLabel,
   workflowRequestHistoryActionLabel,
 } from '../../utils/statusLabels'
+import { RESUBMISSION_OF_PARAM } from '../../utils/resubmission'
 
 function formatDateTime(value: string): string {
   return new Date(value).toLocaleString('ja-JP', { dateStyle: 'medium', timeStyle: 'short' })
@@ -81,7 +82,9 @@ export function ExpenseClaimDetailPage() {
   const { data: claim, isLoading, error } = useExpenseClaim(claimId)
   const { data: history, isLoading: isLoadingHistory } = useExpenseClaimHistory(claimId)
 
-  const submitClaim = useSubmitExpenseClaim(claimId)
+  // 差し戻された経費の「申請し直す」から来たとき、元のワークフローIDを新しい申請に渡す。
+  const [searchParams] = useSearchParams()
+  const submitClaim = useSubmitExpenseClaim(claimId, searchParams.get(RESUBMISSION_OF_PARAM) ?? undefined)
   const approveClaim = useApproveExpenseClaim(claimId)
   const returnClaim = useReturnExpenseClaim(claimId)
   const cancelClaim = useCancelExpenseClaim(claimId)

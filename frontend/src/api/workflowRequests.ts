@@ -53,6 +53,11 @@ export function createWorkflowRequest(input: CreateWorkflowRequestInput): Promis
   return apiFetch('/workflow-requests', { method: 'POST', body: input })
 }
 
+/** 差し戻された汎用申請を「申請し直す」ための新しい下書きを作る(元のフォームの値・添付を複製する)。 */
+export function resubmitDraftWorkflowRequest(id: string): Promise<WorkflowRequest> {
+  return apiFetch(`/workflow-requests/${id}/resubmit-draft`, { method: 'POST' })
+}
+
 export function submitWorkflowRequest(id: string, approverUserId?: string): Promise<WorkflowRequest> {
   return apiFetch(`/workflow-requests/${id}/submit`, {
     method: 'POST',

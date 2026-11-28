@@ -12,6 +12,7 @@ use App\Domain\Workflow\Commands\DraftWorkflowRequest;
 use App\Models\RequestType;
 use App\Models\User;
 use App\Models\WorkflowRequest;
+use App\Models\WorkflowRequestStatus;
 use Illuminate\Support\Str;
 use InvalidArgumentException;
 
@@ -36,6 +37,10 @@ class DraftWorkflowRequestHandler implements CommandHandler
             throw new DomainRuleException($rejection);
         }
 
+        if ($command->resubmissionOf !== null) {
+            $this->assertResubmittable($command);
+        }
+
         // subject指定(月次勤怠・経費精算)の場合は申請種別マスタを持たないため、
         // RequestTypeの検索も申請権限チェックも行わない。title・applicantUserId・
         // approverUserIdは呼び出し元(対象ドメイン側のReactor)が用意した値をそのまま使う。
@@ -55,10 +60,39 @@ class DraftWorkflowRequestHandler implements CommandHandler
                 approverUserId: $command->approverUserId,
                 subjectType: $command->subjectType,
                 subjectId: $command->subjectId,
+                resubmissionOf: $command->resubmissionOf,
             )
             ->persist();
 
         return WorkflowRequest::query()->findOrFail($workflowRequestId);
+    }
+
+    /**
+     * 「申請し直す」の元の検証: 同じ申請者・元が差戻し・同じ種類(汎用は申請種別コード、それ以外はsubject_type)。
+     */
+    private function assertResubmittable(DraftWorkflowRequest $command): void
+    {
+        $origin = WorkflowRequest::query()->with('requestType')->find($command->resubmissionOf);
+
+        if ($origin === null) {
+            throw new DomainRuleException('申請し直す元の申請が見つかりません。');
+        }
+
+        if ($origin->applicant_user_id !== $command->applicantUserId) {
+            throw new DomainRuleException('自分が作成した申請のみ申請し直せます。');
+        }
+
+        if ($origin->status !== WorkflowRequestStatus::RETURNED) {
+            throw new DomainRuleException('差し戻された申請のみ申請し直せます。');
+        }
+
+        $sameKind = $command->subjectType !== null
+            ? $origin->subject_type === $command->subjectType
+            : $origin->subject_type === null && $origin->requestType?->code === $command->requestTypeCode;
+
+        if (! $sameKind) {
+            throw new DomainRuleException('元の申請と同じ種類の申請のみ申請し直せます。');
+        }
     }
 
     private function resolveRequestType(DraftWorkflowRequest $command): RequestType

@@ -645,7 +645,7 @@ class PaidLeaveController extends Controller
         summary: '有給を申請する(承認が必要な設定。承認者を指定してワークフローを作る)',
         description: '承認が必要な設定(公開設定のpaid_leave_requires_approval=true)のときに使う。承認不要の設定では422(承認が不要です)になるため、POST /paid-leave/requests を使う。',
         tags: ['有給休暇'],
-        requestBody: new OA\RequestBody(required: true, content: new OA\JsonContent(required: ['target_date', 'leave_type', 'approver_user_id'], properties: [new OA\Property(property: 'target_date', type: 'string', format: 'date'), new OA\Property(property: 'leave_type', type: 'string'), new OA\Property(property: 'hours', type: 'number', nullable: true), new OA\Property(property: 'approver_user_id', type: 'string', format: 'uuid'), new OA\Property(property: 'reason', type: 'string', nullable: true), new OA\Property(property: 'request_group_id', type: 'string', format: 'uuid', nullable: true, description: '期間指定でまとめて申請した複数日分を束ねるID(単日申請では省略)')])),
+        requestBody: new OA\RequestBody(required: true, content: new OA\JsonContent(required: ['target_date', 'leave_type', 'approver_user_id'], properties: [new OA\Property(property: 'target_date', type: 'string', format: 'date'), new OA\Property(property: 'leave_type', type: 'string'), new OA\Property(property: 'hours', type: 'number', nullable: true), new OA\Property(property: 'approver_user_id', type: 'string', format: 'uuid'), new OA\Property(property: 'reason', type: 'string', nullable: true), new OA\Property(property: 'request_group_id', type: 'string', format: 'uuid', nullable: true, description: '期間指定でまとめて申請した複数日分を束ねるID(単日申請では省略)'), new OA\Property(property: 'resubmission_of', type: 'string', format: 'uuid', nullable: true, description: '「申請し直す」の元の(差戻しされた)申請のワークフローID')])),
         responses: [new OA\Response(response: 201, description: 'Created'), new OA\Response(response: 401, description: 'Unauthenticated'), new OA\Response(response: 422, description: 'Validation error')],
     )]
     public function storeWorkflowRequest(Request $request, CommandBus $commandBus, LeaveRequestWorkflowLinks $links): JsonResponse
@@ -674,6 +674,7 @@ class PaidLeaveController extends Controller
             approverUserId: $data['approver_user_id'],
             subjectType: WorkflowRequestNotificationContent::PAID_LEAVE_REQUEST,
             subjectId: $requestId,
+            resubmissionOf: $data['resubmission_of'] ?? null,
         ));
 
         $paidLeaveRequest = PaidLeaveRequest::query()->findOrFail($requestId);
@@ -698,6 +699,8 @@ class PaidLeaveController extends Controller
             // 期間指定でまとめて申請した複数日分(1日1リクエスト)を束ねるID。frontend側が
             // 同一の申請操作内で生成した同じ値を全日分に渡す(単日申請では省略)。
             'request_group_id' => ['nullable', 'string', 'uuid'],
+            // 「申請し直す」の元(差戻しされたワークフローID)。承認が必要な入口(ワークフローを作る経路)だけが使う。
+            'resubmission_of' => ['nullable', 'string', 'exists:workflow_requests,id'],
         ]);
     }
 

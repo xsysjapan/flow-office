@@ -97,9 +97,9 @@ export function workflowRequestStatusLabel(status: WorkflowRequestStatus): Statu
   return workflowRequestStatusMeta[status]
 }
 
-const CANCELLABLE_WORKFLOW_REQUEST_STATUSES: WorkflowRequestStatus[] = ['draft', 'submitted', 'returned']
+const CANCELLABLE_WORKFLOW_REQUEST_STATUSES: WorkflowRequestStatus[] = ['draft', 'submitted']
 
-/** 申請者が取り消せる状態か(まだ確定していない下書き・提出中・差戻し)。 */
+/** 申請者が取り消せる状態か(まだ確定していない下書き・提出中。差戻しは終わりの結果で取り消せない)。 */
 export function isWorkflowRequestCancellable(status: WorkflowRequestStatus): boolean {
   return CANCELLABLE_WORKFLOW_REQUEST_STATUSES.includes(status)
 }
@@ -625,6 +625,7 @@ const assetLoanRequestStatusMeta: Record<AssetLoanRequestStatus, StatusMeta> = {
   rejected: { label: '却下', tone: 'danger' },
   withdrawn: { label: '取下げ', tone: 'neutral' },
   cancelled: { label: '取消', tone: 'danger' },
+  returned: { label: '差戻し', tone: 'warning' },
   lent: { label: '貸与済み', tone: 'success' },
 }
 

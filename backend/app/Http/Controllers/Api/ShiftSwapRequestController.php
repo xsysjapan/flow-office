@@ -69,7 +69,7 @@ class ShiftSwapRequestController extends Controller
         summary: '振替休日を申請する(承認が必要な設定。承認者を指定してワークフローを作る)',
         description: '承認が必要な設定(公開設定のshift_swap_requires_approval=true)のときに使う。承認不要の設定では422(承認が不要です)になるため、POST /shift-swap/requests を使う。',
         tags: ['振替休日'],
-        requestBody: new OA\RequestBody(required: true, content: new OA\JsonContent(required: ['target_date', 'substitute_date', 'approver_user_id'], properties: [new OA\Property(property: 'target_date', type: 'string', format: 'date'), new OA\Property(property: 'substitute_date', type: 'string', format: 'date'), new OA\Property(property: 'approver_user_id', type: 'string', format: 'uuid'), new OA\Property(property: 'reason', type: 'string', nullable: true)])),
+        requestBody: new OA\RequestBody(required: true, content: new OA\JsonContent(required: ['target_date', 'substitute_date', 'approver_user_id'], properties: [new OA\Property(property: 'target_date', type: 'string', format: 'date'), new OA\Property(property: 'substitute_date', type: 'string', format: 'date'), new OA\Property(property: 'approver_user_id', type: 'string', format: 'uuid'), new OA\Property(property: 'reason', type: 'string', nullable: true), new OA\Property(property: 'resubmission_of', type: 'string', format: 'uuid', nullable: true, description: '「申請し直す」の元の(差戻しされた)申請のワークフローID')])),
         responses: [new OA\Response(response: 201, description: 'Created'), new OA\Response(response: 401, description: 'Unauthenticated'), new OA\Response(response: 422, description: 'Validation error')],
     )]
     public function storeWorkflowRequest(Request $request, CommandBus $commandBus): JsonResponse
@@ -96,6 +96,7 @@ class ShiftSwapRequestController extends Controller
             approverUserId: $data['approver_user_id'],
             subjectType: WorkflowRequestNotificationContent::SHIFT_SWAP_REQUEST,
             subjectId: $requestId,
+            resubmissionOf: $data['resubmission_of'] ?? null,
         ));
 
         $shiftSwapRequest = ShiftSwapRequest::query()->findOrFail($requestId);
@@ -115,6 +116,8 @@ class ShiftSwapRequestController extends Controller
             'substitute_date' => ['required', 'date'],
             'approver_user_id' => [$approverRequired ? 'required' : 'nullable', 'string', 'exists:users,id'],
             'reason' => ['nullable', 'string'],
+            // 「申請し直す」の元(差戻しされたワークフローID)。承認が必要な入口(ワークフローを作る経路)だけが使う。
+            'resubmission_of' => ['nullable', 'string', 'exists:workflow_requests,id'],
         ]);
     }
 

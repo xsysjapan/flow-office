@@ -176,6 +176,7 @@ Route::middleware(['auth:sanctum', 'account.active', 'feature.route'])->group(fu
     Route::post('/workflow-requests', [WorkflowRequestController::class, 'store']);
     Route::post('/workflow-requests/bulk-cancel', [WorkflowRequestController::class, 'bulkCancel']);
     Route::post('/workflow-requests/bulk-approve', [WorkflowRequestController::class, 'bulkApprove'])->middleware('permission:approval.execute');
+    Route::post('/workflow-requests/{workflowRequest}/resubmit-draft', [WorkflowRequestController::class, 'resubmitDraft']);
     Route::post('/workflow-requests/{workflowRequest}/submit', [WorkflowRequestController::class, 'submit']);
     Route::post('/workflow-requests/{workflowRequest}/approve', [WorkflowRequestController::class, 'approve'])->middleware('permission:approval.execute');
     Route::post('/workflow-requests/{workflowRequest}/return', [WorkflowRequestController::class, 'return'])->middleware('permission:approval.execute');

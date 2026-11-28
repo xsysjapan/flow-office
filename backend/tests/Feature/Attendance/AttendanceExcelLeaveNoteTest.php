@@ -223,7 +223,7 @@ class AttendanceExcelLeaveNoteTest extends TestCase
         $this->assertSame('', $this->noteOn($this->exportSheet($admin), 6));
     }
 
-    public function test_resubmitted_compensatory_leave_after_a_return_is_written_as_submitted(): void
+    public function test_compensatory_leave_resubmitted_as_a_new_request_after_a_return_is_written_as_submitted(): void
     {
         [$employee, $approver, $admin] = $this->setUpEmployee();
 
@@ -232,7 +232,14 @@ class AttendanceExcelLeaveNoteTest extends TestCase
             'comment' => '日付を見直してください',
         ])->assertOk();
         $workflowRequestId = WorkflowRequest::query()->where('subject_id', $requestId)->value('id');
-        $this->actingAs($employee)->postJson("/api/workflow-requests/{$workflowRequestId}/submit")->assertSuccessful();
+        // 差戻しは終わり。「申請し直す」で新しい申請(元への参照付き)を作る。
+        $this->actingAs($employee)->postJson('/api/compensatory-leave/requests/workflow', [
+            'target_date' => '2026-09-07',
+            'leave_type' => 'full',
+            'approver_user_id' => $approver->id,
+            'reason' => '代休消化',
+            'resubmission_of' => $workflowRequestId,
+        ])->assertCreated();
         $this->closeMonth($employee);
 
         $this->assertSame('代休(全休・申請中)', $this->noteOn($this->exportSheet($admin), 7));

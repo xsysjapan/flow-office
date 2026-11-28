@@ -66,7 +66,9 @@
 
 ## Workflow (汎用申請)
 
-- `workflow_request.drafted`
+- `workflow_request.drafted` (任意項目`resubmissionOf`: 「申請し直す」で作った新しい申請の元(差戻しされたワークフローID)。
+  既定null。差戻しは最終の結果で同じワークフローは提出し直せないため、再申請は新しいワークフローになる。
+  過去の「差戻し→同じワークフローで`workflow_request.submitted`」の並びは旧イベントとして読み続ける。10章 UC-W004)
 - `workflow_request.submitted`
 - `workflow_request.approved`
 - `workflow_request.returned`

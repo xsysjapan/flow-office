@@ -76,7 +76,7 @@ class PaidLeaveRequestScenarioTest extends TestCase
         $this->assertSame(1, $this->storedEventCount($requestId, 'paid_leave_request.approved'));
     }
 
-    public function test_return_then_resubmit_then_approve_counts_the_usage_only_once(): void
+    public function test_returned_request_is_final_and_cannot_be_submitted_or_cancelled(): void
     {
         $this->grant($this->employee, 10.0);
 
@@ -87,29 +87,93 @@ class PaidLeaveRequestScenarioTest extends TestCase
             ->postJson("/api/paid-leave/requests/{$requestId}/return", ['comment' => '日程を確認してください'])
             ->assertOk();
 
-        // 差戻し: 申請は差戻し中。未確定の消化記録は取り消され、残数は戻る(差戻し中は残高に含まれない)。
+        // 差戻し: 申請は差戻し(終わり)。未確定の消化記録は取り消され、残数は戻る。
         $this->assertRequestStatus($requestId, 'returned');
         $this->assertWorkflowStatus($workflowRequestId, 'returned');
         $this->assertUsages($requestId, active: 0, confirmed: 0);
         $this->assertRemainingDays($this->employee, 10.0);
 
-        // 申請者は同じ内容のまま「提出する」で再提出する。
-        $this->actingAs($this->employee)->postJson("/api/workflow-requests/{$workflowRequestId}/submit")->assertOk();
+        // 同じワークフローは提出も取消もできない。何も変わらない。
+        $this->actingAs($this->employee)->postJson("/api/workflow-requests/{$workflowRequestId}/submit")->assertStatus(422);
+        $this->actingAs($this->employee)->postJson("/api/workflow-requests/{$workflowRequestId}/cancel", ['reason' => '取りやめ'])->assertStatus(422);
+        $this->actingAs($this->employee)->postJson("/api/paid-leave/requests/{$requestId}/cancel")->assertStatus(422);
 
-        // 再提出: 申請中に戻り、新しい消化記録は1件だけ(差し戻した分と二重に計上しない)。
-        $this->assertRequestStatus($requestId, 'submitted');
-        $this->assertWorkflowStatus($workflowRequestId, 'submitted');
-        $this->assertUsages($requestId, active: 1, confirmed: 0);
+        $this->assertRequestStatus($requestId, 'returned');
+        $this->assertWorkflowStatus($workflowRequestId, 'returned');
+        $this->assertUsages($requestId, active: 0, confirmed: 0);
         $this->assertRemainingDays($this->employee, 10.0);
+    }
 
-        $this->actingAs($this->approver)->postJson("/api/paid-leave/requests/{$requestId}/approve")->assertOk();
+    public function test_resubmitting_after_a_return_creates_a_new_workflow_that_refers_to_the_returned_one(): void
+    {
+        $this->grant($this->employee, 10.0);
 
-        $this->assertRequestStatus($requestId, 'approved');
-        $this->assertWorkflowStatus($workflowRequestId, 'approved');
-        $this->assertUsages($requestId, active: 1, confirmed: 1);
+        $requestId = $this->submitRequest($this->employee);
+        $workflowRequestId = $this->workflowRequestIdOf($requestId);
+        $this->actingAs($this->approver)
+            ->postJson("/api/paid-leave/requests/{$requestId}/return", ['comment' => '日程を確認してください'])
+            ->assertOk();
+
+        // 「申請し直す」: 元への参照付きの新しい申請とワークフロー。
+        $newRequestId = $this->submitRequest($this->employee, ['resubmission_of' => $workflowRequestId]);
+        $newWorkflowId = $this->workflowRequestIdOf($newRequestId);
+
+        $this->assertNotSame($requestId, $newRequestId);
+        $this->assertNotSame($workflowRequestId, $newWorkflowId);
+        $this->assertSame($workflowRequestId, WorkflowRequest::query()->findOrFail($newWorkflowId)->resubmission_of);
+        $this->assertRequestStatus($newRequestId, 'submitted');
+        $this->assertWorkflowStatus($newWorkflowId, 'submitted');
+        $this->assertUsages($newRequestId, active: 1, confirmed: 0);
+        // 元は差戻しのまま変わらない。
+        $this->assertRequestStatus($requestId, 'returned');
+        $this->assertWorkflowStatus($workflowRequestId, 'returned');
+
+        // 新しい申請の応答に、元の差戻しの理由(コメント・差し戻した人・日時)が入る。
+        $this->actingAs($this->approver)->getJson("/api/workflow-requests/{$newWorkflowId}")
+            ->assertOk()
+            ->assertJsonPath('resubmission_of', $workflowRequestId)
+            ->assertJsonPath('resubmission_returned.comment', '日程を確認してください')
+            ->assertJsonPath('resubmission_returned.returned_by.id', $this->approver->id);
+
+        $this->actingAs($this->approver)->postJson("/api/paid-leave/requests/{$newRequestId}/approve")->assertOk();
+
+        $this->assertRequestStatus($newRequestId, 'approved');
+        $this->assertWorkflowStatus($newWorkflowId, 'approved');
+        $this->assertUsages($newRequestId, active: 1, confirmed: 1);
         $this->assertRemainingDays($this->employee, 9.0);
-        // 差戻しで取り消された旧い消化記録は、取消済みの行として残る(行は削除しない)。
-        $this->assertSame(2, PaidLeaveUsage::query()->where('paid_leave_request_id', $requestId)->count());
+    }
+
+    public function test_resubmission_of_is_rejected_for_another_applicant_a_non_returned_origin_or_another_kind(): void
+    {
+        $this->grant($this->employee, 10.0);
+        $other = User::factory()->create();
+        $this->grant($other, 10.0);
+
+        $requestId = $this->submitRequest($this->employee);
+        $workflowRequestId = $this->workflowRequestIdOf($requestId);
+
+        // 元が差戻しでない(申請中)。
+        $this->actingAs($this->employee)->postJson('/api/paid-leave/requests/workflow', [
+            'target_date' => self::DATE, 'leave_type' => 'full', 'approver_user_id' => $this->approver->id,
+            'resubmission_of' => $workflowRequestId,
+        ])->assertStatus(422);
+
+        $this->actingAs($this->approver)
+            ->postJson("/api/paid-leave/requests/{$requestId}/return", ['comment' => '差戻し'])->assertOk();
+
+        // 別の申請者。
+        $this->actingAs($other)->postJson('/api/paid-leave/requests/workflow', [
+            'target_date' => self::DATE, 'leave_type' => 'full', 'approver_user_id' => $this->approver->id,
+            'resubmission_of' => $workflowRequestId,
+        ])->assertStatus(422);
+
+        // 別の種類(特別休暇の入口へ有給のワークフローを元に指定する)。
+        $this->actingAs($this->employee)->postJson('/api/compensatory-leave/requests/workflow', [
+            'target_date' => self::DATE, 'leave_type' => 'full', 'approver_user_id' => $this->approver->id,
+            'resubmission_of' => $workflowRequestId,
+        ])->assertStatus(422);
+
+        $this->assertSame(1, WorkflowRequest::query()->where('subject_type', 'paid_leave_request')->count());
     }
 
     public function test_employee_cancels_a_submitted_request_and_the_workflow_is_cancelled(): void
@@ -174,26 +238,6 @@ class PaidLeaveRequestScenarioTest extends TestCase
 
         $this->actingAs($this->employee)
             ->postJson("/api/workflow-requests/{$workflowRequestId}/cancel", ['reason' => '予定が変わりました'])
-            ->assertOk();
-
-        $this->assertWorkflowStatus($workflowRequestId, 'cancelled');
-        $this->assertRequestStatus($requestId, 'cancelled');
-        $this->assertUsages($requestId, active: 0, confirmed: 0);
-        $this->assertRemainingDays($this->employee, 10.0);
-    }
-
-    public function test_cancelling_the_workflow_while_returned_cancels_the_paid_leave_request(): void
-    {
-        $this->grant($this->employee, 10.0);
-
-        $requestId = $this->submitRequest($this->employee);
-        $workflowRequestId = $this->workflowRequestIdOf($requestId);
-        $this->actingAs($this->approver)
-            ->postJson("/api/paid-leave/requests/{$requestId}/return", ['comment' => '差戻し'])
-            ->assertOk();
-
-        $this->actingAs($this->employee)
-            ->postJson("/api/workflow-requests/{$workflowRequestId}/cancel", ['reason' => '取りやめ'])
             ->assertOk();
 
         $this->assertWorkflowStatus($workflowRequestId, 'cancelled');

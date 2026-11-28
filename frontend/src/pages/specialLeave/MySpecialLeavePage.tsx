@@ -7,6 +7,7 @@ import { Badge } from '../../components/Badge/Badge'
 import { Button } from '../../components/Button/Button'
 import { Card } from '../../components/Card/Card'
 import { ConfirmActionDialog } from '../../components/ConfirmActionDialog/ConfirmActionDialog'
+import { RESUBMISSION_OF_PARAM } from '../../utils/resubmission'
 import { LeaveReturnedNotice } from '../../components/LeaveReturnedNotice/LeaveReturnedNotice'
 import { DatePicker } from '../../components/DatePicker/DatePicker'
 import { DateRangePicker, type DateRangeValue } from '../../components/DateRangePicker/DateRangePicker'
@@ -45,6 +46,13 @@ type TargetDateMode = 'dates' | 'range'
 
 const ISO_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/
 
+const PAID_LEAVE_TYPE_VALUES: readonly PaidLeaveType[] = ['full', 'am_half', 'pm_half', 'hourly']
+
+/** 「申請し直す」から来たとき、元の取得単位を初期値にする(不正な値は全休)。 */
+function initialLeaveType(value: string | null): PaidLeaveType {
+  return PAID_LEAVE_TYPE_VALUES.find((v) => v === value) ?? 'full'
+}
+
 /** 期間指定(from〜to)を暦日1日ずつの"YYYY-MM-DD"配列に列挙する(両端含む)。 */
 function enumerateRange(range: DateRangeValue | undefined): string[] {
   if (!range?.from) return []
@@ -79,14 +87,21 @@ function SpecialLeaveRequestForm() {
       ? [initialDate]
       : []
 
-  const [specialLeaveTypeId, setSpecialLeaveTypeId] = useState<number | undefined>(undefined)
+  const [specialLeaveTypeId, setSpecialLeaveTypeId] = useState<number | undefined>(() => {
+    const typeId = Number(searchParams.get('typeId'))
+    return Number.isInteger(typeId) && typeId > 0 ? typeId : undefined
+  })
   const [targetMode, setTargetMode] = useState<TargetDateMode>('dates')
   const [selectedDates, setSelectedDates] = useState<string[]>(() => initialDates)
   const [range, setRange] = useState<DateRangeValue | undefined>(undefined)
-  const [leaveType, setLeaveType] = useState<PaidLeaveType>('full')
-  const [hours, setHours] = useState('')
-  const [approverUserId, setApproverUserId] = useState<string | undefined>(undefined)
-  const [reason, setReason] = useState('')
+  const [leaveType, setLeaveType] = useState<PaidLeaveType>(() => initialLeaveType(searchParams.get('leaveType')))
+  const [hours, setHours] = useState(() => searchParams.get('hours') ?? '')
+  const [approverUserId, setApproverUserId] = useState<string | undefined>(() => searchParams.get('approver') ?? undefined)
+  const [reason, setReason] = useState(() => searchParams.get('reason') ?? '')
+  // 差し戻された申請の「申請し直す」から来たときの元のワークフローID(新しい申請に元への参照として渡す)。
+  const [resubmissionOf, setResubmissionOf] = useState<string | undefined>(
+    () => searchParams.get(RESUBMISSION_OF_PARAM) ?? undefined,
+  )
 
   const createRequest = useCreateSpecialLeaveRequest(approvalRequired)
 
@@ -135,6 +150,7 @@ function SpecialLeaveRequestForm() {
     setHours('')
     setApproverUserId(undefined)
     setReason('')
+    setResubmissionOf(undefined)
   }
 
   const handleSubmit = async () => {
@@ -158,6 +174,7 @@ function SpecialLeaveRequestForm() {
           approver_user_id: approverUserId || undefined,
           reason: reason || undefined,
           request_group_id: requestGroupId,
+          resubmission_of: resubmissionOf,
         })
         successCount++
       } catch {
@@ -347,8 +364,8 @@ function MySpecialLeaveRequestList() {
               <div className="flex flex-col items-end gap-2">
                 {req.status === 'returned' && <LeaveReturnedNotice workflowRequestId={req.workflow_request_id} />}
                 {/* 取消は元に戻せない操作(SKILL.md §2.12)のため、ConfirmActionDialogで結果を確認させる
-                    (WorkflowRequestDetailPageの取消確認と同じ扱い)。差し戻された申請も取消できる。 */}
-                {(req.status === 'submitted' || req.status === 'returned') && (
+                    (WorkflowRequestDetailPageの取消確認と同じ扱い)。差戻しは終わりの結果なので取消できない。 */}
+                {req.status === 'submitted' && (
                   <ConfirmActionDialog
                     triggerLabel="取消"
                     triggerVariant="secondary"

@@ -17,7 +17,7 @@ use Spatie\EventSourcing\AggregateRoots\AggregateRoot;
  * 残数・消化記録(usage)は有給口座(PaidLeaveAccount)の集約が持ち、本集約は関与しない。
  *
  * 状態遷移: none → submitted(申請中) → approved / returned / cancelled、
- * returned → submitted(再提出) / cancelled、approved → cancelled。
+ * approved → cancelled。returnedは終わり(取消・再提出なし。再申請は新しい申請)。旧イベントのResubmittedはapplyだけ残す。
  *
  * 冪等性(viaReactorの既に目的の状態なら何もしない)は呼び出し側(Handler)が
  * isXxx()で判断する。本集約は不正な遷移を DomainRuleException で拒否する。
@@ -121,33 +121,10 @@ class PaidLeaveRequestAggregate extends AggregateRoot
         return $this;
     }
 
-    /**
-     * 差戻し後の再提出。申請の内容は変えず、申請中に戻す(新しい消化記録は残数側がこのイベントから作る)。
-     */
-    public function resubmit(?string $resubmittedByUserId): self
-    {
-        $this->assertStatus([self::STATUS_RETURNED], '差戻し中でない有給申請は再提出できません。');
-
-        $this->recordThat(new PaidLeaveRequestLifecycleResubmitted(
-            resubmittedByUserId: $resubmittedByUserId,
-            userId: $this->userId,
-            targetDate: $this->targetDate,
-            leaveType: $this->leaveType,
-            hours: $this->hours,
-            requestedDays: $this->requestedDays,
-            approverUserId: $this->approverUserId,
-            reason: $this->reason,
-            requestGroupId: $this->requestGroupId,
-            workflowRequestId: $this->workflowRequestId,
-        ));
-
-        return $this;
-    }
-
     public function cancel(?string $cancelledByUserId, ?string $reason): self
     {
         $this->assertStatus(
-            [self::STATUS_SUBMITTED, self::STATUS_RETURNED, self::STATUS_APPROVED],
+            [self::STATUS_SUBMITTED, self::STATUS_APPROVED],
             '取消できない状態の有給申請です。',
         );
 

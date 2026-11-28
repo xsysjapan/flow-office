@@ -1,0 +1,138 @@
+<?php
+
+namespace Tests\Feature\Workflow;
+
+use App\Models\Attachment;
+use App\Models\RequestType;
+use App\Models\User;
+use App\Models\WorkflowRequest;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
+use Tests\TestCase;
+
+/**
+ * 差戻しは申請(ワークフロー)の最終の結果。提出・取消はできず、再申請は「申請し直す」で新しいワークフローになる
+ * (changeset 20261128-returned-is-final、docs/10 UC-W004)。汎用の申請種別のシナリオ。
+ */
+class WorkflowRequestReturnedIsFinalTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private User $applicant;
+
+    private User $approver;
+
+    private RequestType $requestType;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->applicant = User::factory()->create();
+        $this->approver = User::factory()->create();
+        $this->requestType = RequestType::query()->create([
+            'code' => 'general_request',
+            'name' => '一般申請',
+            'form_schema' => [],
+            'requires_backoffice_task' => false,
+            'requires_attachment' => true,
+            'is_active' => true,
+        ]);
+    }
+
+    public function test_returned_workflow_cannot_be_submitted_or_cancelled(): void
+    {
+        $id = $this->returnedRequest();
+
+        $this->actingAs($this->applicant)->postJson("/api/workflow-requests/{$id}/submit")->assertStatus(422);
+        $this->actingAs($this->applicant)->postJson("/api/workflow-requests/{$id}/cancel", ['reason' => 'やめる'])->assertStatus(422);
+
+        $this->assertSame('returned', WorkflowRequest::query()->findOrFail($id)->status);
+    }
+
+    public function test_resubmit_draft_copies_form_data_and_attachments_and_refers_to_the_returned_request(): void
+    {
+        $id = $this->returnedRequest();
+
+        $response = $this->actingAs($this->applicant)->postJson("/api/workflow-requests/{$id}/resubmit-draft")
+            ->assertCreated()
+            ->assertJsonPath('status', 'draft')
+            ->assertJsonPath('title', '元の申請')
+            ->assertJsonPath('form_data.amount', 1200)
+            ->assertJsonPath('resubmission_of', $id)
+            ->assertJsonPath('resubmission_returned.comment', '金額を確認してください')
+            ->assertJsonPath('resubmission_returned.returned_by.id', $this->approver->id);
+        $newId = $response->json('id');
+
+        $this->assertNotSame($id, $newId);
+        $this->assertSame(1, Attachment::query()->where('owner_type', 'workflow_request')->where('owner_id', $newId)->count());
+        $this->assertSame('receipt.pdf', Attachment::query()->where('owner_id', $newId)->value('file_name'));
+        // 元の添付は残る。
+        $this->assertSame(1, Attachment::query()->where('owner_id', $id)->count());
+
+        // 添付が必須の判定に通り、提出できる。承認まで進められる。
+        $this->actingAs($this->applicant)->postJson("/api/workflow-requests/{$newId}/submit", ['approver_user_id' => $this->approver->id])
+            ->assertOk()->assertJsonPath('status', 'submitted');
+        $this->actingAs($this->approver)->postJson("/api/workflow-requests/{$newId}/approve")
+            ->assertOk()->assertJsonPath('status', 'approved');
+
+        // 元は差戻しのまま。
+        $this->assertSame('returned', WorkflowRequest::query()->findOrFail($id)->status);
+    }
+
+    public function test_resubmit_draft_is_rejected_for_another_user_or_a_non_returned_origin(): void
+    {
+        $id = $this->returnedRequest();
+        $stranger = User::factory()->create();
+
+        $this->actingAs($stranger)->postJson("/api/workflow-requests/{$id}/resubmit-draft")->assertStatus(422);
+
+        $submitted = $this->actingAs($this->applicant)->postJson('/api/workflow-requests', [
+            'request_type_code' => $this->requestType->code, 'title' => '申請中', 'form_data' => [],
+            'approver_user_id' => $this->approver->id,
+        ])->json('id');
+        $this->actingAs($this->applicant)->postJson("/api/workflow-requests/{$submitted}/resubmit-draft")->assertStatus(422);
+
+        $this->assertSame(2, WorkflowRequest::query()->count());
+    }
+
+    public function test_store_with_resubmission_of_validates_the_origin(): void
+    {
+        $id = $this->returnedRequest();
+        $other = RequestType::query()->create([
+            'code' => 'other_request', 'name' => '別の申請', 'form_schema' => [],
+            'requires_backoffice_task' => false, 'is_active' => true,
+        ]);
+
+        // 別の種類。
+        $this->actingAs($this->applicant)->postJson('/api/workflow-requests', [
+            'request_type_code' => $other->code, 'title' => 'x', 'form_data' => [], 'resubmission_of' => $id,
+        ])->assertStatus(422);
+
+        // 同じ種類・同じ申請者・元が差戻し。
+        $this->actingAs($this->applicant)->postJson('/api/workflow-requests', [
+            'request_type_code' => $this->requestType->code, 'title' => 'x', 'form_data' => [], 'resubmission_of' => $id,
+        ])->assertCreated()->assertJsonPath('resubmission_of', $id);
+    }
+
+    private function returnedRequest(): string
+    {
+        $draft = $this->actingAs($this->applicant)->postJson('/api/workflow-requests', [
+            'request_type_code' => $this->requestType->code,
+            'title' => '元の申請',
+            'form_data' => ['amount' => 1200],
+            'approver_user_id' => $this->approver->id,
+        ])->assertCreated()->json('id');
+
+        $this->actingAs($this->applicant)->postJson('/api/attachments', [
+            'owner_type' => 'workflow_request',
+            'owner_id' => $draft,
+            'file' => UploadedFile::fake()->create('receipt.pdf', 10),
+        ])->assertCreated();
+
+        $this->actingAs($this->applicant)->postJson("/api/workflow-requests/{$draft}/submit")->assertOk();
+        $this->actingAs($this->approver)->postJson("/api/workflow-requests/{$draft}/return", ['comment' => '金額を確認してください'])->assertOk();
+
+        return $draft;
+    }
+}

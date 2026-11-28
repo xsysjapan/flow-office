@@ -85,10 +85,13 @@ export function deleteExpenseItem(claimId: string, itemId: string): Promise<void
 }
 
 /** system_settings.expense_claim_requires_approval が false の場合は approverUserId を省略できる(承認不要)。 */
-export function submitExpenseClaim(claimId: string, approverUserId?: string): Promise<ExpenseClaim> {
+export function submitExpenseClaim(claimId: string, approverUserId?: string, resubmissionOf?: string): Promise<ExpenseClaim> {
   return apiFetch(`/expense-claims/${claimId}/submit`, {
     method: 'POST',
-    body: approverUserId ? { approver_user_id: approverUserId } : {},
+    body: {
+      ...(approverUserId ? { approver_user_id: approverUserId } : {}),
+      ...(resubmissionOf ? { resubmission_of: resubmissionOf } : {}),
+    },
   })
 }
 

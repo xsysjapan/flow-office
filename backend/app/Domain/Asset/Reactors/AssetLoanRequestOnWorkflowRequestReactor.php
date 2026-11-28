@@ -5,6 +5,7 @@ namespace App\Domain\Asset\Reactors;
 use App\Domain\Workflow\Events\WorkflowRequestApproved;
 use App\Domain\Workflow\Events\WorkflowRequestCancelled;
 use App\Domain\Workflow\Events\WorkflowRequestRejected;
+use App\Domain\Workflow\Events\WorkflowRequestReturned;
 use App\Domain\Workflow\Events\WorkflowRequestSubmitted;
 use App\Models\AssetLoanRequest;
 use App\Models\AssetLoanRequestStatus;
@@ -74,6 +75,20 @@ class AssetLoanRequestOnWorkflowRequestReactor extends Reactor
             'rejected_at' => $event->createdAt(),
             'rejection_reason' => $event->reason,
         ]);
+    }
+
+    /**
+     * 差戻しで貸出の申請も終える(pending→returned。差戻しは最終の結果で、同じワークフローは提出し直せない)。
+     * 既に差し戻された行(この処理の導入前)は補正しない。
+     */
+    public function onWorkflowRequestReturned(WorkflowRequestReturned $event): void
+    {
+        $loanRequest = AssetLoanRequest::query()->find($event->aggregateRootUuid());
+        if ($loanRequest === null || $loanRequest->status !== AssetLoanRequestStatus::PENDING) {
+            return;
+        }
+
+        $loanRequest->update(['status' => AssetLoanRequestStatus::RETURNED]);
     }
 
     /**

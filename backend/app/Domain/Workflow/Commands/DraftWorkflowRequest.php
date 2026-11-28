@@ -21,6 +21,8 @@ class DraftWorkflowRequest implements Command
      *                                `expense_claim`)。指定時は`requestTypeCode`より優先される。
      * @param  ?string  $subjectId  対象ドメインの正データのID(attendance_months.id /
      *                              expense_claims.id)。
+     * @param  ?string  $resubmissionOf  「申請し直す」の元の(差戻しされた)ワークフローID。同じ申請者・
+     *                                   元が差戻し・同じ種類のときだけ受け付ける。
      */
     public function __construct(
         public readonly ?string $requestTypeCode,
@@ -30,5 +32,6 @@ class DraftWorkflowRequest implements Command
         public readonly ?string $approverUserId = null,
         public readonly ?string $subjectType = null,
         public readonly ?string $subjectId = null,
+        public readonly ?string $resubmissionOf = null,
     ) {}
 }

@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
-import { Link, useNavigate, useParams } from 'react-router-dom'
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { BackLink } from '../../components/BackLink/BackLink'
 import { useBackTarget, useForwardState, useKeepBackState } from '../../navigation/backState'
 import { useAuth } from '../../auth/useAuth'
@@ -37,6 +37,7 @@ import {
   legalHolidayWarningLabel,
   type StatusMeta,
 } from '../../utils/statusLabels'
+import { RESUBMISSION_OF_PARAM } from '../../utils/resubmission'
 import { datesInMonth, formatDate } from '../../utils/weekDates'
 
 /**
@@ -115,7 +116,9 @@ function SubmitMonthDialog({ yearMonth }: { yearMonth: string }) {
 
   const [isOpen, setIsOpen] = useState(false)
   const [approverUserId, setApproverUserId] = useState<string | undefined>(undefined)
-  const submitMonth = useSubmitMonth(yearMonth)
+  // 差し戻された月次勤怠の「申請し直す」から来たとき、元のワークフローIDを新しい申請に渡す。
+  const [searchParams] = useSearchParams()
+  const submitMonth = useSubmitMonth(yearMonth, searchParams.get(RESUBMISSION_OF_PARAM) ?? undefined)
   // 承認者の入力は承認が必要なときだけ描くので、fields も同じ条件で組み立てる。
   const submitErrors = fieldErrors(submitMonth.error, approvalRequired ? (['approver_user_id'] as const) : [])
 

@@ -2,6 +2,8 @@
 
 namespace App\Http\Resources;
 
+use App\Models\WorkflowRequestHistoryAction;
+use App\Models\WorkflowRequestHistoryEntry;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -33,10 +35,43 @@ class WorkflowRequestResource extends JsonResource
             // 一覧では軽量な要約のみ返し、詳細情報はshow()側でsubject_summaryではなく
             // 別のsubjectキー(該当ドメインの全体データ)として組み立てる。
             'subject_type' => $this->subject_type,
+            // 「申請し直す」で作った申請の元(差戻しされたワークフロー)と、その差戻しの理由。
+            // 元と違う承認者は元の申請を開けないため、応答に含める。
+            'resubmission_of' => $this->resubmission_of,
+            'resubmission_returned' => $this->when(
+                $this->resubmission_of !== null,
+                fn () => $this->buildResubmissionReturned(),
+            ),
             'subject_summary' => $this->when(
                 $this->subject_type !== null,
                 fn () => $this->buildSubjectSummary(),
             ),
+        ];
+    }
+
+    /**
+     * 元の申請の差戻し(コメント・差し戻した人・日時)。
+     *
+     * @return array{comment: ?string, returned_by: ?array{id: string, name: string}, returned_at: ?string}|null
+     */
+    private function buildResubmissionReturned(): ?array
+    {
+        $entry = WorkflowRequestHistoryEntry::query()
+            ->with('actor')
+            ->where('workflow_request_id', $this->resubmission_of)
+            ->where('action', WorkflowRequestHistoryAction::RETURNED)
+            ->orderByDesc('occurred_at')
+            ->orderByDesc('id')
+            ->first();
+
+        if ($entry === null) {
+            return null;
+        }
+
+        return [
+            'comment' => $entry->comment,
+            'returned_by' => $entry->actor !== null ? ['id' => $entry->actor->id, 'name' => $entry->actor->name] : null,
+            'returned_at' => $entry->occurred_at?->toIso8601String(),
         ];
     }
 

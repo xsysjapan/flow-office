@@ -17,7 +17,7 @@ use Spatie\EventSourcing\AggregateRoots\AggregateRoot;
  * 残数・消化記録は特別休暇口座(SpecialLeaveAccount)、勤怠の休暇は勤怠の休暇ビューが持ち、本集約は関与しない。
  *
  * 状態遷移: none → submitted(申請中) → approved / returned / cancelled、
- * returned → submitted(再提出) / cancelled、approved → cancelled。
+ * approved → cancelled。returnedは終わり(取消・再提出なし。再申請は新しい申請)。旧イベントのResubmittedはapplyだけ残す。
  *
  * 冪等性(viaReactorで既に目的の状態なら何もしない)は呼び出し側(Handler)がisXxx()で判断する。
  * 本集約は不正な遷移を DomainRuleException で拒否する。Eloquent・DB・Facadeには依存しない。
@@ -136,33 +136,10 @@ class SpecialLeaveRequestAggregate extends AggregateRoot
         return $this;
     }
 
-    /**
-     * 差戻し後の再提出。申請の内容は変えず申請中に戻す(新しい消化記録は残数側がこのイベントから作る)。
-     */
-    public function resubmit(?string $resubmittedByUserId): self
-    {
-        $this->assertStatus([self::STATUS_RETURNED], '差戻し中でない特別休暇申請は再提出できません。');
-
-        $this->recordThat(new SpecialLeaveRequestResubmitted(
-            resubmittedByUserId: $resubmittedByUserId,
-            userId: $this->userId,
-            specialLeaveTypeId: $this->specialLeaveTypeId,
-            targetDate: $this->targetDate,
-            leaveType: $this->leaveType,
-            hours: $this->hours,
-            requestedDays: $this->requestedDays,
-            approverUserId: $this->approverUserId,
-            reason: $this->reason,
-            requestGroupId: $this->requestGroupId,
-        ));
-
-        return $this;
-    }
-
     public function cancel(string $cancelledByUserId, ?string $reason = null): self
     {
         $this->assertStatus(
-            [self::STATUS_SUBMITTED, self::STATUS_RETURNED, self::STATUS_APPROVED],
+            [self::STATUS_SUBMITTED, self::STATUS_APPROVED],
             '取消できない状態の特別休暇申請です。',
         );
 

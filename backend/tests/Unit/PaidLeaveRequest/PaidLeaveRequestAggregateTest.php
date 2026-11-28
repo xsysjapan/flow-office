@@ -202,71 +202,20 @@ class PaidLeaveRequestAggregateTest extends TestCase
             });
     }
 
-    // ---- 再提出(resubmit) ----
+    // ---- 差戻しは終わり(再提出の操作は無い。旧イベントのResubmittedは読める) ----
 
-    public function test_resubmit_records_resubmitted_event_while_returned(): void
+    public function test_old_resubmitted_event_still_sets_status_to_submitted(): void
     {
-        // 再提出は申請の内容(対象日・取得単位など)をそのまま持つ(残数側が新しい消化記録を作るため)。
-        PaidLeaveRequestAggregate::fake(self::REQUEST_ID)
-            ->given([$this->requested(), $this->returned()])
-            ->when(function (PaidLeaveRequestAggregate $aggregate) {
-                $aggregate->resubmit('user-1');
-            })
-            ->assertRecorded([
-                new PaidLeaveRequestLifecycleResubmitted(
-                    resubmittedByUserId: 'user-1',
-                    userId: 'user-1',
-                    targetDate: '2026-10-12',
-                    leaveType: 'full',
-                    hours: null,
-                    requestedDays: 1.0,
-                    approverUserId: 'approver-1',
-                    reason: '私用',
-                    requestGroupId: null,
-                    workflowRequestId: null,
-                ),
-            ]);
-    }
-
-    public function test_resubmit_sets_status_to_submitted(): void
-    {
+        // 過去の「差戻し→再提出」の履歴を作り直しで読めるよう、applyは残す。
         $this->assertSame(
             'submitted',
             $this->statusAfter([$this->requested(), $this->returned(), $this->resubmitted()]),
         );
     }
 
-    public function test_resubmit_is_rejected_when_submitted(): void
+    public function test_aggregate_has_no_resubmit_operation(): void
     {
-        $this->expectException(DomainRuleException::class);
-
-        PaidLeaveRequestAggregate::fake(self::REQUEST_ID)
-            ->given([$this->requested()])
-            ->when(function (PaidLeaveRequestAggregate $aggregate) {
-                $aggregate->resubmit('user-1');
-            });
-    }
-
-    public function test_resubmit_is_rejected_after_cancelled(): void
-    {
-        $this->expectException(DomainRuleException::class);
-
-        PaidLeaveRequestAggregate::fake(self::REQUEST_ID)
-            ->given([$this->requested(), $this->returned(), $this->cancelled()])
-            ->when(function (PaidLeaveRequestAggregate $aggregate) {
-                $aggregate->resubmit('user-1');
-            });
-    }
-
-    public function test_resubmit_is_rejected_after_approved(): void
-    {
-        $this->expectException(DomainRuleException::class);
-
-        PaidLeaveRequestAggregate::fake(self::REQUEST_ID)
-            ->given([$this->requested(), $this->approved('approver-1')])
-            ->when(function (PaidLeaveRequestAggregate $aggregate) {
-                $aggregate->resubmit('user-1');
-            });
+        $this->assertFalse(method_exists(PaidLeaveRequestAggregate::class, 'resubmit'));
     }
 
     // ---- 取消(cancel) ----
@@ -283,14 +232,15 @@ class PaidLeaveRequestAggregateTest extends TestCase
             ]);
     }
 
-    public function test_cancel_records_cancelled_event_while_returned(): void
+    public function test_cancel_is_rejected_while_returned(): void
     {
+        $this->expectException(DomainRuleException::class);
+
         PaidLeaveRequestAggregate::fake(self::REQUEST_ID)
             ->given([$this->requested(), $this->returned()])
             ->when(function (PaidLeaveRequestAggregate $aggregate) {
                 $aggregate->cancel('user-1', null);
-            })
-            ->assertRecorded([new PaidLeaveRequestLifecycleCancelled(cancelledByUserId: 'user-1', reason: null, userId: 'user-1')]);
+            });
     }
 
     public function test_cancel_records_cancelled_event_while_approved(): void

@@ -1,6 +1,6 @@
 # returned-is-final(段階③a: 差戻しを申請の最終の結果にし、再申請は新しいワークフローにする)
 
-ステータス: 実装中
+ステータス: 完了
 
 ## 変更要望と決定(ユーザーの回答 2026-11-28)
 - 申請は出した単位で取り消す。申請の修正はできない。
@@ -94,4 +94,7 @@
 - 2026-11-28 初版(段階③を3つに分けた。設計レビューの H5・H6・M8〜M10・L1・L2・L7 を反映)。
 
 ## 実装結果
-未着手
+- 論点4の件数の確認: 開発のDB(`migrate:fresh --seed`)は workflow の履歴が0件で、「差戻し→提出」の並びは種類ごとに0件(不整合なし)。本番用の確認のSQLは `docs/27-release-runbook.md` 3.10。
+- backend: 差戻しを終わりに(`SubmitWorkflowRequestHandler`・`cancellable()`)、休暇3種の集約の取消・Resubmit の経路(Command/Handler/Reactor)を削除(旧イベントの apply・Projector は残す)、備品の貸出を差戻しで `returned` に、`WorkflowRequestDrafted.resubmissionOf`(列 `workflow_requests.resubmission_of`)・検証・応答の `resubmission_returned`・`POST /workflow-requests/{id}/resubmit-draft`(添付は添付の文脈の Reactor が複製)、各入口の `resubmission_of`。
+- frontend: 申請の画面(申請し直す・提出は下書きだけ・差戻しで取消なし・前回の差戻しの理由)、休暇3種・振替休日・月次勤怠・経費の元の内容/元のIDの受け取り(クエリ `resubmissionOf` ほか)、ホームの対応待ちから差戻しを外す。
+- テスト: 新規 `WorkflowRequestReturnedIsFinalTest`・`WorkflowRequestResubmissionSubjectsTest`・`LegacyReturnedThenSubmittedHistoryRebuildTest`、休暇3種・振替休日・備品の貸出のシナリオ、frontend 単体。E2E は scenario-99 §5-1 を「申請し直す」に直した。- 委譲元の検証: backend 全件(CI と同じ条件)2378件成功、frontend 単体 1890件成功(初回の実行は backend と同時に流して1件がタイムアウト、再実行で成功)、tsc 成功。E2E(scenario-99・03・04・02 の20件)は委譲先が成功を確認。開発の DB で「差戻しの後に同じワークフローの提出」は0件(不整合なし)。リリースの前の確認の SQL は docs/27 の 3.10。

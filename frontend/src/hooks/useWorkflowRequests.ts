@@ -10,6 +10,7 @@ import {
   fetchWorkflowRequestHistory,
   fetchWorkflowRequestsToApprove,
   rejectWorkflowRequest,
+  resubmitDraftWorkflowRequest,
   returnWorkflowRequest,
   submitWorkflowRequest,
   type CreateWorkflowRequestInput,
@@ -68,6 +69,15 @@ export function useCreateWorkflowRequest() {
 
   return useMutation({
     mutationFn: (input: CreateWorkflowRequestInput) => createWorkflowRequest(input),
+    onSuccess: () => invalidate(),
+  })
+}
+
+export function useResubmitDraftWorkflowRequest() {
+  const invalidate = useInvalidateWorkflowRequests()
+
+  return useMutation({
+    mutationFn: (id: string) => resubmitDraftWorkflowRequest(id),
     onSuccess: () => invalidate(),
   })
 }
