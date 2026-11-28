@@ -600,7 +600,7 @@ test("§5-19: 承認者に自分自身を指定した有給申請は提出と同
       SCENARIO_USERS.punchEmployee,
       "kenta.takahashi@example.com",
     );
-    await page.getByRole("button", { name: "申請する" }).click();
+    await page.getByRole("button", { name: "申請する", exact: true }).click();
 
     const duplicateError = page.getByText("この日は既に有給を申請済みです。");
     const row = page
