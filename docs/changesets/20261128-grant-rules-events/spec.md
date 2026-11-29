@@ -1,6 +1,6 @@
 # grant-rules-events(有給・特別休暇の付与ルール・付与表をイベント化し、既存の行を移行する)
 
-ステータス: 実装中
+ステータス: 完了
 
 ## 変更要望(原文)と決定
 > 同様に修正をお願いします。問題があれば聞いてください
@@ -119,4 +119,8 @@
 - 2026-11-28 実装前の独立設計レビュー(general-purpose)を反映: 新しい DB で初期のルールが直接書かれる問題(高-1・2。ユーザーの回答で過去のマイグレーションを新しい DB では書かないようにし、シーダー・オンボーディングが Command で作る)、子の表の `rule_id`(高-3)、主キーの UUID 化はマイグレーションでは型の変更だけ・UUID は移行のコマンドの作り直しで(高-4 の案 b)、移行は `stored_events` への直接の書き込み・作り直し・検証を1つのトランザクションで(高-5)、記録の順は規則どおり振り直す(中-1。ユーザーの回答)、作り直しの拒否を `ReadModelRebuilder` に(中-2)、付与表は表ごとの集約(中-3)、全項目のイベントと Handler の既定値(中-4)、文脈は `PaidLeaveSchedule`(中-5)、数値の ID の前提・Resolver の同順位(中-6)、uuid5 の名前(中-7)、`afterCommit`(中-8)、特別休暇の種別は対象外(低-1)。
 
 ## 実装結果
-未着手
+- backend: 有給の付与ルール・法定の付与表(通常・比例)・特別休暇の付与ルールを Command → イベント → Projector 化(`PaidLeaveSchedule`・`SpecialLeave` 文脈)。Controller は1 Command の dispatch のみ。付与予定の作り直しの Job はルール・付与表のイベントを受ける Reactor が `afterCommit` で dispatch。主キーの UUID 化(型の変更のみのマイグレーション2本)。新しい DB の初期ルールはシーダー・オンボーディングが Command で作る(過去のマイグレーションは新 DB でデータを書かない)。移行は運用コマンド `events:backfill-grant-rules`(試し実行が既定、`MAINTENANCE_COMMANDS`)、検出器 `LegacyGrantRuleDetector`、`ReadModelRebuilder::rebuild` の拒否。手順は docs/27 3.12。
+- frontend: ルール ID を文字列に(14ファイル)。
+- 実装中に決めたこと(仕様に無かった判断): 同じ勤務形態の有効ルールの重複検査は勤務形態を指定したルールだけが対象(全社ルールは複数可。ScenarioSeeder が2件作るため)/ 法定の付与表の公開は常に有効・効力日は公開日 / 移行の `stored_events` 振り直しは `EventStoreRebuildWriter` ではなくトランザクション内で行い、`meta_data`・補正ログ・payload の `revertedStoredEventId` を付け替える / 特別休暇ルールの Projector の時刻をイベントの発生時刻に(作り直しの決定性)。
+- 検証: backend 全件 2541件成功(終了コードが1になる環境事象があるが、変更していない既存テストでも再現し、JSON の failed は0)、frontend 単体 1947件・tsc 成功、E2E(scenario-00・08・15・16)16件成功。MySQL での migrate 予行演習は未実施(CI の migrate-mysql ジョブで確認する)。
+- 未対応の候補: ルール編集時に「今日」の未確定の付与予定の ID が作り直される挙動(従来の Job と同じ。仕様にするかは未決)、期限の表の削除、特別休暇の種別のイベント化。

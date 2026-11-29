@@ -167,3 +167,5 @@ implementerは指示に書かれていないことを推測で埋めるか、気
 ## 委譲後
 
 - 完了レビューと記録は`delegation-review`に従う。手戻りの原因が指示不足なら、このファイルの該当節に追記する。
+
+- backend のテストを並列の担当に流させるときは、`DB_DATABASE=:memory: php vendor/bin/phpunit --no-progress`(JSON の failed 件数で判断。終了コードが1になる環境事象がある)を指定し、ローカルの `backend/database/database.sqlite` を使わせない(共有DBが並行実行で壊れた実例: 2026-11-29)。
