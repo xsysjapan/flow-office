@@ -27,7 +27,7 @@ import { notify } from '../../lib/notify'
 vi.mock('../../lib/notify', () => ({ notify: { success: vi.fn() } }))
 
 const rule: PaidLeaveGrantRule = {
-  id: 1,
+  id: '1',
   name: '正社員標準ルール',
   work_style_id: null,
   min_attendance_rate: 0.8,
@@ -157,7 +157,7 @@ describe('PaidLeavePolicyPage', () => {
   })
 
   it('disables deleting an active rule with a reason, and allows deleting an inactive one', async () => {
-    renderPage([rule, { ...rule, id: 2, name: '無効ルール', is_active: false }])
+    renderPage([rule, { ...rule, id: '2', name: '無効ルール', is_active: false }])
 
     await screen.findByText('正社員標準ルール')
     const deleteButtons = screen.getAllByRole('button', { name: '削除' })
@@ -167,7 +167,7 @@ describe('PaidLeavePolicyPage', () => {
   })
 
   it('creates a new grant rule with the entered values', async () => {
-    vi.spyOn(paidLeaveApi, 'createPaidLeaveGrantRule').mockResolvedValue({ ...rule, id: 2, name: '新ルール' })
+    vi.spyOn(paidLeaveApi, 'createPaidLeaveGrantRule').mockResolvedValue({ ...rule, id: '2', name: '新ルール' })
     renderPage([])
 
     await userEvent.type(await screen.findByLabelText('ルール名'), '新ルール')
@@ -212,7 +212,7 @@ describe('PaidLeavePolicyPage', () => {
   })
 
   it('sends anniversary when 入社日を基準に付与 is selected', async () => {
-    vi.spyOn(paidLeaveApi, 'createPaidLeaveGrantRule').mockResolvedValue({ ...rule, id: 2, name: '新ルール' })
+    vi.spyOn(paidLeaveApi, 'createPaidLeaveGrantRule').mockResolvedValue({ ...rule, id: '2', name: '新ルール' })
     renderPage([])
 
     await userEvent.type(await screen.findByLabelText('ルール名'), '新ルール')

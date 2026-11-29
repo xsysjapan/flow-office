@@ -68,7 +68,7 @@ export function createSpecialLeaveGrantRule(input: CreateSpecialLeaveGrantRuleIn
 }
 
 /** ルールの対象条件(雇用形態/勤務体系)にマッチする社員の軽量一覧を取得する(対象社員セクション用)。 */
-export function fetchSpecialLeaveGrantRuleTargetUsers(ruleId: number): Promise<SpecialLeaveGrantRuleTargetUser[]> {
+export function fetchSpecialLeaveGrantRuleTargetUsers(ruleId: string): Promise<SpecialLeaveGrantRuleTargetUser[]> {
   return apiFetch(`/special-leave/grant-rules/${ruleId}/target-users`)
 }
 

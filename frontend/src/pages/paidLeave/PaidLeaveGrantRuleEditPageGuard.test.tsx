@@ -12,7 +12,7 @@ import { PaidLeaveGrantRuleEditPage } from './PaidLeaveGrantRuleEditPage'
 vi.mock('../../lib/notify', () => ({ notify: { success: vi.fn() } }))
 
 const rule: PaidLeaveGrantRule = {
-  id: 1,
+  id: '1',
   name: '正社員標準ルール',
   work_style_id: null,
   min_attendance_rate: 80,

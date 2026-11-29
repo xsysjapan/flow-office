@@ -81,7 +81,7 @@ export function usePaidLeaveGrantRules() {
 }
 
 /** 付与ルールの対象社員一覧(対象社員セクション用)。展開時にのみ取得すればよいので `enabled` で制御する。 */
-export function usePaidLeaveGrantRuleTargetUsers(ruleId: number, enabled = true) {
+export function usePaidLeaveGrantRuleTargetUsers(ruleId: string, enabled = true) {
   return useQuery({
     queryKey: ['paid-leave', 'grant-rules', ruleId, 'target-users'],
     queryFn: () => fetchPaidLeaveGrantRuleTargetUsers(ruleId),
@@ -105,7 +105,7 @@ export function useUpdatePaidLeaveGrantRule() {
   const queryClient = useQueryClient()
 
   return useMutation({
-    mutationFn: ({ id, input }: { id: number; input: CreatePaidLeaveGrantRuleInput }) => updatePaidLeaveGrantRule(id, input),
+    mutationFn: ({ id, input }: { id: string; input: CreatePaidLeaveGrantRuleInput }) => updatePaidLeaveGrantRule(id, input),
     onSuccess: (_data, { id }) => {
       void queryClient.invalidateQueries({ queryKey: RULES_KEY })
       void queryClient.invalidateQueries({ queryKey: ['paid-leave', 'grant-rules', id, 'target-users'] })
@@ -118,7 +118,7 @@ export function useDeletePaidLeaveGrantRule() {
   const queryClient = useQueryClient()
 
   return useMutation({
-    mutationFn: (id: number) => deletePaidLeaveGrantRule(id),
+    mutationFn: (id: string) => deletePaidLeaveGrantRule(id),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: RULES_KEY })
     },

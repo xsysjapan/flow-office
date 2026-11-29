@@ -13,7 +13,7 @@ import { PaidLeavePolicyPage } from './PaidLeavePolicyPage'
 
 const rules: PaidLeaveGrantRule[] = [
   {
-    id: 1,
+    id: '1',
     name: '正社員標準ルール',
     work_style_id: null,
     min_attendance_rate: 0.8,

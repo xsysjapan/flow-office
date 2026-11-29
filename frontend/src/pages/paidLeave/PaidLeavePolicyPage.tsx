@@ -369,7 +369,7 @@ function PaidLeaveProportionalGrantPolicyEditSheet({
 }
 
 /** 付与ルールの対象条件にマッチする社員一覧(展開時のみ取得)。名前で絞り込み・ON/OFF即時反映。 */
-function PaidLeaveGrantRuleTargetUsersSection({ ruleId }: { ruleId: number }) {
+function PaidLeaveGrantRuleTargetUsersSection({ ruleId }: { ruleId: string }) {
   const { data: targetUsers, isLoading, error } = usePaidLeaveGrantRuleTargetUsers(ruleId)
   const updateAutoGrantEnabled = useUpdatePaidLeaveAutoGrantEnabled()
   const queryClient = useQueryClient()
@@ -444,7 +444,7 @@ function PaidLeaveGrantRuleTargetUsersSection({ ruleId }: { ruleId: number }) {
 }
 
 /** 無効化済みルールのみ「削除」できる(バックエンドが強制)。有効なルールはボタンを無効化し理由を示す。 */
-function DeleteRuleButton({ ruleId, ruleName, isActive }: { ruleId: number; ruleName: string; isActive: boolean }) {
+function DeleteRuleButton({ ruleId, ruleName, isActive }: { ruleId: string; ruleName: string; isActive: boolean }) {
   const deleteRule = useDeletePaidLeaveGrantRule()
 
   if (isActive) {
@@ -479,11 +479,11 @@ function PaidLeaveGrantRulesCard() {
   const { data: rules, isLoading, error } = usePaidLeaveGrantRules()
   const { data: policies, isLoading: isLoadingPolicies, error: policiesError } = usePaidLeaveGrantPolicies()
   const createRule = useCreatePaidLeaveGrantRule()
-  const [expandedRuleIds, setExpandedRuleIds] = useState<Set<number>>(new Set())
+  const [expandedRuleIds, setExpandedRuleIds] = useState<Set<string>>(new Set())
   const [isNormalPolicySheetOpen, setIsNormalPolicySheetOpen] = useState(false)
   const [isProportionalPolicySheetOpen, setIsProportionalPolicySheetOpen] = useState(false)
 
-  const toggleExpanded = (ruleId: number) => {
+  const toggleExpanded = (ruleId: string) => {
     setExpandedRuleIds((prev) => {
       const next = new Set(prev)
       if (next.has(ruleId)) {

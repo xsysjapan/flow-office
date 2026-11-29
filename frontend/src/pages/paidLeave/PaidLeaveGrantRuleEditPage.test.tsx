@@ -13,7 +13,7 @@ import { notify } from '../../lib/notify'
 vi.mock('../../lib/notify', () => ({ notify: { success: vi.fn() } }))
 
 const rule: PaidLeaveGrantRule = {
-  id: 1,
+  id: '1',
   name: '正社員標準ルール',
   work_style_id: null,
   min_attendance_rate: 80,
@@ -74,7 +74,7 @@ describe('PaidLeaveGrantRuleEditPage', () => {
     await userEvent.click(screen.getByRole('button', { name: '保存' }))
 
     await waitFor(() =>
-      expect(paidLeaveApi.updatePaidLeaveGrantRule).toHaveBeenCalledWith(1, {
+      expect(paidLeaveApi.updatePaidLeaveGrantRule).toHaveBeenCalledWith('1', {
         name: '更新後ルール',
         min_attendance_rate: 80,
         first_grant_after_months: 6,

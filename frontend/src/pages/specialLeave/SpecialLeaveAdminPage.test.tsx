@@ -24,7 +24,7 @@ import { SpecialLeaveAdminPage } from './SpecialLeaveAdminPage'
 const birthdayType: SpecialLeaveType = { id: 1, name: '誕生日休暇', is_active: true, requires_grant: true }
 
 const rule: SpecialLeaveGrantRule = {
-  id: 1,
+  id: '1',
   special_leave_type_id: birthdayType.id,
   special_leave_type_name: birthdayType.name,
   name: '誕生日休暇ルール',
@@ -185,7 +185,7 @@ describe('SpecialLeaveAdminPage', () => {
   })
 
   it('creates a new grant rule for the selected special leave type', async () => {
-    vi.spyOn(specialLeaveApi, 'createSpecialLeaveGrantRule').mockResolvedValue({ ...rule, id: 2, name: '新ルール' })
+    vi.spyOn(specialLeaveApi, 'createSpecialLeaveGrantRule').mockResolvedValue({ ...rule, id: '2', name: '新ルール' })
     renderPage()
     await screen.findByText('誕生日休暇: 誕生日休暇ルール')
 

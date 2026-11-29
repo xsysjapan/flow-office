@@ -11,7 +11,7 @@ const types: SpecialLeaveType[] = [
 
 const rules: SpecialLeaveGrantRule[] = [
   {
-    id: 1,
+    id: '1',
     special_leave_type_id: 1,
     special_leave_type_name: '誕生日休暇',
     name: '誕生日休暇ルール',

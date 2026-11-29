@@ -191,7 +191,7 @@ function SpecialLeaveTypesCard() {
 }
 
 /** 付与ルールの対象条件にマッチする社員一覧(展開時のみ取得)。名前で絞り込み・ON/OFF即時反映。 */
-function SpecialLeaveGrantRuleTargetUsersSection({ ruleId }: { ruleId: number }) {
+function SpecialLeaveGrantRuleTargetUsersSection({ ruleId }: { ruleId: string }) {
   const { data: targetUsers, isLoading, error } = useSpecialLeaveGrantRuleTargetUsers(ruleId)
   const updateAutoGrantEnabled = useUpdateSpecialLeaveAutoGrantEnabled()
   const queryClient = useQueryClient()
@@ -280,9 +280,9 @@ function SpecialLeaveGrantRulesCard() {
     'steps.*.continuous_service_months',
     'steps.*.grant_days',
   ] as const)
-  const [expandedRuleIds, setExpandedRuleIds] = useState<Set<number>>(new Set())
+  const [expandedRuleIds, setExpandedRuleIds] = useState<Set<string>>(new Set())
 
-  const toggleExpanded = (ruleId: number) => {
+  const toggleExpanded = (ruleId: string) => {
     setExpandedRuleIds((prev) => {
       const next = new Set(prev)
       if (next.has(ruleId)) {

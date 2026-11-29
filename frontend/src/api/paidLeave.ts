@@ -51,14 +51,14 @@ export function createPaidLeaveGrantRule(input: CreatePaidLeaveGrantRuleInput): 
 
 /** spec.md 論点15-1: ルール内容の編集(steps含む全置換)。 */
 export function updatePaidLeaveGrantRule(
-  id: number,
+  id: string,
   input: CreatePaidLeaveGrantRuleInput,
 ): Promise<PaidLeaveGrantRule> {
   return apiFetch(`/paid-leave/grant-rules/${id}`, { method: 'PUT', body: input })
 }
 
 /** 無効化済み(is_active=false)のルールのみ削除できる(バックエンド側で強制)。 */
-export function deletePaidLeaveGrantRule(id: number): Promise<void> {
+export function deletePaidLeaveGrantRule(id: string): Promise<void> {
   return apiFetch(`/paid-leave/grant-rules/${id}`, { method: 'DELETE' })
 }
 
@@ -88,7 +88,7 @@ export function createPaidLeaveProportionalGrantPolicyVersion(
 }
 
 /** ルールの対象条件(雇用形態/勤務体系)にマッチする社員の軽量一覧を取得する(対象社員セクション用)。 */
-export function fetchPaidLeaveGrantRuleTargetUsers(ruleId: number): Promise<PaidLeaveGrantRuleTargetUser[]> {
+export function fetchPaidLeaveGrantRuleTargetUsers(ruleId: string): Promise<PaidLeaveGrantRuleTargetUser[]> {
   return apiFetch(`/paid-leave/grant-rules/${ruleId}/target-users`)
 }
 

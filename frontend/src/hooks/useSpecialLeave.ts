@@ -87,7 +87,7 @@ export function useSpecialLeaveGrantRules() {
 }
 
 /** 付与ルールの対象社員一覧(対象社員セクション用)。展開時にのみ取得すればよいので `enabled` で制御する。 */
-export function useSpecialLeaveGrantRuleTargetUsers(ruleId: number, enabled = true) {
+export function useSpecialLeaveGrantRuleTargetUsers(ruleId: string, enabled = true) {
   return useQuery({
     queryKey: ['special-leave', 'grant-rules', ruleId, 'target-users'],
     queryFn: () => fetchSpecialLeaveGrantRuleTargetUsers(ruleId),

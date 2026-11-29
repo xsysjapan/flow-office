@@ -1048,7 +1048,7 @@ export interface PaidLeaveRequest {
 }
 
 export interface PaidLeaveGrantRule {
-  id: number;
+  id: string;
   name: string;
   work_style_id: string | null;
   min_attendance_rate: number;
@@ -1242,7 +1242,7 @@ export interface SpecialLeaveGrantRuleStep {
 }
 
 export interface SpecialLeaveGrantRule {
-  id: number;
+  id: string;
   special_leave_type_id: number;
   special_leave_type_name?: string;
   name: string;
