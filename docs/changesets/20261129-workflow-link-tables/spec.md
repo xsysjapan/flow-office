@@ -1,6 +1,6 @@
 # workflow-link-tables(他の文脈が `workflow_requests` を直接読むのをやめ、業務ごとの対応表をイベントから作る)
 
-ステータス: 実装中
+ステータス: 完了
 
 ## 変更要望と決定(ユーザーの回答 2026-11-29)
 - 原則15の残りの違反(経費・振替休日・月次勤怠・備品の貸出・バックオフィスが Workflow 文脈のテーブル `workflow_requests` / `request_types` を読む)を、備品・バックオフィスを含めて全部直す。
@@ -103,4 +103,10 @@
 - 2026-11-29 初版(ユーザーの回答: 備品・バックオフィスを含めて全部/Reactor を業務の名前空間へ/申請時点の設定をイベントに入れる)。
 
 ## 実装結果
-未着手
+- 対応表6つ(`expense_claim_workflow_links`・`shift_swap_workflow_links`・`attendance_month_workflow_links`・`attendance_confirmation_revert_workflow_links`・`asset_loan_workflow_links`・`backoffice_workflow_task_settings`)を Drafted から Projector で作成。Approved/Returned/Cancelled/Submitted を受ける Reactor は自文脈の対応表だけを読み、Drafted を受ける Reactor は payload を使う。Reactor 14本を業務の名前空間へ移動(クラス名は同じ)。`RevertApprovedAttendanceMonthHandler` の存在確認は確定取消依頼の対応表に。
+- `WorkflowRequestDrafted.backofficeTaskSettings`(申請時点の申請種別マスタの値)を追加。バックオフィスのタスク作成・ステータス遷移の判定は `backoffice_workflow_task_settings` を読む。
+- 移行: 運用コマンド `events:backfill-workflow-drafted-backoffice-settings`(試し実行が既定、`MAINTENANCE_COMMANDS`)、検出器 `LegacyWorkflowDraftedDetector`(`CorrectionPendingService::detect()` と `ReadModelRebuilder::rebuild` の拒否)。手順は docs/27 3.13。
+- アーキテクチャテスト `WorkflowTablesNotReadByOtherContextsTest`(Workflow 以外の Reactors・Handlers・Projectors・Support が `workflow_requests`・`request_types` を読まない)。
+- 実装中に決めたこと: 移行の値は移行時点のマスタ(過去の申請時点の値は決められない)/ 検出器は Drafted を PHP 側で全件読む(補正待ち判定は60秒キャッシュ。件数の多い本番では負荷を確認)/ 対応表に外部キーは付けない。
+- 検証: backend 全件 2579件成功、E2E(scenario-02・04・05・09・14・99)29件成功。本番での移行・`read-models:rebuild` は未実施(ユーザーの許可が必要)。
+- 残る候補: Controller・Console の `workflow_requests` の読み取り(提出済みの判定など)、`request_types` 自体のイベント化、検出器の SQL 化。
