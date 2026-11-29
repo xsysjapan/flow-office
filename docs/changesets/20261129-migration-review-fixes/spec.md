@@ -1,6 +1,6 @@
 # migration-review-fixes(PR レビューで見つかった、本番の移行が最後まで実行できない不具合の修正)
 
-ステータス: 実装中
+ステータス: 完了
 
 ## 変更要望と決定
 - ユーザー依頼(2026-11-29)「PR 全体のレビューをお願いします」の結果、移行・補正のコードに、本番の今の状態では移行を最後まで実行できない不具合が3件(高)見つかった。修正する(不具合修正。原因・方針・影響範囲・テストを書く)。
@@ -14,7 +14,7 @@
 - 構成:
   - トランザクションの中の段の順序: (1) 真偽値(旧項目名のキーの改名だけ)→(2) 一括操作の対象ID+利用者の設定値(決定性。計画は作り直し前のライブの ReadModel(users・calendar_bulk_operation_targets 等)から作る。最後の作り直しまで ReadModel は変わらないので成り立つ)→(3) Drafted のバックオフィス設定の補完 →(4) 付与ルール+特別休暇の種別(`stored_events` の番号の振り直しを**1回にまとめる**。両方の新しいイベントを1回の `place()` に渡し、`remapPayload` を合成する。種別の移行は Drafted の `formData` も書き換えるので Drafted の補完の後)。
   - 作り直しには6つの検出器をすべて処理対象として渡す(保持する表は空になり、Drafted が非破壊のために拒否される問題も起きない)。
-  - 検証は各段の許可する表の和+`ReleaseReadModelChanges`(新規。表 => 検査の種類): `empty_before`(このリリースで新設した派生テーブル8つ=休暇3種の日の子テーブル・対応表5つ(経費・振替休日・月次勤怠・確定取消依頼・備品。バックオフィスの設定表と備品の対応表を含め、`git diff --name-only origin/main...HEAD -- backend/database/migrations` で新設の表を全部洗う)は、作り直し前が0行なら変わってよい)/ `id_only`(`company_calendar_day_sources`。高2の修正で行IDの作り方が変わるので、行IDの列以外が一致すること)/ `declared`(docs/27 3.11 の手順2で変わると書かれている休暇ビュー・出勤率の表。件数の突き合わせ)。この和の外で変わった表があれば失敗にする。`ReleaseReadModelChanges` と migration の新設の表の一覧を突き合わせるテストを置く。`special_leave_grant_rules` は付与ルールと種別の両方の検証対象なので、付与ルールの期待値を種別の対応表で読み替える(`GrantRuleSignatures` に対応表を渡す)。`workflow_requests` は種別の移行の検証対象に加える(高3)。
+  - 検証は各段の許可する表の和+`ReleaseReadModelChanges`(新規。表 => 検査の種類): `empty_before`(このリリースで新設した派生テーブル9つ=休暇3種の日の子テーブル・対応表5つ(経費・振替休日・月次勤怠・確定取消依頼・備品。バックオフィスの設定表と備品の対応表を含め、`git diff --name-only origin/main...HEAD -- backend/database/migrations` で新設の表を全部洗う)は、作り直し前が0行なら変わってよい)/ `id_only`(`company_calendar_day_sources`。高2の修正で行IDの作り方が変わるので、行IDの列以外が一致すること)/ `declared`(docs/27 3.11 の手順2で変わると書かれている休暇ビュー・出勤率の表。件数の突き合わせ)。この和の外で変わった表があれば失敗にする。`ReleaseReadModelChanges` と migration の新設の表の一覧を突き合わせるテストを置く。`special_leave_grant_rules` は付与ルールと種別の両方の検証対象なので、付与ルールの期待値を種別の対応表で読み替える(`GrantRuleSignatures` に対応表を渡す)。`workflow_requests` は種別の移行の検証対象に加える(高3)。
   - 実行前: `snapshots` の行と付与予定の判定の実行中を検査する。本実行はトランザクションの前に `stored_events`+`stored_event_corrections` の全件のバックアップ表を1つ作る(部分的な写し3つを1つにまとめる。補正ログに写しが無い問題も解消)。拒否のたびにバックアップ表が残らないよう、検出器・事前条件の検査(旧来の保留が事前に解消できない状態など)をバックアップ作成より先に行う。
   - 試し実行は全段を通して(書き換え → 作り直し → 検証)ロールバックする(本実行と同じ時間+ロールバック。再生は1回)。MySQL では試し実行でも AUTO_INCREMENT が進む。
   - 7つの既存コマンドは、管理画面の運用コマンドから外す(`AdminExecutable` を外す)。コマンド自体は残し、他の保留が陽性なら `events:migrate-release` を案内して拒否する(誤操作の防止)。`CorrectionPendingService` と各検出器の拒否文言も `events:migrate-release` の案内に揃える。各 Migrator は段ごとの口(plan・summarize・assertExecutable・rewrite・verify)に分け、今の単独の `migrate()` はテストのために残してよい。
@@ -60,8 +60,9 @@
 - backend: `DB_DATABASE=:memory: php vendor/bin/phpunit --no-progress` 全件(JSON の failed 0)
 
 ## 実装結果
-未着手
-
-### 実装の段階
-- 段階1(独立した修正): 高2・中1・中2・低(`projections:rebuild`・勤怠計算Projection再構築の拒否、付与表の版の番号)。
-- 段階2: 高1・高3(リリース移行・検証の和・検出器の一本化・7コマンドの扱い)・テスト・docs/27 の統合手順。段階1の完了後に着手する(同じファイルを編集するため直列)。
+- 段階1(コミット b4a47dcb): `HolidayCalendarSourceProjector` の行IDの鍵を `sourceId#aggregateRootVersion` に(番号の振り直しで変わらない)/ 削除の補正ログがあれば番号の振り直しを行う移行を中止(`StoredEventBackfillMigrator::assertNoDeleteCorrections`)/ 補正待ち判定: 全検出器が0なら完了を `Cache::forever`(検出器一覧の版つき)で永続化・`Cache::lock` で再計算を1つに絞る・`correction-pending:recheck`・走査の例外時は止めない(全APIを503にしないため。旧形式の行による誤った作り直しは `RebuildBlockers` が別に拒否)/ `projections:rebuild` は保留で拒否、勤怠計算Projection再構築は旧項目名の真偽値の保留だけ拒否(他の表を読まないため)/ 付与表の版の番号は既存の版の次から。
+- 段階2(コミット 4a073416・61a2af45): 運用コマンド `events:migrate-release`(1トランザクション・作り直し1回・全段の検証の和。段の順序: 真偽値 → 一括操作+利用者 → Drafted → 付与ルール+種別(番号の振り直し1回))、`ReleaseMigrator`・`ReleaseReadModelChanges`(`empty_before` 9表・`id_only`・`declared` は作り直しの前後で行数が一致)、6検出器を `RebuildBlockers` に一本化、7つの個別コマンドは `AdminExecutable` を外し(CLI には残す)他の保留が陽性なら `events:migrate-release` を案内して拒否(バックアップ作成より前に拒否)、各 Migrator を段ごとの口に分割、種別の検証に `workflow_requests` を追加(高3)。
+- テスト: `ReleaseCompositeScenarioTest`(10件。6つの旧形式の状態+祝日同期+特別休暇の申請の起票を同時に含む複合状態から、試し実行で何も変わらない・本実行が最後まで通る・2回目は対象なし・`read-models:rebuild --dry-run` が変更0・新設の表が埋まる・異常系で全て戻る・許可外の表のずれで失敗・削除の補正ログで中止・旧7コマンドの拒否)、`ReleaseMigrationTest`・`ReleaseReadModelChangesTest` ほか。複合テストは、旧7コマンドが拒否のたびにバックアップ表を残していた不具合を見つけた(修正済み)。
+- 検証: backend 全件 2678件成功(終了コードが1になる環境事象は既知)。
+- 調査で確認したこと: 複合テストで見つかった「`role_assignments` 等が再生で再現されない」は、`tests/TestCase.php` の `actingAs()` 互換処理がイベントを経ずに行を書くテスト側の問題で、本番の原則1・2の違反ではない(`app/` で `role_assignments`・`permission_role` を書くのは `AccessControlProjector` だけ)。作り直し系のテストで HTTP を使うときは `Sanctum::actingAs($admin, ['*'])` を使う(再発防止のヘルパーは未追加)。
+- 未対応・ユーザー確認: MySQL での予行演習・本番複製のリハーサル(環境が無い)/ XSERVER の MySQL で `max_binlog_cache_size` の変更と長時間 CLI が可能か(不可なら2段に分ける予備案。コード未実装)/ メンテナンスの窓・補正待ちの許容時間 / 配備の区間だけ `php artisan down` を使う承認(方式A/B)/ `correction-pending:recheck` を管理画面に出すか(今は CLI のみ)/ 走査の例外時に止めない方針でよいか。
