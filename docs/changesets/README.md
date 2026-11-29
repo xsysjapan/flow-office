@@ -21,6 +21,7 @@
 | [20261129-small-cleanups](./20261129-small-cleanups/spec.md) | 期限の表の削除・付与予定の「今日の行」の仕様の明記 | 完了 |
 | [20261129-workflow-link-tables](./20261129-workflow-link-tables/spec.md) | 他の文脈が workflow_requests を直接読むのをやめ、業務ごとの対応表をイベントから作る | 完了 |
 | [20261129-special-leave-type-events](./20261129-special-leave-type-events/spec.md) | 特別休暇の種別をイベント化し、種別ごとに集約・UUID にする | 完了 |
+| [20261129-migration-review-fixes](./20261129-migration-review-fixes/spec.md) | PR レビューで見つかった、本番の移行が最後まで実行できない不具合の修正 | 実装中 |
 | [20261128-bulk-operations](./20261128-bulk-operations/spec.md) | 段階②: 一括操作を入口1回=1つのCommandで、全部か無しかで処理する(失敗した対象と理由を返す) | 完了 |
 | [20261128-remaining-entrypoints](./20261128-remaining-entrypoints/spec.md) | 原則17・15の残りの入口(利用者・カレンダー・端末・グループと初期ロール・Feature の同期・経費の明細と添付)と休暇の取消の置き場所 | 完了 |
 | [20261128-single-command-entrypoints](./20261128-single-command-entrypoints/spec.md) | 段階①: まとめて保存・承認不要の申請・週の残業の振分・再判定を、入口1回=1つのCommandにする(原則17の是正) | 完了 |
