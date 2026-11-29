@@ -1,6 +1,6 @@
 # special-leave-type-events(特別休暇の種別をイベント化し、種別ごとに集約・UUID にする)
 
-ステータス: 実装中
+ステータス: 完了
 
 ## 変更要望と決定(ユーザーの回答 2026-11-29)
 - 特別休暇の種別(`special_leave_types`)を、付与ルールと同じく Command → イベント → Projector にする(原則1・2)。
@@ -120,4 +120,10 @@
 - 2026-11-29 初版(ユーザーの回答: 種別ごとに集約・UUID)。
 
 ## 実装結果
-未着手
+- backend: 種別の集約・Command(`CreateSpecialLeaveType`/`UpdateSpecialLeaveType`)・イベント(`special_leave_type.created`/`.updated`)・Projector。Controller は1 Command の dispatch のみ。種別IDを持つ表6つ(`special_leave_types` と子5表)を uuid 型に(マイグレーション `2026_11_29_000070`)。種別IDを持つ8イベントは旧整数 payload も読める(`string|int` を受けて `(string)` に正規化)。Command・集約・Handler・読み取り側の `(int)`・casts・OpenAPI・バリデーションを文字列に。`special_leave_types` を直接作っていた既存テスト約25ファイルを Command 経由のヘルパーに。
+- 移行: 運用コマンド `events:backfill-special-leave-types`(試し実行が既定、`MAINTENANCE_COMMANDS`)、検出器 `LegacySpecialLeaveTypeDetector`、3つの移行の共通基底 `StoredEventBackfillMigrator`、`rebuild` の「保持」の仕組み(他の保留中の破壊的な移行の表を作り直し対象から外す。付与ルール↔種別のどちらの順でも詰まらず旧形式の行も消えない)。手順は docs/27 3.14。
+- frontend: 種別IDを `string` に統一(16ファイル)。
+- E2E を1本追加(`scenario-17-special-leave.spec.ts`、2 test)。追加の理由: 種別IDの型変更が frontend と backend の契約をまたぐのに、既存の E2E は特別休暇の画面を1つも通らず、画面から API までの結線を PHPUnit・単体では確かめられなかったため(原則16)。種別の作成・無効化・有効化、手動付与、申請、承認、残数の減少、`?typeId=` での種別の復元を通す。
+- 検証: backend 全件 2640件成功、frontend 単体 1947件・tsc 成功、E2E(scenario-01・02・06・08・99)18件成功と scenario-17 の3回連続成功。
+- 実装中に決めたこと(仕様に無かった判断): 種別IDのバリデーションは `required|string|exists`(整数で送る古いクライアントは 422)/ 保持する表を書く Projector は再生しない(保持する表と保持しない表の両方を書く Projector があれば作り直しを止める。現状は該当なし)/ Drafted の検出器は非破壊として、付与ルール・種別の移行は Drafted の保留が解けるまで動かない(順序: Drafted の移行を先に)。
+- 未対応・注意: 種別の移行と付与ルールの移行の間(通常運用に戻る間)、特別休暇の付与ルールの表は旧い種別ID('1')のまま残る(続けて実行する運用を docs/27 に書く)。申請時点の設定(Drafted)の保留中に種別の移行が拒否されることの fixture テストと、formData の読み替えの移行 end-to-end は未テスト。MySQL での migrate の予行演習は未実施(CI の migrate-mysql ジョブで確認)。`support/ui.ts` の `pickDate` が今日のセルを選べない件は範囲外。

@@ -88,6 +88,9 @@ Dockerを一切使わずホストのPHP/Node/Composerだけで動かすことも
   Permission・個別利用停止、有効アクセス、StoredEvent監査ログの統合確認
 - `scenario-16-paid-leave-grant-revocation.spec.ts` — 有給付与の取消(UC-P008)。新しい付与を取り消したあと、
   消化済みの古い付与も画面から取り消せること(小林 誠を使用。最新でない付与の取消ボタンは無効)
+- `scenario-17-special-leave.spec.ts` — 特別休暇の種類の作成・無効化/有効化(管理画面)と、
+  手動付与→従業員の申請→承認→申請一覧の承認済み・残数減少→申請し直し(`?typeId=`)での種類復元まで。
+  種類IDはUUID文字列で、画面から API までの契約を確かめる(対象社員は高橋 健太・承認者は渡辺 直樹)
 - `scenario-13-external-integration.spec.ts` — 外部連携(freee/マネーフォワード)の送信フロー。
   管理者が`/admin/external-integration-connections`にfreee(OAuth2)・マネーフォワード(APIキー)の
   接続情報を登録すると一覧・有効化トグルに反映されること、freee向けの勤怠確定データ送信
