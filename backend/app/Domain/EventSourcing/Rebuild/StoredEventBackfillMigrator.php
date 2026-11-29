@@ -34,6 +34,12 @@ abstract class StoredEventBackfillMigrator
     /** バックアップ表の名前の接頭辞(例: `stored_events_backup_grantrules_`)。 */
     abstract protected function backupPrefix(): string;
 
+    /** リリース移行の統括役が、補正ログに書くバックアップ表の名前を渡す(試し実行では '(試し実行)')。 */
+    public function useBackupTable(string $name): void
+    {
+        $this->backupTable = $name;
+    }
+
     /** 直近の migrate() で作ったバックアップ表の名前(作っていなければnull)。 */
     public function backupTable(): ?string
     {
@@ -100,6 +106,17 @@ abstract class StoredEventBackfillMigrator
         ReadModelRebuilder::heartbeat();
 
         $this->remapCorrectionLog($placed['targets'], $shift);
+    }
+
+    /**
+     * リリース移行の統括役から呼ぶ: 複数の移行の新しいイベントを、番号の振り直し1回でまとめて書く(`events` は発生順に並べたもの)。
+     * 子(`remapPayload`)が持つ書き換え(種別IDの読み替え等)も同じ1回で行う。
+     *
+     * @param  list<array<string, mixed>>  $events
+     */
+    public function renumber(array $events, float $startedAt, int $limitSeconds): void
+    {
+        $this->rewriteStoredEvents($events, $startedAt, $limitSeconds);
     }
 
     /**
@@ -199,7 +216,7 @@ abstract class StoredEventBackfillMigrator
      * 別のイベント(振り直し後に同じ番号になった行)を指してしまい、補正ログの意味が壊れるため。
      * migrate() の最初(バックアップ表を作る前)に呼ぶ。何も変えずに止める。
      */
-    protected function assertNoDeleteCorrections(): void
+    public function assertNoDeleteCorrections(): void
     {
         if (! Schema::hasTable('stored_event_corrections')) {
             return;
@@ -212,7 +229,7 @@ abstract class StoredEventBackfillMigrator
     }
 
     /** snapshots に行があれば止める(集約のスナップショットは書き換え後の履歴と一致しない)。 */
-    protected function assertNoSnapshots(): void
+    public function assertNoSnapshots(): void
     {
         if (Schema::hasTable('snapshots') && DB::table('snapshots')->exists()) {
             throw new RuntimeException('snapshots テーブルに行があります(集約のスナップショットは書き換え後の履歴と一致しないため、削除してから実行してください)。');

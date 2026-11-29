@@ -10,14 +10,26 @@ namespace App\Domain\EventSourcing\Rebuild;
  */
 final class RebuildBlockers
 {
+    /** 旧形式のデータを一括で補正するリリース移行の運用コマンド(`events:migrate-release`)。拒否の文言はこれを案内する。 */
+    public const RELEASE_COMMAND = 'events:migrate-release';
+
     /** @return array<class-string<LegacyDataDetector>, LegacyDataDetector> */
     public static function detectors(): array
     {
         return [
+            LegacyBooleanPropertyDetector::class => new LegacyBooleanPropertyDetector,
+            LegacyUserSettingsDetector::class => new LegacyUserSettingsDetector,
+            LegacyCalendarBulkOperationTargetIdDetector::class => new LegacyCalendarBulkOperationTargetIdDetector,
             LegacyGrantRuleDetector::class => new LegacyGrantRuleDetector,
             LegacySpecialLeaveTypeDetector::class => new LegacySpecialLeaveTypeDetector,
             LegacyWorkflowDraftedDetector::class => new LegacyWorkflowDraftedDetector,
         ];
+    }
+
+    /** 拒否の文言の末尾(リリース移行の案内)。各検出器の`rejectionMessage()`が使う。 */
+    public static function releaseGuidance(): string
+    {
+        return '先に運用コマンド『リリース移行』('.self::RELEASE_COMMAND.')を試し実行し、本実行してください。';
     }
 
     /**

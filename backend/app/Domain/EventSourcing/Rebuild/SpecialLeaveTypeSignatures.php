@@ -21,6 +21,7 @@ final class SpecialLeaveTypeSignatures
         'special_leave_grants',
         'attendance_special_leave_shortages',
         'attendance_day_leaves',
+        'workflow_requests',
     ];
 
     private const IGNORED_COLUMNS = ['created_at', 'updated_at'];
@@ -45,6 +46,35 @@ final class SpecialLeaveTypeSignatures
     }
 
     /**
+     * 申請の本体(JSON)の `special_leave_type_id` を読み替え、鍵の順を正規化して返す(旧い形式でも新しい形式でも同じ文字列になるように)。
+     *
+     * @param  array<string, string>  $map
+     */
+    private static function formData(string $json, array $map): string
+    {
+        $data = json_decode($json, true);
+        if (! is_array($data)) {
+            return $json;
+        }
+        $type = $data['special_leave_type_id'] ?? null;
+        if (SpecialLeaveTypeIds::isLegacyNumber($type) && isset($map[(string) $type])) {
+            $data['special_leave_type_id'] = $map[(string) $type];
+        }
+
+        return json_encode(self::sortKeys($data), JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+    }
+
+    private static function sortKeys(mixed $value): mixed
+    {
+        if (! is_array($value)) {
+            return $value;
+        }
+        ksort($value);
+
+        return array_map(fn (mixed $item) => self::sortKeys($item), $value);
+    }
+
+    /**
      * @param  array<string, mixed>  $row
      * @param  array<string, string>  $map
      */
@@ -58,6 +88,10 @@ final class SpecialLeaveTypeSignatures
             // 連番の主キー(attendance_day_leaves の id)は作り直しで変わりうるので比べない。
             if ($column === 'id' && is_int($value)) {
                 continue;
+            }
+            // 申請の本体(JSON)の中の種別ID(特別休暇の申請の form_data)も読み替える。JSONは鍵の順を正規化して比べる。
+            if ($table === 'workflow_requests' && $column === 'form_data' && is_string($value)) {
+                $value = self::formData($value, $map);
             }
             $isTypeColumn = $column === 'special_leave_type_id' || ($table === 'special_leave_types' && $column === 'id');
             if ($isTypeColumn && SpecialLeaveTypeIds::isLegacyNumber($value) && isset($map[(string) $value])) {

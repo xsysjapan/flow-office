@@ -49,6 +49,8 @@ class UserSettingsAtReplayCorrectionTest extends TestCase
 
     private const COMBINED_COMMAND = 'events:fix-rebuild-determinism';
 
+    private const RELEASE_COMMAND = 'events:migrate-release';
+
     private const TARGETS = 'calendar_bulk_operation_targets';
 
     private const USER_EVENT_CLASSES = ['user.created_manually', 'user.onboarded_as_admin', 'user.created_from_sso_login', 'user.synced_from_ms365', 'user.sso_account_linked', 'external_hr.import_applied'];
@@ -488,13 +490,13 @@ class UserSettingsAtReplayCorrectionTest extends TestCase
         $events = $this->storedEvents();
         $users = DB::table('users')->count();
 
-        $this->artisan('read-models:rebuild', ['--dry-run' => true])->expectsOutputToContain(self::USER_COMMAND)->assertExitCode(1);
-        $this->artisan('read-models:rebuild')->expectsOutputToContain(self::USER_COMMAND)->assertExitCode(1);
-        $this->artisan('projections:rebuild')->expectsOutputToContain(self::USER_COMMAND)->assertExitCode(1);
-        $this->artisan(self::BULK_COMMAND)->expectsOutputToContain(self::COMBINED_COMMAND)->assertExitCode(1);
-        $this->artisan(self::BULK_COMMAND, ['--execute' => true])->expectsOutputToContain(self::COMBINED_COMMAND)->assertExitCode(1);
-        $this->artisan('events:rename-boolean-properties')->expectsOutputToContain(self::COMBINED_COMMAND)->assertExitCode(1);
-        $this->artisan('events:rename-boolean-properties', ['--execute' => true])->expectsOutputToContain(self::COMBINED_COMMAND)->assertExitCode(1);
+        $this->artisan('read-models:rebuild', ['--dry-run' => true])->expectsOutputToContain(self::RELEASE_COMMAND)->assertExitCode(1);
+        $this->artisan('read-models:rebuild')->expectsOutputToContain(self::RELEASE_COMMAND)->assertExitCode(1);
+        $this->artisan('projections:rebuild')->expectsOutputToContain(self::RELEASE_COMMAND)->assertExitCode(1);
+        $this->artisan(self::BULK_COMMAND)->expectsOutputToContain(self::RELEASE_COMMAND)->assertExitCode(1);
+        $this->artisan(self::BULK_COMMAND, ['--execute' => true])->expectsOutputToContain(self::RELEASE_COMMAND)->assertExitCode(1);
+        $this->artisan('events:rename-boolean-properties')->expectsOutputToContain(self::RELEASE_COMMAND)->assertExitCode(1);
+        $this->artisan('events:rename-boolean-properties', ['--execute' => true])->expectsOutputToContain(self::RELEASE_COMMAND)->assertExitCode(1);
 
         $this->assertSame($events, $this->storedEvents());
         $this->assertSame($users, DB::table('users')->count(), '拒否したので利用者は消えていない');
@@ -552,11 +554,11 @@ class UserSettingsAtReplayCorrectionTest extends TestCase
         foreach (['read-models:rebuild', 'projections:rebuild'] as $command) {
             $this->assertSame(1, Artisan::call($command));
             $output = Artisan::output();
-            $this->assertStringContainsString(self::COMBINED_COMMAND, $output);
+            $this->assertStringContainsString(self::RELEASE_COMMAND, $output);
             $this->assertStringNotContainsString(self::USER_COMMAND, $output);
         }
         $this->assertSame(1, Artisan::call('read-models:rebuild', ['--dry-run' => true]));
-        $this->assertStringContainsString(self::COMBINED_COMMAND, Artisan::output());
+        $this->assertStringContainsString(self::RELEASE_COMMAND, Artisan::output());
     }
 
     public function test_the_rebuild_refusal_names_the_bulk_command_when_only_the_bulk_detector_is_positive(): void
@@ -570,8 +572,8 @@ class UserSettingsAtReplayCorrectionTest extends TestCase
         foreach (['read-models:rebuild', 'projections:rebuild'] as $command) {
             $this->assertSame(1, Artisan::call($command));
             $output = Artisan::output();
-            $this->assertStringContainsString(self::BULK_COMMAND, $output);
-            $this->assertStringNotContainsString(self::COMBINED_COMMAND, $output);
+            $this->assertStringContainsString(self::RELEASE_COMMAND, $output);
+            $this->assertStringNotContainsString(self::BULK_COMMAND, $output);
         }
     }
 
@@ -593,9 +595,9 @@ class UserSettingsAtReplayCorrectionTest extends TestCase
         $this->assertGreaterThan(0, (new LegacyUserSettingsDetector)->count());
         $this->assertSame(1, (new LegacyCalendarBulkOperationTargetIdDetector)->count());
 
-        $this->artisan(self::USER_COMMAND)->expectsOutputToContain(self::COMBINED_COMMAND)->assertExitCode(1);
-        $this->artisan(self::USER_COMMAND, ['--execute' => true])->expectsOutputToContain(self::COMBINED_COMMAND)->assertExitCode(1);
-        $this->artisan(self::BULK_COMMAND, ['--execute' => true])->expectsOutputToContain(self::COMBINED_COMMAND)->assertExitCode(1);
+        $this->artisan(self::USER_COMMAND)->expectsOutputToContain(self::RELEASE_COMMAND)->assertExitCode(1);
+        $this->artisan(self::USER_COMMAND, ['--execute' => true])->expectsOutputToContain(self::RELEASE_COMMAND)->assertExitCode(1);
+        $this->artisan(self::BULK_COMMAND, ['--execute' => true])->expectsOutputToContain(self::RELEASE_COMMAND)->assertExitCode(1);
 
         $this->assertSame($events, $this->storedEvents());
         $this->assertSame([], $this->backupTables());

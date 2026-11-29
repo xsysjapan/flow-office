@@ -4,12 +4,11 @@ namespace App\Console\Commands;
 
 use App\Console\Attributes\AdminExecutable;
 use App\Console\CurrentAdminCommandRun;
-use App\Domain\EventSourcing\Rebuild\LegacyBooleanPropertyDetector;
-use App\Domain\EventSourcing\Rebuild\LegacyCalendarBulkOperationTargetIdDetector;
-use App\Domain\EventSourcing\Rebuild\LegacyUserSettingsDetector;
+use App\Domain\EventSourcing\Rebuild\RebuildBlockers;
 use App\Domain\EventSourcing\Rebuild\ReadModelRebuilder;
 use App\Services\EventSourcing\ReadModelRebuildRunService;
 use Illuminate\Console\Command;
+use RuntimeException;
 use Throwable;
 
 /**
@@ -31,39 +30,20 @@ class RebuildReadModelsCommand extends Command
     protected $description = '全ReadModelのテーブルを空にして、イベントから作り直す。実行中は全利用者がメンテナンス中(全API 503)になる。'
         .'日次バッチの時刻(1:00〜2:20)を避けて実行すること。「試し実行」は最後にロールバックし、変更のあるテーブルを出力に表示するだけでデータは変えない。';
 
-    public function handle(ReadModelRebuilder $rebuilder, ReadModelRebuildRunService $runService, LegacyBooleanPropertyDetector $booleanDetector, LegacyCalendarBulkOperationTargetIdDetector $bulkTargetIdDetector, LegacyUserSettingsDetector $userSettingsDetector): int
+    public function handle(ReadModelRebuilder $rebuilder, ReadModelRebuildRunService $runService): int
     {
         $dryRun = (bool) $this->option('dry-run');
 
         $run = CurrentAdminCommandRun::get();
         $direct = $run === null;
 
-        // 旧項目名の真偽値のイベントが残っている間は、新しいコードが読めず作り直しに失敗する(または既定値に化ける)ため、試し実行も含めて拒否する。
-        $booleanCount = $booleanDetector->count();
-        if ($booleanCount > 0) {
-            $message = "旧項目名の真偽値のイベントが{$booleanCount}件あります。先に運用コマンド『真偽値のイベント項目名の書き換え』(events:rename-boolean-properties)を実行してください。";
-            $this->error($message);
-            $run?->update(['error_message' => $message]);
-
-            return self::FAILURE;
-        }
-
-        // タイムゾーン・テナントIDが記録されていない(未補正の)利用者のイベントが残っている間は、作り直しが例外になる(または値が変わる)ため、試し実行も含めて拒否する。
-        $userSettingsCount = $userSettingsDetector->count();
-        if ($userSettingsCount > 0) {
-            $message = LegacyUserSettingsDetector::message($userSettingsCount, $bulkTargetIdDetector->count() > 0);
-            $this->error($message);
-            $run?->update(['error_message' => $message]);
-
-            return self::FAILURE;
-        }
-
-        // 対象行のidが旧い体系の一括操作の取消イベントが残っている間は、作り直すと旧idの行が消えて対応表を作れなくなるため、試し実行も含めて拒否する。
-        $bulkCount = $bulkTargetIdDetector->count();
-        if ($bulkCount > 0) {
-            $message = LegacyCalendarBulkOperationTargetIdDetector::message($bulkCount);
-            $this->error($message);
-            $run?->update(['error_message' => $message]);
+        // 旧形式のイベントが残っている間(検出器の保留)は、新しいコードが読めず作り直しに失敗する(または値が化ける)ため、試し実行も含めて拒否する。
+        // 拒否の文言はリリース移行(`events:migrate-release`)を案内する(`RebuildBlockers`)。
+        try {
+            RebuildBlockers::preservedTables([]);
+        } catch (RuntimeException $e) {
+            $this->error($e->getMessage());
+            $run?->update(['error_message' => $e->getMessage()]);
 
             return self::FAILURE;
         }

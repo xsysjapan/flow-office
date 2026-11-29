@@ -44,6 +44,12 @@ final class CalendarBulkOperationTargetIdMigrator
         return $this->backupTable;
     }
 
+    /** リリース移行の統括役が、補正ログに書くバックアップ表の名前を渡す(試し実行では '(試し実行)')。 */
+    public function useBackupTable(string $name): void
+    {
+        $this->backupTable = $name;
+    }
+
     /** 前回のバックアップ表の名前を忘れる(まとめのコマンドが実行の前に呼ぶ)。 */
     public function forgetBackup(): void
     {
@@ -60,7 +66,7 @@ final class CalendarBulkOperationTargetIdMigrator
         // 利用者の設定値が未補正の間は、作り直しが止まる(Projectorが例外にする)ため、まとめのコマンドを案内して止める。
         $userSettingsCount = $this->userSettingsDetector->count();
         if ($userSettingsCount > 0) {
-            throw new RuntimeException(LegacyUserSettingsDetector::messageForFixCommand($userSettingsCount));
+            throw new RuntimeException($this->userSettingsDetector->rejectionMessage($userSettingsCount));
         }
 
         $this->assertNoSnapshots();

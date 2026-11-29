@@ -189,9 +189,9 @@ class SpecialLeaveTypeBackfillCommandTest extends TestCase
         $this->makeLegacyTypes();
         $types = $this->typesSnapshot();
 
-        $this->artisan('read-models:rebuild')->expectsOutputToContain(self::COMMAND)->assertExitCode(1);
+        $this->artisan('read-models:rebuild')->expectsOutputToContain('events:migrate-release')->assertExitCode(1);
 
-        $this->assertThrows(fn () => app(ReadModelRebuilder::class)->rebuild(false), RuntimeException::class, self::COMMAND);
+        $this->assertThrows(fn () => app(ReadModelRebuilder::class)->rebuild(false), RuntimeException::class, 'events:migrate-release');
         $this->assertSame($types, $this->typesSnapshot(), '拒否したので行は消えていない');
     }
 

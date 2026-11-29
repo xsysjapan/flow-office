@@ -209,20 +209,20 @@ class CorrectionPendingMaintenanceTest extends TestCase
         // 運用コマンドの一覧・実行記録(GET)と、実行の依頼(POST)。
         $this->withHeaders($headers)->getJson('/api/admin/commands')->assertOk();
         $this->withHeaders($headers)->getJson('/api/admin/command-runs')->assertOk();
-        $this->withHeaders($headers)->postJson('/api/admin/commands/events:rename-boolean-properties/runs', ['parameters' => []])->assertStatus(202);
+        $this->withHeaders($headers)->postJson('/api/admin/commands/events:migrate-release/runs', ['parameters' => []])->assertStatus(202);
 
         // 改名した対象の API・通常の API・ログアウト以外の書き込みは 503。
         $this->assertPendingBlocked($headers);
         $this->assertSame(AdminCommandRun::query()->count(), 1);
     }
 
-    public function test_the_rename_boolean_properties_dry_run_runs_through_the_admin_command_path_while_pending(): void
+    public function test_the_release_dry_run_runs_through_the_admin_command_path_while_pending(): void
     {
         $this->makeLegacy(self::BOOLEAN);
         $headers = $this->login();
         $before = DB::table('stored_events')->orderBy('id')->pluck('event_properties', 'id')->all();
 
-        $run = $this->requestAndRun($headers, 'events:rename-boolean-properties', []);
+        $run = $this->requestAndRun($headers, 'events:migrate-release', []);
 
         $this->assertSame('succeeded', $run->status);
         $this->assertTrue($run->summary['dry_run']);
@@ -238,7 +238,7 @@ class CorrectionPendingMaintenanceTest extends TestCase
         $headers = $this->login();
         $this->assertPendingBlocked($headers);
 
-        $run = $this->requestAndRun($headers, 'events:rename-boolean-properties', ['execute' => true]);
+        $run = $this->requestAndRun($headers, 'events:migrate-release', ['execute' => true]);
 
         $this->assertSame('succeeded', $run->status, (string) $run->output.$run->error_message);
         $this->assertFalse(app(CorrectionPendingService::class)->isPending());
@@ -252,7 +252,7 @@ class CorrectionPendingMaintenanceTest extends TestCase
         $headers = $this->login();
         $this->assertPendingBlocked($headers);
 
-        $run = $this->requestAndRun($headers, 'events:fix-user-settings-at-replay', ['execute' => true]);
+        $run = $this->requestAndRun($headers, 'events:migrate-release', ['execute' => true]);
 
         $this->assertSame('succeeded', $run->status, (string) $run->output.$run->error_message);
         $this->assertFalse(app(CorrectionPendingService::class)->isPending());
@@ -271,7 +271,7 @@ class CorrectionPendingMaintenanceTest extends TestCase
         $this->assertTrue(app(CorrectionPendingService::class)->isPending());
 
         // 補正のコマンド(失敗しても)が終わるとキャッシュが消え、メンテナンスが解ける。
-        $run = $this->requestAndRun($headers, 'events:fix-calendar-bulk-operation-target-ids', []);
+        $run = $this->requestAndRun($headers, 'events:migrate-release', []);
 
         $this->assertFalse(Cache::has(CorrectionPendingService::CACHE_KEY));
         $this->assertFalse(app(CorrectionPendingService::class)->isPending());
@@ -286,13 +286,13 @@ class CorrectionPendingMaintenanceTest extends TestCase
         $this->assertPendingBlocked($headers);
 
         // 試し実行は補正ではないので、補正待ちのまま。
-        $dry = $this->requestAndRun($headers, 'events:backfill-grant-rules', []);
+        $dry = $this->requestAndRun($headers, 'events:migrate-release', []);
         $this->assertSame('succeeded', $dry->status, (string) $dry->output.$dry->error_message);
         $this->assertTrue($dry->summary['dry_run']);
         $this->assertTrue(app(CorrectionPendingService::class)->isPending());
         $this->assertPendingBlocked($headers);
 
-        $run = $this->requestAndRun($headers, 'events:backfill-grant-rules', ['execute' => true]);
+        $run = $this->requestAndRun($headers, 'events:migrate-release', ['execute' => true]);
         $this->assertSame('succeeded', $run->status, (string) $run->output.$run->error_message);
         $this->assertFalse(app(CorrectionPendingService::class)->isPending());
         $this->assertNormal($headers);
@@ -305,13 +305,13 @@ class CorrectionPendingMaintenanceTest extends TestCase
         $this->assertPendingBlocked($headers);
 
         // 試し実行は補正ではないので、補正待ちのまま。
-        $dry = $this->requestAndRun($headers, 'events:backfill-special-leave-types', []);
+        $dry = $this->requestAndRun($headers, 'events:migrate-release', []);
         $this->assertSame('succeeded', $dry->status, (string) $dry->output.$dry->error_message);
         $this->assertTrue($dry->summary['dry_run']);
         $this->assertTrue(app(CorrectionPendingService::class)->isPending());
         $this->assertPendingBlocked($headers);
 
-        $run = $this->requestAndRun($headers, 'events:backfill-special-leave-types', ['execute' => true]);
+        $run = $this->requestAndRun($headers, 'events:migrate-release', ['execute' => true]);
         $this->assertSame('succeeded', $run->status, (string) $run->output.$run->error_message);
         $this->assertFalse(app(CorrectionPendingService::class)->isPending());
         $this->assertNormal($headers);
@@ -324,14 +324,14 @@ class CorrectionPendingMaintenanceTest extends TestCase
         $this->assertPendingBlocked($headers);
 
         // 試し実行は補正ではないので、補正待ちのまま。
-        $dry = $this->requestAndRun($headers, 'events:backfill-workflow-drafted-backoffice-settings', []);
+        $dry = $this->requestAndRun($headers, 'events:migrate-release', []);
         $this->assertSame('succeeded', $dry->status, (string) $dry->output.$dry->error_message);
         $this->assertTrue($dry->summary['dry_run']);
         $this->assertTrue(app(CorrectionPendingService::class)->isPending());
         $this->assertSame(0, BackOfficeWorkflowTaskSetting::query()->count(), '試し実行は表を作らない');
         $this->assertPendingBlocked($headers);
 
-        $run = $this->requestAndRun($headers, 'events:backfill-workflow-drafted-backoffice-settings', ['execute' => true]);
+        $run = $this->requestAndRun($headers, 'events:migrate-release', ['execute' => true]);
         $this->assertSame('succeeded', $run->status, (string) $run->output.$run->error_message);
         $this->assertFalse(app(CorrectionPendingService::class)->isPending());
         $this->assertSame(1, BackOfficeWorkflowTaskSetting::query()->count());

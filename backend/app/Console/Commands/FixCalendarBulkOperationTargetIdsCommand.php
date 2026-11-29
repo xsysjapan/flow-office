@@ -2,7 +2,6 @@
 
 namespace App\Console\Commands;
 
-use App\Console\Attributes\AdminExecutable;
 use App\Console\CurrentAdminCommandRun;
 use App\Domain\EventSourcing\Rebuild\CalendarBulkOperationTargetIdMigrator;
 use App\Domain\EventSourcing\Rebuild\ReadModelRebuilder;
@@ -20,7 +19,6 @@ use Throwable;
  * - 記録・心拍・メンテナンス・排他は`read-models:rebuild`と同じ仕組みを使う。
  * - 本番はメンテナンス窓の中でSSHから実行する(docs/27-release-runbook.md)。
  */
-#[AdminExecutable(label: '一括操作の対象行idの補正')]
 class FixCalendarBulkOperationTargetIdsCommand extends Command
 {
     protected $signature = 'events:fix-calendar-bulk-operation-target-ids

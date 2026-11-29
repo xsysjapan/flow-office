@@ -239,10 +239,10 @@ class GrantRuleBackfillCommandTest extends TestCase
         $rules = DB::table('paid_leave_grant_rules')->count();
 
         $this->artisan('read-models:rebuild')
-            ->expectsOutputToContain(self::COMMAND)
+            ->expectsOutputToContain('events:migrate-release')
             ->assertExitCode(1);
 
-        $this->assertThrows(fn () => app(ReadModelRebuilder::class)->rebuild(false), RuntimeException::class, self::COMMAND);
+        $this->assertThrows(fn () => app(ReadModelRebuilder::class)->rebuild(false), RuntimeException::class, 'events:migrate-release');
         $this->assertSame($rules, DB::table('paid_leave_grant_rules')->count(), '拒否したので行は消えていない');
     }
 

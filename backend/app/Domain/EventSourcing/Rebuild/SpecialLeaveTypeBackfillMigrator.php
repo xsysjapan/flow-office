@@ -162,4 +162,37 @@ final class SpecialLeaveTypeBackfillMigrator extends StoredEventBackfillMigrator
 
         return $this->map[$key];
     }
+
+    /**
+     * リリース移行の段(4): 計画(読み取りのみ)。種別の対応表を、この移行の payload の読み替えに使うために保持する。
+     *
+     * @return array{events: list<array<string, mixed>>, map: array<string, string>, mapping: list<array<string, mixed>>, counts: array<string, mixed>, expected: array<string, list<string>>}
+     */
+    public function plan(array $preserved = []): array
+    {
+        $plan = $this->planner->plan($preserved);
+        $this->map = $plan['map'];
+
+        return $plan;
+    }
+
+    /**
+     * リリース移行の段(4): 作り直した後、種別の表・申請の表などが移行の前の内容(読み替えたもの)と一致しない表の名前。空なら合格。
+     *
+     * @param  array{expected: array<string, list<string>>}  $plan
+     * @return list<string>
+     */
+    public function mismatchedTables(array $plan): array
+    {
+        $after = SpecialLeaveTypeSignatures::capture([], []);
+
+        // 特別休暇の付与ルールの表は、付与ルールの移行(`GrantRuleSignatures`。種別の対応表で読み替えた期待値)で検証する。
+        // ここで同じ表を別の期待値で比べると、ルールの番号の読み替えの分だけ食い違うため、この段では比べない。
+        $tables = array_values(array_diff(SpecialLeaveTypeSignatures::TABLES, [GrantRuleSignatures::SPECIAL_RULE_TABLE]));
+
+        return array_values(array_filter(
+            $tables,
+            fn (string $table) => $after[$table] !== $plan['expected'][$table],
+        ));
+    }
 }

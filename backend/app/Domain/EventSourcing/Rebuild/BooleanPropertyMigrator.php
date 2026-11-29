@@ -235,4 +235,59 @@ final class BooleanPropertyMigrator
             throw new RuntimeException("バックアップ表 {$backup} と stored_events の件数・最大idが一致しません(バックアップ {$backupCount} 件・最大id {$backupMax}、stored_events {$count} 件・最大id {$maxId})。バックアップ後に書き込みがあった可能性があります。");
         }
     }
+
+    /**
+     * リリース移行の段(1): 計画(読み取りのみ)。書き換える行と補う行の件数・例。
+     *
+     * @return array{unfillable: list<array{id: int, event_class: string, reason: string}>, target_count: int, filled_count: int, events: array<string, mixed>}
+     */
+    public function plan(): array
+    {
+        return $this->scan();
+    }
+
+    /**
+     * 段の要約(試し実行の出力・実行の記録に使う)。
+     *
+     * @param  array<string, mixed>  $plan
+     * @return array<string, mixed>
+     */
+    public function summarize(array $plan, bool $dryRun): array
+    {
+        return [
+            'status' => $plan['target_count'] === 0 && $plan['unfillable'] === [] ? 'nothing' : 'done',
+            'unfillable' => $plan['unfillable'],
+            'dry_run' => $dryRun,
+            'target_count' => $plan['target_count'],
+            'filled_count' => $plan['filled_count'],
+            'events' => $plan['events'],
+        ];
+    }
+
+    /** 補えない行があれば止める(本実行の前に呼ぶ)。 */
+    public function assertExecutable(array $plan): void
+    {
+        if ($plan['unfillable'] !== []) {
+            throw new RuntimeException($this->unfillableMessage($plan['unfillable']));
+        }
+    }
+
+    /**
+     * リリース移行の段(1): トランザクションの中で、計画の行を書き換える(呼び出し側がトランザクションを開く)。
+     * 書き換えた行数・残りの旧キーを確かめる。ReadModelの作り直しは統括役が1回だけ行う。
+     *
+     * @param  array<string, mixed>  $plan
+     */
+    public function rewriteAll(array $plan, float $startedAt): void
+    {
+        $limitSeconds = (int) config('read_model_rebuild.time_limit_minutes', 180) * 60;
+        $updated = $this->rewrite($startedAt, $limitSeconds);
+        if ($updated !== $plan['target_count']) {
+            throw new RuntimeException("書き換えた行数({$updated})が対象の件数({$plan['target_count']})と一致しません。");
+        }
+        $remaining = $this->detector->count();
+        if ($remaining !== 0) {
+            throw new RuntimeException("書き換え後も旧キーを持つ行が{$remaining}件残っています。");
+        }
+    }
 }

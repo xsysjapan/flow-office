@@ -402,13 +402,13 @@ class CalendarBulkOperationTargetIdScenarioTest extends TestCase
         $live = $this->liveTargets();
 
         $this->artisan('read-models:rebuild', ['--dry-run' => true])
-            ->expectsOutputToContain(self::COMMAND)
+            ->expectsOutputToContain('events:migrate-release')
             ->assertExitCode(1);
         $this->artisan('read-models:rebuild')
-            ->expectsOutputToContain(self::COMMAND)
+            ->expectsOutputToContain('events:migrate-release')
             ->assertExitCode(1);
         $this->artisan('projections:rebuild')
-            ->expectsOutputToContain(self::COMMAND)
+            ->expectsOutputToContain('events:migrate-release')
             ->assertExitCode(1);
         $this->assertSame($live, $this->liveTargets(), '拒否したので対象行は消えていない');
 

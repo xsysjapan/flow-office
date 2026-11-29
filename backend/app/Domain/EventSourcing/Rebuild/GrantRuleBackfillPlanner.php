@@ -79,8 +79,13 @@ class GrantRuleBackfillPlanner
      * @return array{events: list<array<string, mixed>>, mapping: list<array<string, mixed>>, counts: array<string, int>, expected: array<string, list<string>>}
      *                                                                                                                                                           events: 発生順に並べた、書く行(event_class・aggregate_uuid・aggregate_version・created_at・event_properties・meta)
      */
-    public function plan(): array
+    /** 今の計画の特別休暇の種別の対応表(null なら`SpecialLeaveTypeIds::resolve`で読み替える)。`plan()` が設定する。 */
+    private ?array $typeMap = null;
+
+    /** @param  ?array<string, string>  $typeMap  特別休暇の種別の旧ID => uuid5(リリース移行で種別の計画と一緒に使う。nullなら`SpecialLeaveTypeIds::resolve`) */
+    public function plan(?array $typeMap = null): array
     {
+        $this->typeMap = $typeMap;
         $detector = new LegacyGrantRuleDetector;
         $paidRules = $detector->legacyPaidRules();
         $specialRules = $detector->legacySpecialRules();
@@ -97,7 +102,7 @@ class GrantRuleBackfillPlanner
         }
 
         // 移行の前の内容(旧IDを新しいIDに読み替えたもの)。
-        $expected = GrantRuleSignatures::capture($paidMap, $specialMap);
+        $expected = GrantRuleSignatures::capture($paidMap, $specialMap, $typeMap);
 
         $planned = [];
         $seq = 0;
@@ -176,6 +181,12 @@ class GrantRuleBackfillPlanner
         );
     }
 
+    /** 種別の旧IDを、移行の後の形へ読み替える(対応表があればそれ、無ければ今のDBの移行済みの状態で読み替える)。 */
+    private function typeIdOf(string $id): string
+    {
+        return $this->typeMap === null ? SpecialLeaveTypeIds::resolve($id) : ($this->typeMap[$id] ?? $id);
+    }
+
     /**
      * 特別休暇のルールの作成のイベント(旧い行には作成者の記録が無いため、作成者は空)。
      *
@@ -184,7 +195,7 @@ class GrantRuleBackfillPlanner
     protected function specialRuleEvent(object $rule, array $steps, string $ruleId): ShouldBeStored
     {
         return new SpecialLeaveGrantRuleCreated(
-            specialLeaveTypeId: SpecialLeaveTypeIds::resolve((string) $rule->special_leave_type_id),
+            specialLeaveTypeId: $this->typeIdOf((string) $rule->special_leave_type_id),
             name: (string) $rule->name,
             workStyleId: $rule->work_style_id === null ? null : (string) $rule->work_style_id,
             minAttendanceRate: (int) $rule->min_attendance_rate,

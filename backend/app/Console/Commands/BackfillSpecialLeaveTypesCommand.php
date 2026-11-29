@@ -2,7 +2,6 @@
 
 namespace App\Console\Commands;
 
-use App\Console\Attributes\AdminExecutable;
 use App\Console\CurrentAdminCommandRun;
 use App\Domain\EventSourcing\Rebuild\ReadModelRebuilder;
 use App\Domain\EventSourcing\Rebuild\SpecialLeaveTypeBackfillMigrator;
@@ -18,7 +17,6 @@ use Throwable;
  * - 検証が合わなければ全て戻る(バックアップ表は残る)。対象が無ければ何もしない(2回目以降)。
  * - 記録・心拍・メンテナンス・排他は`read-models:rebuild`と同じ仕組みを使う。
  */
-#[AdminExecutable(label: '特別休暇の種別のイベント化(移行)')]
 class BackfillSpecialLeaveTypesCommand extends Command
 {
     protected $signature = 'events:backfill-special-leave-types

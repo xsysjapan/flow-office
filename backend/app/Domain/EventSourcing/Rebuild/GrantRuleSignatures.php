@@ -16,6 +16,9 @@ use Illuminate\Support\Facades\Schema;
  */
 final class GrantRuleSignatures
 {
+    /** 特別休暇の付与ルールの表(種別の移行と両方が関わるため、比べるのは付与ルールの移行の期待値)。 */
+    public const SPECIAL_RULE_TABLE = 'special_leave_grant_rules';
+
     public const TABLES = [
         'paid_leave_grant_rules',
         'paid_leave_grant_rule_steps',
@@ -28,9 +31,10 @@ final class GrantRuleSignatures
     /**
      * @param  array<string, string>  $paidMap  旧ID => 新しいID(有給のルール)
      * @param  array<string, string>  $specialMap  旧ID => 新しいID(特別休暇のルール)
+     * @param  ?array<string, string>  $typeMap  特別休暇の種別の旧ID => uuid5(期待値を作るとき。nullなら、今のDBの移行済みの状態で読み替える)
      * @return array<string, list<string>> 表 => ソート済みの行の文字列
      */
-    public static function capture(array $paidMap = [], array $specialMap = []): array
+    public static function capture(array $paidMap = [], array $specialMap = [], ?array $typeMap = null): array
     {
         $result = [];
         foreach (self::TABLES as $table) {
@@ -40,7 +44,7 @@ final class GrantRuleSignatures
             }
             $rows = DB::table($table)->get();
             foreach ($rows as $row) {
-                $result[$table][] = self::line($table, (array) $row, $paidMap, $specialMap);
+                $result[$table][] = self::line($table, (array) $row, $paidMap, $specialMap, $typeMap);
             }
             sort($result[$table]);
         }
@@ -53,18 +57,29 @@ final class GrantRuleSignatures
      * @param  array<string, string>  $paidMap
      * @param  array<string, string>  $specialMap
      */
-    private static function line(string $table, array $row, array $paidMap, array $specialMap): string
+    private static function line(string $table, array $row, array $paidMap, array $specialMap, ?array $typeMap): string
     {
         $values = match ($table) {
             'paid_leave_grant_rules' => [self::key($row['id'], $paidMap), $row['name'], $row['work_style_id'] ?? '', (int) $row['min_attendance_rate'], (int) $row['first_grant_after_months'], (int) $row['grant_cycle_months'], $row['grant_cycle_type'], (int) (bool) $row['is_active'], self::time($row['created_at'])],
             'paid_leave_grant_rule_steps' => [self::key($row['rule_id'], $paidMap), $row['grant_category'], (int) $row['continuous_service_months'], (int) $row['grant_days']],
             'paid_leave_grant_policies' => [$row['version'], (int) $row['continuous_service_months'], self::days($row['grant_days']), self::date($row['effective_from']), (int) (bool) $row['is_active']],
             'paid_leave_proportional_grant_policies' => [$row['version'], $row['weekly_scheduled_days_category'], (int) $row['continuous_service_months'], self::days($row['grant_days']), self::date($row['effective_from']), (int) (bool) $row['is_active']],
-            'special_leave_grant_rules' => [self::key($row['id'], $specialMap), SpecialLeaveTypeIds::resolve((string) $row['special_leave_type_id']), $row['name'], $row['work_style_id'] ?? '', (int) $row['min_attendance_rate'], (int) $row['first_grant_after_months'], (int) $row['grant_cycle_months'], $row['expires_after_months'] === null ? '' : (int) $row['expires_after_months'], (int) (bool) $row['is_active'], self::time($row['created_at'])],
+            'special_leave_grant_rules' => [self::key($row['id'], $specialMap), self::typeId($row['special_leave_type_id'], $typeMap), $row['name'], $row['work_style_id'] ?? '', (int) $row['min_attendance_rate'], (int) $row['first_grant_after_months'], (int) $row['grant_cycle_months'], $row['expires_after_months'] === null ? '' : (int) $row['expires_after_months'], (int) (bool) $row['is_active'], self::time($row['created_at'])],
             'special_leave_grant_rule_steps' => [self::key($row['rule_id'], $specialMap), (int) $row['continuous_service_months'], (int) $row['grant_days']],
         };
 
         return json_encode($values, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+    }
+
+    /** @param  ?array<string, string>  $typeMap */
+    private static function typeId(mixed $id, ?array $typeMap): string
+    {
+        $id = (string) $id;
+        if ($typeMap === null) {
+            return SpecialLeaveTypeIds::resolve($id);
+        }
+
+        return $typeMap[$id] ?? $id;
     }
 
     /** @param  array<string, string>  $map */

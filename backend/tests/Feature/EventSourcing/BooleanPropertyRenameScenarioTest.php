@@ -314,7 +314,7 @@ class BooleanPropertyRenameScenarioTest extends TestCase
         $runs = AdminCommandRun::query()->where('command_name', 'read-models:rebuild')->count();
 
         $this->artisan('read-models:rebuild')
-            ->expectsOutputToContain('(events:rename-boolean-properties)を実行してください')
+            ->expectsOutputToContain('events:migrate-release')
             ->assertExitCode(1);
         $this->artisan('read-models:rebuild', ['--dry-run' => true])->expectsOutputToContain('旧項目名の真偽値のイベントが')->assertExitCode(1);
         $this->artisan('projections:rebuild')->expectsOutputToContain('旧項目名の真偽値のイベントが')->assertExitCode(1);
@@ -396,8 +396,9 @@ class BooleanPropertyRenameScenarioTest extends TestCase
     {
         $this->buildLegacyHistory();
         $admin = $this->createEventAdmin('Runner Admin');
+        // 管理画面から実行できるのはリリース移行(旧い真偽値の移行のコマンドは管理画面から外した)。
         $run = AdminCommandRun::query()->create([
-            'command_name' => self::COMMAND, 'parameters' => ['execute' => false], 'status' => 'queued', 'requested_by_user_id' => $admin->id,
+            'command_name' => 'events:migrate-release', 'parameters' => ['execute' => false], 'status' => 'queued', 'requested_by_user_id' => $admin->id,
         ]);
         $before = $this->snapshot();
 
@@ -407,7 +408,7 @@ class BooleanPropertyRenameScenarioTest extends TestCase
         $this->assertSame('succeeded', $fresh->status);
         $this->assertTrue($fresh->summary['dry_run']);
         $this->assertStringContainsString('試し実行', $fresh->output);
-        $this->assertStringContainsString('allowOffline=false → allowsOffline=false', $fresh->output);
+        $this->assertStringContainsString('真偽値の項目名', $fresh->output);
         $this->assertSame([], $this->backupTables());
         $this->assertArrayHasKey('stored_events', $before);
     }

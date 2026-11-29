@@ -2,7 +2,6 @@
 
 namespace App\Console\Commands;
 
-use App\Console\Attributes\AdminExecutable;
 use App\Console\CurrentAdminCommandRun;
 use App\Domain\EventSourcing\Rebuild\UserSettingsAtReplayMigrator;
 use App\Domain\EventSourcing\Rebuild\ReadModelRebuilder;
@@ -19,7 +18,6 @@ use Throwable;
  * - 補えない値が1つでもあると、`--execute`は何も変えずに止まる。一括操作の取消イベントが未補正のときは、`events:fix-rebuild-determinism`を案内して止まる。
  * - 記録・心拍・メンテナンス・排他は`read-models:rebuild`と同じ仕組みを使う。
  */
-#[AdminExecutable(label: '利用者の設定値の補正')]
 class FixUserSettingsAtReplayCommand extends Command
 {
     protected $signature = 'events:fix-user-settings-at-replay

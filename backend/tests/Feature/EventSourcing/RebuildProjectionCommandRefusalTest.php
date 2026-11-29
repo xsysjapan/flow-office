@@ -2,7 +2,7 @@
 
 namespace Tests\Feature\EventSourcing;
 
-use App\Domain\EventSourcing\Rebuild\LegacyGrantRuleDetector;
+use App\Domain\EventSourcing\Rebuild\RebuildBlockers;
 use App\Models\PaidLeaveGrantRule;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
@@ -52,7 +52,7 @@ class RebuildProjectionCommandRefusalTest extends TestCase
         $before = DB::table('paid_leave_grant_rules')->get()->map(fn ($r) => (array) $r)->all();
 
         $this->artisan('projections:rebuild')
-            ->expectsOutputToContain(LegacyGrantRuleDetector::COMMAND)
+            ->expectsOutputToContain(RebuildBlockers::RELEASE_COMMAND)
             ->assertExitCode(1);
 
         $this->assertSame($before, DB::table('paid_leave_grant_rules')->get()->map(fn ($r) => (array) $r)->all());
@@ -63,7 +63,7 @@ class RebuildProjectionCommandRefusalTest extends TestCase
         $this->insertLegacyGrantRule();
 
         $this->artisan('projections:rebuild', ['projector' => 'AttendanceDailyCalculationProjector'])
-            ->expectsOutputToContain(LegacyGrantRuleDetector::COMMAND)
+            ->expectsOutputToContain(RebuildBlockers::RELEASE_COMMAND)
             ->assertExitCode(1);
     }
 
@@ -84,7 +84,7 @@ class RebuildProjectionCommandRefusalTest extends TestCase
         $this->insertLegacyBooleanWorkStyleEvent();
 
         $this->artisan('attendance:rebuild-calculation-projections')
-            ->expectsOutputToContain('events:rename-boolean-properties')
+            ->expectsOutputToContain('events:migrate-release')
             ->assertExitCode(1);
     }
 }

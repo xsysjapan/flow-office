@@ -121,7 +121,7 @@ final class LegacyGrantRuleDetector implements LegacyDataDetector
     public static function message(int $count): string
     {
         return "旧形式の付与ルール・付与表(親のイベントが無い行)が{$count}件あります。作り直すと付与ルール・付与表が消えて戻らないため拒否します。"
-            .'先に運用コマンド『付与ルール・付与表のイベント化』('.self::COMMAND.')を試し実行し、本実行してください。';
+            .RebuildBlockers::releaseGuidance();
     }
 
     /**

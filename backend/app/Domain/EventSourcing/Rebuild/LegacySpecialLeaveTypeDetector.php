@@ -82,6 +82,6 @@ final class LegacySpecialLeaveTypeDetector implements LegacyDataDetector
     public function rejectionMessage(int $count): string
     {
         return "旧形式の特別休暇の種別(イベントの無い種別の行・数字の種別IDが残るイベント)が{$count}件あります。作り直すと種別の表が消えて戻らないため拒否します。"
-            .'先に運用コマンド『特別休暇の種別のイベント化』('.self::COMMAND.')を試し実行し、本実行してください。';
+            .RebuildBlockers::releaseGuidance();
     }
 }

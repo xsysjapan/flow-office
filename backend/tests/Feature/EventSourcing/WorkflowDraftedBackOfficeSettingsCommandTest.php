@@ -264,10 +264,10 @@ class WorkflowDraftedBackOfficeSettingsCommandTest extends TestCase
     public function test_the_read_model_rebuild_is_refused_until_the_migration_has_run(): void
     {
         $this->artisan('read-models:rebuild')
-            ->expectsOutputToContain(self::COMMAND)
+            ->expectsOutputToContain('events:migrate-release')
             ->assertExitCode(1);
 
-        $this->assertThrows(fn () => app(ReadModelRebuilder::class)->rebuild(false), RuntimeException::class, self::COMMAND);
+        $this->assertThrows(fn () => app(ReadModelRebuilder::class)->rebuild(false), RuntimeException::class, 'events:migrate-release');
         $this->assertSame(0, BackOfficeWorkflowTaskSetting::query()->count(), '拒否したので行は作られない');
     }
 

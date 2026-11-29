@@ -28,7 +28,7 @@ final class RebuildAttendanceCalculationProjectionsCommand extends Command
     {
         $booleanCount = $booleanDetector->count();
         if ($booleanCount > 0) {
-            $this->error("旧項目名の真偽値のイベントが{$booleanCount}件あります。先に運用コマンド『真偽値のイベント項目名の書き換え』(events:rename-boolean-properties)を実行してください。");
+            $this->error($booleanDetector->rejectionMessage($booleanCount));
 
             return self::FAILURE;
         }

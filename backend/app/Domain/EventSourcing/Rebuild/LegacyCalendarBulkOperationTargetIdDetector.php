@@ -7,7 +7,7 @@ namespace App\Domain\EventSourcing\Rebuild;
  * (docs/changesets/20261123-rebuild-drift-fixes/spec.md 論点3)。読み取りのみ。
  * 件数が0でない間は、作り直すと旧idの行が消えて対応表を作れなくなるため、ReadModelの作り直しを拒否する。
  */
-final class LegacyCalendarBulkOperationTargetIdDetector
+final class LegacyCalendarBulkOperationTargetIdDetector implements LegacyDataDetector
 {
     public const COMMAND = 'events:fix-calendar-bulk-operation-target-ids';
 
@@ -16,16 +16,24 @@ final class LegacyCalendarBulkOperationTargetIdDetector
         return (new CalendarBulkOperationTargetIdPlanner)->uncorrectedCount();
     }
 
-    /** 拒否のときの文言(件数つき)。 */
-    public static function message(int $count): string
+    public function isDestructive(): bool
     {
-        return "対象行のidが旧い体系の一括操作の取消イベントが{$count}件あります。先に運用コマンド『一括操作の対象行idの補正』(".self::COMMAND.')を実行してください。';
+        return false;
     }
 
-    /** 利用者の設定値の補正が拒否するときの文言。2つの補正は順に実行できないため、まとめのコマンドを案内する。 */
-    public static function messageForFixCommand(int $count): string
+    /** @return list<string> */
+    public function tables(): array
     {
-        return "対象行のidが旧い体系の一括操作の取消イベントが{$count}件あります。このコマンドでは実行できません。"
-            .'先に運用コマンド『再生の決定性の補正』('.LegacyUserSettingsDetector::COMBINED_COMMAND.')を実行してください。';
+        return [];
+    }
+
+    public function commandName(): string
+    {
+        return self::COMMAND;
+    }
+
+    public function rejectionMessage(int $count): string
+    {
+        return "対象行のidが旧い体系の一括操作の取消イベントが{$count}件あります。作り直すと旧idの行が消えて対応表を作れないため拒否します。".RebuildBlockers::releaseGuidance();
     }
 }

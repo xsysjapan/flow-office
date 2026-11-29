@@ -71,8 +71,8 @@ class SsoTenantIdReplayTest extends TestCase
 
         // 補正するまで作り直しを拒否する(設定の値に切り替えて作り直すことはしない)。
         SystemSetting::current()->update(['m365_tenant_id' => 'tenant-B']);
-        $this->artisan('read-models:rebuild', ['--dry-run' => true])->expectsOutputToContain('events:fix-user-settings-at-replay')->assertExitCode(1);
-        $this->artisan('projections:rebuild')->expectsOutputToContain('events:fix-user-settings-at-replay')->assertExitCode(1);
+        $this->artisan('read-models:rebuild', ['--dry-run' => true])->expectsOutputToContain('events:migrate-release')->assertExitCode(1);
+        $this->artisan('projections:rebuild')->expectsOutputToContain('events:migrate-release')->assertExitCode(1);
         $this->assertDatabaseHas('external_identities', ['external_subject_id' => 'entra-sso-old', 'external_tenant_id' => 'tenant-A']);
 
         // 補正後は、記録した値(ライブの値 tenant-A)になる。設定を変えても変わらない。

@@ -176,6 +176,17 @@ final class WorkflowDraftedBackOfficeSettingsMigrator extends StoredEventBackfil
             throw new RuntimeException('バックオフィスの設定以外のテーブルが変わりました(検証に失敗): '.implode(', ', $unexpected));
         }
 
+        return $this->verifyRows($plan);
+    }
+
+    /**
+     * 表の内容の検証(旧い行が残っていない・書いた値が期待どおり)。作り直した後に呼ぶ。リリース移行の統括役も使う(変わった表の検査は統括役が一括で行う)。
+     *
+     * @param  array{events: list<array<string, mixed>>}  $plan
+     * @return int 書いたバックオフィスの設定の行数
+     */
+    public function verifyRows(array $plan): int
+    {
         // (1) 旧い行が残っていない
         $remaining = (new LegacyWorkflowDraftedDetector)->count();
         if ($remaining !== 0) {
@@ -292,4 +303,20 @@ final class WorkflowDraftedBackOfficeSettingsMigrator extends StoredEventBackfil
      * トランザクションの前に、起票イベントのバックアップ表を作る(MySQLのDDLは暗黙コミットされるため)。既にあれば失敗する。
      * 書き換える行(Drafted)だけを複写する。
      */
+
+    /** リリース移行の段(3): 計画(読み取りのみ)。 */
+    public function plan(): array
+    {
+        return $this->planner->plan();
+    }
+
+    /**
+     * リリース移行の段(3): トランザクションの中で、計画のイベントの本体を書き換える(呼び出し側がトランザクションを開く)。
+     *
+     * @param  array{events: list<array<string, mixed>>}  $plan
+     */
+    public function rewriteAll(array $plan): void
+    {
+        $this->rewrite($plan);
+    }
 }

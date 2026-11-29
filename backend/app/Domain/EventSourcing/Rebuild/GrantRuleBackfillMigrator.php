@@ -128,4 +128,27 @@ final class GrantRuleBackfillMigrator extends StoredEventBackfillMigrator
 
         return $summary;
     }
+
+    /** リリース移行の段(4): 計画(読み取りのみ)。種別の対応表は特別休暇の計画から渡す(期待値の読み替えに使う)。 */
+    public function plan(array $typeMap): array
+    {
+        return $this->planner->plan($typeMap);
+    }
+
+    /**
+     * リリース移行の段(4): 作り直した後、付与ルール・付与表の内容が移行の前の内容(読み替えたもの)と一致する表の一覧(一致しない表の名前)。
+     * 空なら合格。作り直した後に呼ぶ。
+     *
+     * @param  array{expected: array<string, list<string>>}  $plan
+     * @return list<string>
+     */
+    public function mismatchedTables(array $plan): array
+    {
+        $after = GrantRuleSignatures::capture();
+
+        return array_values(array_filter(
+            GrantRuleSignatures::TABLES,
+            fn (string $table) => $after[$table] !== $plan['expected'][$table],
+        ));
+    }
 }

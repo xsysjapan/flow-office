@@ -75,6 +75,6 @@ final class LegacyWorkflowDraftedDetector implements LegacyDataDetector
     public static function message(int $count): string
     {
         return "申請時点のバックオフィスの設定が無い申請の起票イベント(申請種別マスタを持つ)が{$count}件あります。作り直すと、承認でバックオフィスのタスクが作られなくなるため拒否します。"
-            .'先に運用コマンド『申請時点のバックオフィス設定のイベント化』('.self::COMMAND.')を試し実行し、本実行してください。';
+            .RebuildBlockers::releaseGuidance();
     }
 }

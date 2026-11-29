@@ -41,6 +41,12 @@ final class UserSettingsAtReplayMigrator
         return $this->backupTable;
     }
 
+    /** リリース移行の統括役が、補正ログに書くバックアップ表の名前を渡す(試し実行では '(試し実行)')。 */
+    public function useBackupTable(string $name): void
+    {
+        $this->backupTable = $name;
+    }
+
     /** 前回のバックアップ表の名前を忘れる(まとめのコマンドが実行の前に呼ぶ)。 */
     public function forgetBackup(): void
     {
@@ -57,7 +63,7 @@ final class UserSettingsAtReplayMigrator
         // 一括操作の取消イベントが未補正の間は、作り直しで旧idの行が消えて対応表を作れなくなるため、まとめのコマンドを案内して止める。
         $bulkCount = $this->bulkDetector->count();
         if ($bulkCount > 0) {
-            throw new RuntimeException(LegacyCalendarBulkOperationTargetIdDetector::messageForFixCommand($bulkCount));
+            throw new RuntimeException($this->bulkDetector->rejectionMessage($bulkCount));
         }
 
         $this->assertNoSnapshots();
@@ -199,6 +205,22 @@ final class UserSettingsAtReplayMigrator
         $unexpected = array_values(array_diff($changed, $allowedChanged));
         if ($unexpected !== []) {
             throw new RuntimeException('検証に失敗しました: 作り直しで変更のあった表があります: '.implode(', ', $unexpected));
+        }
+    }
+
+    /**
+     * リリース移行の統括役から呼ぶ: 作り直した後も、利用者・外部の認証の表が書き換え前のライブと変わっていないことを確かめる
+     * (他の段の表の変化は統括役が一括で確かめるため、ここでは利用者の表だけを見る)。
+     *
+     * @param  array{tables: list<array{table: string, changed: bool}>}  $readModels
+     */
+    public function assertAccountsUnchanged(array $readModels): void
+    {
+        $changed = array_values(array_column(array_filter($readModels['tables'], fn (array $row) => $row['changed']), 'table'));
+        foreach (['users', 'external_identities'] as $table) {
+            if (in_array($table, $changed, true)) {
+                throw new RuntimeException("検証に失敗しました: 作り直した後の {$table} が、書き換え前のライブと一致しません。");
+            }
         }
     }
 

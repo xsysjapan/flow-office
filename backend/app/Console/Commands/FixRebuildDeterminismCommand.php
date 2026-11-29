@@ -2,7 +2,6 @@
 
 namespace App\Console\Commands;
 
-use App\Console\Attributes\AdminExecutable;
 use App\Console\CurrentAdminCommandRun;
 use App\Domain\EventSourcing\Rebuild\CalendarBulkOperationTargetIdMigrator;
 use App\Domain\EventSourcing\Rebuild\RebuildDeterminismMigrator;
@@ -20,7 +19,6 @@ use Throwable;
  * - 片方だけが必要な環境でも使える(対象の無い補正は何もしない)。
  * - 記録・心拍・メンテナンス・排他は`read-models:rebuild`と同じ仕組みを使う。
  */
-#[AdminExecutable(label: '再生の決定性の補正(一括操作・利用者の設定値)')]
 class FixRebuildDeterminismCommand extends Command
 {
     protected $signature = 'events:fix-rebuild-determinism

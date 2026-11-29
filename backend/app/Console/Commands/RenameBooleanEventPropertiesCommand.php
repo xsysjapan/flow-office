@@ -2,7 +2,6 @@
 
 namespace App\Console\Commands;
 
-use App\Console\Attributes\AdminExecutable;
 use App\Console\CurrentAdminCommandRun;
 use App\Domain\EventSourcing\Rebuild\BooleanPropertyMigrator;
 use App\Domain\EventSourcing\Rebuild\LegacyUserSettingsDetector;
@@ -20,7 +19,6 @@ use Throwable;
  * - 記録・心拍・メンテナンス・排他は`read-models:rebuild`と同じ仕組みを使う(実行役から呼ばれたときは`CurrentAdminCommandRun`、CLIから直接のときは`startDirectRun`)。
  * - 本番はメンテナンス窓の中でSSHから実行する(docs/27-release-runbook.md)。次のリリースで削除する。
  */
-#[AdminExecutable(label: '真偽値のイベント項目名の書き換え')]
 class RenameBooleanEventPropertiesCommand extends Command
 {
     protected $signature = 'events:rename-boolean-properties
@@ -35,7 +33,7 @@ class RenameBooleanEventPropertiesCommand extends Command
         // 未補正の利用者のイベントが残っている間は、このコマンドの作り直しが例外になるため、試し実行も含めて拒否し、まとめの補正を案内する。
         $userSettingsCount = $userSettingsDetector->count();
         if ($userSettingsCount > 0) {
-            $message = LegacyUserSettingsDetector::messageForFixCommand($userSettingsCount);
+            $message = $userSettingsDetector->rejectionMessage($userSettingsCount);
             $this->error($message);
             CurrentAdminCommandRun::get()?->update(['error_message' => $message]);
 
