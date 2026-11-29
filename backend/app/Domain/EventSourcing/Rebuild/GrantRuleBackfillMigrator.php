@@ -46,6 +46,7 @@ final class GrantRuleBackfillMigrator extends StoredEventBackfillMigrator
     {
         $this->backupTable = null;
         $this->assertNoSnapshots();
+        $this->assertNoDeleteCorrections();
 
         $plan = $this->planner->plan();
         ReadModelRebuilder::heartbeat();

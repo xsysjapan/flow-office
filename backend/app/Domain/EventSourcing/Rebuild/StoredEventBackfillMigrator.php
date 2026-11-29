@@ -3,6 +3,7 @@
 namespace App\Domain\EventSourcing\Rebuild;
 
 use App\Domain\Attendance\Events\HolidayCalendarSourceSyncReverted;
+use App\Domain\EventSourcing\Correction\StoredEventRewrite;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
@@ -191,6 +192,23 @@ abstract class StoredEventBackfillMigrator
             $columns,
             DB::table('stored_events')->select($columns)->when($eventClass !== null, fn ($query) => $query->where('event_class', $eventClass)),
         );
+    }
+
+    /**
+     * 削除の補正ログ(operation=delete。削除済みの番号を指す)があれば止める。番号を振り直すと、削除済みの番号が
+     * 別のイベント(振り直し後に同じ番号になった行)を指してしまい、補正ログの意味が壊れるため。
+     * migrate() の最初(バックアップ表を作る前)に呼ぶ。何も変えずに止める。
+     */
+    protected function assertNoDeleteCorrections(): void
+    {
+        if (! Schema::hasTable('stored_event_corrections')) {
+            return;
+        }
+
+        $count = DB::table('stored_event_corrections')->where('operation', StoredEventRewrite::DELETE)->count();
+        if ($count > 0) {
+            throw new RuntimeException("削除の補正ログがあるため中止します(件数: {$count})。削除済みの番号は振り直し後に別のイベントを指すため、番号を振り直す移行は実行できません。何も変更していません。");
+        }
     }
 
     /** snapshots に行があれば止める(集約のスナップショットは書き換え後の履歴と一致しない)。 */

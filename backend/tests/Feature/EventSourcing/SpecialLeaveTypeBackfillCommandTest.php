@@ -195,6 +195,25 @@ class SpecialLeaveTypeBackfillCommandTest extends TestCase
         $this->assertSame($types, $this->typesSnapshot(), '拒否したので行は消えていない');
     }
 
+    /** 削除の補正ログ(削除済みの番号)があると、番号を振り直す前に止まり、何も変えない。 */
+    public function test_a_delete_correction_log_stops_the_migration_before_anything_changes(): void
+    {
+        $this->makeLegacyTypes();
+        DB::table('stored_event_corrections')->insert([
+            'correction_key' => 'test-delete', 'stored_event_id' => 999, 'operation' => 'delete',
+            'aggregate_uuid' => null, 'aggregate_version' => null, 'event_class' => 'special_leave_grant_rule.created',
+            'before_event_properties' => '{}', 'after_event_properties' => null, 'backup_table' => 'none', 'applied_at' => now(),
+        ]);
+        $events = $this->storedEvents();
+        $types = $this->typesSnapshot();
+
+        $this->artisan(self::COMMAND, ['--execute' => true])->expectsOutputToContain('削除の補正ログがあるため中止します(件数: 1)')->assertExitCode(1);
+
+        $this->assertSame($events, $this->storedEvents());
+        $this->assertSame($types, $this->typesSnapshot());
+        $this->assertSame([], $this->backupTables());
+    }
+
     public function test_an_orphan_reference_stops_the_migration_and_rolls_back(): void
     {
         $this->makeLegacyTypes();

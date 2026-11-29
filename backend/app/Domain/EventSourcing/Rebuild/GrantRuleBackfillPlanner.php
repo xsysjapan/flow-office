@@ -130,8 +130,12 @@ class GrantRuleBackfillPlanner
 
         usort($planned, fn (array $a, array $b) => [$a['created_at'], $a['seq']] <=> [$b['created_at'], $b['seq']]);
 
-        // 集約ごとのバージョンは、発生順に1から連番。
+        // 集約ごとのバージョンは、発生順に連番。既にその集約のイベントがあれば(表の版の公開が既に記録されている環境)、その最大の版の次から振る
+        // (`stored_events` は (aggregate_uuid, aggregate_version) が一意。1から振ると既存の版と衝突する)。
         $versions = [];
+        foreach (array_unique(array_column($planned, 'aggregate_uuid')) as $aggregate) {
+            $versions[$aggregate] = (int) DB::table('stored_events')->where('aggregate_uuid', $aggregate)->max('aggregate_version');
+        }
         $events = [];
         foreach ($planned as $item) {
             $aggregate = $item['aggregate_uuid'];

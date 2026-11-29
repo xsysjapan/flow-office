@@ -10,6 +10,7 @@ use App\Domain\EventSourcing\Rebuild\GrantRuleSignatures;
 use App\Domain\EventSourcing\Rebuild\LegacyGrantRuleDetector;
 use App\Domain\EventSourcing\Rebuild\ReadModelRebuilder;
 use App\Domain\PaidLeaveSchedule\Aggregates\PaidLeaveGrantPolicyAggregate;
+use App\Domain\PaidLeaveSchedule\Aggregates\PaidLeaveProportionalGrantPolicyAggregate;
 use App\Models\PaidLeaveGrantRule;
 use App\Models\PaidLeaveGrantRuleStep;
 use Carbon\CarbonImmutable;
@@ -286,6 +287,26 @@ class GrantRuleBackfillCommandTest extends TestCase
         $this->assertSame([], $this->backupTables());
     }
 
+    /** 削除の補正ログ(削除済みの番号)があると、番号を振り直す前に止まり、何も変えない(試し実行も同じ)。 */
+    public function test_a_delete_correction_log_stops_the_migration_before_anything_changes(): void
+    {
+        $this->makeLegacyRows();
+        DB::table('stored_event_corrections')->insert([
+            'correction_key' => 'test-delete', 'stored_event_id' => 999, 'operation' => 'delete',
+            'aggregate_uuid' => null, 'aggregate_version' => null, 'event_class' => 'user.created_manually',
+            'before_event_properties' => '{}', 'after_event_properties' => null, 'backup_table' => 'none', 'applied_at' => now(),
+        ]);
+        $events = $this->storedEvents();
+        $legacy = $this->legacyCount();
+
+        $this->artisan(self::COMMAND)->expectsOutputToContain('削除の補正ログがあるため中止します(件数: 1)')->assertExitCode(1);
+        $this->artisan(self::COMMAND, ['--execute' => true])->expectsOutputToContain('削除の補正ログがあるため中止します(件数: 1)')->assertExitCode(1);
+
+        $this->assertSame($events, $this->storedEvents());
+        $this->assertSame($legacy, $this->legacyCount());
+        $this->assertSame([], $this->backupTables());
+    }
+
     public function test_the_correction_log_and_the_stored_event_ids_in_the_metadata_follow_the_new_numbers(): void
     {
         $this->makeLegacyRows();
@@ -344,6 +365,39 @@ class GrantRuleBackfillCommandTest extends TestCase
         $revertedId = json_decode((string) $revert->event_properties, true)['revertedStoredEventId'];
         $this->assertSame($user->id, DB::table('stored_events')->where('id', $revertedId)->value('aggregate_uuid'), '取消の元は同じイベントを指す');
         $this->assertNotSame($sourceId, $revertedId, '番号は変わっている(付け替えが行われた)');
+    }
+
+    /** 表の集約に既に版のイベントがある環境では、移行の版は既存の最大の版の次から振る(一意制約 (aggregate_uuid, aggregate_version) と衝突しない)。 */
+    public function test_policy_versions_continue_after_the_versions_already_in_the_event_history(): void
+    {
+        $this->makeLegacyRows();
+        $policyId = PaidLeaveGrantPolicyAggregate::aggregateId();
+        $proportionalId = PaidLeaveProportionalGrantPolicyAggregate::aggregateId();
+        foreach ([[$policyId, 1, 'v-recorded-1'], [$policyId, 2, 'v-recorded-2'], [$proportionalId, 5, 'p-recorded']] as [$aggregate, $version, $name]) {
+            DB::table('stored_events')->insert([
+                'aggregate_uuid' => $aggregate, 'aggregate_version' => $version, 'event_version' => 1,
+                'event_class' => 'paid_leave_grant_policy.version_published',
+                'event_properties' => json_encode(['version' => $name, 'effectiveFrom' => '2026-03-01', 'isActive' => false, 'rows' => []], JSON_THROW_ON_ERROR),
+                'meta_data' => json_encode([], JSON_THROW_ON_ERROR), 'created_at' => '2026-03-01 09:00:00',
+            ]);
+        }
+
+        $plan = app(GrantRuleBackfillPlanner::class)->plan();
+
+        $versions = [];
+        foreach ($plan['events'] as $event) {
+            if (in_array($event['aggregate_uuid'], [$policyId, $proportionalId], true)) {
+                $versions[$event['aggregate_uuid']][] = $event['aggregate_version'];
+            }
+        }
+        $this->assertSame([3, 4], $versions[$policyId], '通常の表は既存の2の次から');
+        $this->assertSame([6], $versions[$proportionalId], '比例の表は既存の5の次から');
+
+        $this->artisan(self::COMMAND, ['--execute' => true])->assertExitCode(0);
+
+        $recorded = json_decode((string) DB::table('stored_events')->where('aggregate_uuid', $policyId)->where('aggregate_version', 1)->value('event_properties'), true);
+        $this->assertSame('v-recorded-1', $recorded['version'], '既存の版は変わらない');
+        $this->assertSame(4, (int) DB::table('stored_events')->where('aggregate_uuid', $policyId)->max('aggregate_version'));
     }
 
     public function test_the_planner_builds_one_creation_event_per_rule_and_one_version_event_per_policy_version(): void

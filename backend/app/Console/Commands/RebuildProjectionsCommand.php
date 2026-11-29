@@ -3,11 +3,13 @@
 namespace App\Console\Commands;
 
 use App\Domain\EventSourcing\Rebuild\LegacyBooleanPropertyDetector;
+use App\Domain\EventSourcing\Rebuild\RebuildBlockers;
 use App\Domain\EventSourcing\Rebuild\LegacyCalendarBulkOperationTargetIdDetector;
 use App\Domain\EventSourcing\Rebuild\LegacyUserSettingsDetector;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Str;
+use RuntimeException;
 use Spatie\EventSourcing\Projectionist;
 
 /** Backward-compatible entry point backed by Spatie's replay command. */
@@ -39,6 +41,16 @@ final class RebuildProjectionsCommand extends Command
         $bulkCount = $bulkTargetIdDetector->count();
         if ($bulkCount > 0) {
             $this->error(LegacyCalendarBulkOperationTargetIdDetector::message($bulkCount));
+
+            return self::FAILURE;
+        }
+
+        // 作り直しと同じ拒否(`ReadModelRebuilder::rebuild()`)。旧形式の付与ルール・特別休暇の種別・ワークフローの起票が残っている間は、
+        // 全Projectorを再生すると旧形式のイベントを読めず、表を書き換えるため拒否する(docs/27 の「作り直しは拒否」)。
+        try {
+            RebuildBlockers::preservedTables([]);
+        } catch (RuntimeException $e) {
+            $this->error($e->getMessage());
 
             return self::FAILURE;
         }

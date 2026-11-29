@@ -48,6 +48,7 @@ final class SpecialLeaveTypeBackfillMigrator extends StoredEventBackfillMigrator
     {
         $this->backupTable = null;
         $this->assertNoSnapshots();
+        $this->assertNoDeleteCorrections();
 
         $preserved = RebuildBlockers::preservedTables([LegacySpecialLeaveTypeDetector::class]);
         $plan = $this->planner->plan($preserved);
