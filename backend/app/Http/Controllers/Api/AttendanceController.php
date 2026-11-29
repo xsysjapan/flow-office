@@ -755,7 +755,7 @@ class AttendanceController extends Controller
     }
 
     /**
-     * @return list<array{special_leave_request_id: string, special_leave_type_id: int|null, special_leave_type_name: string|null, used_on: string|null, requested_days: float, used_minutes: int|null, message: string}>
+     * @return list<array{special_leave_request_id: string, special_leave_type_id: string|null, special_leave_type_name: string|null, used_on: string|null, requested_days: float, used_minutes: int|null, message: string}>
      */
     private function specialLeaveBalanceWarnings(string $userId, string $yearMonth): array
     {

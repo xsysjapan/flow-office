@@ -12,12 +12,14 @@ use Spatie\EventSourcing\StoredEvents\ShouldBeStored;
  */
 class SpecialLeaveRequested extends ShouldBeStored
 {
+    public readonly string $specialLeaveTypeId;
+
     /**
      * @param  list<string>  $dates
      */
     public function __construct(
         public readonly string $userId,
-        public readonly int $specialLeaveTypeId,
+        string|int $specialLeaveTypeId,
         public readonly string $leaveType,
         public readonly ?float $hours,
         public readonly float $requestedDays,
@@ -26,7 +28,9 @@ class SpecialLeaveRequested extends ShouldBeStored
         public readonly ?string $requestGroupId = null,
         public readonly ?string $targetDate = null,
         public readonly array $dates = [],
-    ) {}
+    ) {
+        $this->specialLeaveTypeId = (string) $specialLeaveTypeId;
+    }
 
     /**
      * 申請の日の一覧(昇順)。

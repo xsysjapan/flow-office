@@ -294,7 +294,7 @@ function SpecialLeaveGrantRulesCard() {
     })
   }
 
-  const [specialLeaveTypeId, setSpecialLeaveTypeId] = useState<number | undefined>(undefined)
+  const [specialLeaveTypeId, setSpecialLeaveTypeId] = useState<string | undefined>(undefined)
   const [ruleName, setRuleName] = useState('')
   const [minAttendanceRate, setMinAttendanceRate] = useState('')
   const [firstGrantAfterMonths, setFirstGrantAfterMonths] = useState('')
@@ -398,7 +398,7 @@ function SpecialLeaveGrantRulesCard() {
           <NativeSelect
             id="special-leave-rule-type"
             value={specialLeaveTypeId ?? ''}
-            onChange={(e) => setSpecialLeaveTypeId(e.target.value ? Number(e.target.value) : undefined)}
+            onChange={(e) => setSpecialLeaveTypeId(e.target.value || undefined)}
           >
             <option value="">選択してください</option>
             {(types ?? []).map((type) => (
@@ -527,7 +527,7 @@ function ManualGrantCard() {
   const [targetMode, setTargetMode] = useState<GrantTargetMode>('individual')
   const [targetGroupId, setTargetGroupId] = useState<string | undefined>(undefined)
   const [targetLabels, setTargetLabels] = useState<Record<string, string>>({})
-  const [specialLeaveTypeId, setSpecialLeaveTypeId] = useState<number | undefined>(undefined)
+  const [specialLeaveTypeId, setSpecialLeaveTypeId] = useState<string | undefined>(undefined)
   const [grantedOn, setGrantedOn] = useState('')
   const [expiresOn, setExpiresOn] = useState('')
   const [grantedDays, setGrantedDays] = useState('')
@@ -593,7 +593,7 @@ function ManualGrantCard() {
           <NativeSelect
             id="special-leave-grant-type"
             value={specialLeaveTypeId ?? ''}
-            onChange={(e) => setSpecialLeaveTypeId(e.target.value ? Number(e.target.value) : undefined)}
+            onChange={(e) => setSpecialLeaveTypeId(e.target.value || undefined)}
           >
             <option value="">選択してください</option>
             {(types ?? []).map((type) => (

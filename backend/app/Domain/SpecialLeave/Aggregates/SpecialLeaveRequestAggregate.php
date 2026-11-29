@@ -50,7 +50,7 @@ class SpecialLeaveRequestAggregate extends AggregateRoot
 
     private ?string $userId = null;
 
-    private ?int $specialLeaveTypeId = null;
+    private ?string $specialLeaveTypeId = null;
 
     private ?string $targetDate = null;
 
@@ -71,7 +71,7 @@ class SpecialLeaveRequestAggregate extends AggregateRoot
 
     public function request(
         string $userId,
-        int $specialLeaveTypeId,
+        string $specialLeaveTypeId,
         array $dates,
         string $leaveType,
         ?float $hours,
@@ -269,7 +269,7 @@ class SpecialLeaveRequestAggregate extends AggregateRoot
         return $this->userId;
     }
 
-    public function specialLeaveTypeId(): ?int
+    public function specialLeaveTypeId(): ?string
     {
         return $this->specialLeaveTypeId;
     }
@@ -362,7 +362,7 @@ class SpecialLeaveRequestAggregate extends AggregateRoot
 
     private function applyDetails(
         string $userId,
-        int $specialLeaveTypeId,
+        string $specialLeaveTypeId,
         string $targetDate,
         string $leaveType,
         ?float $hours,

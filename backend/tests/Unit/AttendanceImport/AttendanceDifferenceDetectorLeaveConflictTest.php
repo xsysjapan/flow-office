@@ -5,12 +5,12 @@ namespace Tests\Unit\AttendanceImport;
 use App\Domain\AttendanceImport\Services\AttendanceDifferenceDetector;
 use App\Models\PaidLeaveUsage;
 use App\Models\SpecialLeaveGrant;
-use App\Models\SpecialLeaveType;
 use App\Models\SpecialLeaveUsage;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Str;
 use Tests\TestCase;
+use Tests\Support\CreatesSpecialLeaveTypes;
 
 /**
  * LEAVE_CONFLICT(出勤時刻のある日に有給・特別休暇の消化がある)の判定。
@@ -18,6 +18,8 @@ use Tests\TestCase;
  */
 class AttendanceDifferenceDetectorLeaveConflictTest extends TestCase
 {
+    use CreatesSpecialLeaveTypes;
+
     use RefreshDatabase;
 
     private const DATE = '2026-07-14';
@@ -51,7 +53,7 @@ class AttendanceDifferenceDetectorLeaveConflictTest extends TestCase
 
     private function specialUsage(User $user, bool $confirmed): void
     {
-        $type = SpecialLeaveType::query()->create(['name' => '慶弔休暇']);
+        $type = $this->createSpecialLeaveType(['name' => '慶弔休暇']);
         $grant = SpecialLeaveGrant::query()->create([
             'user_id' => $user->id,
             'special_leave_type_id' => $type->id,

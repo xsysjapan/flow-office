@@ -1169,6 +1169,17 @@ Assessment/Grantの根拠を変えずに新版を追加できるようにする�
 `GET/POST /paid-leave/proportional-grant-policies`(上記と同様の参照・新バージョン
 作成パターン)。
 
+## special_leave_types (特別休暇の種別。Projection)
+
+- 種別の正は`special_leave.`のイベントではなく`special_leave_type.created`・`special_leave_type.updated`(1種別=1集約)。
+  表はProjectorが書く(直接書き込みは無い)。作り直しで同じ行を作る。
+- 主キー: `id` (string・UUID。Handlerが発番し集約IDにする。`$incrementing=false`・`$keyType='string'`)、name、is_active (boolean)、
+  requires_grant (boolean)、timestamps(作成・更新日時はイベントの発生時刻)。
+- 種別IDを持つ全ての表の`special_leave_type_id`は文字列(UUID)。対象は`special_leave_types`の子の
+  `special_leave_grant_rules`・`special_leave_requests`・`special_leave_grants`(外部キーあり)、
+  `attendance_special_leave_shortages`・`attendance_day_leaves`(外部キーなし。`attendance_day_leaves`は種別ではない休暇の行で null を持つため nullable)。
+  マイグレーション`2026_11_29_000070`で型を変えた(値は移行の運用コマンドまで '1','2' のまま)。
+
 ## paid_leave_grants (有給付与の正のProjection)
 
 `App\Domain\PaidLeaveAccount\Aggregates\PaidLeaveAccountAggregate`(AggregateId = `PaidLeaveAccountAggregate::streamIdFor(userId)`)の

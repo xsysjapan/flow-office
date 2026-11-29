@@ -27,7 +27,7 @@ use Throwable;
  *
  * トランザクションの中ではDDL・TRUNCATEを発行しない(MySQLの暗黙コミット)。
  */
-final class WorkflowDraftedBackOfficeSettingsMigrator
+final class WorkflowDraftedBackOfficeSettingsMigrator extends StoredEventBackfillMigrator
 {
     public const BACKUP_PREFIX = 'stored_events_backup_wfdrafted_';
 
@@ -35,18 +35,17 @@ final class WorkflowDraftedBackOfficeSettingsMigrator
 
     public const TABLE = 'backoffice_workflow_task_settings';
 
-    private ?string $backupTable = null;
-
     public function __construct(
         private readonly WorkflowDraftedBackOfficeSettingsPlanner $planner,
-        private readonly ReadModelRebuilder $rebuilder,
-        private readonly EventStoreRebuildWriter $writer,
-    ) {}
+        ReadModelRebuilder $rebuilder,
+        EventStoreRebuildWriter $writer,
+    ) {
+        parent::__construct($rebuilder, $writer);
+    }
 
-    /** 直近の migrate() で作ったバックアップ表の名前(作っていなければnull)。 */
-    public function backupTable(): ?string
+    protected function backupPrefix(): string
     {
-        return $this->backupTable;
+        return self::BACKUP_PREFIX;
     }
 
     /**
@@ -82,7 +81,7 @@ final class WorkflowDraftedBackOfficeSettingsMigrator
         }
 
         if (! $dryRun) {
-            $this->createBackup();
+            $this->createBackup(LegacyWorkflowDraftedDetector::EVENT_CLASS);
             $summary['backup_table'] = $this->backupTable;
             ReadModelRebuilder::heartbeat();
         }
@@ -99,7 +98,7 @@ final class WorkflowDraftedBackOfficeSettingsMigrator
             $this->rebuilder->assertWithinTimeLimit($startedAt, $limitSeconds);
 
             // 旧い行は作り直すまで残るため、作り直しの拒否はこの移行だけ外す(イベントを書いたあとの作り直し)。
-            $readModels = $this->rebuilder->rebuild(false, $startedAt, false, true);
+            $readModels = $this->rebuilder->rebuild(false, $startedAt, [LegacyWorkflowDraftedDetector::class]);
             $summary['tables'] = $readModels['tables'];
             $summary['changed_tables'] = $readModels['changed_tables'];
             $changed = array_values(array_map(
@@ -293,33 +292,4 @@ final class WorkflowDraftedBackOfficeSettingsMigrator
      * トランザクションの前に、起票イベントのバックアップ表を作る(MySQLのDDLは暗黙コミットされるため)。既にあれば失敗する。
      * 書き換える行(Drafted)だけを複写する。
      */
-    private function createBackup(): void
-    {
-        $backup = self::BACKUP_PREFIX.now()->format('YmdHis');
-        if (Schema::hasTable($backup)) {
-            throw new RuntimeException("バックアップ表 {$backup} が既に存在します。");
-        }
-
-        if (DB::connection()->getDriverName() === 'mysql') {
-            DB::statement("CREATE TABLE `{$backup}` LIKE `stored_events`");
-        } else {
-            // SQLiteには LIKE が無いので、作り直し用の表と同じ構造で作る。
-            $this->writer->write([], $backup);
-        }
-        $this->backupTable = $backup;
-
-        $columns = 'id, aggregate_uuid, aggregate_version, event_version, event_class, event_properties, meta_data, created_at';
-        DB::table($backup)->insertUsing(
-            explode(', ', $columns),
-            DB::table('stored_events')->select(explode(', ', $columns))->where('event_class', LegacyWorkflowDraftedDetector::EVENT_CLASS),
-        );
-    }
-
-    /** snapshots に行があれば止める(集約のスナップショットは書き換え後の履歴と一致しない)。 */
-    private function assertNoSnapshots(): void
-    {
-        if (Schema::hasTable('snapshots') && DB::table('snapshots')->exists()) {
-            throw new RuntimeException('snapshots テーブルに行があります(集約のスナップショットは書き換え後の履歴と一致しないため、削除してから実行してください)。');
-        }
-    }
 }

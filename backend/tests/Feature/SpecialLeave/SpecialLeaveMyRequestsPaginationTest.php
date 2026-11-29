@@ -7,17 +7,23 @@ use App\Models\User;
 use App\Models\SpecialLeaveType;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
+use Tests\Support\CreatesSpecialLeaveTypes;
 
 /**
  * 自分の特別休暇申請一覧(GET /special-leave/requests/mine)のページング(対象日の降順・20件ずつ・target_dateで絞り込み)。
  */
 class SpecialLeaveMyRequestsPaginationTest extends TestCase
 {
+    use CreatesSpecialLeaveTypes;
+
     use RefreshDatabase;
 
-    private function typeId(): int
+    private function typeId(): string
     {
-        return SpecialLeaveType::query()->firstOrCreate(['name' => '誕生日休暇'], ['is_active' => true, 'requires_grant' => false])->id;
+        $type = SpecialLeaveType::query()->where('name', '誕生日休暇')->first()
+            ?? $this->createSpecialLeaveType(['name' => '誕生日休暇', 'is_active' => true, 'requires_grant' => false]);
+
+        return (string) $type->id;
     }
 
     private function makeRequest(User $user, User $approver, string $targetDate): SpecialLeaveRequest

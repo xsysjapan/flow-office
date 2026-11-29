@@ -15,7 +15,7 @@ class SpecialLeaveGrantRuleAggregate extends AggregateRoot
      * @param  list<array{continuous_service_months: int, grant_days: int}>  $steps
      */
     public function recordCreated(
-        int $specialLeaveTypeId,
+        string $specialLeaveTypeId,
         string $name,
         ?string $workStyleId,
         int $minAttendanceRate,

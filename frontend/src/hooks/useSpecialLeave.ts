@@ -43,7 +43,7 @@ export function useSpecialLeaveTypes(enabled = true) {
 }
 
 /** 勤怠の休暇ビュー(leaves)は種別名を持たないため、種別ID→種別名の対応を表示用に返す。 */
-export function useSpecialLeaveTypeNames(): Map<number, string> {
+export function useSpecialLeaveTypeNames(): Map<string, string> {
   const { data } = useSpecialLeaveTypes()
   return useMemo(() => new Map((data ?? []).map((type) => [type.id, type.name])), [data])
 }
@@ -63,7 +63,7 @@ export function useUpdateSpecialLeaveType() {
   const queryClient = useQueryClient()
 
   return useMutation({
-    mutationFn: ({ id, input }: { id: number; input: UpdateSpecialLeaveTypeInput }) => updateSpecialLeaveType(id, input),
+    mutationFn: ({ id, input }: { id: string; input: UpdateSpecialLeaveTypeInput }) => updateSpecialLeaveType(id, input),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: TYPES_KEY })
     },

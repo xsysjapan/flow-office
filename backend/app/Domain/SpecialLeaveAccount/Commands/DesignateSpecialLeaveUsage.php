@@ -15,7 +15,7 @@ class DesignateSpecialLeaveUsage implements Command
     public function __construct(
         public readonly string $userId,
         public readonly string $requestId,
-        public readonly int $specialLeaveTypeId,
+        public readonly string $specialLeaveTypeId,
         public readonly string $usedOn,
         public readonly string $usageType,
         public readonly float $usedDays,

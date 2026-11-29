@@ -8,12 +8,12 @@ use App\Domain\SpecialLeave\Commands\RequestSpecialLeave;
 use App\Models\AttendanceDay;
 use App\Models\AttendanceDayStatus;
 use App\Models\EmployeeCalendarEntry;
-use App\Models\SpecialLeaveType;
 use App\Models\SystemSetting;
 use App\Models\User;
 use App\Models\WorkStyle;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
+use Tests\Support\CreatesSpecialLeaveTypes;
 
 /**
  * 半休の日も保存する所定労働時間(prescribed_work_minutes)はPのまま減らさない。残業・5区分の判定基準のみ
@@ -23,6 +23,8 @@ use Tests\TestCase;
  */
 class HalfDayLeavePrescribedMinutesTest extends TestCase
 {
+    use CreatesSpecialLeaveTypes;
+
     use RefreshDatabase;
 
     private function makeWorkStyle(int $prescribedDailyMinutes = 480): WorkStyle
@@ -55,7 +57,7 @@ class HalfDayLeavePrescribedMinutesTest extends TestCase
             return;
         }
 
-        $type = SpecialLeaveType::query()->create(['name' => 'テスト休暇'.uniqid(), 'is_active' => true]);
+        $type = $this->createSpecialLeaveType(['name' => 'テスト休暇'.uniqid(), 'is_active' => true]);
         // 申請のCommand経由で申請する(休暇ビューは申請のイベントから作られ、勤怠日は勤怠のReactorが作る)。
         // 利用者の操作の直接の申請は承認不要の設定でだけ受け付けられる(承認が必要な設定では拒否される)。
         SystemSetting::current()->update(['special_leave_requires_approval' => false]);

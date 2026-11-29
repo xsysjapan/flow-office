@@ -124,7 +124,7 @@ class AttendanceDayLeaveProjectorTest extends TestCase
             $requestId = $this->uuid();
             $this->projector()->onSpecialLeaveRequested((new SpecialLeaveRequested(
                 userId: $userId,
-                specialLeaveTypeId: 3,
+                specialLeaveTypeId: '3',
                 targetDate: self::DATE,
                 leaveType: PaidLeaveType::AM_HALF,
                 hours: null,
@@ -133,7 +133,7 @@ class AttendanceDayLeaveProjectorTest extends TestCase
                 reason: null,
             ))->setAggregateRootUuid($requestId));
             $this->assertStatus(AttendanceDayLeave::KIND_SPECIAL, $requestId, AttendanceDayLeave::STATUS_SUBMITTED);
-            $this->assertSame(3, $this->row(AttendanceDayLeave::KIND_SPECIAL, $requestId)->special_leave_type_id);
+            $this->assertSame('3', $this->row(AttendanceDayLeave::KIND_SPECIAL, $requestId)->special_leave_type_id);
 
             match ($flow) {
                 'approved' => $this->projector()->onSpecialLeaveRequestApproved(
@@ -162,7 +162,7 @@ class AttendanceDayLeaveProjectorTest extends TestCase
         $requestId = $this->uuid();
         $this->projector()->onSpecialLeaveRequested((new SpecialLeaveRequested(
             userId: $userId,
-            specialLeaveTypeId: 3,
+            specialLeaveTypeId: '3',
             targetDate: self::DATE,
             leaveType: PaidLeaveType::FULL,
             hours: null,
@@ -185,7 +185,7 @@ class AttendanceDayLeaveProjectorTest extends TestCase
         $approvedId = $this->uuid();
         $this->projector()->onSpecialLeaveRequested((new SpecialLeaveRequested(
             userId: $userId,
-            specialLeaveTypeId: 3,
+            specialLeaveTypeId: '3',
             targetDate: self::DATE,
             leaveType: PaidLeaveType::FULL,
             hours: null,
@@ -267,7 +267,7 @@ class AttendanceDayLeaveProjectorTest extends TestCase
         $specialApprovedId = $this->uuid();
         $this->projector()->onSpecialLeaveRequested((new SpecialLeaveRequested(
             userId: $userId,
-            specialLeaveTypeId: 2,
+            specialLeaveTypeId: '2',
             targetDate: $targetDate,
             leaveType: PaidLeaveType::FULL,
             hours: null,
@@ -309,7 +309,7 @@ class AttendanceDayLeaveProjectorTest extends TestCase
         $laterSpecialId = $this->uuid();
         $this->projector()->onSpecialLeaveRequested((new SpecialLeaveRequested(
             userId: $userId,
-            specialLeaveTypeId: 2,
+            specialLeaveTypeId: '2',
             targetDate: $laterDate,
             leaveType: PaidLeaveType::FULL,
             hours: null,
@@ -332,7 +332,7 @@ class AttendanceDayLeaveProjectorTest extends TestCase
             $leave['request_status'],
         ], $active));
         $this->assertSame(PaidLeaveType::AM_HALF, $active[0]['unit']);
-        $this->assertSame(2, $active[1]['special_leave_type_id']);
+        $this->assertSame('2', $active[1]['special_leave_type_id']);
 
         $range = $query->activeForRange($userId, $targetDate, $laterDate);
         $this->assertCount(3, $range);

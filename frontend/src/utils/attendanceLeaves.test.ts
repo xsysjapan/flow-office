@@ -11,7 +11,7 @@ function leave(
     unit,
     hours: unit === 'hourly' ? 2 : null,
     minutes: unit === 'hourly' ? 120 : null,
-    special_leave_type_id: leave_kind === 'special' ? 1 : null,
+    special_leave_type_id: leave_kind === 'special' ? '0196a5c4-1111-7000-8000-000000000001' : null,
     request_id: `request-${leave_kind}-${unit}`,
     workflow_request_id: null,
     request_status: 'approved',

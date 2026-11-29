@@ -13,6 +13,7 @@ use Illuminate\Support\Str;
 use Spatie\EventSourcing\StoredEvents\Models\EloquentStoredEvent;
 use Tests\Support\AssertsSingleTopLevelCommand;
 use Tests\TestCase;
+use Tests\Support\CreatesSpecialLeaveTypes;
 
 /**
  * 特別休暇の付与ルールの作成(CreateSpecialLeaveGrantRule → special_leave_grant_rule.created → Projector)。
@@ -21,6 +22,8 @@ use Tests\TestCase;
  */
 class SpecialLeaveGrantRuleCreateTest extends TestCase
 {
+    use CreatesSpecialLeaveTypes;
+
     use AssertsSingleTopLevelCommand;
     use RefreshDatabase;
 
@@ -28,7 +31,7 @@ class SpecialLeaveGrantRuleCreateTest extends TestCase
 
     private function type(): SpecialLeaveType
     {
-        return SpecialLeaveType::query()->create(['name' => '慶弔休暇', 'is_active' => true, 'requires_grant' => true]);
+        return $this->createSpecialLeaveType(['name' => '慶弔休暇', 'is_active' => true, 'requires_grant' => true]);
     }
 
     private function hr(): User

@@ -393,6 +393,8 @@ use App\Domain\ShiftSwap\Handlers\ReturnShiftSwapRequestHandler;
 use App\Domain\SpecialLeave\Commands\ApproveSpecialLeaveRequest;
 use App\Domain\SpecialLeave\Commands\CancelSpecialLeaveRequest;
 use App\Domain\SpecialLeave\Commands\CreateSpecialLeaveGrantRule;
+use App\Domain\SpecialLeave\Commands\CreateSpecialLeaveType;
+use App\Domain\SpecialLeave\Commands\UpdateSpecialLeaveType;
 use App\Domain\SpecialLeave\Commands\EndSpecialLeaveCancellationRequest;
 use App\Domain\SpecialLeave\Commands\RequestSpecialLeaveCancellation;
 use App\Domain\SpecialLeave\Commands\GrantScheduledSpecialLeave;
@@ -404,6 +406,8 @@ use App\Domain\SpecialLeave\Commands\RevokeSpecialLeaveGrant;
 use App\Domain\SpecialLeave\Handlers\ApproveSpecialLeaveRequestHandler;
 use App\Domain\SpecialLeave\Handlers\CancelSpecialLeaveRequestHandler;
 use App\Domain\SpecialLeave\Handlers\CreateSpecialLeaveGrantRuleHandler;
+use App\Domain\SpecialLeave\Handlers\CreateSpecialLeaveTypeHandler;
+use App\Domain\SpecialLeave\Handlers\UpdateSpecialLeaveTypeHandler;
 use App\Domain\SpecialLeave\Handlers\EndSpecialLeaveCancellationRequestHandler;
 use App\Domain\SpecialLeave\Handlers\RequestSpecialLeaveCancellationHandler;
 use App\Domain\SpecialLeave\Handlers\GrantScheduledSpecialLeaveHandler;
@@ -759,6 +763,8 @@ return [
         ApproveSpecialLeaveRequest::class => ApproveSpecialLeaveRequestHandler::class,
         ReturnSpecialLeaveRequest::class => ReturnSpecialLeaveRequestHandler::class,
         CancelSpecialLeaveRequest::class => CancelSpecialLeaveRequestHandler::class,
+        CreateSpecialLeaveType::class => CreateSpecialLeaveTypeHandler::class,
+        UpdateSpecialLeaveType::class => UpdateSpecialLeaveTypeHandler::class,
         CreateSpecialLeaveGrantRule::class => CreateSpecialLeaveGrantRuleHandler::class,
         RequestSpecialLeaveCancellation::class => RequestSpecialLeaveCancellationHandler::class,
         EndSpecialLeaveCancellationRequest::class => EndSpecialLeaveCancellationRequestHandler::class,

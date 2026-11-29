@@ -10,6 +10,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use Tests\TestCase;
+use Tests\Support\CreatesSpecialLeaveTypes;
 
 /**
  * 特別休暇の付与ルールの主キーと段の rule_id を文字列(UUID)にするマイグレーションの確認。
@@ -17,6 +18,8 @@ use Tests\TestCase;
  */
 class SpecialLeaveGrantRuleIdMigrationTest extends TestCase
 {
+    use CreatesSpecialLeaveTypes;
+
     use RefreshDatabase;
 
     private const MIGRATION = 'migrations/2026_11_29_000020_change_special_leave_grant_rule_ids_to_uuid.php';
@@ -42,9 +45,7 @@ class SpecialLeaveGrantRuleIdMigrationTest extends TestCase
         // 旧の型(bigint)に戻し、旧の値('1','2')の行と段を入れてから、このマイグレーションを流す。
         $this->migration()->down();
 
-        $typeId = DB::table('special_leave_types')->insertGetId([
-            'name' => '慶弔休暇', 'is_active' => true, 'requires_grant' => true, 'created_at' => now(), 'updated_at' => now(),
-        ]);
+        $typeId = $this->insertLegacySpecialLeaveTypeRow(['name' => '慶弔休暇']);
         foreach ([1 => '旧の付与ルール1', 2 => '旧の付与ルール2'] as $id => $name) {
             DB::table('special_leave_grant_rules')->insert([
                 'id' => $id, 'special_leave_type_id' => $typeId, 'name' => $name, 'work_style_id' => null,
@@ -73,9 +74,7 @@ class SpecialLeaveGrantRuleIdMigrationTest extends TestCase
 
     public function test_a_new_uuid_rule_can_be_created_after_the_migration(): void
     {
-        $typeId = DB::table('special_leave_types')->insertGetId([
-            'name' => '慶弔休暇', 'is_active' => true, 'requires_grant' => true, 'created_at' => now(), 'updated_at' => now(),
-        ]);
+        $typeId = $this->createSpecialLeaveType(['name' => '慶弔休暇'])->id;
 
         $rule = app(CommandBus::class)->dispatch(new CreateSpecialLeaveGrantRule(
             $typeId, '新しいルール', null, null, null, null, null, null,

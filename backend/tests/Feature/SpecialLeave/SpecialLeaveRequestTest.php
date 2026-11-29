@@ -18,6 +18,7 @@ use App\Models\WorkStyle;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Artisan;
 use Tests\TestCase;
+use Tests\Support\CreatesSpecialLeaveTypes;
 
 /**
  * 特別休暇を申請する / 承認する。有給休暇(PaidLeaveRequestTest)と同じ申請・承認・消化の
@@ -25,6 +26,8 @@ use Tests\TestCase;
  */
 class SpecialLeaveRequestTest extends TestCase
 {
+    use CreatesSpecialLeaveTypes;
+
     use RefreshDatabase;
     use SpecialLeaveTestHelpers;
 
@@ -49,7 +52,7 @@ class SpecialLeaveRequestTest extends TestCase
 
     private function createType(string $name = '誕生日休暇'): SpecialLeaveType
     {
-        return SpecialLeaveType::query()->create(['name' => $name, 'is_active' => true]);
+        return $this->createSpecialLeaveType(['name' => $name, 'is_active' => true]);
     }
 
     public function test_a_full_day_request_is_approved_and_consumes_the_grant(): void
@@ -110,7 +113,7 @@ class SpecialLeaveRequestTest extends TestCase
     {
         $employee = User::factory()->create();
         $approver = User::factory()->create();
-        $type = SpecialLeaveType::query()->create(['name' => '代休', 'is_active' => true, 'requires_grant' => false]);
+        $type = $this->createSpecialLeaveType(['name' => '代休', 'is_active' => true, 'requires_grant' => false]);
         $this->createWorkingDayShift($employee, '2026-08-10');
 
         $requestResponse = $this->actingAs($employee)->postJson('/api/special-leave/requests/workflow', [

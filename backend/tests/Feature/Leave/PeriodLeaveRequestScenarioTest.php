@@ -20,7 +20,6 @@ use App\Models\PaidLeaveRequest;
 use App\Models\PaidLeaveRequestDay;
 use App\Models\PaidLeaveUsage;
 use App\Models\SpecialLeaveRequest;
-use App\Models\SpecialLeaveType;
 use App\Models\SystemSetting;
 use App\Models\User;
 use App\Models\WorkflowRequest;
@@ -33,6 +32,7 @@ use Tests\Feature\SpecialLeave\SpecialLeaveTestHelpers;
 use Tests\Support\AssertsSingleTopLevelCommand;
 use Tests\Support\DraftsLegacySiblingLeaveRequests;
 use Tests\TestCase;
+use Tests\Support\CreatesSpecialLeaveTypes;
 
 /**
  * 期間・複数日の休暇を1つの申請にする(段階③b)の業務シナリオテスト(domain-testスキル。UI非依存、SQLite+Eloquent)。
@@ -43,6 +43,8 @@ use Tests\TestCase;
  */
 class PeriodLeaveRequestScenarioTest extends TestCase
 {
+    use CreatesSpecialLeaveTypes;
+
     use AssertsSingleTopLevelCommand;
     use CompensatoryLeaveTestHelpers;
     use DraftsLegacySiblingLeaveRequests;
@@ -308,7 +310,7 @@ class PeriodLeaveRequestScenarioTest extends TestCase
 
     public function test_a_special_leave_period_request_expands_per_day(): void
     {
-        $type = SpecialLeaveType::query()->create(['name' => '誕生日休暇', 'is_active' => true, 'requires_grant' => true]);
+        $type = $this->createSpecialLeaveType(['name' => '誕生日休暇', 'is_active' => true, 'requires_grant' => true]);
         $this->grantSpecialLeave(['user_id' => $this->employee->id, 'special_leave_type_id' => $type->id, 'granted_on' => '2025-07-01', 'expires_on' => '2027-06-30', 'granted_days' => 10]);
         SystemSetting::current()->update(['special_leave_requires_approval' => false]);
 

@@ -15,6 +15,7 @@ use Tests\Support\AssertsSingleTopLevelCommand;
 use Tests\Support\CreatesGroupWithMembers;
 use Tests\Support\FailingGrantSpecialLeaveHandler;
 use Tests\TestCase;
+use Tests\Support\CreatesSpecialLeaveTypes;
 
 /**
  * 特別休暇の手動付与の一括(POST /special-leave/grants/bulk)。入口1回=1つのCommand、全部か無しか、
@@ -22,6 +23,8 @@ use Tests\TestCase;
  */
 class SpecialLeaveManualBulkGrantTest extends TestCase
 {
+    use CreatesSpecialLeaveTypes;
+
     use AssertsSingleTopLevelCommand;
     use CreatesGroupWithMembers;
     use RefreshDatabase;
@@ -36,7 +39,7 @@ class SpecialLeaveManualBulkGrantTest extends TestCase
 
     private function type(): SpecialLeaveType
     {
-        return SpecialLeaveType::query()->create(['name' => '慶弔休暇', 'is_active' => true, 'requires_grant' => true]);
+        return $this->createSpecialLeaveType(['name' => '慶弔休暇', 'is_active' => true, 'requires_grant' => true]);
     }
 
     /** @return array<string, mixed> */

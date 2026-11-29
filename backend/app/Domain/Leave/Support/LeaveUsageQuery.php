@@ -19,7 +19,7 @@ final class LeaveUsageQuery
     public static function usedDaysWithinPastYear(
         string $userId,
         string $requestModelClass,
-        ?int $specialLeaveTypeId = null,
+        ?string $specialLeaveTypeId = null,
     ): float {
         return self::sumDays($userId, $requestModelClass, ['submitted', 'approved'], $specialLeaveTypeId);
     }
@@ -36,7 +36,7 @@ final class LeaveUsageQuery
     public static function usageBreakdownWithinPastYear(
         string $userId,
         string $requestModelClass,
-        ?int $specialLeaveTypeId = null,
+        ?string $specialLeaveTypeId = null,
     ): array {
         return [
             'pending_days' => self::sumDays($userId, $requestModelClass, ['submitted'], $specialLeaveTypeId),
@@ -52,7 +52,7 @@ final class LeaveUsageQuery
      * @param  class-string<Model>  $requestModelClass
      * @param  list<string>  $statuses
      */
-    private static function sumDays(string $userId, string $requestModelClass, array $statuses, ?int $specialLeaveTypeId): float
+    private static function sumDays(string $userId, string $requestModelClass, array $statuses, ?string $specialLeaveTypeId): float
     {
         $since = Carbon::now()->subYear()->startOfDay()->toDateString();
 

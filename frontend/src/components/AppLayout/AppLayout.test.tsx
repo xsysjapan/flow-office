@@ -120,13 +120,13 @@ describe('AppLayout', () => {
   })
 
   it('shows the 特別休暇 link once an active special leave type exists', async () => {
-    renderLayout(vi.fn(), mockUser, [{ id: 1, name: '誕生日休暇', is_active: true, requires_grant: true }])
+    renderLayout(vi.fn(), mockUser, [{ id: '0196a5c4-1111-7000-8000-000000000001', name: '誕生日休暇', is_active: true, requires_grant: true }])
 
     expect(await sidebar().findByRole('link', { name: '特別休暇' })).toBeInTheDocument()
   })
 
   it('keeps the 特別休暇 link hidden when the only special leave type is inactive', async () => {
-    renderLayout(vi.fn(), mockUser, [{ id: 1, name: '廃止済み休暇', is_active: false, requires_grant: true }])
+    renderLayout(vi.fn(), mockUser, [{ id: '0196a5c4-1111-7000-8000-000000000001', name: '廃止済み休暇', is_active: false, requires_grant: true }])
 
     await screen.findByText('山田 太郎')
     expect(sidebar().queryByRole('link', { name: '特別休暇' })).not.toBeInTheDocument()

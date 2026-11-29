@@ -1286,7 +1286,7 @@ function ShiftSwapRequestDialog({
 }
 
 /** 取消の項目・確認に出す休暇の名前(種類と単位。特別休暇は種類の名前を含める)。 */
-function leaveCancelName(leave: AttendanceDayLeave, specialLeaveTypeNames: ReadonlyMap<number, string>): string {
+function leaveCancelName(leave: AttendanceDayLeave, specialLeaveTypeNames: ReadonlyMap<string, string>): string {
   const label = attendanceDayLeaveLabels([leave])[0]
   const typeName = leave.special_leave_type_id !== null ? specialLeaveTypeNames.get(leave.special_leave_type_id) : undefined
   return leave.leave_kind === 'special' && typeName ? label.replace('特別休暇(', `特別休暇(${typeName}・`) : label

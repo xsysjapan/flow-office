@@ -82,10 +82,9 @@ function SpecialLeaveRequestForm() {
       ? [initialDate]
       : []
 
-  const [specialLeaveTypeId, setSpecialLeaveTypeId] = useState<number | undefined>(() => {
-    const typeId = Number(searchParams.get('typeId'))
-    return Number.isInteger(typeId) && typeId > 0 ? typeId : undefined
-  })
+  const [specialLeaveTypeId, setSpecialLeaveTypeId] = useState<string | undefined>(
+    () => searchParams.get('typeId') || undefined,
+  )
   const [targetMode, setTargetMode] = useState<TargetDateMode>('dates')
   const [selectedDates, setSelectedDates] = useState<string[]>(() => initialDates)
   const [range, setRange] = useState<DateRangeValue | undefined>(undefined)
@@ -190,7 +189,7 @@ function SpecialLeaveRequestForm() {
           <NativeSelect
             id="special-leave-type"
             value={specialLeaveTypeId ?? ''}
-            onChange={(e) => setSpecialLeaveTypeId(e.target.value ? Number(e.target.value) : undefined)}
+            onChange={(e) => setSpecialLeaveTypeId(e.target.value || undefined)}
           >
             <option value="">選択してください</option>
             {activeTypes.map((type) => (

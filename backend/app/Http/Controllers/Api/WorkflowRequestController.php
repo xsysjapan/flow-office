@@ -389,7 +389,7 @@ class WorkflowRequestController extends Controller
      * @param  class-string<PaidLeaveRequest>|class-string<SpecialLeaveRequest>|class-string<CompensatoryLeaveRequest>  $requestModelClass
      * @return array{pending_days_last_year: float, approved_days_last_year: float}
      */
-    private function leaveUsageBreakdownFields(string $userId, string $requestModelClass, ?int $specialLeaveTypeId = null): array
+    private function leaveUsageBreakdownFields(string $userId, string $requestModelClass, ?string $specialLeaveTypeId = null): array
     {
         $breakdown = LeaveUsageQuery::usageBreakdownWithinPastYear($userId, $requestModelClass, $specialLeaveTypeId);
 

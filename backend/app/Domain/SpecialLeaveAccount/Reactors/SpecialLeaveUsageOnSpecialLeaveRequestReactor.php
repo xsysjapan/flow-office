@@ -104,7 +104,7 @@ class SpecialLeaveUsageOnSpecialLeaveRequestReactor extends Reactor
     private function designate(
         string $requestId,
         string $userId,
-        int $specialLeaveTypeId,
+        string $specialLeaveTypeId,
         array $dates,
         string $leaveType,
         ?float $hours,

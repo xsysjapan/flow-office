@@ -66,7 +66,7 @@ function zeroWeeklyTotals(): WeeklyAttendanceTotals {
  *  「種別#ID」と表示する。 */
 export function specialLeaveTypeBreakdown(
   days: AttendanceDay[],
-  specialLeaveTypeNames: ReadonlyMap<number, string> = new Map(),
+  specialLeaveTypeNames: ReadonlyMap<string, string> = new Map(),
 ): AttendanceSpecialLeaveBreakdownItem[] {
   const byType = new Map<string, AttendanceSpecialLeaveBreakdownItem>()
 
@@ -74,7 +74,7 @@ export function specialLeaveTypeBreakdown(
     for (const leave of day.leaves ?? []) {
       if (leave.leave_kind !== 'special' || leave.special_leave_type_id === null) continue
 
-      const typeId = String(leave.special_leave_type_id)
+      const typeId = leave.special_leave_type_id
       const existing = byType.get(typeId) ?? {
         special_leave_type_id: typeId,
         special_leave_type_name: specialLeaveTypeNames.get(leave.special_leave_type_id) ?? `種別#${typeId}`,
@@ -101,7 +101,7 @@ export function specialLeaveTypeBreakdown(
  *  (paid_leave_days/special_leave_daysは既に日単位の値のため、しきい値判定は不要)。 */
 export function weeklyAttendanceTotals(
   days: AttendanceDay[],
-  specialLeaveTypeNames: ReadonlyMap<number, string> = new Map(),
+  specialLeaveTypeNames: ReadonlyMap<string, string> = new Map(),
 ): {
   totals: WeeklyAttendanceTotals
   absenceDays: number

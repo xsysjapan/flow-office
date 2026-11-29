@@ -718,7 +718,7 @@ describe('AttendanceDayPage', () => {
     it('links to the paid-leave, special-leave, and compensatory-leave request pages with the current date', async () => {
       vi.spyOn(attendanceApi, 'fetchPunches').mockResolvedValue([])
       vi.spyOn(specialLeaveApi, 'fetchSpecialLeaveTypes').mockResolvedValue([
-        { id: 1, name: '慶弔', is_active: true, requires_grant: false },
+        { id: '0196a5c4-1111-7000-8000-000000000001', name: '慶弔', is_active: true, requires_grant: false },
       ])
       renderPage([recordedDay])
 
@@ -830,7 +830,7 @@ describe('AttendanceDayPage', () => {
       unit: 'full',
       hours: null,
       minutes: null,
-      special_leave_type_id: 1,
+      special_leave_type_id: '0196a5c4-1111-7000-8000-000000000001',
       request_id: 'special-request-1',
       workflow_request_id: 'workflow-3',
       request_status: 'approved',
@@ -843,7 +843,7 @@ describe('AttendanceDayPage', () => {
       vi.mocked(notify.success).mockClear()
       vi.spyOn(attendanceApi, 'fetchPunches').mockResolvedValue([])
       vi.spyOn(specialLeaveApi, 'fetchSpecialLeaveTypes').mockResolvedValue([
-        { id: 1, name: '慶弔', is_active: true, requires_grant: false },
+        { id: '0196a5c4-1111-7000-8000-000000000001', name: '慶弔', is_active: true, requires_grant: false },
       ])
     })
 
@@ -1047,7 +1047,7 @@ describe('AttendanceDayPage', () => {
 
     it('hides the special-leave request item when there is no active special leave type', async () => {
       vi.spyOn(specialLeaveApi, 'fetchSpecialLeaveTypes').mockResolvedValue([
-        { id: 1, name: '慶弔', is_active: false, requires_grant: false },
+        { id: '0196a5c4-1111-7000-8000-000000000001', name: '慶弔', is_active: false, requires_grant: false },
       ])
       renderPage([recordedDay])
       await openMenu()
@@ -1081,7 +1081,7 @@ describe('AttendanceDayPage', () => {
           unit: 'hourly',
           hours: 2,
           minutes: 120,
-          special_leave_type_id: 1,
+          special_leave_type_id: '0196a5c4-1111-7000-8000-000000000001',
           request_id: 'special-request-1',
           workflow_request_id: 'workflow-3',
           request_status: 'approved',

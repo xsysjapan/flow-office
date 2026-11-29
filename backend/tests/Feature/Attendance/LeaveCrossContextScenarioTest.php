@@ -31,6 +31,7 @@ use Spatie\EventSourcing\StoredEvents\Models\EloquentStoredEvent;
 use Tests\Feature\CompensatoryLeave\CompensatoryLeaveTestHelpers;
 use Tests\Feature\SpecialLeave\SpecialLeaveTestHelpers;
 use Tests\TestCase;
+use Tests\Support\CreatesSpecialLeaveTypes;
 
 /**
  * 休暇(有給・特別休暇・代休)を横断するシナリオテスト(UI非依存。API操作から始まる連鎖を通し、各文脈の状態を確認する。
@@ -45,6 +46,8 @@ use Tests\TestCase;
  */
 class LeaveCrossContextScenarioTest extends TestCase
 {
+    use CreatesSpecialLeaveTypes;
+
     use CompensatoryLeaveTestHelpers;
     use RefreshDatabase;
     use SpecialLeaveTestHelpers;
@@ -75,7 +78,7 @@ class LeaveCrossContextScenarioTest extends TestCase
 
         app(CommandBus::class)->dispatch(new GrantPaidLeave($employee->id, '2025-07-01', '2027-06-30', 10.0, null));
 
-        $this->specialType = SpecialLeaveType::query()->create(['name' => '誕生日休暇', 'is_active' => true]);
+        $this->specialType = $this->createSpecialLeaveType(['name' => '誕生日休暇', 'is_active' => true]);
         $this->grantSpecialLeave([
             'user_id' => $employee->id, 'special_leave_type_id' => $this->specialType->id,
             'granted_on' => '2025-07-01', 'expires_on' => '2027-06-30', 'granted_days' => 10,
@@ -442,7 +445,7 @@ class LeaveCrossContextScenarioTest extends TestCase
         $employee = User::factory()->create();
         $approver = User::factory()->create();
         $this->makeCompensatoryWorkStyle();
-        $type = SpecialLeaveType::query()->create(['name' => '夏季休暇', 'is_active' => true, 'requires_grant' => true]);
+        $type = $this->createSpecialLeaveType(['name' => '夏季休暇', 'is_active' => true, 'requires_grant' => true]);
         $this->specialType = $type;
 
         // 付与が無いまま承認する(残数不足でも承認し、未充当を記録する)。

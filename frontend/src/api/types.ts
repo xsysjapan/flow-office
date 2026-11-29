@@ -718,7 +718,7 @@ export interface AttendanceDayLeave {
   unit: "full" | "am_half" | "pm_half" | "hourly";
   hours: number | null;
   minutes: number | null;
-  special_leave_type_id: number | null;
+  special_leave_type_id: string | null;
   request_id: string;
   workflow_request_id: string | null;
   request_status: "submitted" | "approved";
@@ -1210,7 +1210,7 @@ export interface ApplyScheduledGrantsResult {
 /** 特別休暇の名前付き種別マスタ(例: 誕生日休暇)。有効な種別が1件も無ければ
  *  特別休暇メニュー自体を表示しない。 */
 export interface SpecialLeaveType {
-  id: number;
+  id: string;
   name: string;
   is_active: boolean;
   /** falseの場合、事前の付与(残数)が無くても申請できる(忌引・代休等)。 */
@@ -1221,7 +1221,7 @@ export interface SpecialLeaveType {
 export interface SpecialLeaveGrant {
   id: string;
   user_id: string;
-  special_leave_type_id: number;
+  special_leave_type_id: string;
   special_leave_type_name?: string;
   granted_on: string;
   /** 有給と異なり法定の時効が無いため、失効しない付与はnullになる。 */
@@ -1243,7 +1243,7 @@ export interface SpecialLeaveGrantRuleStep {
 
 export interface SpecialLeaveGrantRule {
   id: string;
-  special_leave_type_id: number;
+  special_leave_type_id: string;
   special_leave_type_name?: string;
   name: string;
   work_style_id: string | null;
@@ -1269,7 +1269,7 @@ export interface SpecialLeaveRequest {
   user_id: string;
   user?: User;
   approver?: User;
-  special_leave_type_id: number;
+  special_leave_type_id: string;
   special_leave_type_name?: string;
   status: PaidLeaveRequestStatus;
   leave_type: PaidLeaveType;

@@ -189,6 +189,8 @@ use App\Domain\SpecialLeave\Events\SpecialLeaveRequestApproved;
 use App\Domain\SpecialLeave\Events\SpecialLeaveRequestCancelled;
 use App\Domain\SpecialLeave\Events\SpecialLeaveRequestCancellationEnded;
 use App\Domain\SpecialLeave\Events\SpecialLeaveGrantRuleCreated;
+use App\Domain\SpecialLeave\Events\SpecialLeaveTypeCreated;
+use App\Domain\SpecialLeave\Events\SpecialLeaveTypeUpdated;
 use App\Domain\SpecialLeave\Events\SpecialLeaveRequestCancellationRequested;
 use App\Domain\SpecialLeave\Events\SpecialLeaveRequested;
 use App\Domain\SpecialLeave\Events\SpecialLeaveRequestResubmitted;
@@ -554,6 +556,8 @@ return [
         'paid_leave_grant_policy.version_published' => PaidLeaveGrantPolicyVersionPublished::class,
         'paid_leave_proportional_grant_policy.version_published' => PaidLeaveProportionalGrantPolicyVersionPublished::class,
 
+        'special_leave_type.created' => SpecialLeaveTypeCreated::class,
+        'special_leave_type.updated' => SpecialLeaveTypeUpdated::class,
         'special_leave_grant_rule.created' => SpecialLeaveGrantRuleCreated::class,
         'special_leave.requested' => SpecialLeaveRequested::class,
         'special_leave.request_approved' => SpecialLeaveRequestApproved::class,

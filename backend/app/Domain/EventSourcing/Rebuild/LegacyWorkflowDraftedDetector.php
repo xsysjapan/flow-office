@@ -11,7 +11,7 @@ use Illuminate\Support\Facades\DB;
  * 件数が0でない間は、作り直すと旧いイベントからバックオフィスの設定の表が作れず、承認でタスクが作られなくなるため、
  * `ReadModelRebuilder::rebuild()` が拒否する(移行だけが拒否を外す)。補正待ちメンテナンス(`CorrectionPendingService`)の対象。
  */
-final class LegacyWorkflowDraftedDetector
+final class LegacyWorkflowDraftedDetector implements LegacyDataDetector
 {
     public const COMMAND = 'events:backfill-workflow-drafted-backoffice-settings';
 
@@ -21,6 +21,31 @@ final class LegacyWorkflowDraftedDetector
     public function count(): int
     {
         return count($this->legacyRows());
+    }
+
+    /**
+     * 破壊的ではない(表の中身は旧い起票から作れないが、行が消えて戻らないものではない)。移行以外の作り直しでは拒否する。
+     * 移行の作り直しで他の検出器の移行が処理しない場合も、従来どおり拒否する(`RebuildBlockers`・`ReadModelRebuilder::rebuild()`)。
+     */
+    public function isDestructive(): bool
+    {
+        return false;
+    }
+
+    /** @return list<string> */
+    public function tables(): array
+    {
+        return [WorkflowDraftedBackOfficeSettingsMigrator::TABLE];
+    }
+
+    public function commandName(): string
+    {
+        return self::COMMAND;
+    }
+
+    public function rejectionMessage(int $count): string
+    {
+        return self::message($count);
     }
 
     /**

@@ -21,6 +21,7 @@ use RuntimeException;
 use Spatie\EventSourcing\StoredEvents\ShouldBeStored;
 use Tests\Feature\EventSourcing\Concerns\BuildsReadModelRebuildFixtures;
 use Tests\TestCase;
+use Tests\Support\CreatesSpecialLeaveTypes;
 
 /**
  * 旧形式の付与ルール・付与表(親のイベントが無い行)の移行(`events:backfill-grant-rules`)のシナリオテスト
@@ -31,6 +32,8 @@ use Tests\TestCase;
  */
 class GrantRuleBackfillCommandTest extends TestCase
 {
+    use CreatesSpecialLeaveTypes;
+
     use BuildsReadModelRebuildFixtures;
     use DatabaseMigrations;
 
@@ -61,9 +64,7 @@ class GrantRuleBackfillCommandTest extends TestCase
     /** 旧形式の行を入れる(イベントは作らない)。 */
     private function makeLegacyRows(): void
     {
-        $typeId = DB::table('special_leave_types')->insertGetId([
-            'name' => '慶弔休暇', 'is_active' => true, 'requires_grant' => true, 'created_at' => now(), 'updated_at' => now(),
-        ]);
+        $typeId = $this->insertLegacySpecialLeaveTypeRow(['name' => '慶弔休暇']);
 
         DB::table('paid_leave_grant_rules')->insert([
             ['id' => '1', 'name' => '全社・年度はじめ', 'work_style_id' => null, 'min_attendance_rate' => 80, 'first_grant_after_months' => 6, 'grant_cycle_months' => 12, 'grant_cycle_type' => PaidLeaveGrantRule::CYCLE_TYPE_MASS_GRANT_MONTH, 'is_active' => true, 'created_at' => '2026-04-01 09:00:00', 'updated_at' => '2026-05-01 09:00:00'],
@@ -199,6 +200,9 @@ class GrantRuleBackfillCommandTest extends TestCase
         $specialId = GrantRuleBackfillPlanner::specialRuleId('1');
         $this->assertSame('慶弔の付与', DB::table('special_leave_grant_rules')->where('id', $specialId)->value('name'));
         $this->assertSame(2, DB::table('special_leave_grant_rule_steps')->where('rule_id', $specialId)->count());
+
+        // 特別休暇の種別が旧形式のままだと、作り直しは拒否される(種別の移行が済んでから作り直す)。
+        $this->artisan('events:backfill-special-leave-types', ['--execute' => true])->assertExitCode(0);
 
         // 作成日時はイベントの発生時刻(作り直しを2回しても同じ)。特別休暇のルールも含む。
         $rebuilder = app(ReadModelRebuilder::class);

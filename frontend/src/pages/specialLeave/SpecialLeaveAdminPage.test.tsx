@@ -21,7 +21,7 @@ import { notify } from '../../lib/notify'
 import { pickDate } from '../../test-support/pickerInteractions'
 import { SpecialLeaveAdminPage } from './SpecialLeaveAdminPage'
 
-const birthdayType: SpecialLeaveType = { id: 1, name: '誕生日休暇', is_active: true, requires_grant: true }
+const birthdayType: SpecialLeaveType = { id: '0196a5c4-1111-7000-8000-000000000001', name: '誕生日休暇', is_active: true, requires_grant: true }
 
 const rule: SpecialLeaveGrantRule = {
   id: '1',
@@ -93,13 +93,13 @@ describe('SpecialLeaveAdminPage', () => {
     await userEvent.click(await screen.findByRole('menuitem', { name: '無効にする' }))
 
     await waitFor(() =>
-      expect(update).toHaveBeenCalledWith(1, { name: '誕生日休暇', is_active: false, requires_grant: true }),
+      expect(update).toHaveBeenCalledWith('0196a5c4-1111-7000-8000-000000000001', { name: '誕生日休暇', is_active: false, requires_grant: true }),
     )
     await waitFor(() => expect(notify.success).toHaveBeenCalledWith('誕生日休暇を無効にしました'))
   })
 
   it('creates a new special leave type with the entered name', async () => {
-    vi.spyOn(specialLeaveApi, 'createSpecialLeaveType').mockResolvedValue({ id: 2, name: 'リフレッシュ休暇', is_active: true, requires_grant: true })
+    vi.spyOn(specialLeaveApi, 'createSpecialLeaveType').mockResolvedValue({ id: '0196a5c4-2222-7000-8000-000000000002', name: 'リフレッシュ休暇', is_active: true, requires_grant: true })
     renderPage([])
 
     await screen.findByText('特別休暇の種類はまだありません。作成するまで特別休暇メニューは表示されません。')

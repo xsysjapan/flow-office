@@ -17,6 +17,7 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Str;
 use Tests\Support\CreatesSpecialLeaveGrantRules;
 use Tests\TestCase;
+use Tests\Support\CreatesSpecialLeaveTypes;
 
 /**
  * 特別休暇の自動付与(GrantScheduledSpecialLeaveHandler)の出勤率の判定が、特別休暇の休暇申請(全休)の
@@ -27,6 +28,8 @@ use Tests\TestCase;
  */
 class SpecialLeaveAttendanceRateScenarioTest extends TestCase
 {
+    use CreatesSpecialLeaveTypes;
+
     use CreatesSpecialLeaveGrantRules;
     use RefreshDatabase;
 
@@ -44,7 +47,7 @@ class SpecialLeaveAttendanceRateScenarioTest extends TestCase
 
         $this->employee = User::factory()->create(['hire_date' => '2025-08-10']);
         $this->approver = User::factory()->create();
-        $this->type = SpecialLeaveType::query()->create(['name' => '誕生日休暇', 'is_active' => true]);
+        $this->type = $this->createSpecialLeaveType(['name' => '誕生日休暇', 'is_active' => true]);
 
         $this->createSpecialLeaveGrantRule([
             'special_leave_type_id' => $this->type->id,

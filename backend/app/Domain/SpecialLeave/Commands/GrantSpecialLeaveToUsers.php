@@ -18,7 +18,7 @@ class GrantSpecialLeaveToUsers implements Command
     public function __construct(
         public readonly string $requestId,
         public readonly array $userIds,
-        public readonly int $specialLeaveTypeId,
+        public readonly string $specialLeaveTypeId,
         public readonly string $grantedOn,
         public readonly ?string $expiresOn,
         public readonly float $grantedDays,

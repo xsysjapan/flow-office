@@ -16,7 +16,7 @@ use App\Domain\EventSourcing\Contracts\Command;
 class CreateSpecialLeaveGrantRule implements Command
 {
     public function __construct(
-        public readonly int $specialLeaveTypeId,
+        public readonly string $specialLeaveTypeId,
         public readonly string $name,
         public readonly ?string $workStyleId,
         public readonly ?int $minAttendanceRate,

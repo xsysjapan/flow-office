@@ -524,6 +524,17 @@ docs/changesets/20260906-paid-leave-schedule-assessment/spec.md参照)。
 `approverUserId`・`reason`・`requestGroupId`を持ち、承認・差戻し・取消は`userId`・`targetDate`・`specialLeaveTypeId`・`leaveType`・
 `hours`・`requestedDays`を持つ(旧イベントに無い項目は作り直しで補完する)。
 
+### 特別休暇の種別(1種別=1集約。集約IDは種別のUUID。`App\Domain\SpecialLeave\Events\`)
+
+- `special_leave_type.created` → `SpecialLeaveTypeCreated`(name・isActive・requiresGrant)。種別のIDはHandlerがUUIDv4で発番して集約IDにする。
+  既定値(有効・事前付与が必要)はHandlerが決めてイベントに全項目を書く。Projectorが`special_leave_types`を作る(created_at・updated_atはイベントの発生時刻)。
+- `special_leave_type.updated` → `SpecialLeaveTypeUpdated`(name・isActive・requiresGrant の全項目。省略された項目は集約の現在値を書く。差分にしない)。
+  Projectorが`special_leave_types`を更新する(行が無ければ何もしない)。更新の履歴は残る。
+- 種別IDを持つイベント(`special_leave.requested`・`special_leave.request_*`・`special_leave_grant_rule.created`・
+  `special_leave_account.grant_registered`・`special_leave_account.usage_designated`)の種別IDは文字列(UUID)。
+  種別の移行(`events:backfill-special-leave-types`)より前の旧イベントは整数のまま残るが、読み取り時に文字列へ直す(`string|int`を受けて`(string)`に正規化する)。
+  移行で`stored_events`のpayloadを書き換えるため、移行の後は全て文字列になる。
+
 ### 特別休暇の付与ルール(1ルール=1集約。集約IDはルールのUUID。`App\Domain\SpecialLeave\Events\`)
 
 - `special_leave_grant_rule.created` → `SpecialLeaveGrantRuleCreated`(specialLeaveTypeId・name・workStyleId・minAttendanceRate・

@@ -180,7 +180,7 @@ class GrantRuleBackfillPlanner
     protected function specialRuleEvent(object $rule, array $steps, string $ruleId): ShouldBeStored
     {
         return new SpecialLeaveGrantRuleCreated(
-            specialLeaveTypeId: (int) $rule->special_leave_type_id,
+            specialLeaveTypeId: SpecialLeaveTypeIds::resolve((string) $rule->special_leave_type_id),
             name: (string) $rule->name,
             workStyleId: $rule->work_style_id === null ? null : (string) $rule->work_style_id,
             minAttendanceRate: (int) $rule->min_attendance_rate,

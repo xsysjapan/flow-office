@@ -17,7 +17,6 @@ use App\Models\PaidLeaveUsage;
 use App\Models\Role;
 use App\Models\SpecialLeaveGrant;
 use App\Models\SpecialLeaveRequest;
-use App\Models\SpecialLeaveType;
 use App\Models\SystemSetting;
 use App\Models\User;
 use App\Models\WorkflowRequest;
@@ -27,6 +26,7 @@ use Tests\Feature\CompensatoryLeave\CompensatoryLeaveTestHelpers;
 use Tests\Feature\SpecialLeave\SpecialLeaveTestHelpers;
 use Tests\Support\AssertsSingleTopLevelCommand;
 use Tests\TestCase;
+use Tests\Support\CreatesSpecialLeaveTypes;
 
 /**
  * 承認済みの休暇の取消を、承認の設定に従って取消の申請にする(段階③c)の業務シナリオテスト(domain-testスキル。
@@ -38,6 +38,8 @@ use Tests\TestCase;
  */
 class LeaveCancellationRequestScenarioTest extends TestCase
 {
+    use CreatesSpecialLeaveTypes;
+
     use AssertsSingleTopLevelCommand;
     use CompensatoryLeaveTestHelpers;
     use RefreshDatabase;
@@ -342,7 +344,7 @@ class LeaveCancellationRequestScenarioTest extends TestCase
 
     public function test_a_special_leave_cancellation_request_follows_the_same_flow(): void
     {
-        $type = SpecialLeaveType::query()->create(['name' => '誕生日休暇', 'is_active' => true, 'requires_grant' => true]);
+        $type = $this->createSpecialLeaveType(['name' => '誕生日休暇', 'is_active' => true, 'requires_grant' => true]);
         $this->grantSpecialLeave(['user_id' => $this->employee->id, 'special_leave_type_id' => $type->id, 'granted_on' => '2025-07-01', 'expires_on' => '2027-06-30', 'granted_days' => 10]);
         $requestId = $this->actingAs($this->employee)->postJson('/api/special-leave/requests/workflow', [
             'special_leave_type_id' => $type->id, 'dates' => self::DATES, 'leave_type' => 'full', 'approver_user_id' => $this->approver->id,
@@ -406,7 +408,7 @@ class LeaveCancellationRequestScenarioTest extends TestCase
     public function test_the_cancellation_request_entrance_is_rejected_for_special_and_compensatory_when_approval_is_not_required(): void
     {
         SystemSetting::current()->update(['special_leave_requires_approval' => false, 'compensatory_leave_requires_approval' => false]);
-        $type = SpecialLeaveType::query()->create(['name' => '誕生日休暇', 'is_active' => true, 'requires_grant' => true]);
+        $type = $this->createSpecialLeaveType(['name' => '誕生日休暇', 'is_active' => true, 'requires_grant' => true]);
         $this->grantSpecialLeave(['user_id' => $this->employee->id, 'special_leave_type_id' => $type->id, 'granted_on' => '2025-07-01', 'expires_on' => '2027-06-30', 'granted_days' => 10]);
         $requestId = $this->actingAs($this->employee)->postJson('/api/special-leave/requests', ['special_leave_type_id' => $type->id, 'dates' => ['2026-08-10'], 'leave_type' => 'full'])->assertCreated()->json('id');
 

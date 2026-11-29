@@ -21,7 +21,7 @@ trait CreatesSpecialLeaveGrantRules
     protected function createSpecialLeaveGrantRule(array $attributes, array $steps = []): SpecialLeaveGrantRule
     {
         return app(CommandBus::class)->dispatch(new CreateSpecialLeaveGrantRule(
-            specialLeaveTypeId: (int) $attributes['special_leave_type_id'],
+            specialLeaveTypeId: (string) $attributes['special_leave_type_id'],
             name: (string) ($attributes['name'] ?? '特別休暇ルール'),
             workStyleId: $attributes['work_style_id'] ?? null,
             minAttendanceRate: $attributes['min_attendance_rate'] ?? null,

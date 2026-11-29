@@ -48,6 +48,8 @@ class CorrectionPendingMaintenanceTest extends TestCase
 
     private const WORKFLOW_DRAFTED = 'workflow_drafted';
 
+    private const SPECIAL_LEAVE_TYPE = 'special_leave_type';
+
     private User $admin;
 
     public function runDatabaseMigrations()
@@ -81,6 +83,7 @@ class CorrectionPendingMaintenanceTest extends TestCase
             '一括操作の対象行id' => [self::BULK],
             '付与ルール・付与表(親のイベントが無い行)' => [self::GRANT],
             '申請時点のバックオフィス設定が無い起票' => [self::WORKFLOW_DRAFTED],
+            '特別休暇の種別(旧い連番の行)' => [self::SPECIAL_LEAVE_TYPE],
         ];
     }
 
@@ -111,6 +114,13 @@ class CorrectionPendingMaintenanceTest extends TestCase
                     'id' => '900', 'name' => '旧形式の行', 'work_style_id' => null, 'min_attendance_rate' => 80,
                     'first_grant_after_months' => 6, 'grant_cycle_months' => 12, 'grant_cycle_type' => PaidLeaveGrantRule::CYCLE_TYPE_MASS_GRANT_MONTH,
                     'is_active' => true, 'created_at' => '2026-04-01 09:00:00', 'updated_at' => '2026-04-01 09:00:00',
+                ]);
+                break;
+            case self::SPECIAL_LEAVE_TYPE:
+                // 旧い連番(イベントの無い行)の種別。
+                DB::table('special_leave_types')->insert([
+                    'id' => '800', 'name' => '旧い種別', 'is_active' => true, 'requires_grant' => true,
+                    'created_at' => '2026-04-01 09:00:00', 'updated_at' => '2026-04-01 09:00:00',
                 ]);
                 break;
             case self::WORKFLOW_DRAFTED:
@@ -283,6 +293,25 @@ class CorrectionPendingMaintenanceTest extends TestCase
         $this->assertPendingBlocked($headers);
 
         $run = $this->requestAndRun($headers, 'events:backfill-grant-rules', ['execute' => true]);
+        $this->assertSame('succeeded', $run->status, (string) $run->output.$run->error_message);
+        $this->assertFalse(app(CorrectionPendingService::class)->isPending());
+        $this->assertNormal($headers);
+    }
+
+    public function test_the_special_leave_type_backfill_dry_run_and_execute_run_through_the_admin_path_while_pending(): void
+    {
+        $this->makeLegacy(self::SPECIAL_LEAVE_TYPE);
+        $headers = $this->login();
+        $this->assertPendingBlocked($headers);
+
+        // 試し実行は補正ではないので、補正待ちのまま。
+        $dry = $this->requestAndRun($headers, 'events:backfill-special-leave-types', []);
+        $this->assertSame('succeeded', $dry->status, (string) $dry->output.$dry->error_message);
+        $this->assertTrue($dry->summary['dry_run']);
+        $this->assertTrue(app(CorrectionPendingService::class)->isPending());
+        $this->assertPendingBlocked($headers);
+
+        $run = $this->requestAndRun($headers, 'events:backfill-special-leave-types', ['execute' => true]);
         $this->assertSame('succeeded', $run->status, (string) $run->output.$run->error_message);
         $this->assertFalse(app(CorrectionPendingService::class)->isPending());
         $this->assertNormal($headers);

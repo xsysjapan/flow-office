@@ -3,6 +3,7 @@
 namespace App\Domain\SpecialLeave\Reactors;
 
 use App\Domain\EventSourcing\CommandBus;
+use App\Domain\EventSourcing\Exceptions\DomainRuleException;
 use App\Domain\Leave\Support\LeaveRequestDates;
 use App\Domain\LeaveRequestLink\LeaveRequestWorkflowLinks;
 use App\Domain\SpecialLeave\Commands\CancelSpecialLeaveRequest;
@@ -45,9 +46,15 @@ class SpecialLeaveRequestOnWorkflowRequestReactor extends Reactor
 
         $formData = $event->formData;
 
+        // 種別IDは文字列(UUID)。空なら既定値に逃がさず拒否する(同じトランザクションの連鎖なので起票も取り消される)。
+        $specialLeaveTypeId = (string) ($formData['special_leave_type_id'] ?? '');
+        if ($specialLeaveTypeId === '') {
+            throw new DomainRuleException('特別休暇の種別が指定されていません。');
+        }
+
         $this->commandBus->dispatch(new RequestSpecialLeave(
             userId: $event->applicantUserId,
-            specialLeaveTypeId: (int) ($formData['special_leave_type_id'] ?? 0),
+            specialLeaveTypeId: $specialLeaveTypeId,
             dates: LeaveRequestDates::fromInput($formData),
             leaveType: (string) ($formData['leave_type'] ?? ''),
             hours: isset($formData['hours']) ? (float) $formData['hours'] : null,

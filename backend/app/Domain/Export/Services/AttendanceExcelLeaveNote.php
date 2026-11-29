@@ -93,7 +93,7 @@ final class AttendanceExcelLeaveNote
             return self::FALLBACK_SPECIAL_LABEL;
         }
 
-        $name = $specialLeaveTypeNames[(int) $specialLeaveTypeId] ?? null;
+        $name = $specialLeaveTypeNames[(string) $specialLeaveTypeId] ?? null;
 
         return is_string($name) && $name !== '' ? $name : self::FALLBACK_SPECIAL_LABEL;
     }

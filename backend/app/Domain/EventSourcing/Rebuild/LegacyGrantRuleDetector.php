@@ -13,7 +13,7 @@ use Illuminate\Support\Facades\Schema;
  * 子の段は親の判定で一緒に扱う。件数が0でない間は、作り直すと付与ルール・付与表が消えて戻らないため、`ReadModelRebuilder::rebuild()`が拒否する。
  * 移行(`events:backfill-grant-rules`)だけが、イベントを書いたあとに作り直す。
  */
-final class LegacyGrantRuleDetector
+final class LegacyGrantRuleDetector implements LegacyDataDetector
 {
     public const COMMAND = 'events:backfill-grant-rules';
 
@@ -39,6 +39,27 @@ final class LegacyGrantRuleDetector
     public function count(): int
     {
         return array_sum($this->counts());
+    }
+
+    public function isDestructive(): bool
+    {
+        return true;
+    }
+
+    /** @return list<string> */
+    public function tables(): array
+    {
+        return ['paid_leave_grant_rules', 'paid_leave_grant_rule_steps', 'paid_leave_grant_policies', 'paid_leave_proportional_grant_policies', 'special_leave_grant_rules', 'special_leave_grant_rule_steps'];
+    }
+
+    public function commandName(): string
+    {
+        return self::COMMAND;
+    }
+
+    public function rejectionMessage(int $count): string
+    {
+        return self::message($count);
     }
 
     /**

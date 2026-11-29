@@ -18,7 +18,7 @@ class RequestSpecialLeave implements Command
 {
     public function __construct(
         public readonly string $userId,
-        public readonly int $specialLeaveTypeId,
+        public readonly string $specialLeaveTypeId,
         /** @var list<string> 申請する日(Y-m-d、1日以上。期間・複数日は全日のみ) */
         public readonly array $dates,
         public readonly string $leaveType,

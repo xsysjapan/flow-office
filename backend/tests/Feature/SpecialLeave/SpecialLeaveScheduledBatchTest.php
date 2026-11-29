@@ -17,6 +17,7 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Str;
 use Tests\Support\CreatesSpecialLeaveGrantRules;
 use Tests\TestCase;
+use Tests\Support\CreatesSpecialLeaveTypes;
 
 /**
  * 特別休暇種別ごとの自動付与ルールに基づく自動付与バッチ。
@@ -24,6 +25,8 @@ use Tests\TestCase;
  */
 class SpecialLeaveScheduledBatchTest extends TestCase
 {
+    use CreatesSpecialLeaveTypes;
+
     use CreatesSpecialLeaveGrantRules;
     use RefreshDatabase;
 
@@ -103,7 +106,7 @@ class SpecialLeaveScheduledBatchTest extends TestCase
     {
         $today = Carbon::parse('2026-08-10');
         $employee = User::factory()->create(['hire_date' => '2025-08-10']);
-        $type = SpecialLeaveType::query()->create(['name' => '誕生日休暇', 'is_active' => true]);
+        $type = $this->createSpecialLeaveType(['name' => '誕生日休暇', 'is_active' => true]);
         $this->createRuleWithSteps($type, expiresAfterMonths: 6);
         $this->seedAttendanceHistory($employee, $today, scheduledDays: 5, attendedDays: 4);
 
@@ -121,7 +124,7 @@ class SpecialLeaveScheduledBatchTest extends TestCase
     {
         $today = Carbon::parse('2026-08-10');
         $employee = User::factory()->create(['hire_date' => '2025-08-10']);
-        $type = SpecialLeaveType::query()->create(['name' => 'リフレッシュ休暇', 'is_active' => true]);
+        $type = $this->createSpecialLeaveType(['name' => 'リフレッシュ休暇', 'is_active' => true]);
         $this->createRuleWithSteps($type, expiresAfterMonths: null);
         $this->seedAttendanceHistory($employee, $today, scheduledDays: 5, attendedDays: 5);
 
@@ -136,7 +139,7 @@ class SpecialLeaveScheduledBatchTest extends TestCase
     {
         $today = Carbon::parse('2026-08-10');
         $employee = User::factory()->create(['hire_date' => '2025-08-10', 'usage_start_date' => '2026-09-01']);
-        $type = SpecialLeaveType::query()->create(['name' => '誕生日休暇', 'is_active' => true]);
+        $type = $this->createSpecialLeaveType(['name' => '誕生日休暇', 'is_active' => true]);
         $this->createRuleWithSteps($type, expiresAfterMonths: 6);
         $this->seedAttendanceHistory($employee, $today, scheduledDays: 5, attendedDays: 4);
 
@@ -149,7 +152,7 @@ class SpecialLeaveScheduledBatchTest extends TestCase
     {
         $today = Carbon::parse('2026-08-10');
         $employee = User::factory()->create(['hire_date' => '2025-08-10', 'special_leave_auto_grant_enabled' => false]);
-        $type = SpecialLeaveType::query()->create(['name' => '誕生日休暇', 'is_active' => true]);
+        $type = $this->createSpecialLeaveType(['name' => '誕生日休暇', 'is_active' => true]);
         $this->createRuleWithSteps($type, expiresAfterMonths: 6);
         $this->seedAttendanceHistory($employee, $today, scheduledDays: 5, attendedDays: 5);
 
@@ -163,7 +166,7 @@ class SpecialLeaveScheduledBatchTest extends TestCase
     {
         $today = Carbon::parse('2026-08-11');
         $employee = User::factory()->create(['hire_date' => '2025-08-10']);
-        $type = SpecialLeaveType::query()->create(['name' => '誕生日休暇', 'is_active' => true]);
+        $type = $this->createSpecialLeaveType(['name' => '誕生日休暇', 'is_active' => true]);
         $this->createRuleWithSteps($type);
         $this->seedAttendanceHistory($employee, $today, scheduledDays: 5, attendedDays: 5);
 
@@ -176,7 +179,7 @@ class SpecialLeaveScheduledBatchTest extends TestCase
     {
         $today = Carbon::parse('2026-08-10');
         $employee = User::factory()->create(['hire_date' => '2025-08-10']);
-        $type = SpecialLeaveType::query()->create(['name' => '誕生日休暇', 'is_active' => true]);
+        $type = $this->createSpecialLeaveType(['name' => '誕生日休暇', 'is_active' => true]);
         $this->createRuleWithSteps($type);
         $this->seedAttendanceHistory($employee, $today, scheduledDays: 5, attendedDays: 5);
 
@@ -191,7 +194,7 @@ class SpecialLeaveScheduledBatchTest extends TestCase
     {
         $today = Carbon::parse('2026-08-10');
         $employee = User::factory()->create(['hire_date' => '2025-08-10']);
-        $type = SpecialLeaveType::query()->create(['name' => '廃止済み休暇', 'is_active' => false]);
+        $type = $this->createSpecialLeaveType(['name' => '廃止済み休暇', 'is_active' => false]);
         $this->createRuleWithSteps($type);
         $this->seedAttendanceHistory($employee, $today, scheduledDays: 5, attendedDays: 5);
 
@@ -204,7 +207,7 @@ class SpecialLeaveScheduledBatchTest extends TestCase
     {
         $today = Carbon::parse('2026-08-10');
         $employee = User::factory()->create(['hire_date' => '2025-08-10']);
-        $type = SpecialLeaveType::query()->create(['name' => '誕生日休暇', 'is_active' => true]);
+        $type = $this->createSpecialLeaveType(['name' => '誕生日休暇', 'is_active' => true]);
         $this->createRuleWithSteps($type);
         $this->seedAttendanceHistory($employee, $today, scheduledDays: 5, attendedDays: 2); // 40% < 80%
 

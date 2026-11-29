@@ -12,6 +12,7 @@ use App\Models\User;
 use App\Models\WorkStyle;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
+use Tests\Support\CreatesSpecialLeaveTypes;
 
 /**
  * 管理者による他社員の特別休暇申請の取消(admin-cancel)、および特別休暇消化明細の閲覧
@@ -19,6 +20,8 @@ use Tests\TestCase;
  */
 class SpecialLeaveAdminCancelRequestTest extends TestCase
 {
+    use CreatesSpecialLeaveTypes;
+
     use RefreshDatabase;
     use SpecialLeaveTestHelpers;
 
@@ -45,7 +48,7 @@ class SpecialLeaveAdminCancelRequestTest extends TestCase
 
     private function createType(): SpecialLeaveType
     {
-        return SpecialLeaveType::query()->create(['name' => '誕生日休暇', 'is_active' => true]);
+        return $this->createSpecialLeaveType(['name' => '誕生日休暇', 'is_active' => true]);
     }
 
     private function hrUser(): User

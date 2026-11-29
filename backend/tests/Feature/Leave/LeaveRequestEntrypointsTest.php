@@ -15,7 +15,6 @@ use App\Models\EmployeeCalendarEntry;
 use App\Models\PaidLeaveRequest;
 use App\Models\ShiftSwapRequest;
 use App\Models\SpecialLeaveRequest;
-use App\Models\SpecialLeaveType;
 use App\Models\SystemSetting;
 use App\Models\User;
 use App\Models\WorkflowRequest;
@@ -28,6 +27,7 @@ use Tests\Feature\CompensatoryLeave\CompensatoryLeaveTestHelpers;
 use Tests\Feature\SpecialLeave\SpecialLeaveTestHelpers;
 use Tests\Support\AssertsSingleTopLevelCommand;
 use Tests\TestCase;
+use Tests\Support\CreatesSpecialLeaveTypes;
 
 /**
  * 休暇・振替休日(有給・特別休暇・代休・振替休日)の申請の入口(原則17、変更セット20261128-single-command-entrypoints 論点5)。
@@ -41,6 +41,8 @@ use Tests\TestCase;
  */
 class LeaveRequestEntrypointsTest extends TestCase
 {
+    use CreatesSpecialLeaveTypes;
+
     use AssertsSingleTopLevelCommand;
     use CompensatoryLeaveTestHelpers;
     use RefreshDatabase;
@@ -115,7 +117,7 @@ class LeaveRequestEntrypointsTest extends TestCase
     /** @return array<string, mixed> */
     private function prepareSpecial(User $employee): array
     {
-        $type = SpecialLeaveType::query()->create(['name' => '誕生日休暇', 'is_active' => true]);
+        $type = $this->createSpecialLeaveType(['name' => '誕生日休暇', 'is_active' => true]);
         $this->makeCompensatoryWorkingDayShift($employee, $this->workStyle(), '2026-08-10');
         $this->grantSpecialLeave([
             'user_id' => $employee->id, 'special_leave_type_id' => $type->id,

@@ -7,15 +7,15 @@ import type { Paginated, SpecialLeaveGrant, SpecialLeaveRequest, SpecialLeaveTyp
 import { MySpecialLeavePage } from './MySpecialLeavePage'
 
 const types: SpecialLeaveType[] = [
-  { id: 1, name: '誕生日休暇', is_active: true, requires_grant: true },
-  { id: 2, name: 'リフレッシュ休暇', is_active: true, requires_grant: true },
+  { id: '0196a5c4-1111-7000-8000-000000000001', name: '誕生日休暇', is_active: true, requires_grant: true },
+  { id: '0196a5c4-2222-7000-8000-000000000002', name: 'リフレッシュ休暇', is_active: true, requires_grant: true },
 ]
 
 const grants: SpecialLeaveGrant[] = [
   {
     id: 'grant-1',
     user_id: '11111111-1111-1111-1111-111111111111',
-    special_leave_type_id: 1,
+    special_leave_type_id: '0196a5c4-1111-7000-8000-000000000001',
     special_leave_type_name: '誕生日休暇',
     granted_on: '2026-07-01',
     expires_on: '2026-12-31',
@@ -31,7 +31,7 @@ const grants: SpecialLeaveGrant[] = [
   {
     id: 'grant-2',
     user_id: '11111111-1111-1111-1111-111111111111',
-    special_leave_type_id: 2,
+    special_leave_type_id: '0196a5c4-2222-7000-8000-000000000002',
     special_leave_type_name: 'リフレッシュ休暇',
     granted_on: '2026-04-01',
     expires_on: null,
@@ -50,7 +50,7 @@ const requests: SpecialLeaveRequest[] = [
   {
     id: 'request-1',
     user_id: '11111111-1111-1111-1111-111111111111',
-    special_leave_type_id: 1,
+    special_leave_type_id: '0196a5c4-1111-7000-8000-000000000001',
     special_leave_type_name: '誕生日休暇',
     status: 'submitted',
     leave_type: 'full',

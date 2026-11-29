@@ -39,7 +39,7 @@ class SpecialLeaveRequestApprover
     }
 
     /** 種別が残数(付与)を要するか。忌引・代休等は要しない(種別マスタの値をそのまま使う)。 */
-    private function requiresGrant(?int $specialLeaveTypeId): bool
+    private function requiresGrant(?string $specialLeaveTypeId): bool
     {
         $specialLeaveType = $specialLeaveTypeId === null ? null : SpecialLeaveType::query()->find($specialLeaveTypeId);
 

@@ -42,10 +42,10 @@ class SpecialLeaveAccountAggregate extends AggregateRoot
 
     private const STATUS_CANCELLED = 'cancelled';
 
-    /** @var array<string, array{specialLeaveTypeId: int, grantedOn: string, expiresOn: ?string, grantedDays: float, revoked: bool, allocations: array<string, float>}> */
+    /** @var array<string, array{specialLeaveTypeId: string, grantedOn: string, expiresOn: ?string, grantedDays: float, revoked: bool, allocations: array<string, float>}> */
     private array $grants = [];
 
-    /** @var array<string, array{requestId: string, specialLeaveTypeId: int, usedOn: string, usageType: string, usedDays: float, usedMinutes: ?int, status: string, allocations: array<string, float>, unallocatedDays: float}> */
+    /** @var array<string, array{requestId: string, specialLeaveTypeId: string, usedOn: string, usageType: string, usedDays: float, usedMinutes: ?int, status: string, allocations: array<string, float>, unallocatedDays: float}> */
     private array $usages = [];
 
     /** @var array<string, array<string, string>> */
@@ -72,7 +72,7 @@ class SpecialLeaveAccountAggregate extends AggregateRoot
      */
     public function registerGrant(
         string $grantId,
-        int $specialLeaveTypeId,
+        string $specialLeaveTypeId,
         string $grantedOn,
         ?string $expiresOn,
         float $grantedDays,
@@ -166,7 +166,7 @@ class SpecialLeaveAccountAggregate extends AggregateRoot
     public function designateUsage(
         string $usageId,
         string $requestId,
-        int $specialLeaveTypeId,
+        string $specialLeaveTypeId,
         string $usedOn,
         string $usageType,
         float $usedDays,
@@ -326,7 +326,7 @@ class SpecialLeaveAccountAggregate extends AggregateRoot
      * 指定日時点で利用可能な付与(取消済みを除き、失効していない)の残数の合計。
      * 失効日当日は利用可能。充当計画と同じ判定を使う。
      */
-    public function remaining(int $specialLeaveTypeId, string $today): float
+    public function remaining(string $specialLeaveTypeId, string $today): float
     {
         $total = 0.0;
 
@@ -437,7 +437,7 @@ class SpecialLeaveAccountAggregate extends AggregateRoot
      *
      * @return array<int, array{grantId: string, expiresOn: ?string, grantedDays: float, allocatedTotal: float, revoked: bool}>
      */
-    private function grantsSnapshot(int $specialLeaveTypeId): array
+    private function grantsSnapshot(string $specialLeaveTypeId): array
     {
         $snapshot = [];
 

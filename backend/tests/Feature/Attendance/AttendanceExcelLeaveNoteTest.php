@@ -18,6 +18,7 @@ use PhpOffice\PhpSpreadsheet\Worksheet\Worksheet;
 use Tests\Feature\CompensatoryLeave\CompensatoryLeaveTestHelpers;
 use Tests\Feature\SpecialLeave\SpecialLeaveTestHelpers;
 use Tests\TestCase;
+use Tests\Support\CreatesSpecialLeaveTypes;
 
 /**
  * 勤怠管理表(Excel)の日別の備考(K列)に、その日の休暇が種類(特別休暇は種別名)と単位つきで出ることを、
@@ -26,6 +27,8 @@ use Tests\TestCase;
  */
 class AttendanceExcelLeaveNoteTest extends TestCase
 {
+    use CreatesSpecialLeaveTypes;
+
     use CompensatoryLeaveTestHelpers;
     use RefreshDatabase;
     use SpecialLeaveTestHelpers;
@@ -58,7 +61,7 @@ class AttendanceExcelLeaveNoteTest extends TestCase
     /** 誕生日休暇の種別を作り、利用者に付与する(残数は承認時に消化する)。 */
     private function createSpecialType(User $employee): SpecialLeaveType
     {
-        $type = SpecialLeaveType::query()->create(['name' => '誕生日休暇', 'is_active' => true, 'requires_grant' => true]);
+        $type = $this->createSpecialLeaveType(['name' => '誕生日休暇', 'is_active' => true, 'requires_grant' => true]);
         $this->grantSpecialLeave([
             'user_id' => $employee->id, 'special_leave_type_id' => $type->id,
             'granted_on' => '2026-07-01', 'expires_on' => null, 'granted_days' => 3,

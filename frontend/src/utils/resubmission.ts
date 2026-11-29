@@ -32,7 +32,7 @@ export function resubmissionPath(request: WorkflowRequest): string | null {
       if (subject.hours != null) params.set('hours', String(subject.hours))
       if (subject.reason) params.set('reason', subject.reason)
       if (approver) params.set('approver', approver)
-      if (subject.type === 'special_leave_request') params.set('typeId', String(subject.special_leave_type_id))
+      if (subject.type === 'special_leave_request') params.set('typeId', subject.special_leave_type_id)
       const base =
         subject.type === 'paid_leave_request'
           ? '/paid-leave'

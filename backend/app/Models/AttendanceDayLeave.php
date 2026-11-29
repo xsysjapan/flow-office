@@ -47,7 +47,6 @@ class AttendanceDayLeave extends Model
         return [
             'hours' => 'float',
             'minutes' => 'integer',
-            'special_leave_type_id' => 'integer',
         ];
     }
 }

@@ -5,14 +5,14 @@ import type { Paginated, SpecialLeaveGrantRule, SpecialLeaveType, User } from '.
 import { SpecialLeaveAdminPage } from './SpecialLeaveAdminPage'
 
 const types: SpecialLeaveType[] = [
-  { id: 1, name: '誕生日休暇', is_active: true, requires_grant: true },
-  { id: 2, name: 'リフレッシュ休暇', is_active: true, requires_grant: true },
+  { id: '0196a5c4-1111-7000-8000-000000000001', name: '誕生日休暇', is_active: true, requires_grant: true },
+  { id: '0196a5c4-2222-7000-8000-000000000002', name: 'リフレッシュ休暇', is_active: true, requires_grant: true },
 ]
 
 const rules: SpecialLeaveGrantRule[] = [
   {
     id: '1',
-    special_leave_type_id: 1,
+    special_leave_type_id: '0196a5c4-1111-7000-8000-000000000001',
     special_leave_type_name: '誕生日休暇',
     name: '誕生日休暇ルール',
     work_style_id: null,

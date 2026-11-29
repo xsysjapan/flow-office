@@ -60,7 +60,7 @@ final class GrantRuleSignatures
             'paid_leave_grant_rule_steps' => [self::key($row['rule_id'], $paidMap), $row['grant_category'], (int) $row['continuous_service_months'], (int) $row['grant_days']],
             'paid_leave_grant_policies' => [$row['version'], (int) $row['continuous_service_months'], self::days($row['grant_days']), self::date($row['effective_from']), (int) (bool) $row['is_active']],
             'paid_leave_proportional_grant_policies' => [$row['version'], $row['weekly_scheduled_days_category'], (int) $row['continuous_service_months'], self::days($row['grant_days']), self::date($row['effective_from']), (int) (bool) $row['is_active']],
-            'special_leave_grant_rules' => [self::key($row['id'], $specialMap), (int) $row['special_leave_type_id'], $row['name'], $row['work_style_id'] ?? '', (int) $row['min_attendance_rate'], (int) $row['first_grant_after_months'], (int) $row['grant_cycle_months'], $row['expires_after_months'] === null ? '' : (int) $row['expires_after_months'], (int) (bool) $row['is_active'], self::time($row['created_at'])],
+            'special_leave_grant_rules' => [self::key($row['id'], $specialMap), SpecialLeaveTypeIds::resolve((string) $row['special_leave_type_id']), $row['name'], $row['work_style_id'] ?? '', (int) $row['min_attendance_rate'], (int) $row['first_grant_after_months'], (int) $row['grant_cycle_months'], $row['expires_after_months'] === null ? '' : (int) $row['expires_after_months'], (int) (bool) $row['is_active'], self::time($row['created_at'])],
             'special_leave_grant_rule_steps' => [self::key($row['rule_id'], $specialMap), (int) $row['continuous_service_months'], (int) $row['grant_days']],
         };
 

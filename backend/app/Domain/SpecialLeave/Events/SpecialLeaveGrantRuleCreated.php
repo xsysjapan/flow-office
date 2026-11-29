@@ -14,8 +14,10 @@ use Spatie\EventSourcing\StoredEvents\ShouldBeStored;
  */
 class SpecialLeaveGrantRuleCreated extends ShouldBeStored
 {
+    public readonly string $specialLeaveTypeId;
+
     public function __construct(
-        public readonly int $specialLeaveTypeId,
+        string|int $specialLeaveTypeId,
         public readonly string $name,
         public readonly ?string $workStyleId,
         public readonly int $minAttendanceRate,
@@ -25,5 +27,7 @@ class SpecialLeaveGrantRuleCreated extends ShouldBeStored
         public readonly bool $isActive,
         public readonly array $steps,
         public readonly ?string $actorUserId,
-    ) {}
+    ) {
+        $this->specialLeaveTypeId = (string) $specialLeaveTypeId;
+    }
 }

@@ -65,7 +65,7 @@ class AttendanceDayResource extends JsonResource
     }
 
     /**
-     * @return list<array{leave_kind: string, unit: string, hours: float|null, minutes: int|null, special_leave_type_id: int|null, request_id: string, request_dates: list<string>, workflow_request_id: string|null, request_status: string, cancellation_status: string|null}>
+     * @return list<array{leave_kind: string, unit: string, hours: float|null, minutes: int|null, special_leave_type_id: string|null, request_id: string, request_dates: list<string>, workflow_request_id: string|null, request_status: string, cancellation_status: string|null}>
      */
     private function leavesOn(?string $workDate): array
     {

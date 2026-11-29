@@ -8,11 +8,11 @@ use App\Domain\EventSourcing\Rebuild\ReadModelTableLister;
 use App\Domain\SpecialLeave\Commands\CreateSpecialLeaveGrantRule;
 use App\Models\SpecialLeaveGrantRule;
 use App\Models\SpecialLeaveGrantRuleStep;
-use App\Models\SpecialLeaveType;
 use Illuminate\Foundation\Testing\DatabaseMigrations;
 use Illuminate\Support\Facades\DB;
 use Tests\Feature\EventSourcing\Concerns\BuildsReadModelRebuildFixtures;
 use Tests\TestCase;
+use Tests\Support\CreatesSpecialLeaveTypes;
 
 /**
  * 特別休暇の付与ルールの表(special_leave_grant_rules・special_leave_grant_rule_steps)は、ReadModelを空にして
@@ -20,6 +20,8 @@ use Tests\TestCase;
  */
 class SpecialLeaveGrantRuleRebuildTest extends TestCase
 {
+    use CreatesSpecialLeaveTypes;
+
     use BuildsReadModelRebuildFixtures;
     use DatabaseMigrations;
 
@@ -64,7 +66,7 @@ class SpecialLeaveGrantRuleRebuildTest extends TestCase
 
     public function test_the_rules_and_steps_are_the_same_after_a_rebuild(): void
     {
-        $type = SpecialLeaveType::query()->create(['name' => '慶弔休暇', 'is_active' => true, 'requires_grant' => true]);
+        $type = $this->createSpecialLeaveType(['name' => '慶弔休暇', 'is_active' => true, 'requires_grant' => true]);
         $bus = app(CommandBus::class);
 
         $bus->dispatch(new CreateSpecialLeaveGrantRule(
@@ -95,7 +97,7 @@ class SpecialLeaveGrantRuleRebuildTest extends TestCase
 
     public function test_created_at_is_the_event_time_and_stays_the_same_after_repeated_rebuilds(): void
     {
-        $type = SpecialLeaveType::query()->create(['name' => '慶弔休暇', 'is_active' => true, 'requires_grant' => true]);
+        $type = $this->createSpecialLeaveType(['name' => '慶弔休暇', 'is_active' => true, 'requires_grant' => true]);
         $ruleId = app(CommandBus::class)->dispatch(new CreateSpecialLeaveGrantRule($type->id, '時刻の確認', null, null, null, null, null, true, [['continuous_service_months' => 0, 'grant_days' => 1]], null))->id;
 
         // 発生時刻を過去の固定の時刻にする(再生の時刻の現在と区別するため)。

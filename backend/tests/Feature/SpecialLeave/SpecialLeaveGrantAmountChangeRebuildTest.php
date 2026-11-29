@@ -9,11 +9,11 @@ use App\Domain\SpecialLeaveAccount\Commands\ConfirmSpecialLeaveUsage;
 use App\Domain\SpecialLeaveAccount\Commands\DesignateSpecialLeaveUsage;
 use App\Domain\SpecialLeaveAccount\Commands\RegisterSpecialLeaveGrant;
 use App\Models\SpecialLeaveGrant;
-use App\Models\SpecialLeaveType;
 use Illuminate\Foundation\Testing\DatabaseMigrations;
 use Illuminate\Support\Str;
 use Tests\Feature\EventSourcing\Concerns\BuildsReadModelRebuildFixtures;
 use Tests\TestCase;
+use Tests\Support\CreatesSpecialLeaveTypes;
 
 /**
  * 特別休暇の付与日数の変更後に、ReadModelを空にして再生(作り直し)しても同じ値になること。
@@ -21,6 +21,8 @@ use Tests\TestCase;
  */
 class SpecialLeaveGrantAmountChangeRebuildTest extends TestCase
 {
+    use CreatesSpecialLeaveTypes;
+
     use BuildsReadModelRebuildFixtures;
     use DatabaseMigrations;
 
@@ -46,7 +48,7 @@ class SpecialLeaveGrantAmountChangeRebuildTest extends TestCase
     {
         $admin = $this->createEventAdmin();
         $employee = $this->createEventUser('Employee S');
-        $type = SpecialLeaveType::query()->create(['name' => '慶弔休暇', 'is_active' => true, 'requires_grant' => true]);
+        $type = $this->createSpecialLeaveType(['name' => '慶弔休暇', 'is_active' => true, 'requires_grant' => true]);
         $bus = app(CommandBus::class);
         $grantId = (string) Str::uuid();
         $bus->dispatch(new RegisterSpecialLeaveGrant((string) $employee->id, $grantId, $type->id, '2026-07-01', null, 5.0, null));

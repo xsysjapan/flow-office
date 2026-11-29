@@ -35,7 +35,7 @@ export interface UpdateSpecialLeaveTypeInput {
   requires_grant?: boolean
 }
 
-export function updateSpecialLeaveType(id: number, input: UpdateSpecialLeaveTypeInput): Promise<SpecialLeaveType> {
+export function updateSpecialLeaveType(id: string, input: UpdateSpecialLeaveTypeInput): Promise<SpecialLeaveType> {
   return apiFetch(`/special-leave/types/${id}`, { method: 'PUT', body: input })
 }
 
@@ -52,7 +52,7 @@ export function fetchSpecialLeaveGrantRules(): Promise<SpecialLeaveGrantRule[]> 
 }
 
 export interface CreateSpecialLeaveGrantRuleInput {
-  special_leave_type_id: number
+  special_leave_type_id: string
   name: string
   work_style_id?: string
   min_attendance_rate?: number
@@ -74,7 +74,7 @@ export function fetchSpecialLeaveGrantRuleTargetUsers(ruleId: string): Promise<S
 
 export interface GrantSpecialLeaveInput {
   user_id: string
-  special_leave_type_id: number
+  special_leave_type_id: string
   granted_on: string
   /** 未指定の場合は失効しない付与になる。 */
   expires_on?: string
@@ -89,7 +89,7 @@ export function grantSpecialLeave(input: GrantSpecialLeaveInput): Promise<Specia
 export type BulkGrantSpecialLeaveInput = ManualGrantTargetInput & {
   /** 再送を二重付与にしない識別子(UUID)。付与IDはこの値と利用者IDから決まる。 */
   request_id: string
-  special_leave_type_id: number
+  special_leave_type_id: string
   granted_on: string
   /** 未指定の場合は失効しない付与になる。 */
   expires_on?: string
@@ -124,7 +124,7 @@ export function fetchMySpecialLeaveRequests(params: FetchMySpecialLeaveRequestsP
 }
 
 export interface CreateSpecialLeaveRequestInput {
-  special_leave_type_id: number
+  special_leave_type_id: string
   /** 申請する日(Y-m-d、1日以上、昇順)。2日以上は取得単位が全休だけで、1回の送信が1つの申請になる。 */
   dates: string[]
   leave_type: PaidLeaveType

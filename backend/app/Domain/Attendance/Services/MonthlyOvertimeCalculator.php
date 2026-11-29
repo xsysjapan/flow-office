@@ -208,7 +208,7 @@ class MonthlyOvertimeCalculator
      * 日数は全休=1.0・半休=0.5(時間単位以外)、時間は時間単位(hourly)の分数の合計とする
      * (AttendanceCalculatorの休暇入力(LeaveCalculationInput)と同じ値)。
      *
-     * @return list<array{special_leave_type_id: int, special_leave_type_name: string|null, days: float, minutes: int}>
+     * @return list<array{special_leave_type_id: string, special_leave_type_name: string|null, days: float, minutes: int}>
      */
     public function calculateSpecialLeaveBreakdown(string $userId, string $yearMonth): array
     {
@@ -227,8 +227,10 @@ class MonthlyOvertimeCalculator
             ->pluck('name', 'id');
 
         return $leaves
-            ->groupBy(fn (array $leave) => (int) $leave['special_leave_type_id'])
-            ->map(function (Collection $leavesForType, int $typeId) use ($names): array {
+            ->groupBy(fn (array $leave) => (string) $leave['special_leave_type_id'])
+            ->map(function (Collection $leavesForType, int|string $key) use ($names): array {
+                // 数字のIDは配列のキーで int に正規化されるため、文字列に戻す(種別IDは文字列)。
+                $typeId = (string) $key;
                 $days = 0.0;
                 $minutes = 0;
                 foreach ($leavesForType as $leave) {

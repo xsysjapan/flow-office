@@ -25,6 +25,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Str;
 use Tests\Support\DraftsLegacySiblingLeaveRequests;
 use Tests\TestCase;
+use Tests\Support\CreatesSpecialLeaveTypes;
 
 /**
  * 特別休暇のユースケース(申請・承認・差戻し・再提出・取消・管理者取消・まとめ申請・衝突・締め・残数不足・冪等)を
@@ -33,6 +34,8 @@ use Tests\TestCase;
  */
 class SpecialLeaveScenarioTest extends TestCase
 {
+    use CreatesSpecialLeaveTypes;
+
     use DraftsLegacySiblingLeaveRequests;
     use RefreshDatabase;
     use SpecialLeaveTestHelpers;
@@ -63,7 +66,7 @@ class SpecialLeaveScenarioTest extends TestCase
 
     private function createType(bool $requiresGrant = true): SpecialLeaveType
     {
-        return SpecialLeaveType::query()->create(['name' => '誕生日休暇', 'is_active' => true, 'requires_grant' => $requiresGrant]);
+        return $this->createSpecialLeaveType(['name' => '誕生日休暇', 'is_active' => true, 'requires_grant' => $requiresGrant]);
     }
 
     /** 特別休暇を申請し、申請ID(workflow経由のため申請の作成はReactorが行う)を返す。 */
@@ -155,6 +158,13 @@ class SpecialLeaveScenarioTest extends TestCase
         $usage = SpecialLeaveUsage::query()->where('special_leave_request_id', $requestId)->firstOrFail();
         $this->assertTrue((bool) $usage->is_confirmed);
         $this->assertEquals(0.0, (float) $usage->unallocated_days);
+
+        // 種別IDは文字列(UUID)のまま、申請・付与・休暇ビューに流れる(整数に戻すと黙って別の種別になる)。
+        $typeId = (string) $type->id;
+        $this->assertTrue(Str::isUuid($typeId));
+        $this->assertSame($typeId, SpecialLeaveRequest::query()->findOrFail($requestId)->special_leave_type_id);
+        $this->assertSame($typeId, (string) $grant->special_leave_type_id);
+        $this->assertSame($typeId, $this->specialLeaveOn($employee->id, self::DATE)?->special_leave_type_id);
     }
 
     /** 差戻しは終わり: 残数が戻り、同じワークフローの提出・取消はできない。「申請し直す」は新しいワークフロー。 */

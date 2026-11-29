@@ -281,6 +281,9 @@ AIやMCPサーバー側に重複実装しない。
   - 原則15の残りの候補(未解消。別の変更で扱う): Controller・Consoleの`workflow_requests`の読み取り(`ExpenseClaimController::submittedWorkflowRequestId`・
     `ShiftSwapRequestController`・`AttendanceController::submittedWorkflowRequestFor`・`BackOfficeTaskController`の`loadMorph`・
     `RepairCancelledAttendanceMonthsCommand`)は、「提出済み」などの状態を引くため対象外として残す(変更セット `20261129-workflow-link-tables` の対象外)。
+  - 特別休暇の種別の読み取り(未解消。別の変更セットで扱う。変更セット `20261129-special-leave-type-events`): 勤怠の月次集計(`MonthlyOvertimeCalculator`)・
+    勤怠の休暇の一覧(`AttendanceController`)・Export(`AttendanceExcelBuilder`)は、特別休暇の種別の表(`special_leave_types`。特別休暇の文脈のProjectionだが
+    他の文脈が直接読む)を読む。種別の表は作り直しでのみ変わるため、読み取りの整合は保たれるが、対応表(勤怠の文脈の読み取りビュー)への置き換えは未了。
   - **一括操作の同期・非同期**(ユーザーの指示 2026-11-28): 一括操作は、対象を画面で選んで(IDを指定して)行うのを基本とし、
     同期で処理する。非同期(DBキュー・cron)にするのは、IDを指定せず条件で数千件を処理するような一括処理を作るときだけ
     (現状は該当なし)。期間の休暇の申請は1つの申請として扱い、どれか1日でも拒否されたら全部申請しない。

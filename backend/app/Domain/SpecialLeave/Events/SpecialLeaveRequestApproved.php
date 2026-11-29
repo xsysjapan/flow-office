@@ -11,14 +11,18 @@ use Spatie\EventSourcing\StoredEvents\ShouldBeStored;
  */
 class SpecialLeaveRequestApproved extends ShouldBeStored
 {
+    public readonly ?string $specialLeaveTypeId;
+
     public function __construct(
         public readonly ?string $approvedByUserId,
         public readonly string $userId,
         public readonly string $targetDate,
         public readonly bool $requiresGrant,
-        public readonly ?int $specialLeaveTypeId = null,
+        string|int|null $specialLeaveTypeId = null,
         public readonly ?string $leaveType = null,
         public readonly ?float $hours = null,
         public readonly ?float $requestedDays = null,
-    ) {}
+    ) {
+        $this->specialLeaveTypeId = $specialLeaveTypeId === null ? null : (string) $specialLeaveTypeId;
+    }
 }

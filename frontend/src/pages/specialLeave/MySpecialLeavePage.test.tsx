@@ -29,7 +29,7 @@ const approverSearchResult: Paginated<User> = {
   links: { next: null, prev: null },
 }
 
-const birthdayType: SpecialLeaveType = { id: 1, name: '誕生日休暇', is_active: true, requires_grant: true }
+const birthdayType: SpecialLeaveType = { id: '0196a5c4-1111-7000-8000-000000000001', name: '誕生日休暇', is_active: true, requires_grant: true }
 
 const submittedRequest: SpecialLeaveRequest = {
   id: 'request-1',
