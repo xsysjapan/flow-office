@@ -1,6 +1,6 @@
 # special-leave-type-events(特別休暇の種別をイベント化し、種別ごとに集約・UUID にする)
 
-ステータス: レビュー中
+ステータス: 実装中
 
 ## 変更要望と決定(ユーザーの回答 2026-11-29)
 - 特別休暇の種別(`special_leave_types`)を、付与ルールと同じく Command → イベント → Projector にする(原則1・2)。
@@ -56,6 +56,33 @@
 - 決定: `SpecialLeaveType.id`・`special_leave_type_id`(付与ルール・申請・付与・勤怠の休暇)を `string` に統一する(`types.ts` の number/string 混在を直す)。API 関数・hooks・画面・stories・テストのモックを直す。
 - 未確定・要確認事項: なし
 
+## 設計レビューの反映(2026-11-29、確定事項。論点1〜4の記述より優先する)
+
+### 論点2の補足: 種別IDを持つ全クラスと型の規則
+- イベント8クラス(`SpecialLeaveRequested`・`SpecialLeaveRequestApproved`・`Cancelled`・`Returned`・`Resubmitted`・`SpecialLeaveGrantRuleCreated`・`SpecialLeaveAccountGrantRegistered`・`SpecialLeaveAccountUsageDesignated`)は、プロパティを `public readonly string $specialLeaveTypeId;`(nullable は `?string`)と**非 promoted で宣言**し、コンストラクタ引数は `string|int $specialLeaveTypeId`(nullable は `string|int|null`)で受けて本体で `(string)` を代入する(Symfony serializer は `string|int` に JSON の整数をそのまま通す。引数名とプロパティ名は同じにする)。旧形式(整数 payload)を読めるテストを8クラスすべてで書き、`EventRestorabilityChecker` でも確かめる。
+- Command 6つ(`GrantSpecialLeave`・`GrantSpecialLeaveToUsers`・`RequestSpecialLeave`・`CreateSpecialLeaveGrantRule`・`RegisterSpecialLeaveGrant`・`DesignateSpecialLeaveUsage`)・集約3(`SpecialLeaveRequestAggregate`・`SpecialLeaveGrantRuleAggregate`・`SpecialLeaveAccountAggregate:351,374` ほか)・Handler・Projector・Reactor の `int`/`?int` を `string`/`?string` に。`SpecialLeaveRequestOnWorkflowRequestReactor:50` の `(int) ($formData[...] ?? 0)` は `(string)` にし、空なら拒否(`?? 0` 廃止)。
+- 読み取り側の整数前提を全件潰す: `grep -rnE "\(int\).*special_leave_type|\?int \$specialLeaveTypeId|int \$specialLeaveTypeId" backend/app` と、`MonthlyOvertimeCalculator:211,230`(groupBy)・`AttendanceExcelLeaveNote:40,96`(配列キー)・`AttendanceExcelBuilder:109-112`・`AttendanceController:758,771`・`LeaveUsageQuery:22,39,55`・`WorkflowRequestController:392`・`SpecialLeaveRequestApprover:42`・モデルの casts(`AttendanceDayLeave:50`・`AttendanceSpecialLeaveShortage:27` の `'integer'` を削除)。`(int)` に UUID を通すと 0 になり黙って誤動作するので、全件確認する。OpenAPI の `type: integer`(4箇所)とバリデーションの `integer`(4箇所)も直す。
+- `WorkflowRequestDrafted::formData['special_leave_type_id']`(subjectType が special_leave_request の申請)が種別IDを持つ正データ。移行の書き換え対象に含める(`workflow_requests.form_data` は作り直しで再生成)。
+- 表の型変更のマイグレーション: 子3表(grant_rules・requests・grants)の FK を外す → `special_leave_types.id` と子5表の列を uuid 型に変更(`attendance_day_leaves.special_leave_type_id` は `->nullable()` を必ず付ける。FK 無しの2表は FK 操作なし)→ FK を付け直す。`special_leave_grants_user_type_expires_index` が MySQL の長さの上限に当たらないことを確かめる。`SpecialLeaveType` モデルは `$incrementing=false`・`$keyType='string'`。SQLite でマイグレーションのテスト(nullable 保持・値が '1' のまま)。
+
+### 論点3の補足: 3つの移行コマンドの関係・書き換え規則・共通化
+- `ReadModelRebuilder::rebuild` の許可引数を、bool の列から「許可する検出器の集合」に一般化する。各移行(付与ルール・Drafted のバックオフィス設定・種別)は、自分のほかに他の保留中の移行の検出器も許可して作り直す(設計レビュー H2。互いに拒否して詰まるのを防ぐ)。
+- 実行順は固定: **付与ルールの移行・Drafted の移行 → 種別の移行**。種別の移行は事前条件として「付与ルール・Drafted の移行が未了なら中止」を機械的に検査する(注意書きだけに頼らない)。付与ルール移行の Planner は、種別が旧形式の間は旧ID(文字列 '1')を、種別の移行後は uuid5 を出し、`GrantRuleSignatures` は種別IDを文字列で比較する(設計レビュー H3)。
+- 書き換えの規則: `null` はそのまま/UUID 形式の値は触らない/キー(旧ID)に一致する整数・数字文字列は uuid5(`special-leave-type:{旧id}`)に書き換える/対応表に無い数字は**中止して件数と箇所を報告**(黙って残さない)。「何もしない」の判定は「検出器が0 かつ書き換え対象が0」(検出器だけだと、行はあるのにイベントに数字のIDが残る半端な状態を「対象なし」にしてしまう)。デプロイから移行までの間に入る新データ(旧種別への文字列 '1' のイベント、新しい Command で作った UUIDv4 の種別)も上の規則で正しく扱う。新 Command で作った種別(UUIDv4)は表に行もイベントもあるので検出器にかからない。
+- 種別の created イベントの発生時刻は `min(種別行の created_at, その種別を参照する最古のイベントの時刻)`(参照より前に置く)。
+- 番号の振り直し・メタ・補正ログ・バックアップ・スナップショット拒否(`assertNoSnapshots`)は、`GrantRuleBackfillMigrator`・`WorkflowDraftedBackOfficeSettingsMigrator` と**共通の基底クラス/trait に切り出し**、種別の移行は「挿入するイベントの列」と「payload の書き換え規則」だけを差し込む。
+- 検証: 種別の移行用の署名(前例 `GrantRuleSignatures` と同じ形で旧ID→uuid5 の読み替えを反映)を作り、対象表は `special_leave_types` と種別IDを持つ表(ルール・申請・付与・休暇・不足)。それ以外が変われば全て戻す。種別の `created_at`/`updated_at` は更新履歴が無いため検証から除く。
+- 検出器は `LegacySpecialLeaveTypeDetector`(`special_leave_types` に行があるのに `special_leave_type.created` が無い)に加え、種別IDが数字のまま残るイベントがある場合も保留として扱う(上の書き換え規則の「対象」を検出する。実装は設計レビューの H5 に従い、`detect()` と `rebuild` の拒否の両方に登録)。
+
+### 論点4の補足: frontend
+- `MySpecialLeavePage.tsx:86-87` の `Number(searchParams.get('typeId'))`・`Number.isInteger`(UUID では undefined になり申請し直しで種別が復元されない)、`attendanceWeeklyTotals.ts:62-91`・`AttendanceDayPage.tsx:1291` の `Map<number, …>`、`types.ts` の number と string の混在(:438・:623・:721・:1212〜:1272)、`api/specialLeave.ts` の4箇所、`hooks/useSpecialLeave.ts:66`、`AttendanceCalculationSummary.tsx:9`、`utils/resubmission.ts` を、`string` に統一する。実装の最後に `grep -rn "special_leave_type_id\|specialLeaveTypeId\|SpecialLeaveType\|typeId" frontend/src` で `Number(`・`parseInt` を全件確認する。
+
+### 対象外の補足
+- 種別の表を読む勤怠・Export の読み取りビュー化は別の変更セット(docs/03 3.10 の「既存の例外」に追記する)。種別が見つからないときの挙動(名前なし)は現行どおり。作り直しの最中(メンテナンス中)は種別の表が一時的に空になりうる。
+
+### テストの追加
+- 旧整数 payload を8クラスすべてでデシリアライズ(`string|int`)/ `WorkflowRequestDrafted.formData` の書き換えと「申請し直し」の経路 / 種別を参照する勤怠・月次集計・Export が UUID で通るシナリオ(黙った誤動作の検出)/ 3つの移行の組み合わせ(順序・拒否の解除・事前条件による中止)/ 検証不一致で全て戻る異常系 / `special_leave_types` を直接 insert している既存テスト約26ファイルを、共通ヘルパー(Command 経由で種別を作る。`tests/Support` に1つ)に直す。
+
 ## 仕様確定事項(まとめ)
 (設計レビューの後に確定する)
 - backend: 論点1〜3。docs/16・17・27・09(特別休暇)。
@@ -89,6 +116,7 @@
 - E2E: 特別休暇・勤怠を通る spec(grep で特定)
 
 ## レビュー履歴
+- 2026-11-29 実装前の独立設計レビュー(general-purpose)を反映: 高 H1(ワークフロー formData の種別ID)・H2(3つの移行の rebuild 拒否が詰む)・H3(付与ルール移行との依存)・H4(`(int)` の全件)・H5(書き換え規則と冪等性)、中 M1〜M5、低 L1〜L3。
 - 2026-11-29 初版(ユーザーの回答: 種別ごとに集約・UUID)。
 
 ## 実装結果
