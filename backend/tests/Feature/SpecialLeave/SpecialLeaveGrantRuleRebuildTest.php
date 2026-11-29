@@ -10,6 +10,7 @@ use App\Models\SpecialLeaveGrantRule;
 use App\Models\SpecialLeaveGrantRuleStep;
 use App\Models\SpecialLeaveType;
 use Illuminate\Foundation\Testing\DatabaseMigrations;
+use Illuminate\Support\Facades\DB;
 use Tests\Feature\EventSourcing\Concerns\BuildsReadModelRebuildFixtures;
 use Tests\TestCase;
 
@@ -90,6 +91,28 @@ class SpecialLeaveGrantRuleRebuildTest extends TestCase
         (new ReadModelRebuilder)->rebuild(false);
 
         $this->assertSame($before, $this->snapshot());
+    }
+
+    public function test_created_at_is_the_event_time_and_stays_the_same_after_repeated_rebuilds(): void
+    {
+        $type = SpecialLeaveType::query()->create(['name' => '慶弔休暇', 'is_active' => true, 'requires_grant' => true]);
+        $ruleId = app(CommandBus::class)->dispatch(new CreateSpecialLeaveGrantRule($type->id, '時刻の確認', null, null, null, null, null, true, [['continuous_service_months' => 0, 'grant_days' => 1]], null))->id;
+
+        // 発生時刻を過去の固定の時刻にする(再生の時刻の現在と区別するため)。
+        $at = '2026-05-01 09:00:00';
+        DB::table('stored_events')->where('aggregate_uuid', $ruleId)->update(['created_at' => $at]);
+        $events = DB::table('stored_events')->where('aggregate_uuid', $ruleId)->get();
+        foreach ($events as $event) {
+            $meta = json_decode((string) $event->meta_data, true);
+            $meta['created-at'] = $at;
+            DB::table('stored_events')->where('id', $event->id)->update(['meta_data' => json_encode($meta)]);
+        }
+
+        (new ReadModelRebuilder)->rebuild(false);
+        $this->assertSame($at, (string) SpecialLeaveGrantRule::query()->findOrFail($ruleId)->created_at);
+        (new ReadModelRebuilder)->rebuild(false);
+        $this->assertSame($at, (string) SpecialLeaveGrantRule::query()->findOrFail($ruleId)->created_at);
+        $this->assertSame($at, (string) SpecialLeaveGrantRuleStep::query()->where('rule_id', $ruleId)->value('created_at'));
     }
 
     public function test_both_tables_are_listed_as_rebuild_targets(): void

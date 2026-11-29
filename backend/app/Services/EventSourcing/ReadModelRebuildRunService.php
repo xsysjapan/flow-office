@@ -28,8 +28,10 @@ class ReadModelRebuildRunService
 
     public const FIX_DETERMINISM_COMMAND_NAME = 'events:fix-rebuild-determinism';
 
+    public const BACKFILL_GRANT_RULES_COMMAND_NAME = 'events:backfill-grant-rules';
+
     /** メンテナンス(全API 503)を要するコマンド名。いずれかが`running`の間はメンテナンスで、互いに同時には開始しない。 */
-    public const MAINTENANCE_COMMANDS = [self::COMMAND_NAME, self::RENAME_COMMAND_NAME, self::FIX_BULK_COMMAND_NAME, self::FIX_USER_SETTINGS_COMMAND_NAME, self::FIX_DETERMINISM_COMMAND_NAME];
+    public const MAINTENANCE_COMMANDS = [self::COMMAND_NAME, self::RENAME_COMMAND_NAME, self::FIX_BULK_COMMAND_NAME, self::FIX_USER_SETTINGS_COMMAND_NAME, self::FIX_DETERMINISM_COMMAND_NAME, self::BACKFILL_GRANT_RULES_COMMAND_NAME];
 
     public const LOCK_NAME = 'read-model-rebuild-run';
 

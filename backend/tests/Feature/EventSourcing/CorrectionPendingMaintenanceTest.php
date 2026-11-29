@@ -5,6 +5,7 @@ namespace Tests\Feature\EventSourcing;
 use App\Domain\AssetNumbering\Commands\ConfigureAssetNumberRule;
 use App\Domain\EventSourcing\CommandBus;
 use App\Models\AdminCommandRun;
+use App\Models\PaidLeaveGrantRule;
 use App\Models\User;
 use App\Models\UserCredential;
 use App\Services\EventSourcing\CorrectionPendingService;
@@ -40,6 +41,8 @@ class CorrectionPendingMaintenanceTest extends TestCase
 
     private const BULK = 'calendar_bulk';
 
+    private const GRANT = 'grant_rules';
+
     private User $admin;
 
     public function runDatabaseMigrations()
@@ -71,6 +74,7 @@ class CorrectionPendingMaintenanceTest extends TestCase
             '真偽値の項目名' => [self::BOOLEAN],
             '利用者の設定値' => [self::USER_SETTINGS],
             '一括操作の対象行id' => [self::BULK],
+            '付与ルール・付与表(親のイベントが無い行)' => [self::GRANT],
         ];
     }
 
@@ -94,6 +98,14 @@ class CorrectionPendingMaintenanceTest extends TestCase
                 $payload = json_decode($row->event_properties, true);
                 unset($payload['attributes']['timezone']);
                 DB::table('stored_events')->where('id', $row->id)->update(['event_properties' => json_encode($payload)]);
+                break;
+            case self::GRANT:
+                // 旧形式の付与ルール(整数のIDで、作成のイベントが無い行)。
+                DB::table('paid_leave_grant_rules')->insert([
+                    'id' => '900', 'name' => '旧形式の行', 'work_style_id' => null, 'min_attendance_rate' => 80,
+                    'first_grant_after_months' => 6, 'grant_cycle_months' => 12, 'grant_cycle_type' => PaidLeaveGrantRule::CYCLE_TYPE_MASS_GRANT_MONTH,
+                    'is_active' => true, 'created_at' => '2026-04-01 09:00:00', 'updated_at' => '2026-04-01 09:00:00',
+                ]);
                 break;
             case self::BULK:
                 // 旧い体系の id を持つ取消イベント(適用イベントが無いため、どの id も旧い体系とみなされる)。
@@ -232,6 +244,25 @@ class CorrectionPendingMaintenanceTest extends TestCase
         $this->assertFalse(Cache::has(CorrectionPendingService::CACHE_KEY));
         $this->assertFalse(app(CorrectionPendingService::class)->isPending());
         $this->assertContains($run->status, ['succeeded', 'failed']);
+        $this->assertNormal($headers);
+    }
+
+    public function test_the_grant_rule_backfill_dry_run_and_execute_run_through_the_admin_path_while_pending(): void
+    {
+        $this->makeLegacy(self::GRANT);
+        $headers = $this->login();
+        $this->assertPendingBlocked($headers);
+
+        // 試し実行は補正ではないので、補正待ちのまま。
+        $dry = $this->requestAndRun($headers, 'events:backfill-grant-rules', []);
+        $this->assertSame('succeeded', $dry->status, (string) $dry->output.$dry->error_message);
+        $this->assertTrue($dry->summary['dry_run']);
+        $this->assertTrue(app(CorrectionPendingService::class)->isPending());
+        $this->assertPendingBlocked($headers);
+
+        $run = $this->requestAndRun($headers, 'events:backfill-grant-rules', ['execute' => true]);
+        $this->assertSame('succeeded', $run->status, (string) $run->output.$run->error_message);
+        $this->assertFalse(app(CorrectionPendingService::class)->isPending());
         $this->assertNormal($headers);
     }
 

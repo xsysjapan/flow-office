@@ -3,6 +3,7 @@
 namespace App\Services\EventSourcing;
 
 use App\Domain\EventSourcing\Rebuild\LegacyBooleanPropertyDetector;
+use App\Domain\EventSourcing\Rebuild\LegacyGrantRuleDetector;
 use App\Domain\EventSourcing\Rebuild\LegacyCalendarBulkOperationTargetIdDetector;
 use App\Domain\EventSourcing\Rebuild\LegacyUserSettingsDetector;
 use Illuminate\Support\Facades\Cache;
@@ -45,6 +46,7 @@ class CorrectionPendingService
     {
         return (new LegacyBooleanPropertyDetector)->count() > 0
             || (new LegacyUserSettingsDetector)->count() > 0
-            || (new LegacyCalendarBulkOperationTargetIdDetector)->count() > 0;
+            || (new LegacyCalendarBulkOperationTargetIdDetector)->count() > 0
+            || (new LegacyGrantRuleDetector)->count() > 0;
     }
 }

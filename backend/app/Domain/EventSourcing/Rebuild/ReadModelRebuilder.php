@@ -34,10 +34,19 @@ class ReadModelRebuilder
 
     /**
      * @param  float|null  $startedAt  時間の上限の起点(`microtime(true)`)。外側の処理(移行など)からの合計で上限を適用するときに渡す。既定は呼び出した時点
+     * @param  bool  $allowLegacyGrantRules  旧形式の付与ルール・付与表(親のイベントが無い行)があっても作り直す。付与ルールの移行(`events:backfill-grant-rules`)だけが
+     *                                       イベントを書いたあとに true で呼ぶ。それ以外は、旧形式の行が残っていれば拒否する(行が消えて戻らないため)
      * @return array{dry_run: bool, tables: list<array{table: string, before: int, after: int, changed: bool}>, changed_tables: int}
      */
-    public function rebuild(bool $dryRun, ?float $startedAt = null): array
+    public function rebuild(bool $dryRun, ?float $startedAt = null, bool $allowLegacyGrantRules = false): array
     {
+        if (! $allowLegacyGrantRules) {
+            $legacyGrantRules = (new LegacyGrantRuleDetector)->count();
+            if ($legacyGrantRules > 0) {
+                throw new RuntimeException(LegacyGrantRuleDetector::message($legacyGrantRules));
+            }
+        }
+
         $startedAt ??= microtime(true);
         $limitSeconds = (int) config('read_model_rebuild.time_limit_minutes', 180) * 60;
 
