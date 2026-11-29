@@ -1,6 +1,6 @@
 # small-cleanups(期限の表の削除・付与予定の「今日の行」の仕様の明記)
 
-ステータス: 実装中
+ステータス: 完了
 
 ## 変更要望と決定(ユーザーの回答 2026-11-29)
 - 期限の表 `paid_leave_grant_expiry_policy`: 削除する(読み手も書き手も無い)。
@@ -29,4 +29,4 @@
 - backend 全件(`DB_DATABASE=:memory: php vendor/bin/phpunit --no-progress`、JSON の failed 0)。E2E は不要(画面・API の変更なし)。
 
 ## 実装結果
-未着手
+期限の表を削除(マイグレーション `2026_11_29_000030`・モデル・シーダー・docs/16)、docs/09 に今日の分を含めた作り直しを明記(従来の矛盾した記述も修正)。backend 全件 2541件成功。

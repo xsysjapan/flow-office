@@ -1311,16 +1311,6 @@ Assessment・Grantの根拠(`policyVersion`)を変えずに新版を追加でき
 
 `(version, weekly_scheduled_days, continuous_service_months)`のユニーク制約を持つ。
 
-## paid_leave_grant_expiry_policy (有給付与の時効ルール)
-
-労働基準法115条(既定2年)。`version`で版管理し、現在有効な版は「最大version」とする。
-`expiry_years`は`Carbon::addYears()`にそのまま使える整数の年数。
-
-- id
-- version (unique)
-- expiry_years
-- created_at / updated_at
-
 ## paid_leave_balances (社員単位の現在残高キャッシュ)
 
 `PaidLeaveAccountAggregate`のGrant/Usage/Allocationイベントから`PaidLeaveBalanceProjector`が
