@@ -30,6 +30,7 @@ use Tests\TestCase;
  */
 class PaidLeaveBundledGrantScenarioTest extends TestCase
 {
+    use \Tests\Support\CreatesPaidLeaveGrants;
     use AssertsSingleTopLevelCommand;
     use RefreshDatabase;
 
@@ -37,8 +38,8 @@ class PaidLeaveBundledGrantScenarioTest extends TestCase
     {
         parent::setUp();
 
-        PaidLeaveGrantRule::query()->update(['is_active' => false]);
-        PaidLeaveGrantRule::query()->create([
+        $this->deactivatePaidLeaveGrantRules();
+        $this->createPaidLeaveGrantRuleModel([
             'name' => 'テスト全社ルール', 'work_style_id' => null, 'min_attendance_rate' => 80,
             'first_grant_after_months' => 6, 'grant_cycle_months' => 12,
             'grant_cycle_type' => PaidLeaveGrantRule::CYCLE_TYPE_MASS_GRANT_MONTH, 'is_active' => true,

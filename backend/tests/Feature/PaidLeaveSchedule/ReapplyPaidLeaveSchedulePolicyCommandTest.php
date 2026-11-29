@@ -17,6 +17,8 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use ReflectionClass;
 use Tests\TestCase;
+use Illuminate\Support\Facades\Queue;
+use App\Jobs\ReapplyPaidLeaveSchedulePolicyJob;
 
 /**
  * 運用コマンド`paid-leave:schedule:reapply-policy`(docs/changesets/20261021-paid-leave-fiscal-mass-grant-and-auto-assessment/spec.md 論点8)。
@@ -27,6 +29,7 @@ use Tests\TestCase;
  */
 class ReapplyPaidLeaveSchedulePolicyCommandTest extends TestCase
 {
+    use \Tests\Support\CreatesPaidLeaveGrants;
     use RefreshDatabase;
 
     private User $admin;
@@ -38,6 +41,7 @@ class ReapplyPaidLeaveSchedulePolicyCommandTest extends TestCase
         parent::setUp();
 
         Carbon::setTestNow('2026-10-21');
+        $this->seedDefaultPaidLeaveGrantRule();
         $this->admin = User::factory()->create();
         $this->workStyle = app(CommandBus::class)->dispatch(new CreateWorkStyle(
             attributes: [
@@ -127,7 +131,11 @@ class ReapplyPaidLeaveSchedulePolicyCommandTest extends TestCase
     {
         $user = $this->userHiredOn('2025-12-01');
         $rule = PaidLeaveGrantRule::query()->whereNull('work_style_id')->firstOrFail();
-        $rule->steps()->where('grant_category', 'normal')->where('continuous_service_months', 30)->update(['grant_days' => 13]);
+        // ルールの編集はReactorがJobを積む(sync queueでは即時に作り直される)。このテストは「コマンドが変わった行を数える」
+        // ことを確かめるので、編集のJobは積むだけにして、作り直しはコマンドに任せる。
+        Queue::fake();
+        $this->changePaidLeaveGrantRuleSteps($rule, fn (array $step) => $step['grant_category'] === 'normal' && (int) $step['continuous_service_months'] === 30 ? array_merge($step, ['grant_days' => 13]) : $step);
+        Queue::assertPushed(ReapplyPaidLeaveSchedulePolicyJob::class, 1);
 
         $this->artisan('paid-leave:schedule:reapply-policy')
             ->expectsOutputToContain('付与予定日・日数が変わった行: 1 件')

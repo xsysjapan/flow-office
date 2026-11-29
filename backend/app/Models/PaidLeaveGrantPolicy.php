@@ -10,6 +10,9 @@ use Illuminate\Database\Eloquent\Model;
  * (docs/changesets/20260906-paid-leave-schedule-assessment/spec.md 論点4)。
  * `version`単位で世代管理する。法務判断が必要な値のためマスタ化し、ハードコードしない
  * (CLAUDE.md原則8)。
+ *
+ * 付与予定の計算には使わない。付与ルールの段を保存するときの法定の最低日数の検査と、画面の参考表示にだけ使う
+ * (付与ルール側のステップが優先される)。版の公開は`PublishPaidLeaveGrantPolicyVersion`で行い、Projectorが書く。
  */
 #[Fillable(['version', 'continuous_service_months', 'grant_days', 'effective_from', 'is_active'])]
 class PaidLeaveGrantPolicy extends Model
@@ -25,8 +28,7 @@ class PaidLeaveGrantPolicy extends Model
 
     /**
      * 指定した継続勤務月数に対する法定付与日数を返す(`continuous_service_months`が
-     * 最大一致するステップを採用する。現行`GrantScheduledPaidLeaveHandler::resolveGrantDays()`
-     * と同じ考え方)。該当ステップが無ければnull。
+     * 最大一致するステップを採用する)。該当ステップが無ければnull。
      */
     public static function grantDaysFor(int $continuousServiceMonths, string $version): ?float
     {

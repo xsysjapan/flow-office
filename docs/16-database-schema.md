@@ -1029,6 +1029,8 @@ backend/側は、既存の日次編集(UC-A005)・月次提出(UC-A008)のAPIと
 
 ## paid_leave_grant_rules
 
+主キーはUUID(文字列)。1ルール=1集約で、作成・編集・削除は Command → イベント(`paid_leave_grant_rule.*`)→ Projector で作る派生データ(変更セット 20261128-grant-rules-events)。作り直し(ReadModelRebuilder)の対象。
+
 - id
 - name
 - work_style_id
@@ -1051,6 +1053,8 @@ Schedule候補は生成されない(`docs/changesets/20260914-port-to-pr112/spec
 (`PaidLeaveGrantRuleResolver`)。
 
 ## paid_leave_grant_rule_steps
+
+`rule_id`は親(`paid_leave_grant_rules`)のUUIDを参照する。段の主キーは連番。段は親のイベントの全件から作り直す。
 
 - id
 - rule_id
@@ -1659,7 +1663,7 @@ ReadModelの作り直し(`read-models:rebuild`)の実行の記録。運用の記
 | 分類 | テーブル | 特徴 |
 |---|---|---|
 | EventStore (正) | `stored_events` | 全ドメインイベントの唯一の正。削除・改変しない。 |
-| マスタ | `request_types`, `company_calendars`, `company_calendar_years`, `company_calendar_days`, `company_calendar_day_sources`, `holiday_calendar_sources`, `holiday_calendar_events`, `employment_categories`, `work_styles`, `shift_patterns`, `rotation_patterns`, `rotation_pattern_items`, `paid_leave_grant_rules`, `paid_leave_grant_rule_steps`, `system_settings`, `device_roles`, `device_scopes`, `agreement_36_rules`, `expense_categories` | 管理者が設定する参照データ。`system_settings`は直接更新するが監査イベントを記録する。 |
+| マスタ | `request_types`, `company_calendars`, `company_calendar_years`, `company_calendar_days`, `company_calendar_day_sources`, `holiday_calendar_sources`, `holiday_calendar_events`, `employment_categories`, `work_styles`, `shift_patterns`, `rotation_patterns`, `rotation_pattern_items`, `system_settings`, `device_roles`, `device_scopes`, `agreement_36_rules`, `expense_categories` | 管理者が設定する参照データ。`system_settings`は直接更新するが監査イベントを記録する。 |
 | 正データ (書き込み対象) | `users`, `workflow_requests`, `backoffice_tasks`, `employee_calendar_entries`, `employee_rotation_assignments`, `calendar_bulk_operations`, `calendar_bulk_operation_targets`, `attendance_days`, `attendance_breaks`, `attendance_leave_segments`, `legal_holiday_designations`, `paid_leave_grants`, `attachments`, `authentication_keys`, `application_integrations`, `integration_scopes`, `monthly_attendance_drafts`, `attendance_import_sessions`, `attendance_import_items`, `field_provenances`, `expense_claims`, `expense_items` | Command経由でのみ更新。 |
 | 参考ログ (正ではない) | `attendance_punches` | 矛盾があっても記録される生ログ。矛盾なく組み立てられた場合のみ正データ (`attendance_days`) に反映される。 |
 | Projection (再生成可能) | `devices`(owner_type を問わない)・`paid_leave_usages`・`authentication_key_device_rules`(イベントが正。表はProjectorが書くReadModel。`authentication_key_device_rules`は書き手が無く読み取りのみ), `attendance_daily_calculations`, `attendance_months`, `notifications`, `paid_leave_requests`(休暇申請文脈のProjector)、`attendance_day_leaves`・`leave_request_workflow_links`・出勤率ビュー・代休の付与ビュー(下記「休暇まわりの新設テーブル」) | `stored_events` + 正データから再計算できる派生データ。`projections:rebuild`で再生成できる。 |

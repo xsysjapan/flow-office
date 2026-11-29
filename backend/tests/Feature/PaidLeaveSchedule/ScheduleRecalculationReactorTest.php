@@ -17,7 +17,6 @@ use App\Domain\UserManagement\Commands\SetPaidLeaveAutoGrantEnabled;
 use App\Domain\UserManagement\Commands\SetUserHireDate;
 use App\Domain\UserManagement\Commands\SetUserUsageStartDate;
 use App\Models\PaidLeaveGrantRule;
-use App\Models\PaidLeaveGrantRuleStep;
 use App\Models\PaidLeaveScheduleAssessment;
 use App\Models\PaidLeaveScheduleEntry;
 use App\Models\User;
@@ -30,6 +29,8 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
+use Illuminate\Support\Facades\Queue;
+use App\Jobs\ReapplyPaidLeaveSchedulePolicyJob;
 
 /**
  * 付与予定の再計算Reactor 2本(`RecalculateScheduleOnUserConditionChangedReactor`・
@@ -42,6 +43,7 @@ use Tests\TestCase;
  */
 class ScheduleRecalculationReactorTest extends TestCase
 {
+    use \Tests\Support\CreatesPaidLeaveGrants;
     use RefreshDatabase;
 
     private User $admin;
@@ -117,7 +119,7 @@ class ScheduleRecalculationReactorTest extends TestCase
     private function createRule(WorkStyle $workStyle, array $stepsByMonths, string $grantCategory = 'normal', bool $createRule = true): void
     {
         $rule = $createRule
-            ? PaidLeaveGrantRule::query()->create([
+            ? $this->createPaidLeaveGrantRuleModel([
                 'name' => $workStyle->code,
                 'work_style_id' => $workStyle->id,
                 'min_attendance_rate' => 80,
@@ -129,7 +131,7 @@ class ScheduleRecalculationReactorTest extends TestCase
             : PaidLeaveGrantRule::query()->where('work_style_id', $workStyle->id)->firstOrFail();
 
         foreach ($stepsByMonths as $months => $days) {
-            $rule->steps()->create(['grant_category' => $grantCategory, 'continuous_service_months' => $months, 'grant_days' => $days]);
+            $this->addPaidLeaveGrantRuleStep($rule, ['grant_category' => $grantCategory, 'continuous_service_months' => $months, 'grant_days' => $days]);
         }
     }
 
@@ -627,9 +629,18 @@ class ScheduleRecalculationReactorTest extends TestCase
 
         // 付与ルールの30か月の日数を9日に変える(今日の行の候補は9日になるが、今日の行は変えない。
         // 1年先(2027-10-21)の行は42か月の日数を10日に変えて、再計算が行われたことを確かめる)。
+        // ルールの編集はReactorがJobを積む。このテストはロール(roll-schedules)が今日の行を変えないことを確かめるので、
+        // 編集のJobは積むだけにして、作り直しはロールに任せる。
+        Queue::fake();
         $ruleId = PaidLeaveGrantRule::query()->where('work_style_id', $three->id)->value('id');
-        PaidLeaveGrantRuleStep::query()->where('rule_id', $ruleId)->where('continuous_service_months', 30)->update(['grant_days' => 9]);
-        PaidLeaveGrantRuleStep::query()->where('rule_id', $ruleId)->where('continuous_service_months', 42)->update(['grant_days' => 10]);
+        $this->changePaidLeaveGrantRuleSteps(PaidLeaveGrantRule::query()->findOrFail($ruleId), function (array $step) {
+            $months = (int) $step['continuous_service_months'];
+            if ($months === 30) {
+                return array_merge($step, ['grant_days' => 9]);
+            }
+
+            return $months === 42 ? array_merge($step, ['grant_days' => 10]) : $step;
+        });
 
         Carbon::setTestNow('2026-10-21');
         $this->artisan('paid-leave:roll-schedules')->assertSuccessful();
@@ -655,7 +666,7 @@ class ScheduleRecalculationReactorTest extends TestCase
         $entry = $this->onlyActiveEntry($user);
 
         // 勤務形態のルールと全社共通ルールを無効にする。自動付与は有効のまま。
-        PaidLeaveGrantRule::query()->update(['is_active' => false]);
+        $this->deactivatePaidLeaveGrantRules();
 
         Carbon::setTestNow('2026-10-22');
         $this->artisan('paid-leave:roll-schedules')->assertSuccessful();

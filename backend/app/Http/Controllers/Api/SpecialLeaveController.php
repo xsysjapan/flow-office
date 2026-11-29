@@ -9,6 +9,7 @@ use App\Domain\EventSourcing\ManualGrantId;
 use App\Domain\Leave\Support\LeaveHistoryQuery;
 use App\Domain\LeaveRequestLink\LeaveRequestWorkflowLinks;
 use App\Domain\SpecialLeave\Commands\CancelSpecialLeaveRequest;
+use App\Domain\SpecialLeave\Commands\CreateSpecialLeaveGrantRule;
 use App\Domain\SpecialLeave\Commands\GrantSpecialLeave;
 use App\Domain\SpecialLeave\Commands\GrantSpecialLeaveToUsers;
 use App\Domain\SpecialLeave\Commands\RequestSpecialLeave;
@@ -131,7 +132,7 @@ class SpecialLeaveController extends Controller
         requestBody: new OA\RequestBody(required: true, content: new OA\JsonContent(required: ['special_leave_type_id', 'name'], properties: [new OA\Property(property: 'special_leave_type_id', type: 'integer'), new OA\Property(property: 'name', type: 'string'), new OA\Property(property: 'work_style_id', type: 'string', format: 'uuid', nullable: true), new OA\Property(property: 'min_attendance_rate', type: 'integer'), new OA\Property(property: 'first_grant_after_months', type: 'integer'), new OA\Property(property: 'grant_cycle_months', type: 'integer'), new OA\Property(property: 'expires_after_months', type: 'integer', nullable: true), new OA\Property(property: 'is_active', type: 'boolean'), new OA\Property(property: 'steps', type: 'array', items: new OA\Items(type: 'object'))])),
         responses: [new OA\Response(response: 201, description: 'Created'), new OA\Response(response: 401, description: 'Unauthenticated'), new OA\Response(response: 422, description: 'Validation error')],
     )]
-    public function storeRule(Request $request): JsonResponse
+    public function storeRule(Request $request, CommandBus $commandBus): JsonResponse
     {
         $data = $request->validate([
             'special_leave_type_id' => ['required', 'integer', 'exists:special_leave_types,id'],
@@ -147,11 +148,24 @@ class SpecialLeaveController extends Controller
             'steps.*.grant_days' => ['required', 'integer', 'min:0'],
         ]);
 
-        $rule = SpecialLeaveGrantRule::query()->create($data);
-
-        foreach ($data['steps'] ?? [] as $step) {
-            $rule->steps()->create($step);
-        }
+        $rule = $commandBus->dispatch(new CreateSpecialLeaveGrantRule(
+            specialLeaveTypeId: $data['special_leave_type_id'],
+            name: $data['name'],
+            workStyleId: $data['work_style_id'] ?? null,
+            minAttendanceRate: $data['min_attendance_rate'] ?? null,
+            firstGrantAfterMonths: $data['first_grant_after_months'] ?? null,
+            grantCycleMonths: $data['grant_cycle_months'] ?? null,
+            expiresAfterMonths: $data['expires_after_months'] ?? null,
+            isActive: $data['is_active'] ?? null,
+            steps: array_map(
+                fn (array $step): array => [
+                    'continuous_service_months' => $step['continuous_service_months'],
+                    'grant_days' => $step['grant_days'],
+                ],
+                $data['steps'] ?? [],
+            ),
+            actorUserId: (string) $request->user()->id,
+        ));
 
         return (new SpecialLeaveGrantRuleResource($rule->load('steps', 'specialLeaveType')))->response()->setStatusCode(201);
     }

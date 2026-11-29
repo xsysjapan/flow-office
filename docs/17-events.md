@@ -468,6 +468,20 @@ docs/changesets/20260906-paid-leave-schedule-assessment/spec.md参照)。
   (userId, scheduleEntryId, reason)。エントリが不要になった場合の取消(再計算での削除・
   管理者操作の両方から発行されうる)。
 
+### 有給の付与ルール・法定の付与表(変更セット 20261128-grant-rules-events。`App\Domain\PaidLeaveSchedule\Events\`)
+
+- `paid_leave_grant_rule.created` → `PaidLeaveGrantRuleCreated`(ruleId・name・workStyleId・minAttendanceRate・firstGrantAfterMonths・
+  grantCycleMonths・grantCycleType・isActive・steps)。1ルール=1集約(集約IDはルールのUUID)。段(steps)は全件を持つ
+  (要素は grant_category・continuous_service_months・grant_days)。既定値(80・6・12・年度はじめ一斉付与・有効)はHandlerが決める。
+- `paid_leave_grant_rule.updated` → `PaidLeaveGrantRuleUpdated`(created と同じ項目の全件。送られなかった項目は現在の値で補う)。
+- `paid_leave_grant_rule.deleted` → `PaidLeaveGrantRuleDeleted`(ruleId)。無効なルールだけ削除できる。
+  Projectorが`paid_leave_grant_rules`・`paid_leave_grant_rule_steps`を作る(作成日時はイベントの発生時刻)。
+- `paid_leave_grant_policy.version_published` → `PaidLeaveGrantPolicyVersionPublished`(version・effectiveFrom(null可)・isActive・rows)。
+  法定の通常付与表の版。集約IDは固定のUUID5(`paid-leave-grant-policy`)。版は`v<最大+1>`で集約が採番する。
+- `paid_leave_proportional_grant_policy.version_published` → `PaidLeaveProportionalGrantPolicyVersionPublished`(同じ項目。rowsは
+  weekly_scheduled_days_category を持つ)。集約IDは固定のUUID5(`paid-leave-proportional-grant-policy`)。
+- 上の4種類のイベントは、`ReapplyPaidLeaveSchedulePolicyOnGrantChangedReactor`が`ReapplyPaidLeaveSchedulePolicyJob`を`afterCommit()`で発行する(作り直しでは発行しない)。
+
 ## SpecialLeave
 
 申請の状態(申請・差戻し・再申請・承認・取消・提出)は`special_leave.*`が持つ。付与・消化(残数)は
@@ -488,6 +502,13 @@ docs/changesets/20260906-paid-leave-schedule-assessment/spec.md参照)。
 作り直し後の`requested`・`resubmitted`は`userId`・`targetDate`・`specialLeaveTypeId`・`leaveType`・`hours`・`requestedDays`・
 `approverUserId`・`reason`・`requestGroupId`を持ち、承認・差戻し・取消は`userId`・`targetDate`・`specialLeaveTypeId`・`leaveType`・
 `hours`・`requestedDays`を持つ(旧イベントに無い項目は作り直しで補完する)。
+
+### 特別休暇の付与ルール(1ルール=1集約。集約IDはルールのUUID。`App\Domain\SpecialLeave\Events\`)
+
+- `special_leave_grant_rule.created` → `SpecialLeaveGrantRuleCreated`(specialLeaveTypeId・name・workStyleId・minAttendanceRate・
+  firstGrantAfterMonths・grantCycleMonths・expiresAfterMonths・isActive・steps(continuous_service_months・grant_days の全件)・
+  actorUserId(システムが作る場合はnull))。既定値(80・0・12・失効なし・有効)はHandlerが決めてイベントに書く。
+  Projectorが`special_leave_grant_rules`・`special_leave_grant_rule_steps`を作る。更新・削除のイベントは無い。
 
 ## CompensatoryLeave
 

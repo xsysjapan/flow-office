@@ -171,6 +171,11 @@ use App\Domain\PaidLeaveRequest\Events\PaidLeaveRequestLifecycleShared;
 use App\Domain\PaidLeaveSchedule\Events\PaidLeaveScheduleAssessmentOverridden;
 use App\Domain\PaidLeaveSchedule\Events\PaidLeaveScheduleAssessmentRecorded;
 use App\Domain\PaidLeaveSchedule\Events\PaidLeaveScheduleEntryCancelled;
+use App\Domain\PaidLeaveSchedule\Events\PaidLeaveGrantPolicyVersionPublished;
+use App\Domain\PaidLeaveSchedule\Events\PaidLeaveGrantRuleCreated;
+use App\Domain\PaidLeaveSchedule\Events\PaidLeaveGrantRuleDeleted;
+use App\Domain\PaidLeaveSchedule\Events\PaidLeaveGrantRuleUpdated;
+use App\Domain\PaidLeaveSchedule\Events\PaidLeaveProportionalGrantPolicyVersionPublished;
 use App\Domain\PaidLeaveSchedule\Events\PaidLeaveScheduleEntryCreated;
 use App\Domain\PaidLeaveSchedule\Events\PaidLeaveScheduleEntryGranted;
 use App\Domain\PaidLeaveSchedule\Events\PaidLeaveScheduleEntryManuallyEdited;
@@ -183,6 +188,7 @@ use App\Domain\ShiftSwap\Events\ShiftSwapRequestShared;
 use App\Domain\SpecialLeave\Events\SpecialLeaveRequestApproved;
 use App\Domain\SpecialLeave\Events\SpecialLeaveRequestCancelled;
 use App\Domain\SpecialLeave\Events\SpecialLeaveRequestCancellationEnded;
+use App\Domain\SpecialLeave\Events\SpecialLeaveGrantRuleCreated;
 use App\Domain\SpecialLeave\Events\SpecialLeaveRequestCancellationRequested;
 use App\Domain\SpecialLeave\Events\SpecialLeaveRequested;
 use App\Domain\SpecialLeave\Events\SpecialLeaveRequestResubmitted;
@@ -542,7 +548,13 @@ return [
         'paid_leave_schedule.entry_manually_edited' => PaidLeaveScheduleEntryManuallyEdited::class,
         'paid_leave_schedule.entry_granted' => PaidLeaveScheduleEntryGranted::class,
         'paid_leave_schedule.entry_cancelled' => PaidLeaveScheduleEntryCancelled::class,
+        'paid_leave_grant_rule.created' => PaidLeaveGrantRuleCreated::class,
+        'paid_leave_grant_rule.updated' => PaidLeaveGrantRuleUpdated::class,
+        'paid_leave_grant_rule.deleted' => PaidLeaveGrantRuleDeleted::class,
+        'paid_leave_grant_policy.version_published' => PaidLeaveGrantPolicyVersionPublished::class,
+        'paid_leave_proportional_grant_policy.version_published' => PaidLeaveProportionalGrantPolicyVersionPublished::class,
 
+        'special_leave_grant_rule.created' => SpecialLeaveGrantRuleCreated::class,
         'special_leave.requested' => SpecialLeaveRequested::class,
         'special_leave.request_approved' => SpecialLeaveRequestApproved::class,
         'special_leave.request_returned' => SpecialLeaveRequestReturned::class,

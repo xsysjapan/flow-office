@@ -18,6 +18,7 @@ use Tests\TestCase;
  */
 class PaidLeaveGrantPolicyAdminTest extends TestCase
 {
+    use \Tests\Support\CreatesPaidLeaveGrants;
     use RefreshDatabase;
 
     private function admin(): User
@@ -30,17 +31,17 @@ class PaidLeaveGrantPolicyAdminTest extends TestCase
 
     private function seedNormalPolicy(): void
     {
-        PaidLeaveGrantPolicy::query()->create(['version' => 'v1', 'continuous_service_months' => 6, 'grant_days' => 10, 'is_active' => true]);
-        PaidLeaveGrantPolicy::query()->create(['version' => 'v1', 'continuous_service_months' => 18, 'grant_days' => 11, 'is_active' => true]);
+        $this->publishPaidLeaveGrantPolicy([
+            ['continuous_service_months' => 6, 'grant_days' => 10],
+            ['continuous_service_months' => 18, 'grant_days' => 11],
+        ]);
     }
 
     private function seedProportionalPolicy(): void
     {
-        PaidLeaveProportionalGrantPolicy::query()->create([
-            'version' => 'v1', 'weekly_scheduled_days_category' => '4', 'continuous_service_months' => 6, 'grant_days' => 7, 'is_active' => true,
-        ]);
-        PaidLeaveProportionalGrantPolicy::query()->create([
-            'version' => 'v1', 'weekly_scheduled_days_category' => '3', 'continuous_service_months' => 6, 'grant_days' => 5, 'is_active' => true,
+        $this->publishPaidLeaveProportionalGrantPolicy([
+            ['weekly_scheduled_days_category' => '4', 'continuous_service_months' => 6, 'grant_days' => 7],
+            ['weekly_scheduled_days_category' => '3', 'continuous_service_months' => 6, 'grant_days' => 5],
         ]);
     }
 
@@ -98,9 +99,9 @@ class PaidLeaveGrantPolicyAdminTest extends TestCase
         // docs/changesets/20260916-paid-leave-policy-change-reapply/spec.md:
         // 法定付与ポリシーの新バージョン作成は、未確定Scheduleをポリシー変更に追従させる
         // ReapplyPaidLeaveSchedulePolicyJobを発行する。
-        Queue::fake();
         $this->seedNormalPolicy();
         $this->seedProportionalPolicy();
+        Queue::fake();
         $admin = $this->admin();
 
         $this->actingAs($admin)->postJson('/api/paid-leave/grant-policies', [

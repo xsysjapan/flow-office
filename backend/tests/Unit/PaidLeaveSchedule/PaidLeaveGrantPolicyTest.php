@@ -2,99 +2,75 @@
 
 namespace Tests\Unit\PaidLeaveSchedule;
 
-use App\Models\PaidLeaveGrantExpiryPolicy;
 use App\Models\PaidLeaveGrantPolicy;
 use App\Models\PaidLeaveProportionalGrantPolicy;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Tests\Support\CreatesPaidLeaveGrants;
 use Tests\TestCase;
 
 /**
- * 法定Policyマスタ(通常付与表・比例付与表・時効)のversion管理・日数引き当てロジックの
- * 単体テスト(spec.md 論点4・実装対象Phase B)。
+ * 法定付与表の参照(通常・比例。継続勤務月数が最大一致するステップ、版ごとの参照)。
+ * 表はCommand(版の公開)で作る。無効な版は公開のCommandでは作れないため対象外。
  */
 class PaidLeaveGrantPolicyTest extends TestCase
 {
+    use CreatesPaidLeaveGrants;
     use RefreshDatabase;
 
-    public function test_normal_grant_policy_resolves_exact_month_match(): void
+    public function test_it_returns_the_grant_days_of_the_exact_months(): void
     {
-        PaidLeaveGrantPolicy::query()->create(['version' => 'v1', 'continuous_service_months' => 6, 'grant_days' => 10, 'is_active' => true]);
-        PaidLeaveGrantPolicy::query()->create(['version' => 'v1', 'continuous_service_months' => 18, 'grant_days' => 11, 'is_active' => true]);
-
-        $this->assertSame(10.0, PaidLeaveGrantPolicy::grantDaysFor(6, 'v1'));
-        $this->assertSame(11.0, PaidLeaveGrantPolicy::grantDaysFor(18, 'v1'));
-    }
-
-    public function test_normal_grant_policy_resolves_highest_matching_step_below_input(): void
-    {
-        PaidLeaveGrantPolicy::query()->create(['version' => 'v1', 'continuous_service_months' => 6, 'grant_days' => 10, 'is_active' => true]);
-        PaidLeaveGrantPolicy::query()->create(['version' => 'v1', 'continuous_service_months' => 18, 'grant_days' => 11, 'is_active' => true]);
-
-        // 6か月と1年6か月の間(例: 12か月)は6か月時点の日数がそのまま適用される。
-        $this->assertSame(10.0, PaidLeaveGrantPolicy::grantDaysFor(12, 'v1'));
-        // 78か月(6年6か月)以降は最終ステップが適用され続ける。
-        PaidLeaveGrantPolicy::query()->create(['version' => 'v1', 'continuous_service_months' => 78, 'grant_days' => 20, 'is_active' => true]);
-        $this->assertSame(20.0, PaidLeaveGrantPolicy::grantDaysFor(200, 'v1'));
-    }
-
-    public function test_normal_grant_policy_returns_null_below_first_step(): void
-    {
-        PaidLeaveGrantPolicy::query()->create(['version' => 'v1', 'continuous_service_months' => 6, 'grant_days' => 10, 'is_active' => true]);
-
-        $this->assertNull(PaidLeaveGrantPolicy::grantDaysFor(3, 'v1'));
-    }
-
-    public function test_normal_grant_policy_ignores_inactive_rows(): void
-    {
-        PaidLeaveGrantPolicy::query()->create(['version' => 'v1', 'continuous_service_months' => 6, 'grant_days' => 10, 'is_active' => false]);
-
-        $this->assertNull(PaidLeaveGrantPolicy::grantDaysFor(6, 'v1'));
-    }
-
-    public function test_normal_grant_policy_is_versioned_independently(): void
-    {
-        PaidLeaveGrantPolicy::query()->create(['version' => 'v1', 'continuous_service_months' => 6, 'grant_days' => 10, 'is_active' => true]);
-        PaidLeaveGrantPolicy::query()->create(['version' => 'v2', 'continuous_service_months' => 6, 'grant_days' => 12, 'is_active' => true]);
-
-        $this->assertSame(10.0, PaidLeaveGrantPolicy::grantDaysFor(6, 'v1'));
-        $this->assertSame(12.0, PaidLeaveGrantPolicy::grantDaysFor(6, 'v2'));
-    }
-
-    public function test_proportional_grant_policy_resolves_by_category_and_months(): void
-    {
-        PaidLeaveProportionalGrantPolicy::query()->create([
-            'version' => 'v1', 'weekly_scheduled_days_category' => '4', 'continuous_service_months' => 6, 'grant_days' => 7, 'is_active' => true,
-        ]);
-        PaidLeaveProportionalGrantPolicy::query()->create([
-            'version' => 'v1', 'weekly_scheduled_days_category' => '3', 'continuous_service_months' => 6, 'grant_days' => 5, 'is_active' => true,
+        $version = $this->publishPaidLeaveGrantPolicy([
+            ['continuous_service_months' => 6, 'grant_days' => 10],
+            ['continuous_service_months' => 18, 'grant_days' => 11],
         ]);
 
-        $this->assertSame(7.0, PaidLeaveProportionalGrantPolicy::grantDaysFor('4', 6, 'v1'));
-        $this->assertSame(5.0, PaidLeaveProportionalGrantPolicy::grantDaysFor('3', 6, 'v1'));
+        $this->assertSame(10.0, PaidLeaveGrantPolicy::grantDaysFor(6, $version));
+        $this->assertSame(11.0, PaidLeaveGrantPolicy::grantDaysFor(18, $version));
     }
 
-    public function test_proportional_grant_policy_resolves_highest_matching_step(): void
+    public function test_it_uses_the_largest_step_not_above_the_months(): void
     {
-        PaidLeaveProportionalGrantPolicy::query()->create([
-            'version' => 'v1', 'weekly_scheduled_days_category' => '2', 'continuous_service_months' => 6, 'grant_days' => 3, 'is_active' => true,
-        ]);
-        PaidLeaveProportionalGrantPolicy::query()->create([
-            'version' => 'v1', 'weekly_scheduled_days_category' => '2', 'continuous_service_months' => 18, 'grant_days' => 4, 'is_active' => true,
+        $version = $this->publishPaidLeaveGrantPolicy([
+            ['continuous_service_months' => 6, 'grant_days' => 10],
+            ['continuous_service_months' => 18, 'grant_days' => 11],
         ]);
 
-        $this->assertSame(3.0, PaidLeaveProportionalGrantPolicy::grantDaysFor('2', 12, 'v1'));
-        $this->assertSame(4.0, PaidLeaveProportionalGrantPolicy::grantDaysFor('2', 18, 'v1'));
+        $this->assertSame(10.0, PaidLeaveGrantPolicy::grantDaysFor(12, $version));
+        $this->assertSame(11.0, PaidLeaveGrantPolicy::grantDaysFor(200, $version));
     }
 
-    public function test_expiry_policy_returns_configured_years(): void
+    public function test_it_returns_null_when_no_step_is_at_or_below_the_months(): void
     {
-        PaidLeaveGrantExpiryPolicy::query()->create(['version' => 'v1', 'expiry_years' => 2, 'is_active' => true]);
+        $version = $this->publishPaidLeaveGrantPolicy([
+            ['continuous_service_months' => 6, 'grant_days' => 10],
+        ]);
 
-        $this->assertSame(2, PaidLeaveGrantExpiryPolicy::expiryYearsFor('v1'));
+        $this->assertNull(PaidLeaveGrantPolicy::grantDaysFor(3, $version));
     }
 
-    public function test_expiry_policy_falls_back_to_statutory_default_when_missing(): void
+    public function test_each_version_is_looked_up_separately(): void
     {
-        $this->assertSame(2, PaidLeaveGrantExpiryPolicy::expiryYearsFor('missing-version'));
+        $v1 = $this->publishPaidLeaveGrantPolicy([['continuous_service_months' => 6, 'grant_days' => 10]]);
+        $v2 = $this->publishPaidLeaveGrantPolicy([['continuous_service_months' => 6, 'grant_days' => 12]]);
+
+        $this->assertSame(10.0, PaidLeaveGrantPolicy::grantDaysFor(6, $v1));
+        $this->assertSame(12.0, PaidLeaveGrantPolicy::grantDaysFor(6, $v2));
+        $this->assertSame($v2, PaidLeaveGrantPolicy::latestVersion());
+    }
+
+    public function test_the_proportional_table_is_looked_up_by_category(): void
+    {
+        $version = $this->publishPaidLeaveProportionalGrantPolicy([
+            ['weekly_scheduled_days_category' => '4', 'continuous_service_months' => 6, 'grant_days' => 7],
+            ['weekly_scheduled_days_category' => '3', 'continuous_service_months' => 6, 'grant_days' => 5],
+            ['weekly_scheduled_days_category' => '2', 'continuous_service_months' => 12, 'grant_days' => 3],
+            ['weekly_scheduled_days_category' => '2', 'continuous_service_months' => 18, 'grant_days' => 4],
+        ]);
+
+        $this->assertSame(7.0, PaidLeaveProportionalGrantPolicy::grantDaysFor('4', 6, $version));
+        $this->assertSame(5.0, PaidLeaveProportionalGrantPolicy::grantDaysFor('3', 6, $version));
+        $this->assertSame(3.0, PaidLeaveProportionalGrantPolicy::grantDaysFor('2', 12, $version));
+        $this->assertSame(4.0, PaidLeaveProportionalGrantPolicy::grantDaysFor('2', 18, $version));
+        $this->assertNull(PaidLeaveProportionalGrantPolicy::grantDaysFor('1', 6, $version));
     }
 }

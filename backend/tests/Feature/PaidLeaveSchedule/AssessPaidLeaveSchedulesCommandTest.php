@@ -30,6 +30,7 @@ use Tests\TestCase;
  */
 class AssessPaidLeaveSchedulesCommandTest extends TestCase
 {
+    use \Tests\Support\CreatesPaidLeaveGrants;
     use RefreshDatabase;
 
     protected function setUp(): void
@@ -37,8 +38,8 @@ class AssessPaidLeaveSchedulesCommandTest extends TestCase
         parent::setUp();
 
         // 全社ルールを、閾値80%・初回6か月・判定周期12か月の1件にする。
-        PaidLeaveGrantRule::query()->update(['is_active' => false]);
-        PaidLeaveGrantRule::query()->create([
+        $this->deactivatePaidLeaveGrantRules();
+        $this->createPaidLeaveGrantRule([
             'name' => 'テスト全社ルール',
             'work_style_id' => null,
             'min_attendance_rate' => 80,

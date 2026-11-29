@@ -10,6 +10,11 @@ use App\Domain\Leave\Support\LeaveHistoryQuery;
 use App\Domain\LeaveRequestLink\LeaveRequestWorkflowLinks;
 use App\Domain\PaidLeave\Commands\CancelPaidLeaveRequest;
 use App\Domain\PaidLeave\Commands\RequestPaidLeave;
+use App\Domain\PaidLeaveSchedule\Commands\CreatePaidLeaveGrantRule;
+use App\Domain\PaidLeaveSchedule\Commands\DeletePaidLeaveGrantRule;
+use App\Domain\PaidLeaveSchedule\Commands\PublishPaidLeaveGrantPolicyVersion;
+use App\Domain\PaidLeaveSchedule\Commands\PublishProportionalGrantPolicyVersion;
+use App\Domain\PaidLeaveSchedule\Commands\UpdatePaidLeaveGrantRule;
 use App\Domain\PaidLeaveAccount\Aggregates\PaidLeaveAccountAggregate;
 use App\Domain\PaidLeaveAccount\Commands\ChangePaidLeaveGrantAmount;
 use App\Domain\PaidLeaveAccount\Commands\GrantPaidLeave;
@@ -27,7 +32,6 @@ use App\Http\Resources\PaidLeaveGrantRuleTargetUserResource;
 use App\Http\Resources\PaidLeaveRequestResource;
 use App\Http\Resources\PaidLeaveUsageResource;
 use App\Http\Resources\StoredEventResource;
-use App\Jobs\ReapplyPaidLeaveSchedulePolicyJob;
 use App\Models\EmployeeCalendarEntry;
 use App\Models\LeaveRequestWorkflowLink;
 use App\Models\PaidLeaveGrant;
@@ -44,13 +48,9 @@ use App\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
-use Illuminate\Support\Arr;
 use Illuminate\Support\Carbon;
-use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
-use Illuminate\Validation\ValidationException;
 use OpenApi\Attributes as OA;
 
 /**
@@ -82,7 +82,7 @@ class PaidLeaveController extends Controller
         requestBody: new OA\RequestBody(required: true, content: new OA\JsonContent(required: ['name'], properties: [new OA\Property(property: 'name', type: 'string'), new OA\Property(property: 'work_style_id', type: 'string', format: 'uuid', nullable: true), new OA\Property(property: 'min_attendance_rate', type: 'integer'), new OA\Property(property: 'first_grant_after_months', type: 'integer'), new OA\Property(property: 'grant_cycle_months', type: 'integer'), new OA\Property(property: 'grant_cycle_type', type: 'string', enum: ['mass_grant_month', 'anniversary'], description: '付与方式。省略時(作成)は年度はじめに一斉付与(mass_grant_month)'), new OA\Property(property: 'is_active', type: 'boolean'), new OA\Property(property: 'steps', type: 'array', description: '付与日数の表。grant_category(normal/proportional_4〜1。省略時normal)ごとに継続勤務月数→付与日数', items: new OA\Items(type: 'object'))])),
         responses: [new OA\Response(response: 201, description: 'Created'), new OA\Response(response: 401, description: 'Unauthenticated'), new OA\Response(response: 422, description: 'Validation error')],
     )]
-    public function storeRule(Request $request): JsonResponse
+    public function storeRule(Request $request, CommandBus $commandBus): JsonResponse
     {
         $data = $request->validate([
             'name' => ['required', 'string', 'max:100'],
@@ -98,22 +98,21 @@ class PaidLeaveController extends Controller
             'steps.*.grant_days' => ['required', 'integer', 'min:0'],
         ]);
 
-        $data['steps'] = $this->normalizeSteps($data['steps'] ?? []);
+        // 作成・既定値・段の検査(重複・法定の最低日数・同じ勤務形態の有効なルールの重複)はCommandHandlerが行う。
+        $ruleId = $commandBus->dispatch(new CreatePaidLeaveGrantRule(
+            name: $data['name'],
+            workStyleId: $data['work_style_id'] ?? null,
+            minAttendanceRate: $data['min_attendance_rate'] ?? null,
+            firstGrantAfterMonths: $data['first_grant_after_months'] ?? null,
+            grantCycleMonths: $data['grant_cycle_months'] ?? null,
+            grantCycleType: $data['grant_cycle_type'] ?? null,
+            isActive: $data['is_active'] ?? null,
+            steps: $data['steps'] ?? [],
+        ));
 
-        // 付与方式の初期値は「年度はじめに一斉付与」(一斉付与日は既定の会社カレンダーの年度開始日)。
-        $data['grant_cycle_type'] = $data['grant_cycle_type'] ?? PaidLeaveGrantRule::CYCLE_TYPE_MASS_GRANT_MONTH;
+        $rule = PaidLeaveGrantRule::query()->with('steps')->findOrFail($ruleId);
 
-        $this->validateStepsAgainstStatutoryMinimum($data['steps']);
-
-        $rule = PaidLeaveGrantRule::query()->create(Arr::except($data, ['steps']));
-
-        foreach ($data['steps'] as $step) {
-            $rule->steps()->create($step);
-        }
-
-        ReapplyPaidLeaveSchedulePolicyJob::dispatch("付与ルール「{$rule->name}」の作成");
-
-        return (new PaidLeaveGrantRuleResource($rule->load('steps')))->response()->setStatusCode(201);
+        return (new PaidLeaveGrantRuleResource($rule))->response()->setStatusCode(201);
     }
 
     /**
@@ -130,7 +129,7 @@ class PaidLeaveController extends Controller
         requestBody: new OA\RequestBody(required: true, content: new OA\JsonContent(required: ['name'], properties: [new OA\Property(property: 'name', type: 'string'), new OA\Property(property: 'work_style_id', type: 'string', format: 'uuid', nullable: true), new OA\Property(property: 'min_attendance_rate', type: 'integer'), new OA\Property(property: 'first_grant_after_months', type: 'integer'), new OA\Property(property: 'grant_cycle_months', type: 'integer'), new OA\Property(property: 'grant_cycle_type', type: 'string', enum: ['mass_grant_month', 'anniversary'], description: '付与方式。省略時(作成)は年度はじめに一斉付与(mass_grant_month)'), new OA\Property(property: 'is_active', type: 'boolean'), new OA\Property(property: 'steps', type: 'array', description: '付与日数の表。grant_category(normal/proportional_4〜1。省略時normal)ごとに継続勤務月数→付与日数', items: new OA\Items(type: 'object'))])),
         responses: [new OA\Response(response: 200, description: 'Successful response'), new OA\Response(response: 401, description: 'Unauthenticated'), new OA\Response(response: 403, description: 'Forbidden'), new OA\Response(response: 422, description: 'Validation error')],
     )]
-    public function updateRule(Request $request, PaidLeaveGrantRule $rule): JsonResponse
+    public function updateRule(Request $request, PaidLeaveGrantRule $rule, CommandBus $commandBus): JsonResponse
     {
         $data = $request->validate([
             'name' => ['required', 'string', 'max:100'],
@@ -146,23 +145,23 @@ class PaidLeaveController extends Controller
             'steps.*.grant_days' => ['required', 'integer', 'min:0'],
         ]);
 
-        $data['steps'] = $this->normalizeSteps($data['steps'] ?? []);
+        // 送られなかった項目は現在の値を保つ(workStyleIdGivenで勤務形態の送信の有無を伝える)。段は全置換。
+        $commandBus->dispatch(new UpdatePaidLeaveGrantRule(
+            ruleId: $rule->id,
+            name: $data['name'],
+            workStyleIdGiven: $request->has('work_style_id'),
+            workStyleId: $data['work_style_id'] ?? null,
+            minAttendanceRate: $data['min_attendance_rate'] ?? null,
+            firstGrantAfterMonths: $data['first_grant_after_months'] ?? null,
+            grantCycleMonths: $data['grant_cycle_months'] ?? null,
+            grantCycleType: $data['grant_cycle_type'] ?? null,
+            isActive: $data['is_active'] ?? null,
+            steps: $data['steps'] ?? [],
+        ));
 
-        // grant_cycle_typeはリクエストに含まれている場合のみ更新する(未送信時は既存値を保持するpartial update)。
-        $this->validateStepsAgainstStatutoryMinimum($data['steps']);
+        $updated = PaidLeaveGrantRule::query()->with('steps')->findOrFail($rule->id);
 
-        $rule->update(Arr::except($data, ['steps']));
-
-        // stepsは全置換とする(1つ1つの継続勤務月数ステップに独立したIDを持たせて
-        // 部分更新するUIは想定しておらず、ルール編集フォーム全体を都度送信する前提のため)。
-        $rule->steps()->delete();
-        foreach ($data['steps'] as $step) {
-            $rule->steps()->create($step);
-        }
-
-        ReapplyPaidLeaveSchedulePolicyJob::dispatch("付与ルール「{$rule->name}」の編集");
-
-        return response()->json((new PaidLeaveGrantRuleResource($rule->load('steps')))->toArray($request));
+        return response()->json((new PaidLeaveGrantRuleResource($updated))->toArray($request));
     }
 
     /**
@@ -182,14 +181,10 @@ class PaidLeaveController extends Controller
         parameters: [new OA\Parameter(name: 'rule', in: 'path', required: true, schema: new OA\Schema(type: 'string', format: 'uuid'))],
         responses: [new OA\Response(response: 204, description: 'Successful response'), new OA\Response(response: 401, description: 'Unauthenticated'), new OA\Response(response: 403, description: 'Forbidden'), new OA\Response(response: 422, description: 'Validation error')],
     )]
-    public function destroyRule(PaidLeaveGrantRule $rule): JsonResponse
+    public function destroyRule(PaidLeaveGrantRule $rule, CommandBus $commandBus): JsonResponse
     {
-        if ($rule->is_active) {
-            throw new DomainRuleException('有効な付与ルールは削除できません。先に無効化してください。');
-        }
-
-        $rule->steps()->delete();
-        $rule->delete();
+        // 有効なルールの削除は集約が拒否する(DomainRuleException・422)。
+        $commandBus->dispatch(new DeletePaidLeaveGrantRule(ruleId: $rule->id));
 
         return response()->json(null, 204);
     }
@@ -236,29 +231,6 @@ class PaidLeaveController extends Controller
     }
 
     /**
-     * `version`列(文字列)の次バージョンを採番する。既存versionが`v<数値>`形式であれば
-     * その最大値+1を、そうでなければ現在のversion数+1を採用する(spec.md Feature 5。
-     * `latestVersion()`同様、単純な数値インクリメント列を持たないためここで解決する)。
-     */
-    private function nextGrantPolicyVersion(string $modelClass): string
-    {
-        $versions = $modelClass::query()->distinct()->pluck('version');
-
-        $maxNumber = 0;
-        foreach ($versions as $version) {
-            if (preg_match('/^v(\d+)$/', (string) $version, $matches) === 1) {
-                $maxNumber = max($maxNumber, (int) $matches[1]);
-            }
-        }
-
-        if ($maxNumber > 0) {
-            return 'v'.($maxNumber + 1);
-        }
-
-        return 'v'.($versions->count() + 1);
-    }
-
-    /**
      * 法定通常付与表(`paid_leave_grant_policies`)の新バージョンを作成する
      * (docs/changesets/20260914-port-to-pr112/spec.md Feature 5)。法務判断が必要な値
      * (CLAUDE.md原則8)のため、既存versionは一切変更せず新versionとして追記する。
@@ -271,7 +243,7 @@ class PaidLeaveController extends Controller
         requestBody: new OA\RequestBody(required: true, content: new OA\JsonContent(required: ['rows'], properties: [new OA\Property(property: 'rows', type: 'array', items: new OA\Items(type: 'object'))])),
         responses: [new OA\Response(response: 201, description: 'Created'), new OA\Response(response: 401, description: 'Unauthenticated'), new OA\Response(response: 403, description: 'Forbidden'), new OA\Response(response: 422, description: 'Validation error')],
     )]
-    public function storeGrantPolicy(Request $request): JsonResponse
+    public function storeGrantPolicy(Request $request, CommandBus $commandBus): JsonResponse
     {
         $data = $request->validate([
             'rows' => ['required', 'array', 'min:1'],
@@ -279,30 +251,11 @@ class PaidLeaveController extends Controller
             'rows.*.grant_days' => ['required', 'numeric', 'min:0'],
         ]);
 
-        $months = array_map(fn (array $row) => $row['continuous_service_months'], $data['rows']);
-        if (count($months) !== count(array_unique($months))) {
-            throw ValidationException::withMessages([
-                'rows' => ['continuous_service_monthsは重複できません。'],
-            ]);
-        }
-
-        $version = DB::transaction(function () use ($data) {
-            $version = $this->nextGrantPolicyVersion(PaidLeaveGrantPolicy::class);
-
-            foreach ($data['rows'] as $row) {
-                PaidLeaveGrantPolicy::query()->create([
-                    'version' => $version,
-                    'continuous_service_months' => $row['continuous_service_months'],
-                    'grant_days' => $row['grant_days'],
-                    'effective_from' => now()->toDateString(),
-                    'is_active' => true,
-                ]);
-            }
-
-            return $version;
-        });
-
-        ReapplyPaidLeaveSchedulePolicyJob::dispatch("法定通常付与表({$version})の作成");
+        // 版の採番・重複の検査は集約が行う(Command → イベント → Projectorで表を作る)。
+        $version = $commandBus->dispatch(new PublishPaidLeaveGrantPolicyVersion(rows: array_values(array_map(
+            fn (array $row) => ['continuous_service_months' => (int) $row['continuous_service_months'], 'grant_days' => (float) $row['grant_days']],
+            $data['rows'],
+        ))));
 
         $rows = PaidLeaveGrantPolicy::query()
             ->where('version', $version)
@@ -325,7 +278,7 @@ class PaidLeaveController extends Controller
         requestBody: new OA\RequestBody(required: true, content: new OA\JsonContent(required: ['rows'], properties: [new OA\Property(property: 'rows', type: 'array', items: new OA\Items(type: 'object'))])),
         responses: [new OA\Response(response: 201, description: 'Created'), new OA\Response(response: 401, description: 'Unauthenticated'), new OA\Response(response: 403, description: 'Forbidden'), new OA\Response(response: 422, description: 'Validation error')],
     )]
-    public function storeProportionalGrantPolicy(Request $request): JsonResponse
+    public function storeProportionalGrantPolicy(Request $request, CommandBus $commandBus): JsonResponse
     {
         $data = $request->validate([
             'rows' => ['required', 'array', 'min:1'],
@@ -334,34 +287,15 @@ class PaidLeaveController extends Controller
             'rows.*.grant_days' => ['required', 'numeric', 'min:0'],
         ]);
 
-        $keys = array_map(
-            fn (array $row) => $row['weekly_scheduled_days_category'].'-'.$row['continuous_service_months'],
+        // 版の採番・重複の検査は集約が行う(Command → イベント → Projectorで表を作る)。
+        $version = $commandBus->dispatch(new PublishProportionalGrantPolicyVersion(rows: array_values(array_map(
+            fn (array $row) => [
+                'weekly_scheduled_days_category' => (string) $row['weekly_scheduled_days_category'],
+                'continuous_service_months' => (int) $row['continuous_service_months'],
+                'grant_days' => (float) $row['grant_days'],
+            ],
             $data['rows'],
-        );
-        if (count($keys) !== count(array_unique($keys))) {
-            throw ValidationException::withMessages([
-                'rows' => ['weekly_scheduled_days_categoryとcontinuous_service_monthsの組み合わせは重複できません。'],
-            ]);
-        }
-
-        $version = DB::transaction(function () use ($data) {
-            $version = $this->nextGrantPolicyVersion(PaidLeaveProportionalGrantPolicy::class);
-
-            foreach ($data['rows'] as $row) {
-                PaidLeaveProportionalGrantPolicy::query()->create([
-                    'version' => $version,
-                    'weekly_scheduled_days_category' => $row['weekly_scheduled_days_category'],
-                    'continuous_service_months' => $row['continuous_service_months'],
-                    'grant_days' => $row['grant_days'],
-                    'effective_from' => now()->toDateString(),
-                    'is_active' => true,
-                ]);
-            }
-
-            return $version;
-        });
-
-        ReapplyPaidLeaveSchedulePolicyJob::dispatch("法定比例付与表({$version})の作成");
+        ))));
 
         $rows = PaidLeaveProportionalGrantPolicy::query()
             ->where('version', $version)
@@ -1005,96 +939,4 @@ class PaidLeaveController extends Controller
         return StoredEventResource::collection($events);
     }
 
-    /**
-     * stepsの`grant_category`を補い(省略時は`normal`)、同じ区分・継続勤務月数の重複を422にする。
-     *
-     * @param  array<int, array<string, mixed>>  $steps
-     * @return array<int, array{grant_category: string, continuous_service_months: int, grant_days: int}>
-     */
-    private function normalizeSteps(array $steps): array
-    {
-        $normalized = [];
-        $seen = [];
-
-        // validate()の返す配列はキーの順序が入力どおりとは限らないので、行の順に並べてから見る。
-        ksort($steps);
-
-        foreach ($steps as $index => $step) {
-            $category = $step['grant_category'] ?? PaidLeaveGrantRuleStep::CATEGORY_NORMAL;
-            $months = (int) $step['continuous_service_months'];
-            $key = $category.'|'.$months;
-
-            if (isset($seen[$key])) {
-                throw ValidationException::withMessages([
-                    "steps.{$index}.continuous_service_months" => ['同じ区分の付与日数の表に、継続勤務月数が重複しています。'],
-                ]);
-            }
-
-            $seen[$key] = true;
-            $normalized[] = [
-                'grant_category' => $category,
-                'continuous_service_months' => $months,
-                'grant_days' => (int) $step['grant_days'],
-            ];
-        }
-
-        return $normalized;
     }
-
-    /**
-     * spec.md 論点5/16: `paid_leave_grant_rules`のstepsが、対応する法定Policyの最低日数を
-     * 下回る場合はField Errorとして拒否する(上回る内容は無制限に許可する)。
-     * 法定との照合は、行の`grant_category`に対応する法定表で行う(normal=通常付与表、
-     * proportional_N=比例付与表の週N日。docs/changesets/20261021-paid-leave-fiscal-mass-grant-and-auto-assessment/spec.md 論点2)。
-     *
-     * @param  array<int, array{grant_category: string, continuous_service_months: int, grant_days: int|float}>  $steps
-     */
-    private function validateStepsAgainstStatutoryMinimum(array $steps): void
-    {
-        $errors = [];
-
-        foreach ($steps as $index => $step) {
-            $minimum = $this->statutoryMinimumGrantDays($step['grant_category'], (int) $step['continuous_service_months']);
-
-            if ($minimum !== null && (float) $step['grant_days'] < $minimum) {
-                $errors["steps.{$index}.grant_days"] = ["{$this->grantCategoryLabel($step['grant_category'])}の継続勤務{$step['continuous_service_months']}か月時点の法定最低付与日数({$minimum}日)を下回っています。"];
-            }
-        }
-
-        if ($errors !== []) {
-            $validator = Validator::make([], []);
-            foreach ($errors as $field => $messages) {
-                foreach ($messages as $message) {
-                    $validator->errors()->add($field, $message);
-                }
-            }
-            throw new ValidationException($validator);
-        }
-    }
-
-    private function grantCategoryLabel(string $grantCategory): string
-    {
-        return $grantCategory === PaidLeaveGrantRuleStep::CATEGORY_NORMAL
-            ? '通常'
-            : '週'.substr($grantCategory, strlen('proportional_')).'日';
-    }
-
-    /**
-     * 区分・継続勤務月数に対する法定最低付与日数(最新有効versionの法定表)。表に該当が無ければnull。
-     */
-    private function statutoryMinimumGrantDays(string $grantCategory, int $continuousServiceMonths): ?float
-    {
-        if ($grantCategory === PaidLeaveGrantRuleStep::CATEGORY_NORMAL) {
-            return PaidLeaveGrantPolicy::grantDaysFor(
-                $continuousServiceMonths,
-                PaidLeaveGrantPolicy::latestVersion() ?? 'v1',
-            );
-        }
-
-        return PaidLeaveProportionalGrantPolicy::grantDaysFor(
-            substr($grantCategory, strlen('proportional_')),
-            $continuousServiceMonths,
-            PaidLeaveProportionalGrantPolicy::latestVersion() ?? 'v1',
-        );
-    }
-}

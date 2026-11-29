@@ -8,7 +8,6 @@ use App\Domain\EventSourcing\CommandBus;
 use App\Domain\SpecialLeave\Commands\GrantScheduledSpecialLeave;
 use App\Domain\Workflow\Commands\ReturnWorkflowRequest;
 use App\Models\CompanyCalendar;
-use App\Models\SpecialLeaveGrantRule;
 use App\Models\SpecialLeaveType;
 use App\Models\User;
 use App\Models\WorkflowRequest;
@@ -16,6 +15,7 @@ use App\Models\WorkStyle;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Str;
+use Tests\Support\CreatesSpecialLeaveGrantRules;
 use Tests\TestCase;
 
 /**
@@ -27,6 +27,7 @@ use Tests\TestCase;
  */
 class SpecialLeaveAttendanceRateScenarioTest extends TestCase
 {
+    use CreatesSpecialLeaveGrantRules;
     use RefreshDatabase;
 
     private const TODAY = '2026-08-10';
@@ -45,13 +46,12 @@ class SpecialLeaveAttendanceRateScenarioTest extends TestCase
         $this->approver = User::factory()->create();
         $this->type = SpecialLeaveType::query()->create(['name' => '誕生日休暇', 'is_active' => true]);
 
-        $rule = SpecialLeaveGrantRule::query()->create([
+        $this->createSpecialLeaveGrantRule([
             'special_leave_type_id' => $this->type->id,
             'name' => '誕生日休暇ルール', 'work_style_id' => null, 'min_attendance_rate' => 80,
             'first_grant_after_months' => 0, 'grant_cycle_months' => 12,
             'expires_after_months' => null, 'is_active' => true,
-        ]);
-        $rule->steps()->create(['continuous_service_months' => 0, 'grant_days' => 1]);
+        ], [['continuous_service_months' => 0, 'grant_days' => 1]]);
 
         // 所定労働日: 今日から7日おきの5日(すべて直近12か月の期間内)。
         $workStyle = $this->createWorkStyle();

@@ -22,6 +22,7 @@ use Tests\TestCase;
  */
 class ReapplyPaidLeaveSchedulePolicyJobTest extends TestCase
 {
+    use \Tests\Support\CreatesPaidLeaveGrants;
     use RefreshDatabase;
 
     private function createNormalWorkStyle(): WorkStyle
@@ -50,7 +51,7 @@ class ReapplyPaidLeaveSchedulePolicyJobTest extends TestCase
 
     private function createAnniversaryRuleFor(WorkStyle $workStyle, int $days = 10): PaidLeaveGrantRule
     {
-        $rule = PaidLeaveGrantRule::query()->create([
+        $rule = $this->createPaidLeaveGrantRuleModel([
             'name' => '通常勤務(周年)',
             'work_style_id' => $workStyle->id,
             'min_attendance_rate' => 80,
@@ -60,7 +61,7 @@ class ReapplyPaidLeaveSchedulePolicyJobTest extends TestCase
             'is_active' => true,
         ]);
 
-        $rule->steps()->create(['continuous_service_months' => 6, 'grant_days' => $days]);
+        $this->addPaidLeaveGrantRuleStep($rule, ['continuous_service_months' => 6, 'grant_days' => $days]);
 
         return $rule;
     }
@@ -88,7 +89,7 @@ class ReapplyPaidLeaveSchedulePolicyJobTest extends TestCase
         $this->assertTrue((bool) $entry->fresh()->is_manually_overridden);
 
         // ルールの日数を変更し、ポリシー変更再計算Jobを実行する。
-        $rule->steps()->update(['grant_days' => 12]);
+        $this->changePaidLeaveGrantRuleSteps($rule, fn (array $step) => array_merge($step, ['grant_days' => 12]));
         (new ReapplyPaidLeaveSchedulePolicyJob('付与ルールの編集'))->handle(
             app(CommandBus::class),
             app(ScheduleCandidateGenerator::class),
@@ -127,7 +128,7 @@ class ReapplyPaidLeaveSchedulePolicyJobTest extends TestCase
 
         $this->assertSame(PaidLeaveScheduleEntry::STATUS_GRANTED, $entry->fresh()->status);
 
-        $rule->steps()->update(['grant_days' => 12]);
+        $this->changePaidLeaveGrantRuleSteps($rule, fn (array $step) => array_merge($step, ['grant_days' => 12]));
         (new ReapplyPaidLeaveSchedulePolicyJob('付与ルールの編集'))->handle(
             app(CommandBus::class),
             app(ScheduleCandidateGenerator::class),

@@ -23,6 +23,7 @@ use Tests\TestCase;
  */
 class UserDetailsBulkUpdateTest extends TestCase
 {
+    use \Tests\Support\CreatesPaidLeaveGrants;
     use AssertsSingleTopLevelCommand;
     use RefreshDatabase;
 
@@ -289,13 +290,13 @@ class UserDetailsBulkUpdateTest extends TestCase
             ],
             createdByUserId: $admin->id,
         ));
-        $rule = PaidLeaveGrantRule::query()->create([
+        $rule = $this->createPaidLeaveGrantRuleModel([
             'name' => 'FIVE', 'work_style_id' => $workStyle->id, 'min_attendance_rate' => 80,
             'first_grant_after_months' => 6, 'grant_cycle_months' => 12,
             'grant_cycle_type' => PaidLeaveGrantRule::CYCLE_TYPE_ANNIVERSARY, 'is_active' => true,
         ]);
         foreach ([6 => 10, 18 => 11, 30 => 12, 42 => 14] as $months => $days) {
-            $rule->steps()->create(['grant_category' => 'normal', 'continuous_service_months' => $months, 'grant_days' => $days]);
+            $this->addPaidLeaveGrantRuleStep($rule, ['grant_category' => 'normal', 'continuous_service_months' => $months, 'grant_days' => $days]);
         }
         $target = User::factory()->create();
         $bus->dispatch(new AssignUserWorkStyleForMonth(userId: $target->id, yearMonth: '2026-10', workStyleId: $workStyle->id, assignedByUserId: $admin->id));

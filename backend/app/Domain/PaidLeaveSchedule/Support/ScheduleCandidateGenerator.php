@@ -25,7 +25,8 @@ use Illuminate\Support\Str;
  *
  * `resolveGrantDays`優先順位(spec.md 論点5/16): 対象社員の`work_style_id`に一致する
  * `paid_leave_grant_rules`が`is_active=true`で存在すればそちらのsteps定義を優先し、
- * 無ければ`GrantCategoryClassifier`の区分に対応する法定Policyを適用する。
+ * 有効なルールが無ければ候補を作らない。法定の付与表(`paid_leave_grant_policies`等)は付与予定の計算には使わず、
+ * 付与ルールを保存するときの最低日数の検査にだけ使う。ルールの段に該当が無ければ日数は未確定。
  *
  * 判定に使う`WorkStyle`は「現在時点で有効な`user_work_style_monthly_assignments`」を
  * 採用する(将来の月ごとの働き方切替までは追跡しない。切替があった場合は

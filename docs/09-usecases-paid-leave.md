@@ -10,6 +10,8 @@ Eloquent Projectionを読んで業務ルールを判定することはしない
 
 ## UC-P001: 有給付与ルールを作成する
 
+付与ルールの作成・編集・削除と、法定の付与表(通常・比例)の版の公開は、Command(`CreatePaidLeaveGrantRule`・`UpdatePaidLeaveGrantRule`・`DeletePaidLeaveGrantRule`・`PublishPaidLeaveGrantPolicyVersion`・`PublishProportionalGrantPolicyVersion`)で行い、イベント(`paid_leave_grant_rule.*`・`paid_leave_*grant_policy.version_published`)に記録する。表はProjectorが作る(Controllerは直接書かない。変更セット 20261128-grant-rules-events)。
+
 1. 管理者が付与ルールを作成する
 2. 正社員、短時間勤務、週4勤務などの対象を設定する
 3. 継続勤務期間ごとの付与日数を設定する

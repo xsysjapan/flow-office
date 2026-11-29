@@ -29,6 +29,7 @@ class DatabaseSeeder extends Seeder
             ExpenseCategorySeeder::class,
             ExpenseEntryPresetSeeder::class,
             PaidLeaveGrantPolicySeeder::class,
+            PaidLeaveGrantRuleSeeder::class,
         ]);
 
         // admin@example.comはCreateUser(イベントを記録する)で作る。ReadModelを作り直しても消えないようにするため。

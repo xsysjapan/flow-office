@@ -15,6 +15,7 @@ use App\Models\WorkStyle;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Str;
+use Tests\Support\CreatesSpecialLeaveGrantRules;
 use Tests\TestCase;
 
 /**
@@ -23,19 +24,17 @@ use Tests\TestCase;
  */
 class SpecialLeaveScheduledBatchTest extends TestCase
 {
+    use CreatesSpecialLeaveGrantRules;
     use RefreshDatabase;
 
     private function createRuleWithSteps(SpecialLeaveType $type, ?int $expiresAfterMonths = null): SpecialLeaveGrantRule
     {
-        $rule = SpecialLeaveGrantRule::query()->create([
+        return $this->createSpecialLeaveGrantRule([
             'special_leave_type_id' => $type->id,
             'name' => '誕生日休暇ルール', 'work_style_id' => null, 'min_attendance_rate' => 80,
             'first_grant_after_months' => 0, 'grant_cycle_months' => 12,
             'expires_after_months' => $expiresAfterMonths, 'is_active' => true,
-        ]);
-        $rule->steps()->create(['continuous_service_months' => 0, 'grant_days' => 1]);
-
-        return $rule;
+        ], [['continuous_service_months' => 0, 'grant_days' => 1]]);
     }
 
     private function createWorkStyle(): WorkStyle

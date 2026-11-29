@@ -3,9 +3,7 @@
 namespace Tests\Feature\PaidLeaveAccount;
 
 use App\Jobs\ReapplyPaidLeaveSchedulePolicyJob;
-use App\Models\PaidLeaveGrantPolicy;
 use App\Models\PaidLeaveGrantRule;
-use App\Models\PaidLeaveProportionalGrantPolicy;
 use App\Models\Role;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -18,6 +16,7 @@ use Tests\TestCase;
  */
 class PaidLeaveGrantRuleAdminTest extends TestCase
 {
+    use \Tests\Support\CreatesPaidLeaveGrants;
     use RefreshDatabase;
 
     private function admin(): User
@@ -30,14 +29,16 @@ class PaidLeaveGrantRuleAdminTest extends TestCase
 
     private function seedNormalPolicy(): void
     {
-        PaidLeaveGrantPolicy::query()->create(['version' => 'v1', 'continuous_service_months' => 6, 'grant_days' => 10, 'is_active' => true]);
-        PaidLeaveGrantPolicy::query()->create(['version' => 'v1', 'continuous_service_months' => 18, 'grant_days' => 11, 'is_active' => true]);
+        $this->publishPaidLeaveGrantPolicy([
+            ['continuous_service_months' => 6, 'grant_days' => 10],
+            ['continuous_service_months' => 18, 'grant_days' => 11],
+        ]);
     }
 
     public function test_employee_cannot_update_rule(): void
     {
         $employee = User::factory()->create();
-        $rule = PaidLeaveGrantRule::query()->create([
+        $rule = $this->createPaidLeaveGrantRuleModel([
             'name' => '全社員', 'work_style_id' => null, 'min_attendance_rate' => 80,
             'first_grant_after_months' => 6, 'grant_cycle_months' => 12, 'is_active' => true,
         ]);
@@ -51,11 +52,11 @@ class PaidLeaveGrantRuleAdminTest extends TestCase
     {
         $this->seedNormalPolicy();
         $admin = $this->admin();
-        $rule = PaidLeaveGrantRule::query()->create([
+        $rule = $this->createPaidLeaveGrantRuleModel([
             'name' => '全社員', 'work_style_id' => null, 'min_attendance_rate' => 80,
             'first_grant_after_months' => 6, 'grant_cycle_months' => 12, 'is_active' => true,
         ]);
-        $rule->steps()->create(['continuous_service_months' => 6, 'grant_days' => 10]);
+        $this->addPaidLeaveGrantRuleStep($rule, ['continuous_service_months' => 6, 'grant_days' => 10]);
 
         $response = $this->actingAs($admin)->putJson("/api/paid-leave/grant-rules/{$rule->id}", [
             'name' => '全社員(改)',
@@ -85,12 +86,12 @@ class PaidLeaveGrantRuleAdminTest extends TestCase
         // 付与方式の初期値が年度はじめになったので、入社日基準のルールで確かめる。
         $this->seedNormalPolicy();
         $admin = $this->admin();
-        $rule = PaidLeaveGrantRule::query()->create([
+        $rule = $this->createPaidLeaveGrantRuleModel([
             'name' => '全社共通', 'work_style_id' => null, 'min_attendance_rate' => 80,
             'first_grant_after_months' => 6, 'grant_cycle_months' => 12, 'is_active' => true,
             'grant_cycle_type' => PaidLeaveGrantRule::CYCLE_TYPE_ANNIVERSARY,
         ]);
-        $rule->steps()->create(['continuous_service_months' => 6, 'grant_days' => 10]);
+        $this->addPaidLeaveGrantRuleStep($rule, ['continuous_service_months' => 6, 'grant_days' => 10]);
 
         // grant_cycle_typeを含まないリクエスト。
         $response = $this->actingAs($admin)->putJson("/api/paid-leave/grant-rules/{$rule->id}", [
@@ -114,12 +115,12 @@ class PaidLeaveGrantRuleAdminTest extends TestCase
     {
         $this->seedNormalPolicy();
         $admin = $this->admin();
-        $rule = PaidLeaveGrantRule::query()->create([
+        $rule = $this->createPaidLeaveGrantRuleModel([
             'name' => '全社共通', 'work_style_id' => null, 'min_attendance_rate' => 80,
             'first_grant_after_months' => 6, 'grant_cycle_months' => 12, 'is_active' => true,
             'grant_cycle_type' => PaidLeaveGrantRule::CYCLE_TYPE_MASS_GRANT_MONTH,
         ]);
-        $rule->steps()->create(['continuous_service_months' => 6, 'grant_days' => 10]);
+        $this->addPaidLeaveGrantRuleStep($rule, ['continuous_service_months' => 6, 'grant_days' => 10]);
 
         $response = $this->actingAs($admin)->putJson("/api/paid-leave/grant-rules/{$rule->id}", [
             'name' => '全社共通',
@@ -142,7 +143,7 @@ class PaidLeaveGrantRuleAdminTest extends TestCase
     {
         $this->seedNormalPolicy();
         $admin = $this->admin();
-        $rule = PaidLeaveGrantRule::query()->create([
+        $rule = $this->createPaidLeaveGrantRuleModel([
             'name' => '全社員', 'work_style_id' => null, 'min_attendance_rate' => 80,
             'first_grant_after_months' => 6, 'grant_cycle_months' => 12, 'is_active' => true,
         ]);
@@ -204,8 +205,10 @@ class PaidLeaveGrantRuleAdminTest extends TestCase
 
     private function seedProportionalPolicy(): void
     {
-        PaidLeaveProportionalGrantPolicy::query()->create(['version' => 'v1', 'weekly_scheduled_days_category' => '3', 'continuous_service_months' => 6, 'grant_days' => 5, 'is_active' => true]);
-        PaidLeaveProportionalGrantPolicy::query()->create(['version' => 'v1', 'weekly_scheduled_days_category' => '2', 'continuous_service_months' => 6, 'grant_days' => 3, 'is_active' => true]);
+        $this->publishPaidLeaveProportionalGrantPolicy([
+            ['weekly_scheduled_days_category' => '3', 'continuous_service_months' => 6, 'grant_days' => 5],
+            ['weekly_scheduled_days_category' => '2', 'continuous_service_months' => 6, 'grant_days' => 3],
+        ]);
     }
 
     /**
@@ -307,11 +310,11 @@ class PaidLeaveGrantRuleAdminTest extends TestCase
         $this->seedNormalPolicy();
         $this->seedProportionalPolicy();
         $admin = $this->admin();
-        $rule = PaidLeaveGrantRule::query()->create([
+        $rule = $this->createPaidLeaveGrantRuleModel([
             'name' => '全社員', 'work_style_id' => null, 'min_attendance_rate' => 80,
             'first_grant_after_months' => 6, 'grant_cycle_months' => 12, 'is_active' => true,
         ]);
-        $rule->steps()->create(['continuous_service_months' => 6, 'grant_days' => 10]);
+        $this->addPaidLeaveGrantRuleStep($rule, ['continuous_service_months' => 6, 'grant_days' => 10]);
 
         $this->actingAs($admin)->putJson("/api/paid-leave/grant-rules/{$rule->id}", $this->rulePayload([
             'steps' => [['grant_category' => 'proportional_3', 'continuous_service_months' => 6, 'grant_days' => 4]],
@@ -333,8 +336,8 @@ class PaidLeaveGrantRuleAdminTest extends TestCase
         // docs/changesets/20260916-paid-leave-policy-change-reapply/spec.md:
         // 付与ルールの作成・編集は、未確定Scheduleをポリシー変更に追従させる
         // ReapplyPaidLeaveSchedulePolicyJobを発行する。
-        Queue::fake();
         $this->seedNormalPolicy();
+        Queue::fake();
         $admin = $this->admin();
 
         $response = $this->actingAs($admin)->postJson('/api/paid-leave/grant-rules', [
@@ -369,7 +372,7 @@ class PaidLeaveGrantRuleAdminTest extends TestCase
     public function test_active_rule_cannot_be_physically_deleted(): void
     {
         $admin = $this->admin();
-        $rule = PaidLeaveGrantRule::query()->create([
+        $rule = $this->createPaidLeaveGrantRuleModel([
             'name' => '全社員', 'work_style_id' => null, 'min_attendance_rate' => 80,
             'first_grant_after_months' => 6, 'grant_cycle_months' => 12, 'is_active' => true,
         ]);
@@ -383,7 +386,7 @@ class PaidLeaveGrantRuleAdminTest extends TestCase
     public function test_deactivated_rule_can_be_deleted(): void
     {
         $admin = $this->admin();
-        $rule = PaidLeaveGrantRule::query()->create([
+        $rule = $this->createPaidLeaveGrantRuleModel([
             'name' => '全社員', 'work_style_id' => null, 'min_attendance_rate' => 80,
             'first_grant_after_months' => 6, 'grant_cycle_months' => 12, 'is_active' => false,
         ]);

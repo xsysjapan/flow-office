@@ -2,7 +2,6 @@
 
 namespace Tests\Feature\PaidLeaveSchedule;
 
-use App\Models\PaidLeaveGrantPolicy;
 use App\Models\PaidLeaveGrantRule;
 use App\Models\PaidLeaveScheduleEntry;
 use App\Models\User;
@@ -24,6 +23,7 @@ use Tests\TestCase;
  */
 class RollPaidLeaveSchedulesCommandTest extends TestCase
 {
+    use \Tests\Support\CreatesPaidLeaveGrants;
     use RefreshDatabase;
 
     private function createNormalWorkStyle(): WorkStyle
@@ -52,12 +52,11 @@ class RollPaidLeaveSchedulesCommandTest extends TestCase
 
     private function seedNormalPolicy(): void
     {
-        foreach ([6 => 10, 18 => 11, 30 => 12, 42 => 14, 54 => 16, 66 => 18] as $months => $days) {
-            PaidLeaveGrantPolicy::query()->create([
-                'version' => 'v1', 'continuous_service_months' => $months, 'grant_days' => $days,
-                'effective_from' => '2020-01-01', 'is_active' => true,
-            ]);
-        }
+        $this->publishPaidLeaveGrantPolicy(array_map(
+            fn (int $months, int $days) => ['continuous_service_months' => $months, 'grant_days' => $days],
+            [6, 18, 30, 42, 54, 66],
+            [10, 11, 12, 14, 16, 18],
+        ));
     }
 
     /**
@@ -66,7 +65,7 @@ class RollPaidLeaveSchedulesCommandTest extends TestCase
      */
     private function createAnniversaryRuleFor(WorkStyle $workStyle): PaidLeaveGrantRule
     {
-        $rule = PaidLeaveGrantRule::query()->create([
+        $rule = $this->createPaidLeaveGrantRuleModel([
             'name' => '通常勤務(周年)',
             'work_style_id' => $workStyle->id,
             'min_attendance_rate' => 80,
@@ -77,7 +76,7 @@ class RollPaidLeaveSchedulesCommandTest extends TestCase
         ]);
 
         foreach ([6 => 10, 18 => 11, 30 => 12, 42 => 14, 54 => 16, 66 => 18] as $months => $days) {
-            $rule->steps()->create(['continuous_service_months' => $months, 'grant_days' => $days]);
+            $this->addPaidLeaveGrantRuleStep($rule, ['continuous_service_months' => $months, 'grant_days' => $days]);
         }
 
         return $rule;
@@ -170,7 +169,7 @@ class RollPaidLeaveSchedulesCommandTest extends TestCase
         $this->seedNormalPolicy();
 
         // 全社共通の一斉付与ルールを明示的に無効化し、work_style固有ルールも作らない。
-        PaidLeaveGrantRule::query()->whereNull('work_style_id')->update(['is_active' => false]);
+        $this->deactivatePaidLeaveGrantRules();
 
         $workStyle = $this->createNormalWorkStyle();
         $user = User::factory()->create(['hire_date' => '2026-09-13', 'employment_status' => 'active']);
@@ -189,7 +188,7 @@ class RollPaidLeaveSchedulesCommandTest extends TestCase
         $workStyle = $this->createNormalWorkStyle();
 
         // ステップを1つも持たないルール = 対象月数をカバーするステップが存在しない。
-        PaidLeaveGrantRule::query()->create([
+        $this->createPaidLeaveGrantRuleModel([
             'name' => 'ステップ未整備ルール',
             'work_style_id' => $workStyle->id,
             'min_attendance_rate' => 80,

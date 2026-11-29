@@ -364,6 +364,11 @@ use App\Domain\PaidLeaveSchedule\Commands\OverrideScheduleAssessment;
 use App\Domain\PaidLeaveSchedule\Commands\RecalculateFutureSchedule;
 use App\Domain\PaidLeaveSchedule\Commands\ReassessScheduleEntry;
 use App\Domain\PaidLeaveSchedule\Commands\RunAttendanceRateAssessment;
+use App\Domain\PaidLeaveSchedule\Commands\CreatePaidLeaveGrantRule;
+use App\Domain\PaidLeaveSchedule\Commands\DeletePaidLeaveGrantRule;
+use App\Domain\PaidLeaveSchedule\Commands\PublishPaidLeaveGrantPolicyVersion;
+use App\Domain\PaidLeaveSchedule\Commands\PublishProportionalGrantPolicyVersion;
+use App\Domain\PaidLeaveSchedule\Commands\UpdatePaidLeaveGrantRule;
 use App\Domain\PaidLeaveSchedule\Handlers\ApplyScheduledGrantsHandler;
 use App\Domain\PaidLeaveSchedule\Handlers\ApplyScheduledGrantsInBulkHandler;
 use App\Domain\PaidLeaveSchedule\Handlers\EnsureFutureScheduleGeneratedHandler;
@@ -372,6 +377,11 @@ use App\Domain\PaidLeaveSchedule\Handlers\OverrideScheduleAssessmentHandler;
 use App\Domain\PaidLeaveSchedule\Handlers\RecalculateFutureScheduleHandler;
 use App\Domain\PaidLeaveSchedule\Handlers\ReassessScheduleEntryHandler;
 use App\Domain\PaidLeaveSchedule\Handlers\RunAttendanceRateAssessmentHandler;
+use App\Domain\PaidLeaveSchedule\Handlers\CreatePaidLeaveGrantRuleHandler;
+use App\Domain\PaidLeaveSchedule\Handlers\DeletePaidLeaveGrantRuleHandler;
+use App\Domain\PaidLeaveSchedule\Handlers\PublishPaidLeaveGrantPolicyVersionHandler;
+use App\Domain\PaidLeaveSchedule\Handlers\PublishProportionalGrantPolicyVersionHandler;
+use App\Domain\PaidLeaveSchedule\Handlers\UpdatePaidLeaveGrantRuleHandler;
 use App\Domain\ShiftSwap\Commands\ApproveShiftSwapRequest;
 use App\Domain\ShiftSwap\Commands\CancelShiftSwapRequest;
 use App\Domain\ShiftSwap\Commands\RequestShiftSwap;
@@ -382,6 +392,7 @@ use App\Domain\ShiftSwap\Handlers\RequestShiftSwapHandler;
 use App\Domain\ShiftSwap\Handlers\ReturnShiftSwapRequestHandler;
 use App\Domain\SpecialLeave\Commands\ApproveSpecialLeaveRequest;
 use App\Domain\SpecialLeave\Commands\CancelSpecialLeaveRequest;
+use App\Domain\SpecialLeave\Commands\CreateSpecialLeaveGrantRule;
 use App\Domain\SpecialLeave\Commands\EndSpecialLeaveCancellationRequest;
 use App\Domain\SpecialLeave\Commands\RequestSpecialLeaveCancellation;
 use App\Domain\SpecialLeave\Commands\GrantScheduledSpecialLeave;
@@ -392,6 +403,7 @@ use App\Domain\SpecialLeave\Commands\ReturnSpecialLeaveRequest;
 use App\Domain\SpecialLeave\Commands\RevokeSpecialLeaveGrant;
 use App\Domain\SpecialLeave\Handlers\ApproveSpecialLeaveRequestHandler;
 use App\Domain\SpecialLeave\Handlers\CancelSpecialLeaveRequestHandler;
+use App\Domain\SpecialLeave\Handlers\CreateSpecialLeaveGrantRuleHandler;
 use App\Domain\SpecialLeave\Handlers\EndSpecialLeaveCancellationRequestHandler;
 use App\Domain\SpecialLeave\Handlers\RequestSpecialLeaveCancellationHandler;
 use App\Domain\SpecialLeave\Handlers\GrantScheduledSpecialLeaveHandler;
@@ -729,6 +741,11 @@ return [
         EnsureFutureScheduleGenerated::class => EnsureFutureScheduleGeneratedHandler::class,
         RecalculateFutureSchedule::class => RecalculateFutureScheduleHandler::class,
         RunAttendanceRateAssessment::class => RunAttendanceRateAssessmentHandler::class,
+        CreatePaidLeaveGrantRule::class => CreatePaidLeaveGrantRuleHandler::class,
+        UpdatePaidLeaveGrantRule::class => UpdatePaidLeaveGrantRuleHandler::class,
+        DeletePaidLeaveGrantRule::class => DeletePaidLeaveGrantRuleHandler::class,
+        PublishPaidLeaveGrantPolicyVersion::class => PublishPaidLeaveGrantPolicyVersionHandler::class,
+        PublishProportionalGrantPolicyVersion::class => PublishProportionalGrantPolicyVersionHandler::class,
         ReassessScheduleEntry::class => ReassessScheduleEntryHandler::class,
         OverrideScheduleAssessment::class => OverrideScheduleAssessmentHandler::class,
         ManuallyEditScheduleEntry::class => ManuallyEditScheduleEntryHandler::class,
@@ -742,6 +759,7 @@ return [
         ApproveSpecialLeaveRequest::class => ApproveSpecialLeaveRequestHandler::class,
         ReturnSpecialLeaveRequest::class => ReturnSpecialLeaveRequestHandler::class,
         CancelSpecialLeaveRequest::class => CancelSpecialLeaveRequestHandler::class,
+        CreateSpecialLeaveGrantRule::class => CreateSpecialLeaveGrantRuleHandler::class,
         RequestSpecialLeaveCancellation::class => RequestSpecialLeaveCancellationHandler::class,
         EndSpecialLeaveCancellationRequest::class => EndSpecialLeaveCancellationRequestHandler::class,
         RevokeSpecialLeaveGrant::class => RevokeSpecialLeaveGrantHandler::class,
