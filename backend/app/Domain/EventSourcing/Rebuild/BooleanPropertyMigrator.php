@@ -47,6 +47,8 @@ final class BooleanPropertyMigrator
      */
     public function migrate(bool $dryRun, float $startedAt): array
     {
+        // 他の保留(旧形式のデータ)があれば、バックアップを作る前に拒否する(リリース移行を案内する)。
+        RebuildBlockers::preservedTables([LegacyBooleanPropertyDetector::class]);
         $this->backupTable = null;
 
         if (Schema::hasTable('snapshots') && DB::table('snapshots')->exists()) {
@@ -95,7 +97,7 @@ final class BooleanPropertyMigrator
             ReadModelRebuilder::heartbeat();
             $this->rebuilder->assertWithinTimeLimit($startedAt, $limitSeconds);
 
-            $readModels = $this->rebuilder->rebuild(false, $startedAt);
+            $readModels = $this->rebuilder->rebuild(false, $startedAt, [LegacyBooleanPropertyDetector::class]);
             $summary['tables'] = $readModels['tables'];
             $summary['changed_tables'] = $readModels['changed_tables'];
             if ($readModels['changed_tables'] !== 0) {

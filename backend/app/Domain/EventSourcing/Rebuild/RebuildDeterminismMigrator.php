@@ -38,6 +38,8 @@ final class RebuildDeterminismMigrator
     {
         // 後から作ったバックアップの名前が前回のものを返さないよう、毎回リセットする(migrate()の最初に呼ぶ)。
         $this->resetBackups();
+        // 2つの補正以外の保留(旧形式のデータ)があれば、バックアップを作る前に拒否する。
+        RebuildBlockers::preservedTables([LegacyCalendarBulkOperationTargetIdDetector::class, LegacyUserSettingsDetector::class]);
 
         $this->bulk->assertNoSnapshots();
 
@@ -85,7 +87,7 @@ final class RebuildDeterminismMigrator
             $this->user->rewriteAll($userPlan);
             $rebuilder->assertWithinTimeLimit($startedAt, $limitSeconds);
 
-            $readModels = $rebuilder->rebuild(false, $startedAt);
+            $readModels = $rebuilder->rebuild(false, $startedAt, [LegacyCalendarBulkOperationTargetIdDetector::class, LegacyUserSettingsDetector::class]);
             $summary['tables'] = $readModels['tables'];
             $summary['changed_tables'] = $readModels['changed_tables'];
             $summary['other_changed_tables'] = $this->bulk->otherChangedTables($readModels);

@@ -47,6 +47,8 @@ final class GrantRuleBackfillMigrator extends StoredEventBackfillMigrator
         $this->backupTable = null;
         $this->assertNoSnapshots();
         $this->assertNoDeleteCorrections();
+        // 他の保留(旧形式のデータ)があれば、バックアップを作る前に拒否する(リリース移行を案内する)。
+        RebuildBlockers::preservedTables([LegacyGrantRuleDetector::class]);
 
         $plan = $this->planner->plan();
         ReadModelRebuilder::heartbeat();

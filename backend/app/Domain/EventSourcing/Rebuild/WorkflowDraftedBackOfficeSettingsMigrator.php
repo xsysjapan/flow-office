@@ -55,6 +55,8 @@ final class WorkflowDraftedBackOfficeSettingsMigrator extends StoredEventBackfil
     {
         $this->backupTable = null;
         $this->assertNoSnapshots();
+        // 他の保留(旧形式のデータ)があれば、バックアップを作る前に拒否する(リリース移行を案内する)。
+        RebuildBlockers::preservedTables([LegacyWorkflowDraftedDetector::class]);
 
         $plan = $this->planner->plan();
         ReadModelRebuilder::heartbeat();

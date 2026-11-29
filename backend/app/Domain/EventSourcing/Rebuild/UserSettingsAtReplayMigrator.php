@@ -59,6 +59,8 @@ final class UserSettingsAtReplayMigrator
     public function migrate(bool $dryRun, float $startedAt, ?string $backupTable = null): array
     {
         $this->backupTable = null;
+        // 他の保留(旧形式のデータ)があれば、バックアップを作る前に拒否する(リリース移行を案内する)。
+        RebuildBlockers::preservedTables([LegacyUserSettingsDetector::class]);
 
         // 一括操作の取消イベントが未補正の間は、作り直しで旧idの行が消えて対応表を作れなくなるため、まとめのコマンドを案内して止める。
         $bulkCount = $this->bulkDetector->count();
@@ -89,7 +91,7 @@ final class UserSettingsAtReplayMigrator
             $this->rewriteAll($plan);
             $this->rebuilder->assertWithinTimeLimit($startedAt, $limitSeconds);
 
-            $readModels = $this->rebuilder->rebuild(false, $startedAt);
+            $readModels = $this->rebuilder->rebuild(false, $startedAt, [LegacyUserSettingsDetector::class]);
             $summary['tables'] = $readModels['tables'];
             $summary['changed_tables'] = $readModels['changed_tables'];
 

@@ -62,6 +62,8 @@ final class CalendarBulkOperationTargetIdMigrator
     public function migrate(bool $dryRun, float $startedAt, ?string $backupTable = null): array
     {
         $this->backupTable = null;
+        // 他の保留(旧形式のデータ)があれば、バックアップを作る前に拒否する(リリース移行を案内する)。
+        RebuildBlockers::preservedTables([LegacyCalendarBulkOperationTargetIdDetector::class]);
 
         // 利用者の設定値が未補正の間は、作り直しが止まる(Projectorが例外にする)ため、まとめのコマンドを案内して止める。
         $userSettingsCount = $this->userSettingsDetector->count();
@@ -94,7 +96,7 @@ final class CalendarBulkOperationTargetIdMigrator
             $this->rewriteAll($plan);
             $this->rebuilder->assertWithinTimeLimit($startedAt, $limitSeconds);
 
-            $readModels = $this->rebuilder->rebuild(false, $startedAt);
+            $readModels = $this->rebuilder->rebuild(false, $startedAt, [LegacyCalendarBulkOperationTargetIdDetector::class]);
             $summary['tables'] = $readModels['tables'];
             $summary['changed_tables'] = $readModels['changed_tables'];
             $summary['other_changed_tables'] = $this->otherChangedTables($readModels);
