@@ -27,11 +27,9 @@ class ChangeBackOfficeTaskStatusHandler implements CommandHandler
             throw new InvalidArgumentException("不正なステータス [{$command->newStatus}] です。");
         }
 
-        // sourceはWorkflowRequest以外(ExpenseClaim等、request_typeを持たないモデル)にも
-        // morphする。'source.requestType'を無条件にeager loadするとWorkflowRequest以外の
-        // 発生源で「未定義のリレーション」エラーになるため、requestTypeは下のinstanceof判定後に
-        // WorkflowRequestに対してのみ遅延ロードする。
-        $task = BackOfficeTask::query()->with('source')->findOrFail($command->backOfficeTaskId);
+        // 遷移の判定は申請時点の遷移マスタ(backoffice_workflow_task_settings)で行う。発生源(source)は読まない
+        // (workflow_requests・request_typesを読まない。原則15)。
+        $task = BackOfficeTask::query()->findOrFail($command->backOfficeTaskId);
         $this->assertAllowedTransition($task, $command->newStatus);
 
         $previousStatus = $task->status;

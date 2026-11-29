@@ -4,8 +4,11 @@ namespace Tests\Feature\EventSourcing;
 
 use App\Domain\AssetNumbering\Commands\ConfigureAssetNumberRule;
 use App\Domain\EventSourcing\CommandBus;
+use App\Domain\Workflow\Commands\DraftWorkflowRequest;
 use App\Models\AdminCommandRun;
+use App\Models\BackOfficeWorkflowTaskSetting;
 use App\Models\PaidLeaveGrantRule;
+use App\Models\RequestType;
 use App\Models\User;
 use App\Models\UserCredential;
 use App\Services\EventSourcing\CorrectionPendingService;
@@ -43,6 +46,8 @@ class CorrectionPendingMaintenanceTest extends TestCase
 
     private const GRANT = 'grant_rules';
 
+    private const WORKFLOW_DRAFTED = 'workflow_drafted';
+
     private User $admin;
 
     public function runDatabaseMigrations()
@@ -75,6 +80,7 @@ class CorrectionPendingMaintenanceTest extends TestCase
             '利用者の設定値' => [self::USER_SETTINGS],
             '一括操作の対象行id' => [self::BULK],
             '付与ルール・付与表(親のイベントが無い行)' => [self::GRANT],
+            '申請時点のバックオフィス設定が無い起票' => [self::WORKFLOW_DRAFTED],
         ];
     }
 
@@ -106,6 +112,22 @@ class CorrectionPendingMaintenanceTest extends TestCase
                     'first_grant_after_months' => 6, 'grant_cycle_months' => 12, 'grant_cycle_type' => PaidLeaveGrantRule::CYCLE_TYPE_MASS_GRANT_MONTH,
                     'is_active' => true, 'created_at' => '2026-04-01 09:00:00', 'updated_at' => '2026-04-01 09:00:00',
                 ]);
+                break;
+            case self::WORKFLOW_DRAFTED:
+                // 申請種別マスタを持つ申請を新しいコードで起票し、起票イベントの本体から申請時点の設定を外す(旧い形)。
+                RequestType::query()->firstOrCreate(['code' => 'business_card'], [
+                    'name' => '名刺申請', 'form_schema' => [], 'is_active' => true,
+                    'requires_backoffice_task' => true, 'backoffice_task_type' => 'business_card',
+                ]);
+                app(CommandBus::class)->dispatch(new DraftWorkflowRequest(
+                    requestTypeCode: 'business_card', applicantUserId: $this->admin->id, title: '旧い起票', formData: [],
+                ));
+                DB::table('stored_events')->where('event_class', 'workflow_request.drafted')->orderBy('id')->get()->each(function (object $row): void {
+                    $payload = json_decode((string) $row->event_properties, true);
+                    unset($payload['backofficeTaskSettings']);
+                    DB::table('stored_events')->where('id', $row->id)->update(['event_properties' => json_encode($payload)]);
+                });
+                DB::table('backoffice_workflow_task_settings')->delete();
                 break;
             case self::BULK:
                 // 旧い体系の id を持つ取消イベント(適用イベントが無いため、どの id も旧い体系とみなされる)。
@@ -263,6 +285,27 @@ class CorrectionPendingMaintenanceTest extends TestCase
         $run = $this->requestAndRun($headers, 'events:backfill-grant-rules', ['execute' => true]);
         $this->assertSame('succeeded', $run->status, (string) $run->output.$run->error_message);
         $this->assertFalse(app(CorrectionPendingService::class)->isPending());
+        $this->assertNormal($headers);
+    }
+
+    public function test_the_workflow_drafted_backoffice_settings_backfill_dry_run_and_execute_run_through_the_admin_path_while_pending(): void
+    {
+        $this->makeLegacy(self::WORKFLOW_DRAFTED);
+        $headers = $this->login();
+        $this->assertPendingBlocked($headers);
+
+        // 試し実行は補正ではないので、補正待ちのまま。
+        $dry = $this->requestAndRun($headers, 'events:backfill-workflow-drafted-backoffice-settings', []);
+        $this->assertSame('succeeded', $dry->status, (string) $dry->output.$dry->error_message);
+        $this->assertTrue($dry->summary['dry_run']);
+        $this->assertTrue(app(CorrectionPendingService::class)->isPending());
+        $this->assertSame(0, BackOfficeWorkflowTaskSetting::query()->count(), '試し実行は表を作らない');
+        $this->assertPendingBlocked($headers);
+
+        $run = $this->requestAndRun($headers, 'events:backfill-workflow-drafted-backoffice-settings', ['execute' => true]);
+        $this->assertSame('succeeded', $run->status, (string) $run->output.$run->error_message);
+        $this->assertFalse(app(CorrectionPendingService::class)->isPending());
+        $this->assertSame(1, BackOfficeWorkflowTaskSetting::query()->count());
         $this->assertNormal($headers);
     }
 

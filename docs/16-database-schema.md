@@ -1344,6 +1344,20 @@ Aggregateをreplayして行う)。
 - `leave_request_workflow_links` (Projection。休暇申請文脈): workflow_request_id (PK)、leave_kind
   (paid/special/compensatory)、leave_request_id (index)。ワークフローIDから休暇申請を引く対応表。
   `workflow_request.drafted`と各休暇の`*.shared`から作り、`workflow_requests`を読まない。
+- 業務の対応表(原則15。変更セット`20261129-workflow-link-tables`。Projection。各文脈が持つ。主キーは`workflow_request_id`(ワークフローのUUID)で、
+  `workflow_request.drafted`から`updateOrCreate`で作る。承認・差戻し・取消の Reactor はこの表だけを読む):
+  - `expense_claim_workflow_links` (経費精算文脈): workflow_request_id (PK)、claim_id(経費精算ID)。subject_type=expense_claim の申請のみ。
+  - `shift_swap_workflow_links` (振替休日文脈): workflow_request_id (PK)、shift_swap_request_id。subject_type=shift_swap_request の申請のみ。
+  - `attendance_month_workflow_links` (勤怠文脈): workflow_request_id (PK)、attendance_month_id。subject_type=attendance_month の申請のみ。
+  - `attendance_confirmation_revert_workflow_links` (勤怠文脈): workflow_request_id (PK)、applicant_user_id、target_year_month、reason。
+    確定取消依頼(subject を持たず requestTypeCode=attendance_confirmation_revert の申請)のみ。申請者・対象年月・理由は form_data から写す。
+  - `asset_loan_workflow_links` (備品文脈): workflow_request_id (PK)、asset_id、applicant_user_id、purpose。requestTypeCode=asset_loan かつ
+    form_data.asset_id が null でない申請のみ(下書きの時点で作る)。提出の貸出申請の行は、この表から作る。
+  - `backoffice_workflow_task_settings` (バックオフィス文脈): workflow_request_id (PK)、task_type、assigned_department、request_type_name、
+    allowed_status_transitions (JSON・null は制限なし)、title。起票イベントの`backofficeTaskSettings`(申請時点の値)があり requiresTask=true の申請のみ。
+    承認によるタスクの作成と遷移の判定は、この表だけを読む(申請種別マスタを読まない)。
+  - 外部キーは付けない(自動名がMySQLの64文字制限を超えるため)。`workflow_requests`・`request_types`は読まない。
+  - リリース時(対応表を新設した配備)は、既存の申請から作るため`read-models:rebuild`で全件作り直す(対応表は空で始まるため必須)。
 - `attendance_day_leaves` (Projection。勤怠の休暇ビュー): id、leave_kind、leave_request_id、user_id、
   work_date、unit (full/am_half/pm_half/hourly)、hours、minutes、special_leave_type_id、workflow_request_id、
   request_status (submitted/approved/returned/cancelled)、timestamps。unique(leave_kind, leave_request_id, work_date)、index(user_id, work_date)。期間・複数日の申請は日ごとに1行。

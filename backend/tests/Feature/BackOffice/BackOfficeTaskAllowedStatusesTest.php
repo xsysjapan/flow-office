@@ -2,13 +2,14 @@
 
 namespace Tests\Feature\BackOffice;
 
+use App\Domain\EventSourcing\CommandBus;
+use App\Domain\Workflow\Commands\DraftWorkflowRequest;
 use App\Models\BackOfficeTask;
 use App\Models\BackOfficeTaskStatus;
 use App\Models\ExpenseClaim;
 use App\Models\RequestType;
 use App\Models\Role;
 use App\Models\User;
-use App\Models\WorkflowRequest;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -28,22 +29,24 @@ class BackOfficeTaskAllowedStatusesTest extends TestCase
         return $staff;
     }
 
-    /** BackOfficeTaskStatusTransitionTest::makeTaskWithTransitions と同じ作り方(発生源はWorkflowRequest)。 */
+    /** BackOfficeTaskStatusTransitionTest::makeTaskWithTransitions と同じ作り方(起票の入口で申請を作る。発生源はWorkflowRequest)。 */
     private function makeTaskWithTransitions(?array $transitions, string $initialStatus = 'not_started', string $code = 'business_card'): BackOfficeTask
     {
         $applicant = User::factory()->create();
-        $requestType = RequestType::query()->create([
+        RequestType::query()->create([
             'code' => $code, 'name' => '名刺申請', 'form_schema' => [], 'is_active' => true,
             'requires_backoffice_task' => true, 'backoffice_task_type' => 'business_card',
             'allowed_status_transitions' => $transitions,
         ]);
-        $workflowRequest = WorkflowRequest::query()->create([
-            'request_type_id' => $requestType->id, 'title' => 'タクシー代', 'applicant_user_id' => $applicant->id,
-            'status' => 'approved', 'form_data' => ['amount' => 1000],
-        ]);
+        $draft = app(CommandBus::class)->dispatch(new DraftWorkflowRequest(
+            requestTypeCode: $code,
+            applicantUserId: $applicant->id,
+            title: 'タクシー代',
+            formData: ['amount' => 1000],
+        ));
 
         return BackOfficeTask::query()->create([
-            'source_type' => 'workflow_request', 'source_id' => $workflowRequest->id,
+            'source_type' => 'workflow_request', 'source_id' => $draft->id,
             'task_type' => 'business_card', 'title' => '名刺申請: 名刺100枚', 'status' => $initialStatus,
         ]);
     }

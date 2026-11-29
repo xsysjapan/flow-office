@@ -33,6 +33,7 @@ class WorkflowRequestAggregate extends AggregateRoot
         ?string $subjectType = null,
         ?string $subjectId = null,
         ?string $resubmissionOf = null,
+        ?array $backofficeTaskSettings = null,
     ): self {
         $this->recordThat(new WorkflowRequestDrafted(
             requestTypeId: $requestTypeId,
@@ -44,6 +45,7 @@ class WorkflowRequestAggregate extends AggregateRoot
             subjectType: $subjectType,
             subjectId: $subjectId,
             resubmissionOf: $resubmissionOf,
+            backofficeTaskSettings: $backofficeTaskSettings,
         ));
 
         return $this;

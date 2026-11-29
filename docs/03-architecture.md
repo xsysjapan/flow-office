@@ -271,8 +271,16 @@ AIやMCPサーバー側に重複実装しない。
       1件でも失敗したら全体を戻す(`BulkItemRunner`・`BulkOperationRejected`)。
     - 変更セット`20261128-remaining-entrypoints`: 利用者の作成と所属、カレンダーの作成と年度・年度の作り直し、端末の管理者の初回の登録と
       認証キー、グループの作成と初期ロール、経費の明細と添付、月次勤怠の承認・差戻し(ワークフローの経路だけ)。
-  - 原則15の残りの候補(別の変更セットで扱う): 経費・振替休日のワークフローの差戻し・取消を受ける Reactor が `workflow_requests` を読んで
-    対象を特定している(業務側にワークフローの ID の対応表が無いため)。
+  - 原則15の残り(経費・振替休日・月次勤怠)は解消済み(変更セット`20261129-workflow-link-tables`、2026-11-29): 経費精算・振替休日・勤怠の各文脈が
+    自分の対応表(`expense_claim_workflow_links`・`shift_swap_workflow_links`・`attendance_month_workflow_links`・
+    `attendance_confirmation_revert_workflow_links`)を`workflow_request.drafted`から作り、承認・差戻し・取消・確定取消依頼の
+    Reactorはその表だけを読む(`workflow_requests`・`request_types`を読まない)。業務のCommandを発行するReactorは業務の`Reactors/`へ移した。
+    アーキテクチャテスト`WorkflowTablesNotReadByOtherContextsTest`が他の文脈のコードを検査する。
+  - 備品の貸出の申請とバックオフィスのタスク作成は、対応表(`asset_loan_workflow_links`・`backoffice_workflow_task_settings`)を読むように直した
+    (解消。変更セット `20261129-workflow-link-tables`。申請時点の設定と移行は docs/27 の3.13)。バックオフィスの遷移の判定も申請時点の設定で行う。
+  - 原則15の残りの候補(未解消。別の変更で扱う): Controller・Consoleの`workflow_requests`の読み取り(`ExpenseClaimController::submittedWorkflowRequestId`・
+    `ShiftSwapRequestController`・`AttendanceController::submittedWorkflowRequestFor`・`BackOfficeTaskController`の`loadMorph`・
+    `RepairCancelledAttendanceMonthsCommand`)は、「提出済み」などの状態を引くため対象外として残す(変更セット `20261129-workflow-link-tables` の対象外)。
   - **一括操作の同期・非同期**(ユーザーの指示 2026-11-28): 一括操作は、対象を画面で選んで(IDを指定して)行うのを基本とし、
     同期で処理する。非同期(DBキュー・cron)にするのは、IDを指定せず条件で数千件を処理するような一括処理を作るときだけ
     (現状は該当なし)。期間の休暇の申請は1つの申請として扱い、どれか1日でも拒否されたら全部申請しない。

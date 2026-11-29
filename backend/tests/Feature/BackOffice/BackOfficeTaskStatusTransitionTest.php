@@ -2,11 +2,12 @@
 
 namespace Tests\Feature\BackOffice;
 
+use App\Domain\EventSourcing\CommandBus;
+use App\Domain\Workflow\Commands\DraftWorkflowRequest;
 use App\Models\BackOfficeTask;
 use App\Models\RequestType;
 use App\Models\Role;
 use App\Models\User;
-use App\Models\WorkflowRequest;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -26,21 +27,24 @@ class BackOfficeTaskStatusTransitionTest extends TestCase
         return $staff;
     }
 
+    /** 申請種別マスタを作り、起票の入口(DraftWorkflowRequest)で申請を作る(申請時点の遷移マスタがイベントに入る)。 */
     private function makeTaskWithTransitions(?array $transitions, string $initialStatus = 'not_started'): BackOfficeTask
     {
         $applicant = User::factory()->create();
-        $requestType = RequestType::query()->create([
+        RequestType::query()->create([
             'code' => 'business_card', 'name' => '名刺申請', 'form_schema' => [], 'is_active' => true,
             'requires_backoffice_task' => true, 'backoffice_task_type' => 'business_card',
             'allowed_status_transitions' => $transitions,
         ]);
-        $workflowRequest = WorkflowRequest::query()->create([
-            'request_type_id' => $requestType->id, 'title' => 'タクシー代', 'applicant_user_id' => $applicant->id,
-            'status' => 'approved', 'form_data' => ['amount' => 1000],
-        ]);
+        $draft = app(CommandBus::class)->dispatch(new DraftWorkflowRequest(
+            requestTypeCode: 'business_card',
+            applicantUserId: $applicant->id,
+            title: 'タクシー代',
+            formData: ['amount' => 1000],
+        ));
 
         return BackOfficeTask::query()->create([
-            'source_type' => 'workflow_request', 'source_id' => $workflowRequest->id,
+            'source_type' => 'workflow_request', 'source_id' => $draft->id,
             'task_type' => 'business_card', 'title' => '名刺申請: 名刺100枚', 'status' => $initialStatus,
         ]);
     }

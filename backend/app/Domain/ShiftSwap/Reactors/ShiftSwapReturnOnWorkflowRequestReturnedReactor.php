@@ -1,17 +1,18 @@
 <?php
 
-namespace App\Domain\Workflow\Reactors;
+namespace App\Domain\ShiftSwap\Reactors;
 
 use App\Domain\EventSourcing\CommandBus;
 use App\Domain\ShiftSwap\Commands\ReturnShiftSwapRequest;
 use App\Domain\Workflow\Events\WorkflowRequestReturned;
-use App\Domain\Workflow\Support\WorkflowRequestNotificationContent;
-use App\Models\WorkflowRequest;
+use App\Models\ShiftSwapWorkflowLink;
 use Spatie\EventSourcing\EventHandlers\Reactors\Reactor;
 
 /**
  * workflow_request(subject_type=shift_swap_request)の差戻しを受けて、実際の
  * ShiftSwapRequest集約へ`ReturnShiftSwapRequest`を発行する。
+ * ワークフローIDから振替休日申請を特定するのは対応表(shift_swap_workflow_links)だけで、
+ * 対応が無い(振替休日の申請でない)場合は何もしない。
  */
 class ShiftSwapReturnOnWorkflowRequestReturnedReactor extends Reactor
 {
@@ -19,14 +20,14 @@ class ShiftSwapReturnOnWorkflowRequestReturnedReactor extends Reactor
 
     public function onWorkflowRequestReturned(WorkflowRequestReturned $event): void
     {
-        $workflowRequest = WorkflowRequest::query()->find($event->aggregateRootUuid());
+        $link = ShiftSwapWorkflowLink::query()->find($event->aggregateRootUuid());
 
-        if ($workflowRequest?->subject_type !== WorkflowRequestNotificationContent::SHIFT_SWAP_REQUEST) {
+        if ($link === null) {
             return;
         }
 
         $this->commandBus->dispatch(new ReturnShiftSwapRequest(
-            shiftSwapRequestId: $workflowRequest->subject_id,
+            shiftSwapRequestId: $link->shift_swap_request_id,
             returnedByUserId: $event->returnedByUserId,
             comment: $event->comment,
         ));

@@ -5,14 +5,14 @@ namespace App\Domain\ShiftSwap\Reactors;
 use App\Domain\EventSourcing\CommandBus;
 use App\Domain\ShiftSwap\Commands\CancelShiftSwapRequest;
 use App\Domain\Workflow\Events\WorkflowRequestCancelled;
-use App\Domain\Workflow\Support\WorkflowRequestNotificationContent;
-use App\Models\WorkflowRequest;
+use App\Models\ShiftSwapWorkflowLink;
 use Spatie\EventSourcing\EventHandlers\Reactors\Reactor;
 
 /**
  * workflow_request(subject_type=shift_swap_request)の取消を受けて、実際のShiftSwapRequest集約へ
  * `CancelShiftSwapRequest`(viaReactor=true。提出済み以外なら何もしない)を発行する。
  * 逆向き(振替休日申請の取消→ワークフローの取消)の連鎖とは、どちらも冪等なので往復しない。
+ * ワークフローIDから振替休日申請を特定するのは対応表(shift_swap_workflow_links)だけ。
  */
 class CancelShiftSwapRequestOnWorkflowRequestCancelledReactor extends Reactor
 {
@@ -20,15 +20,14 @@ class CancelShiftSwapRequestOnWorkflowRequestCancelledReactor extends Reactor
 
     public function onWorkflowRequestCancelled(WorkflowRequestCancelled $event): void
     {
-        $workflowRequest = WorkflowRequest::query()->find($event->aggregateRootUuid());
+        $link = ShiftSwapWorkflowLink::query()->find($event->aggregateRootUuid());
 
-        if ($workflowRequest?->subject_type !== WorkflowRequestNotificationContent::SHIFT_SWAP_REQUEST
-            || $workflowRequest->subject_id === null) {
+        if ($link === null) {
             return;
         }
 
         $this->commandBus->dispatch(new CancelShiftSwapRequest(
-            shiftSwapRequestId: $workflowRequest->subject_id,
+            shiftSwapRequestId: $link->shift_swap_request_id,
             cancelledByUserId: $event->cancelledByUserId,
             viaReactor: true,
             initiatedByUserId: $event->cancelledByUserId,

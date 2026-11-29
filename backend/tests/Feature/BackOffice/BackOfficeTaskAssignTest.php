@@ -6,12 +6,12 @@ use App\Domain\BackOffice\Commands\AssignBackOfficeTask;
 use App\Domain\BackOffice\Commands\ChangeBackOfficeTaskStatus;
 use App\Domain\BackOffice\Commands\CreateBackOfficeTaskFromApproval;
 use App\Domain\EventSourcing\CommandBus;
+use App\Domain\Workflow\Commands\DraftWorkflowRequest;
 use App\Models\BackOfficeTask;
 use App\Models\Notification;
 use App\Models\RequestType;
 use App\Models\Role;
 use App\Models\User;
-use App\Models\WorkflowRequest;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Collection;
 use Spatie\EventSourcing\StoredEvents\Models\EloquentStoredEvent;
@@ -53,10 +53,13 @@ class BackOfficeTaskAssignTest extends TestCase
             'requires_backoffice_task' => true, 'backoffice_task_type' => 'business_card',
             'allowed_status_transitions' => $transitions,
         ]);
-        $workflowRequest = WorkflowRequest::query()->create([
-            'request_type_id' => $requestType->id, 'title' => 'タクシー代', 'applicant_user_id' => $applicant->id,
-            'status' => 'approved', 'form_data' => ['amount' => 1000],
-        ]);
+        // 起票の入口(DraftWorkflowRequest)で申請を作る。申請時点の設定がイベントに入り、承認のタスク作成が使う。
+        $workflowRequest = $this->bus()->dispatch(new DraftWorkflowRequest(
+            requestTypeCode: $requestType->code,
+            applicantUserId: $applicant->id,
+            title: 'タクシー代',
+            formData: ['amount' => 1000],
+        ));
 
         $this->bus()->dispatch(new CreateBackOfficeTaskFromApproval($workflowRequest->id));
 

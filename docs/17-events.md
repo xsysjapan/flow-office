@@ -69,6 +69,11 @@
 - `workflow_request.drafted` (任意項目`resubmissionOf`: 「申請し直す」で作った新しい申請の元(差戻しされたワークフローID)。
   既定null。差戻しは最終の結果で同じワークフローは提出し直せないため、再申請は新しいワークフローになる。
   過去の「差戻し→同じワークフローで`workflow_request.submitted`」の並びは旧イベントとして読み続ける。10章 UC-W004)
+  任意項目`backofficeTaskSettings`(既定null): 申請種別マスタを持つ申請の、バックオフィスの設定の**申請時点**の値
+  (keys: `requiresTask`・`taskType`・`assignedDepartment`・`requestTypeName`・`allowedStatusTransitions`)。起票の入口
+  (`DraftWorkflowRequestHandler`)がマスタの値を入れる。承認でタスクを作る・遷移を判定するときは、この値(表`backoffice_workflow_task_settings`)を使う(11章)。
+  旧いイベントには無い。`events:backfill-workflow-drafted-backoffice-settings`で、移行の時点のマスタの値を足す(docs/27 3.13)。
+  履歴の表示(`workflow_request_history_entries`)は起票者と時刻だけを使うため、この項目で変わらない。
 - `workflow_request.submitted`
 - `workflow_request.approved`
 - `workflow_request.returned`
@@ -395,6 +400,22 @@ AggregateIdは特別休暇の口座と同じく種類ごとの派生IDを使う�
 - `compensatory_leave_account.usage_cancelled` → `CompensatoryLeaveAccountUsageCancelled`
   (userId, usageId, releasedAllocations, reason)。差戻し・取消で消化記録を取り消す。
 - (`compensatory_leave_account.migrated`は削除。既存の付与・消化は作り直しで`compensatory_leave_account.*`に変換済み)
+
+## 経費・振替休日・勤怠の申請との連携(購読関係、原則15)
+
+変更セット`20261129-workflow-link-tables`(2026-11-29)。経費精算・振替休日・月次勤怠の申請は、ワークフローのイベント
+(`workflow_request.drafted/submitted/approved/returned/cancelled`)を各文脈の対応表(docs/16)経由で受ける。
+承認・差戻し・取消のイベントは業務側のIDを持たないため、Reactorは対応表でワークフローIDから業務のIDを引く。
+
+- 起票 → 業務: `workflow_request.drafted`の`ExpenseClaimSubmitOnWorkflowRequestDraftedReactor`・
+  `ShiftSwapRequestOnWorkflowRequestDraftedReactor`・`AttendanceMonthLockOnWorkflowRequestDraftedReactor`は、
+  イベントのpayload(subjectId・申請者・承認者・タイトル・form_data)から業務のCommandを発行する(対応表は使わない)。
+- 承認・差戻し・取消 → 業務: `ExpenseClaimApprovalOn…`・`ExpenseClaimReturnOn…`・`CancelExpenseClaimOn…`、
+  `ShiftSwapApprovalOn…`・`ShiftSwapReturnOn…`・`CancelShiftSwapRequestOn…`、`AttendanceMonthApprovalOn…`・
+  `AttendanceMonthReturnOn…`・`AttendanceMonthCancelOn…`、確定取消依頼の`AttendanceMonthRevertOnConfirmationRevertRequestApprovedReactor`は、
+  自文脈の対応表に行が無ければ何もしない(別の業務の申請)。
+- 業務 → 申請: 経費・振替休日・月次勤怠の提出・取消の業務側のイベントを、`SubmitWorkflowRequestOn…`・`CancelWorkflowRequestOn…`の
+  Workflow側Reactorが受ける(従来どおり。`viaReactor`で往復しない)。
 
 ## 休暇まわりの連携(購読関係、原則15)
 

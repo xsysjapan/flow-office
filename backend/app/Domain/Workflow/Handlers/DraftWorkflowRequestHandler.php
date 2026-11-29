@@ -9,6 +9,7 @@ use App\Domain\EventSourcing\Exceptions\DomainRuleException;
 use App\Domain\Leave\Support\LeaveApprovalRequirement;
 use App\Domain\Workflow\Aggregates\WorkflowRequestAggregate;
 use App\Domain\Workflow\Commands\DraftWorkflowRequest;
+use App\Domain\Workflow\Support\BackOfficeTaskSettingsSnapshot;
 use App\Models\RequestType;
 use App\Models\User;
 use App\Models\WorkflowRequest;
@@ -50,6 +51,11 @@ class DraftWorkflowRequestHandler implements CommandHandler
 
         $workflowRequestId = (string) Str::uuid();
 
+        // 申請種別マスタを持つ申請は、バックオフィスの設定を申請時点の値でイベントに入れる(承認時点のマスタの値を使わない)。
+        $backofficeTaskSettings = $requestType !== null
+            ? BackOfficeTaskSettingsSnapshot::fromRequestType($requestType)
+            : null;
+
         WorkflowRequestAggregate::retrieve($workflowRequestId)
             ->draft(
                 requestTypeId: $requestType?->id,
@@ -61,6 +67,7 @@ class DraftWorkflowRequestHandler implements CommandHandler
                 subjectType: $command->subjectType,
                 subjectId: $command->subjectId,
                 resubmissionOf: $command->resubmissionOf,
+                backofficeTaskSettings: $backofficeTaskSettings,
             )
             ->persist();
 

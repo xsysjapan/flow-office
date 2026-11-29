@@ -43,7 +43,7 @@ class ApproveWorkflowRequestHandler implements CommandHandler
         // Reactor経由の承認は記録する承認者IDに連鎖の起点の操作者(initiatedByUserId)を使う。
         $approvedByUserId = $command->viaReactor ? $command->initiatedByUserId : $command->approvedByUserId;
 
-        // このイベントを App\Domain\Workflow\Reactors\CreateBackOfficeTaskOnApprovalReactor が
+        // このイベントを App\Domain\BackOffice\Reactors\CreateBackOfficeTaskOnApprovalReactor が
         // 購読し、必要な申請種別ならバックオフィスタスクを自動生成する (UC-B001)。
         WorkflowRequestAggregate::retrieve($workflowRequest->id)
             ->approve($approvedByUserId)

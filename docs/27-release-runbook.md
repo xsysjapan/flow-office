@@ -424,6 +424,56 @@ WHERE w.subject_type = 'shift_swap_request' AND w.status = 'submitted' AND s.sta
   特別休暇のルールの作成者は空になる(旧い行には記録が無い)。
 - 補正の後は、全環境で済んだら運用コマンドと専用の部品を削除する変更セットを作る(前例: `20261124-remove-finished-migration-commands`)。
 
+### 3.13 ワークフローの対応表と申請時点の設定(変更セット `20261129-workflow-link-tables`)のリリース手順
+
+他の文脈(備品・バックオフィス)が`workflow_requests`・`request_types`を直接読むのをやめ、業務ごとの対応表(イベントから作る派生データ)で引くようにする。
+併せて、起票イベント(`workflow_request.drafted`)に申請時点のバックオフィスの設定(`backofficeTaskSettings`)を入れる。既存の起票イベントには無いため、
+管理画面の運用コマンド「申請時点のバックオフィス設定のイベント化」(`events:backfill-workflow-drafted-backoffice-settings`)で、移行の時点の申請種別マスタの値を足す(`data-correction`)。
+追加するのは表の新設(マイグレーション `2026_11_29_000060`・`000061`)だけで、マイグレーションはデータを補正しない。
+
+**補正待ちの間の挙動**: 申請種別マスタを持つ起票イベントで、申請時点の設定が無いものが残る間は、`CorrectionPendingService`が補正待ちとして、
+ログイン・認証・管理画面の運用コマンドの一覧と実行の依頼以外のAPIを503にする(定期処理は`admin-commands:run-pending`以外が止まる)。
+作り直し(`read-models:rebuild`と`ReadModelRebuilder::rebuild`を呼ぶ他の補正)は、旧い起票イベントが残る間は拒否する(承認でバックオフィスのタスクが
+作られなくなるため)。移行コマンドだけが拒否を外せる。
+**メンテナンス対象(`MAINTENANCE_COMMANDS`)に載せる理由**: 移行は`stored_events`の本体を書き換えて作り直すため、実行の間に承認・差戻し・取消が走ると、
+作り直しの結果と検証が合わなくなる。メンテナンス表示で他の操作を止め、実行中の書き込みが済むのを待つ(`claim_wait_seconds`)。
+
+**順序(必ずこの順で行う)**:
+1. **基準値を旧いコードで取る**(配備の前。旧いコードの`workflow_requests`を基準にする。新しいコードは旧い起票イベントを読めても、基準は旧い状態で取る):
+   ```sql
+   -- 基準A: 備品の貸出申請(資産IDがあるもの)
+   SELECT COUNT(*) FROM workflow_requests w JOIN request_types t ON t.id = w.request_type_id
+    WHERE t.code = 'asset_loan' AND JSON_UNQUOTE(JSON_EXTRACT(w.form_data, '$.asset_id')) IS NOT NULL
+      AND JSON_UNQUOTE(JSON_EXTRACT(w.form_data, '$.asset_id')) <> 'null';
+   -- 基準B: バックオフィスのタスクを作る申請(承認済み・下書きを含む)
+   SELECT COUNT(*) FROM workflow_requests w JOIN request_types t ON t.id = w.request_type_id WHERE t.requires_backoffice_task = 1;
+   ```
+2. **新しいコードを配備する**(メンテナンスを開始する。配備の直後は補正待ちになる)。マイグレーションが配備で自動に走り、2つの表を空で作る。
+   移行コマンドは新しいコードに含まれるため、新しいコードで動かす。
+3. 管理画面の運用コマンド「申請時点のバックオフィス設定のイベント化」を**試し実行**する(`--execute`を付けない。何も変更しない。
+   作り直しと検証まで行ってロールバックするため、合格すれば本実行も通る)。出力の件数・対応の一覧・「検証に失敗」が無いことを確かめる。
+4. 試し実行の結果を**ユーザーに示し、本番での本実行の許可を得る**。本番DBのバックアップ(ダンプ)を取る。日次バッチの時刻(1:00〜2:20)を避ける。
+5. 許可を得たら、管理画面で本実行する(`--execute`)。`stored_events_backup_wfdrafted_*`(起票イベントのバックアップ表)が作られる。
+   合格すれば、起票イベントの書き換え・作り直し・検証を1トランザクションでコミットし、補正待ちが解ける。失敗すれば全て戻り、バックアップ表は残る(何も変わらない)。
+   同じ運用コマンドを2回目に実行すると「対象なし」になる(冪等)。
+6. 管理画面の「データの作り直し(ReadModel)」を試し実行し、差分0を確かめる(`read-models:rebuild --dry-run` と同じ)。
+7. 対応表と`workflow_requests`の突き合わせ(下のSELECT。いずれも0件であること)。基準A・Bと比べる(表の件数: `asset_loan_workflow_links` = 基準A、
+   `backoffice_workflow_task_settings` = 基準Bのうちマスタが「タスクあり」の申請の数):
+   ```sql
+   SELECT COUNT(*) FROM asset_loan_workflow_links l LEFT JOIN workflow_requests w ON w.id = l.workflow_request_id
+    WHERE w.id IS NULL OR w.request_type_id IS NULL;                               -- 0
+   SELECT COUNT(*) FROM backoffice_workflow_task_settings s LEFT JOIN workflow_requests w ON w.id = s.workflow_request_id
+    WHERE w.id IS NULL OR w.title <> s.title;                                      -- 0
+   SELECT COUNT(*) FROM workflow_requests w JOIN request_types t ON t.id = w.request_type_id
+    LEFT JOIN backoffice_workflow_task_settings s ON s.workflow_request_id = w.id
+    WHERE t.requires_backoffice_task = 1 AND s.workflow_request_id IS NULL;        -- 0(移行のあとにマスタを変えた申請は差が出るため、その申請を確かめる)
+   ```
+8. 確認が済んだら、メンテナンスを解除する。承認・差戻し・取消は、移行の間(メンテナンス中)には行わない。
+
+- 申請時点の値の限界: 移行は、過去の起票時点のマスタの値を知らない(マスタの履歴が無い)ため、移行の時点の値を入れる。
+  移行の前に申請種別マスタを変えていた場合、旧い申請のタスクの処理区分・遷移は移行の時点の値になる(承認済みの既存のタスクは、作成のイベントのとおり変わらない)。
+- 変更セットの「実装結果」に、基準値・試し実行の差分・本実行の日時・件数・バックアップ表の名前・突き合わせの結果を書く。
+
 ## 4. frontend/ のデプロイ手順
 
 ```

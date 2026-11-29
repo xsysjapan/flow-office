@@ -1,13 +1,12 @@
 <?php
 
-namespace App\Domain\Workflow\Reactors;
+namespace App\Domain\Attendance\Reactors;
 
 use App\Domain\Attendance\Commands\SubmitAttendanceMonth;
 use App\Domain\EventSourcing\CommandBus;
 use App\Domain\Workflow\Events\WorkflowRequestDrafted;
 use App\Domain\Workflow\Support\WorkflowRequestNotificationContent;
 use App\Models\AttendanceMonth;
-use App\Models\WorkflowRequest;
 use Spatie\EventSourcing\EventHandlers\Reactors\Reactor;
 
 /**
@@ -18,6 +17,8 @@ use Spatie\EventSourcing\EventHandlers\Reactors\Reactor;
  * ここから SubmitAttendanceMonth → attendance_month.shared →
  * SubmitWorkflowRequestOnAttendanceMonthSharedReactor → SubmitWorkflowRequest と
  * カスケードする(ルートCLAUDE.md「操作経路と業務ロジックを分離する」)。
+ * 申請の内容(月次勤怠ID・申請者・承認者・タイトル)は`WorkflowRequestDrafted`のpayloadから取る
+ * (workflow_requestsは読まない)。
  */
 class AttendanceMonthLockOnWorkflowRequestDraftedReactor extends Reactor
 {
@@ -25,34 +26,28 @@ class AttendanceMonthLockOnWorkflowRequestDraftedReactor extends Reactor
 
     public function onWorkflowRequestDrafted(WorkflowRequestDrafted $event): void
     {
-        if ($event->subjectType !== WorkflowRequestNotificationContent::ATTENDANCE_MONTH) {
-            return;
-        }
-
-        $workflowRequest = WorkflowRequest::query()->find($event->aggregateRootUuid());
-
-        if ($workflowRequest === null
-            || $workflowRequest->subject_id === null
-            || $workflowRequest->approver_user_id === null) {
+        if ($event->subjectType !== WorkflowRequestNotificationContent::ATTENDANCE_MONTH
+            || $event->subjectId === null
+            || $event->approverUserId === null) {
             return;
         }
 
         // 初回提出ではattendance_monthsの行がまだ存在しない(集約IDだけがsubject_idとして
-        // 先に確定している)ため、その場合はworkflow_requestsの値から復元する。
-        $month = AttendanceMonth::query()->find($workflowRequest->subject_id);
+        // 先に確定している)ため、その場合は申請のpayloadのタイトルから年月を復元する。
+        $month = AttendanceMonth::query()->find($event->subjectId);
 
-        $yearMonth = $month?->year_month ?? $this->yearMonthFromTitle($workflowRequest->title);
+        $yearMonth = $month?->year_month ?? $this->yearMonthFromTitle($event->title);
 
         if ($yearMonth === null) {
             return;
         }
 
         $this->commandBus->dispatch(new SubmitAttendanceMonth(
-            userId: $month?->user_id ?? $workflowRequest->applicant_user_id,
+            userId: $month?->user_id ?? $event->applicantUserId,
             yearMonth: $yearMonth,
-            approverUserId: $workflowRequest->approver_user_id,
-            attendanceMonthId: $workflowRequest->subject_id,
-            workflowRequestId: $workflowRequest->id,
+            approverUserId: $event->approverUserId,
+            attendanceMonthId: $event->subjectId,
+            workflowRequestId: $event->aggregateRootUuid(),
         ));
     }
 

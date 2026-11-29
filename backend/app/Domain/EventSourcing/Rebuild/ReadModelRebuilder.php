@@ -36,14 +36,22 @@ class ReadModelRebuilder
      * @param  float|null  $startedAt  時間の上限の起点(`microtime(true)`)。外側の処理(移行など)からの合計で上限を適用するときに渡す。既定は呼び出した時点
      * @param  bool  $allowLegacyGrantRules  旧形式の付与ルール・付与表(親のイベントが無い行)があっても作り直す。付与ルールの移行(`events:backfill-grant-rules`)だけが
      *                                       イベントを書いたあとに true で呼ぶ。それ以外は、旧形式の行が残っていれば拒否する(行が消えて戻らないため)
+     * @param  bool  $allowLegacyWorkflowDrafted  申請時点のバックオフィスの設定が無い旧い起票イベントがあっても作り直す。移行(`events:backfill-workflow-drafted-backoffice-settings`)
+     *                                            だけがイベントを書いたあとに true で呼ぶ。それ以外は、旧い起票イベントが残っていれば拒否する(承認でタスクが作られなくなるため)
      * @return array{dry_run: bool, tables: list<array{table: string, before: int, after: int, changed: bool}>, changed_tables: int}
      */
-    public function rebuild(bool $dryRun, ?float $startedAt = null, bool $allowLegacyGrantRules = false): array
+    public function rebuild(bool $dryRun, ?float $startedAt = null, bool $allowLegacyGrantRules = false, bool $allowLegacyWorkflowDrafted = false): array
     {
         if (! $allowLegacyGrantRules) {
             $legacyGrantRules = (new LegacyGrantRuleDetector)->count();
             if ($legacyGrantRules > 0) {
                 throw new RuntimeException(LegacyGrantRuleDetector::message($legacyGrantRules));
+            }
+        }
+        if (! $allowLegacyWorkflowDrafted) {
+            $legacyWorkflowDrafted = (new LegacyWorkflowDraftedDetector)->count();
+            if ($legacyWorkflowDrafted > 0) {
+                throw new RuntimeException(LegacyWorkflowDraftedDetector::message($legacyWorkflowDrafted));
             }
         }
 

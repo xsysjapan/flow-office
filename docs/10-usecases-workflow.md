@@ -160,6 +160,8 @@ Projectorと集約が今までどおり読む(作り直しで同じ状態にな�
   に許可する。承認者候補にはこのPermissionを持つ有効なUserだけを表示する。
 - `requires_backoffice_task` が true の申請種別は、最終承認時に
   [11章 バックオフィス処理](./11-usecases-backoffice.md) の UC-B001 でタスクを自動生成する。
+  タスクの処理区分・担当部署・題名・遷移マスタは、**起票の時点**の申請種別マスタの値を起票イベント(`workflow_request.drafted`の`backofficeTaskSettings`)に
+  入れたものを使う。承認の時点でマスタを変えても、既に起票された申請のタスクは変わらない(変更セット `20261129-workflow-link-tables` 論点3)。
 - 添付ファイルは [12章](./12-usecases-attachment.md) の仕組みを共通利用する。
 - 申請詳細画面 (`WorkflowRequestDetailPage`) は、`subject_type`を持つ申請(有給・代休・
   特別休暇・振替休日・経費精算・月次勤怠)については`GET /api/workflow-requests/{id}`が
@@ -195,6 +197,7 @@ Projectorと集約が今までどおり読む(作り直しで同じ状態にな�
   `workflow_requests`本体で完結し、`App\Domain\Asset`側は`asset_loan_requests`という読み取り
   専用Projectionで`workflow_requests`側のイベント(`workflow_request.submitted`/`.approved`/
   `.rejected`/`.withdrawn`/`.cancelled`)と`asset.loaned`(`loanRequestId`あり)を購読して
-  反映するのみで、備品ドメイン固有の申請用Command/Eventは一切持たない。承認者候補は
+  反映するのみで、備品ドメイン固有の申請用Command/Eventは一切持たない。提出のときの資産ID・申請者・用途は、起票の時点に作られる
+対応表`asset_loan_workflow_links`から読み、`workflow_requests`・`request_types`は読まない(変更セット `20261129-workflow-link-tables`)。承認者候補は
   `asset.manage`Permission保有者に絞る。詳細は[34章 備品管理](./34-usecases-asset-management.md)、
   `changesets/20260830-equipment-management/spec.md`論点1・論点2を参照。

@@ -6,6 +6,7 @@ use App\Domain\EventSourcing\Rebuild\LegacyBooleanPropertyDetector;
 use App\Domain\EventSourcing\Rebuild\LegacyGrantRuleDetector;
 use App\Domain\EventSourcing\Rebuild\LegacyCalendarBulkOperationTargetIdDetector;
 use App\Domain\EventSourcing\Rebuild\LegacyUserSettingsDetector;
+use App\Domain\EventSourcing\Rebuild\LegacyWorkflowDraftedDetector;
 use Illuminate\Support\Facades\Cache;
 use Throwable;
 
@@ -47,6 +48,7 @@ class CorrectionPendingService
         return (new LegacyBooleanPropertyDetector)->count() > 0
             || (new LegacyUserSettingsDetector)->count() > 0
             || (new LegacyCalendarBulkOperationTargetIdDetector)->count() > 0
-            || (new LegacyGrantRuleDetector)->count() > 0;
+            || (new LegacyGrantRuleDetector)->count() > 0
+            || (new LegacyWorkflowDraftedDetector)->count() > 0;
     }
 }

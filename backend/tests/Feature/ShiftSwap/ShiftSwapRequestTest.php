@@ -2,14 +2,18 @@
 
 namespace Tests\Feature\ShiftSwap;
 
+use App\Domain\ShiftSwap\Projectors\ShiftSwapWorkflowLinkProjector;
 use App\Models\CompanyCalendar;
 use App\Models\EmployeeCalendarEntry;
 use App\Models\ShiftSwapRequest;
+use App\Models\ShiftSwapWorkflowLink;
 use App\Models\SystemSetting;
 use App\Models\User;
 use App\Models\WorkflowRequest;
 use App\Models\WorkStyle;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Tests\TestCase;
 
@@ -231,6 +235,40 @@ class ShiftSwapRequestTest extends TestCase
         ]);
 
         $response->assertStatus(422);
+    }
+
+    public function test_the_workflow_link_is_created_on_draft_and_replay_rebuilds_the_same_row(): void
+    {
+        $employee = User::factory()->create();
+        $approver = User::factory()->create();
+        $workStyle = $this->createWorkStyle(legalHolidayRule: WorkStyle::LEGAL_HOLIDAY_RULE_FOUR_WEEKS_FOUR_DAYS);
+        $this->createWeekdays($employee, $workStyle);
+        $this->createLegalHolidayAssignment($employee, $workStyle, '2026-08-16');
+
+        $requestId = $this->actingAs($employee)->postJson('/api/shift-swap/requests/workflow', [
+            'target_date' => '2026-08-16',
+            'substitute_date' => '2026-08-24',
+            'approver_user_id' => $approver->id,
+            'reason' => '私用のため',
+        ])->assertCreated()->json('id');
+
+        // レスポンスのidは振替休日申請のID。ワークフローのIDは申請の subject_id で引く。
+        $shiftSwapRequestId = $requestId;
+        $workflowRequestId = WorkflowRequest::query()->where('subject_id', $shiftSwapRequestId)->value('id');
+        $this->assertDatabaseHas('shift_swap_workflow_links', [
+            'workflow_request_id' => $workflowRequestId,
+            'shift_swap_request_id' => $shiftSwapRequestId,
+        ]);
+
+        $before = ShiftSwapWorkflowLink::query()->orderBy('workflow_request_id')
+            ->get(['workflow_request_id', 'shift_swap_request_id'])->map->getAttributes()->values()->all();
+
+        DB::table('shift_swap_workflow_links')->delete();
+        Artisan::call('event-sourcing:replay', ['projector' => [ShiftSwapWorkflowLinkProjector::class], '--force' => true]);
+
+        $after = ShiftSwapWorkflowLink::query()->orderBy('workflow_request_id')
+            ->get(['workflow_request_id', 'shift_swap_request_id'])->map->getAttributes()->values()->all();
+        $this->assertSame($before, $after);
     }
 
     public function test_approving_swaps_the_target_and_substitute_shift_fields(): void

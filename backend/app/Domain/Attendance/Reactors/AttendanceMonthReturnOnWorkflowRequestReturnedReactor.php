@@ -1,18 +1,18 @@
 <?php
 
-namespace App\Domain\Workflow\Reactors;
+namespace App\Domain\Attendance\Reactors;
 
 use App\Domain\Attendance\Commands\ReturnAttendanceMonth;
 use App\Domain\EventSourcing\CommandBus;
 use App\Domain\Workflow\Events\WorkflowRequestReturned;
-use App\Domain\Workflow\Support\WorkflowRequestNotificationContent;
-use App\Models\WorkflowRequest;
+use App\Models\AttendanceMonthWorkflowLink;
 use Spatie\EventSourcing\EventHandlers\Reactors\Reactor;
 
 /**
  * UC-A010: 月次勤怠申請のworkflow_requestが差戻されたら、対象のattendance_month集約も
  * 差戻す(提出時のロックもここで解除される)。差戻し通知は
  * ReturnWorkflowRequestHandler側で送られる。
+ * ワークフローIDから月次勤怠を特定するのは対応表(attendance_month_workflow_links)だけ。
  */
 class AttendanceMonthReturnOnWorkflowRequestReturnedReactor extends Reactor
 {
@@ -20,15 +20,14 @@ class AttendanceMonthReturnOnWorkflowRequestReturnedReactor extends Reactor
 
     public function onWorkflowRequestReturned(WorkflowRequestReturned $event): void
     {
-        $workflowRequest = WorkflowRequest::query()->find($event->aggregateRootUuid());
+        $link = AttendanceMonthWorkflowLink::query()->find($event->aggregateRootUuid());
 
-        if ($workflowRequest?->subject_type !== WorkflowRequestNotificationContent::ATTENDANCE_MONTH
-            || $workflowRequest->subject_id === null) {
+        if ($link === null) {
             return;
         }
 
         $this->commandBus->dispatch(new ReturnAttendanceMonth(
-            $workflowRequest->subject_id,
+            $link->attendance_month_id,
             $event->returnedByUserId,
             $event->comment,
         ));

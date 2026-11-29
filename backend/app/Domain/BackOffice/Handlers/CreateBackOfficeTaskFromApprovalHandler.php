@@ -9,13 +9,17 @@ use App\Domain\EventSourcing\Contracts\CommandHandler;
 use App\Domain\Notification\NotificationRecipients;
 use App\Jobs\SendNotificationJob;
 use App\Models\BackOfficeTask;
+use App\Models\BackOfficeWorkflowTaskSetting;
 use App\Models\Role;
-use App\Models\WorkflowRequest;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Str;
 
 /**
  * UC-B001: バックオフィスタスクを自動作成する。
+ *
+ * タスクは申請時点の設定(backoffice_workflow_task_settings。Drafted の backofficeTaskSettings から作られる)だけで作る。
+ * workflow_requests・request_types は読まない(原則15)。対応する行が無い申請(バックオフィスのタスクを作らない申請・
+ * 申請種別マスタを持たない申請)は何もしない。
  *
  * @implements CommandHandler<CreateBackOfficeTaskFromApproval>
  */
@@ -25,28 +29,22 @@ class CreateBackOfficeTaskFromApprovalHandler implements CommandHandler
     {
         assert($command instanceof CreateBackOfficeTaskFromApproval);
 
-        $workflowRequest = WorkflowRequest::query()->with('requestType')->findOrFail($command->workflowRequestId);
-        $requestType = $workflowRequest->requestType;
-
-        // subject_type付きの申請(月次勤怠・経費精算)は申請種別マスタを持たない(requestTypeが
-        // null)。バックオフィスタスクの自動生成は申請種別マスタの設定に紐づく機能のため、
-        // 対象外として何もしない。
-        if ($requestType === null || ! $requestType->requires_backoffice_task) {
+        $setting = BackOfficeWorkflowTaskSetting::query()->find($command->workflowRequestId);
+        if ($setting === null) {
             return null;
         }
 
-        $taskType = $requestType->backoffice_task_type ?? 'general_affairs';
-        $title = "{$requestType->name}: {$workflowRequest->title}";
+        $title = "{$setting->request_type_name}: {$setting->title}";
 
         $backOfficeTaskId = (string) Str::uuid();
 
         BackOfficeTaskAggregate::retrieve($backOfficeTaskId)
             ->create(
                 sourceType: 'workflow_request',
-                sourceId: $workflowRequest->id,
-                taskType: $taskType,
+                sourceId: $setting->getKey(),
+                taskType: $setting->task_type,
                 title: $title,
-                assignedDepartment: $requestType->backoffice_department,
+                assignedDepartment: $setting->assigned_department,
                 dueOn: Carbon::now()->addDays(7)->toDateString(),
             )
             ->persist();

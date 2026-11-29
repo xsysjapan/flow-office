@@ -8,10 +8,10 @@ use App\Domain\EventSourcing\Contracts\Command;
 use App\Domain\EventSourcing\Contracts\CommandHandler;
 use App\Domain\EventSourcing\Exceptions\DomainRuleException;
 use App\Jobs\SendNotificationJob;
+use App\Models\AttendanceConfirmationRevertWorkflowLink;
 use App\Models\AttendanceMonth;
 use App\Models\AttendanceMonthStatus;
 use App\Models\User;
-use App\Models\WorkflowRequest;
 use App\Support\FrontendUrl;
 use Illuminate\Support\Carbon;
 
@@ -35,8 +35,9 @@ class RevertApprovedAttendanceMonthHandler implements CommandHandler
             throw new DomainRuleException('承認済みの月次勤怠のみ確定を取り消すことができます。');
         }
 
+        // 申請を根拠にする場合は、勤怠確定取消依頼の対応表に存在することを確かめる(workflow_requestsは読まない)。
         if ($command->workflowRequestId !== null) {
-            WorkflowRequest::query()->findOrFail($command->workflowRequestId);
+            AttendanceConfirmationRevertWorkflowLink::query()->findOrFail($command->workflowRequestId);
         }
 
         $periodStart = "{$month->year_month}-01";
