@@ -23,7 +23,7 @@
 | [20261129-special-leave-type-events](./20261129-special-leave-type-events/spec.md) | 特別休暇の種別をイベント化し、種別ごとに集約・UUID にする | 完了 |
 | [20261129-migration-review-fixes](./20261129-migration-review-fixes/spec.md) | PR レビューで見つかった、本番の移行が最後まで実行できない不具合の修正 | 完了 |
 | [20261204-release-migration-rehearsal-fixes](./20261204-release-migration-rehearsal-fixes/spec.md) | 本番ダンプでのリハーサルで見つかった、リリース移行の検証失敗の修正 | 完了 |
-| [20261204-ci-test-stability](./20261204-ci-test-stability/spec.md) | CI でだけ失敗するテスト3件の修正 | 実装中 |
+| [20261204-ci-test-stability](./20261204-ci-test-stability/spec.md) | CI でだけ失敗するテスト3件の修正 | 完了 |
 | [candidates-20261204](./candidates-20261204.md)(候補一覧) | 未対応の課題・変更候補(PR レビューと移行リハーサルの後) | 記録 |
 | [20261128-bulk-operations](./20261128-bulk-operations/spec.md) | 段階②: 一括操作を入口1回=1つのCommandで、全部か無しかで処理する(失敗した対象と理由を返す) | 完了 |
 | [20261128-remaining-entrypoints](./20261128-remaining-entrypoints/spec.md) | 原則17・15の残りの入口(利用者・カレンダー・端末・グループと初期ロール・Feature の同期・経費の明細と添付)と休暇の取消の置き場所 | 完了 |

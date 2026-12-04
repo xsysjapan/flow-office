@@ -169,7 +169,7 @@ describe('expense pages leave guard', () => {
     await userEvent.click(await screen.findByRole('button', { name: '編集をやめる' }))
 
     expect(await screen.findByRole('button', { name: '個別に登録する' })).toBeInTheDocument()
-    expect(screen.getByTestId('search')).toHaveTextContent(/^$/)
+    await waitFor(() => expect(screen.getByTestId('search')).toHaveTextContent(/^$/))
     expect(screen.queryByText('保存していない変更があります')).not.toBeInTheDocument()
   })
 

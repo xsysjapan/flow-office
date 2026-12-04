@@ -5,6 +5,7 @@ namespace Tests\Feature\EventSourcing;
 use App\Models\PaidLeaveGrantRule;
 use App\Services\EventSourcing\CorrectionPendingService;
 use Carbon\Carbon;
+use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Cache;
@@ -20,14 +21,21 @@ class CorrectionPendingCompletionTest extends TestCase
 {
     use RefreshDatabase;
 
-    /** 判定の間に発行されたDBの問い合わせの数(配列キャッシュのみなら、問い合わせ=走査)。 */
+    /** 検出器が読む表(走査の問い合わせを数える対象。キャッシュの table などは含めない)。 */
+    private const DETECTOR_TABLES = '/\b(stored_events|paid_leave_grant_rules|special_leave_grant_rules|special_leave_types)\b/';
+
+    /** 判定の間に発行された、検出器が読む表への問い合わせの数(0なら走査していない)。 */
     private int $queries = 0;
 
     protected function setUp(): void
     {
         parent::setUp();
-        DB::listen(function (): void {
-            $this->queries++;
+        // キャッシュの読み書き(CI の既定は database ストア)は数えない。array に固定し、Cache::lock も array で動かす。
+        config(['cache.default' => 'array']);
+        DB::listen(function (QueryExecuted $query): void {
+            if (preg_match(self::DETECTOR_TABLES, $query->sql) === 1) {
+                $this->queries++;
+            }
         });
     }
 

@@ -36,7 +36,8 @@ use Tests\Support\CreatesSpecialLeaveTypes;
  *   (POST /{kind}/requests/workflow。`DraftWorkflowRequest`を1つdispatch)。Controllerは承認の要否で分岐せず、
  *   Handlerが設定と違う入口を422で拒否する。
  * - 承認不要の直接の申請は、申請と承認(承認者なし)を1つのHandler・1トランザクションで記録する。記録するイベントの
- *   並び(申請→承認の連鎖)は、変更前の「Request{X}とApprove{X}を順に2つdispatch」と同じ。
+ *   並び(申請→承認の連鎖)は、変更前の「Request{X}とApprove{X}を順に2つdispatch」と同じ件数・同じ境界
+ *   (先頭が申請、末尾が承認と口座の確定。間の独立した反応の相対順は問わない)。
  * - ワークフロー経由は設定にかかわらず今どおり。
  */
 class LeaveRequestEntrypointsTest extends TestCase
@@ -49,14 +50,31 @@ class LeaveRequestEntrypointsTest extends TestCase
     use SpecialLeaveTestHelpers;
 
     /**
-     * 承認不要の設定で直接の申請をしたときに記録されるイベントの並び。変更前の入口(Request{X}とApprove{X}を2つ順にdispatch)で
-     * 同じ準備から記録した並びと一致する(変更前のコードで実測して固定した)。
+     * 承認不要の設定で直接の申請をしたときに記録されるイベントの並び(変更前のコードで実測した)。
+     * 先頭は申請、続く `middle` と末尾の `last` の区切りは順序どおり。`middle`・`last` の中の順序は問わない
+     * (申請に独立して反応するReactor群の実行順は、クラスの探索の順で環境により異なるため。仕様ではない)。
      */
     private const EXPECTED_DIRECT_REQUEST_EVENTS = [
-        'paid' => ['paid_leave_request.requested', 'attendance_day.created', 'attendance_day.calculated', 'paid_leave_account.usage_designated', 'paid_leave_request.approved', 'paid_leave_account.usage_confirmed', 'paid_leave_account.usage_allocated'],
-        'special' => ['special_leave.requested', 'attendance_day.created', 'attendance_day.calculated', 'special_leave_account.usage_designated', 'special_leave.request_approved', 'special_leave_account.usage_confirmed'],
-        'compensatory' => ['compensatory_leave.requested', 'attendance_day.created', 'attendance_day.calculated', 'compensatory_leave_account.usage_designated', 'compensatory_leave.request_approved', 'compensatory_leave_account.usage_confirmed'],
-        'shift_swap' => ['shift_swap.requested', 'shift_swap.request_approved', 'employee_calendar_entry.assigned', 'employee_calendar_entry.assigned'],
+        'paid' => [
+            'first' => 'paid_leave_request.requested',
+            'middle' => ['attendance_day.created', 'attendance_day.calculated', 'paid_leave_account.usage_designated'],
+            'last' => ['paid_leave_request.approved', 'paid_leave_account.usage_confirmed', 'paid_leave_account.usage_allocated'],
+        ],
+        'special' => [
+            'first' => 'special_leave.requested',
+            'middle' => ['attendance_day.created', 'attendance_day.calculated', 'special_leave_account.usage_designated'],
+            'last' => ['special_leave.request_approved', 'special_leave_account.usage_confirmed'],
+        ],
+        'compensatory' => [
+            'first' => 'compensatory_leave.requested',
+            'middle' => ['attendance_day.created', 'attendance_day.calculated', 'compensatory_leave_account.usage_designated'],
+            'last' => ['compensatory_leave.request_approved', 'compensatory_leave_account.usage_confirmed'],
+        ],
+        'shift_swap' => [
+            'first' => 'shift_swap.requested',
+            'middle' => ['shift_swap.request_approved'],
+            'last' => ['employee_calendar_entry.assigned', 'employee_calendar_entry.assigned'],
+        ],
     ];
 
     /** 休暇の種類ごとの設定: API・設定の列・直接のCommand・メッセージの休暇名。 */
@@ -193,6 +211,31 @@ class LeaveRequestEntrypointsTest extends TestCase
         return EloquentStoredEvent::query()->where('id', '>', $storedEventId)->orderBy('id')->pluck('event_class')->all();
     }
 
+    /**
+     * 申請→承認の連鎖のイベントの並びを確かめる。先頭は申請、続く `middle` の件数分は順不同、残りの `last` は順不同。
+     * 独立した反応(勤怠・口座の反応など)の相対順は要求しない。
+     *
+     * @param  list<string>  $actual
+     */
+    private function assertDirectRequestEventChain(string $kind, array $actual): void
+    {
+        $expected = self::EXPECTED_DIRECT_REQUEST_EVENTS[$kind];
+        $middleCount = count($expected['middle']);
+        $this->assertSame(1 + $middleCount + count($expected['last']), count($actual), 'イベントの件数: '.implode(', ', $actual));
+        $this->assertSame($expected['first'], $actual[0], '最初は申請');
+
+        $middle = array_slice($actual, 1, $middleCount);
+        $last = array_slice($actual, 1 + $middleCount);
+        sort($middle);
+        sort($last);
+        $expectedMiddle = $expected['middle'];
+        $expectedLast = $expected['last'];
+        sort($expectedMiddle);
+        sort($expectedLast);
+        $this->assertSame($expectedMiddle, $middle, '申請と承認の間の反応(順不同)');
+        $this->assertSame($expectedLast, $last, '末尾(順不同)');
+    }
+
     // ---- 承認不要の設定: 直接の申請 ----
 
     #[DataProvider('kinds')]
@@ -212,7 +255,7 @@ class LeaveRequestEntrypointsTest extends TestCase
         // ワークフローは作らない。
         $this->assertSame(0, WorkflowRequest::query()->where('subject_id', $response->json('id'))->count());
 
-        $this->assertSame(self::EXPECTED_DIRECT_REQUEST_EVENTS[$kind], $this->eventClassesAfter($before), '申請→承認の連鎖のイベントの並びが変更前と同じ');
+        $this->assertDirectRequestEventChain($kind, $this->eventClassesAfter($before));
     }
 
     #[DataProvider('kinds')]
