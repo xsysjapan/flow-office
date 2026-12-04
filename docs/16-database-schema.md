@@ -710,9 +710,7 @@ FIDO等)は`authentication_keys`で、NFCカード専用の列を`users`に持�
 - requires_location (boolean。打刻時に位置情報の送信を必須にするか)
 - punch_type_auto_detection_enabled (boolean。現在の勤怠状態から次の打刻種別を自動判定するか
   (true)、複数候補を選択させるか(false)。docs/23「自動判定と手動選択」参照)
-- last_seen_at (nullable。最終通信日時)
-- app_version (nullable。端末アプリのバージョン)
-- paired_at (nullable。ペアリング完了日時)
+- paired_at (nullable。ペアリング完了日時。最終通信日時・アプリのバージョンは`device_heartbeats`(下記)にある)
 - disabled_at / revoked_at (nullable)
 - created_at / updated_at
 
@@ -720,6 +718,19 @@ FIDO等)は`authentication_keys`で、NFCカード専用の列を`users`に持�
 端末という性質の違いはあるが、どちらもCommand/EventStore経由で更新する。テーブル自体は
 1つに統合する(役割・権限の違いは
 `owner_type`と下記`device_roles`/`device_scopes`で表現し、テーブルを分けない)。
+
+### device_heartbeats (端末の疎通確認の状態。直接書く観測値)
+
+- device_id (主キー。`devices.id` を指す。外部キーにしない: 作り直しの間は `devices` を空にするため、カスケードで疎通確認の行が消えてしまう)
+- last_seen_at (nullable。最終通信日時)
+- app_version (nullable。端末アプリのバージョン)
+- created_at / updated_at
+
+端末アプリの疎通確認(`POST /devices/heartbeat`。docs/23)が直接更新する。イベントを経ず、Projector も書かない
+(業務の事実ではない観測値)。そのため `ReadModelTableLister` の作り直しの対象外で、作り直しの後も値が残る。
+最終通信の警告(`WarnStaleDevicesHandler`)はこの表を読む。
+`devices` の `last_seen_at`・`app_version` 列は、この表へ値を写したうえで削除した(migration `2026_12_04_000010`。
+変更セット `20261204-release-migration-rehearsal-fixes`)。
 
 ### device_roles (端末役割。1端末に複数可)
 
@@ -1681,6 +1692,7 @@ ReadModelの作り直し(`read-models:rebuild`)の実行の記録。運用の記
 | マスタ | `request_types`, `company_calendars`, `company_calendar_years`, `company_calendar_days`, `company_calendar_day_sources`, `holiday_calendar_sources`, `holiday_calendar_events`, `employment_categories`, `work_styles`, `shift_patterns`, `rotation_patterns`, `rotation_pattern_items`, `system_settings`, `device_roles`, `device_scopes`, `agreement_36_rules`, `expense_categories` | 管理者が設定する参照データ。`system_settings`は直接更新するが監査イベントを記録する。 |
 | 正データ (書き込み対象) | `users`, `workflow_requests`, `backoffice_tasks`, `employee_calendar_entries`, `employee_rotation_assignments`, `calendar_bulk_operations`, `calendar_bulk_operation_targets`, `attendance_days`, `attendance_breaks`, `attendance_leave_segments`, `legal_holiday_designations`, `paid_leave_grants`, `attachments`, `authentication_keys`, `application_integrations`, `integration_scopes`, `monthly_attendance_drafts`, `attendance_import_sessions`, `attendance_import_items`, `field_provenances`, `expense_claims`, `expense_items` | Command経由でのみ更新。 |
 | 参考ログ (正ではない) | `attendance_punches` | 矛盾があっても記録される生ログ。矛盾なく組み立てられた場合のみ正データ (`attendance_days`) に反映される。 |
+| 観測値(直接書く。イベントを経ない) | `device_heartbeats` | 端末の疎通確認の状態(`POST /devices/heartbeat` が直接書く)。業務の事実ではなく、Projector も書かないため、作り直しの対象外(`ReadModelTableLister` に入らない)。 |
 | Projection (再生成可能) | `devices`(owner_type を問わない)・`paid_leave_usages`・`authentication_key_device_rules`(イベントが正。表はProjectorが書くReadModel。`authentication_key_device_rules`は書き手が無く読み取りのみ), `attendance_daily_calculations`, `attendance_months`, `notifications`, `paid_leave_requests`(休暇申請文脈のProjector)、`attendance_day_leaves`・`leave_request_workflow_links`・出勤率ビュー・代休の付与ビュー(下記「休暇まわりの新設テーブル」) | `stored_events` + 正データから再計算できる派生データ。`projections:rebuild`で再生成できる。 |
 
 会社カレンダー・従業員予定関連(`company_calendars`/`company_calendar_years`/`company_calendar_days`/

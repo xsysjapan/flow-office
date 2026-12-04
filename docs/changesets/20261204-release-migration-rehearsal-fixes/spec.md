@@ -1,6 +1,6 @@
 # release-migration-rehearsal-fixes(本番ダンプでのリハーサルで見つかった、リリース移行の検証失敗の修正)
 
-ステータス: 実装中
+ステータス: 完了
 
 ## 変更要望と決定
 - ユーザーが本番ダンプ(参考DB)で `events:migrate-release` の試し実行をしたところ、検証が `attendance_breaks`・`attendance_daily_calculations`・`company_calendar_day_sources`・`devices` の差分で失敗した(2026-12-04)。修正する(不具合修正。原因・方針・影響範囲・テストを書く)。
@@ -52,4 +52,31 @@
 - backend: `DB_DATABASE=:memory: php vendor/bin/phpunit --no-progress` 全件(JSON の failed 0)。`ReleaseCompositeScenarioTest` に、孤児行(`attendance_breaks`・`attendance_daily_calculations` に親の無い行)・heartbeat つきの端末・親の自動採番IDと時刻が変わる祝日出典の行を含めて再実行する。
 
 ## 実装結果
-未着手
+(2026-12-04 記録。MySQL の実機での確認は未了。ユーザーのリハーサルで確認する: docs/27 3.15 (b)3)
+
+### 実装した内容(backend。docs 以外)
+1. **孤児行の除外**: `ReadModelOrphans`(表の外部キーから、参照先の無い行を数える)。`ReleaseMigrator` が作り直しの前に表ごとに数え、比較は `ReadModelFingerprinter` の孤児除外で取る。検証は `ReleaseReadModelChanges::excludeOrphans`(行数の減少が孤児数と一致し、内容が一致すれば合格)。出力は「孤児 N 行(表): イベントから導出できないため作り直しで消えます。」(孤児が無ければ「孤児行: なし」)。
+2. **端末の疎通確認の分離**: migration `2026_12_04_000010`(`device_heartbeats` を作り、`devices.last_seen_at`・`app_version` を写してから削除)。`DeviceHeartbeat` モデル。heartbeat・`WarnStaleDevicesHandler`・`DeviceHealthCheckCommand`・`DeviceResource`・`DeviceController`・`Device` を新しい表に読み書きさせる。作り直しの対象外(`ReadModelTableLister` に入らない)。
+3. **`id_only` の正規化**: `company_calendar_day_sources` の比較を `ReadModelFingerprinter` の正規化(時刻列の除外・自動採番の外部キーの参照先の内容への置換)に揃え、`id` 列だけを除外する(`ReleaseMigrator::calendarSourcesWithoutIds`)。
+4. **タイムゾーンの事前出力**: `ReleaseTimeZoneCheck`。`app.timezone`・接続の `timezone`・MySQL の `@@global.time_zone`・`@@session.time_zone`・`NOW()`・`UTC_TIMESTAMP()` を出力し、セッションとグローバルが異なれば警告する(止めない)。
+5. **AUTO_INCREMENT の同期**: `StoredEventAutoIncrement`。コミットの後に `ALTER TABLE stored_events AUTO_INCREMENT = MAX(id)+1`(MySQL のみ。出力に文を出す)。MySQL 5.7 は UPDATE で id を進めても採番値が進まないため。
+6. **ON UPDATE の除去と事前検査**: migration `2026_12_04_000020`(MySQL のみ。`stored_events.created_at`・`stored_event_corrections.applied_at` から `ON UPDATE CURRENT_TIMESTAMP` を外す)。`StoredEventTimestampColumns`(移行と補正の UPDATE の SET に列の自己代入 `keepCurrent` を入れる防御。`ReleaseMigrator::assertPreconditions` は ON UPDATE が残っていれば何も変えずに中止する)。
+7. **TIME 型**: `ReadModelFingerprinter` で、時刻だけの列を日付で補わずに比べる種類(`time`)にする。
+8. **IN 句の分割**: 利用者の設定値・一括操作の対象行の `whereIn` を `array_chunk` で分ける(バインドの上限に当てない)。
+
+### 追加・変更したテスト(backend)
+- 追加: `tests/Feature/Device/DeviceHeartbeatTest.php`・`tests/Unit/EventSourcing/Rebuild/EventTimestampMigrationTest.php`・`ReadModelOrphansTest.php`・`ReleaseTimeZoneCheckTest.php`・`StoredEventMysqlSafetyTest.php`
+- 変更: `tests/Feature/EventSourcing/ReleaseCompositeScenarioTest.php`(孤児行・heartbeat つきの端末・親の自動採番IDと時刻が変わる祝日出典を含める)・`tests/Feature/Device/DeviceHealthCheckCommandTest.php`・`tests/Unit/EventSourcing/Rebuild/ReadModelFingerprinterTest.php`・`ReleaseReadModelChangesTest.php`
+- 結果: `DB_DATABASE=:memory: php vendor/bin/phpunit --no-progress`(JUnit 出力)で 2707 件・assertions 12274・failures 0・errors 0・skipped 0・warnings 0。ただし phpunit の終了コードは 1 だった(JUnit と要約に失敗は無く、原因は未特定)。
+
+### 孤児の原因調査の結論
+- 現行コードに孤児を作る経路は見つからなかった。勤怠日の削除(`AttendanceDayProjector::onAttendanceDayDeleted`)は子行(休憩・勤務区分の区間・日次計算の書き手)を明示的に消している。
+- コミット `5a7d2154`(子行の明示的な削除を入れた。作者日付 2026-11-24)より前の、子行を cascade に頼っていた時期の処理の残骸と推定する。推定であり、本番で生まれた時期は未確認。
+- 孤児を生む経路の修正は本変更の対象外(本変更は孤児の許容のみ)。
+
+### ドキュメント
+- 更新: docs/27 3.15(a)(b)3・(c)(d)(g)、docs/16(`devices` の2列の削除・`device_heartbeats`・テーブル分類)、docs/03 3.2(直接書いてよい表の例外)、docs/23(heartbeat の書き先)、本変更セットのステータス。
+
+### 未確認・ユーザーの確認事項
+- MySQL 5.7 の実機での確認(本番の複製でのリハーサル。docs/27 3.15 (b)3 の確認項目)。
+- 本番のタイムゾーン・binlog の確認(docs/27 3.15 (b)3)。

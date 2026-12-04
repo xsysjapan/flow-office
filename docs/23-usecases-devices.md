@@ -66,7 +66,7 @@ Sanctumトークンだけを認可根拠にし、その場で
    APIコール先を確実に把握できるようにする
 6. `device.paired`イベントを記録する
 7. 以降、端末アプリは`POST /devices/heartbeat`を10分に1回程度の間隔で送り、定期的に疎通確認
-   (`last_seen_at`/`app_version`の更新)を行う。これは高頻度な運用テレメトリでありCommand/
+   (`device_heartbeats`の`last_seen_at`/`app_version`の更新。docs/16)を行う。これは高頻度な運用テレメトリでありCommand/
    EventStoreを経由しない(業務上の事実ではないための意図的な例外。system_settings/
    request_typesと同じ「マスタ的な設定の直接更新」の扱いに準ずる)
 8. 管理者が端末管理画面で最終通信日時が更新されたことを確認する。`status=active`のまま
