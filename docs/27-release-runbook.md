@@ -243,7 +243,7 @@ ReadModelの作り直しが、ライブの内容と一致しない不具合(削�
 
 実行の順:
 
-0. リハーサル(本番の複製DBで、この手順をすべて行う): 所要時間・`max_binlog_cache_size`・ピークメモリを測る。試し実行で「補えない行」が出ないことを確かめる。
+0. リハーサル(本番の複製DBで、この手順をすべて行う): 所要時間・ピークメモリを測る(本番は `log_bin` = `OFF` のため binlog の容量は対象外)。MySQL 5.7・セッションのタイムゾーン JST で行う(3.15 (b) 3)。試し実行で「補えない行」が出ないことを確かめる。
 1. 中間版で基準値を取る(配備の前。新しいコードは旧項目名のイベントを読めないため、中間版で行う)。
    - 本番のDB全体と全ReadModelのテーブルのバックアップを取る(戻し方に使う)。
    - `php artisan read-models:rebuild --dry-run`で、変更のあるテーブルが0件であることを確かめる(既存のずれが0であること)。
@@ -573,12 +573,14 @@ WHERE w.subject_type = 'shift_swap_request' AND w.status = 'submitted' AND s.sta
 3. **本番の複製DB(MySQL)でのリハーサル(必須。未実施)**: (c) の手順を、本番の複製で最後まで通す。次を記録する。
    - 各段の所要時間: `migrate --force`・ダンプ・`events:migrate-release` の試し実行と本実行(上限は `READ_MODEL_REBUILD_TIME_LIMIT_MINUTES`、既定180分。超えると全て戻る)
    - ピークメモリ(OSの計測。例: `/usr/bin/time -v php artisan events:migrate-release`)
-   - `SHOW VARIABLES LIKE 'max_binlog_cache_size'`・`SHOW VARIABLES LIKE 'log_bin'`・`SHOW VARIABLES LIKE 'binlog_format'`(1つのトランザクションが binlog のキャッシュに収まるか)
+   - **本番の MySQL の実測値(2026-12-04、ユーザー確認)**: バージョン 5.7.27、`@@global.time_zone` = `@@session.time_zone` = `SYSTEM`(OS は JST。`NOW()` が JST、`UTC_TIMESTAMP()` が UTC)、`log_bin` = `OFF`(`max_binlog_cache_size` は既定値で、binlog が無効なので1トランザクションの binlog の容量の問題は起きない)。
+   - **リハーサル環境は本番に合わせる**: MySQL **5.7**(CTE・ウィンドウ関数・`ADD COLUMN IF NOT EXISTS` など 8.0 の構文が 5.7 で使えないため、バージョンが違うと本番で初めて失敗する)、セッションのタイムゾーンは **JST**(`SYSTEM` で OS が JST、または `--default-time-zone='+09:00'`)。タイムゾーンが UTC だと、作り直し後の `timestamp` 列が一律に +9時間ずれて検証が失敗する(運用のセッションと同じタイムゾーンで実行する)。実行前に `SELECT VERSION(), @@global.time_zone, @@session.time_zone, NOW(), UTC_TIMESTAMP();` を本番とリハーサル環境で取って一致を確かめる。`events:migrate-release` は実行の最初にもこの値を出力し、`@@session.time_zone` と `@@global.time_zone` が異なれば警告する。
+   - binlog が有効な環境で実行する場合に限り `max_binlog_cache_size`・`binlog_format` を確認する(本番は `log_bin` = `OFF` なので対象外)。
    - 試し実行で変わった表(S6)が、許可の外の表を含まないこと。本実行のバックアップ表の件数が元の表と一致すること
    - **1トランザクションが通らない場合の予備案**: 2段に分ける。T1 は段1〜3を書き換えて作り直す(付与ルール・特別休暇の種別の表は保持する)。T2 は段4を1回の番号の振り直しで行い作り直す。
      **この予備案はコードが未実装**(この変更の対象外)。リハーサルで通らなかった場合は、開発に連絡し、切り替えを決めてからこの節を直す。
 4. **XSERVER の MySQL での長時間の処理(未確認・ユーザー確認事項)**: 1トランザクションは数十分〜数時間になりうる。次を XSERVER の仕様で確かめる。
-   (i) `max_binlog_cache_size` などの変更が可能か(変更の権限があるか)。(ii) 数時間の CLI プロセス(SSH の実行、および管理画面の実行役が起動するプロセス)が途中で止められないか。
+   (i) 数時間の CLI プロセス(SSH の実行、および管理画面の実行役が起動するプロセス)が途中で止められないか。(ii) 1トランザクションの undo ログ・ロックの保持時間(InnoDB の `innodb_lock_wait_timeout` は他の処理がこの表を待つ側の話で、移行は補正待ちで他の書き込みが止まっているので問題になりにくい)。(binlog は本番で `log_bin` = `OFF` のため、`max_binlog_cache_size` の変更は不要。)
    不可なら、予備案(2段)を最初から使う。
 5. **窓の長さと補正待ちの許容時間(ユーザー確認事項)**: 窓は、ダンプ・配備・試し実行・本実行(バックアップ表を含む)・検証を含む。作り直しは試し実行と本実行で各1回。
    リハーサルの合計時間を窓の長さとする。補正待ちの間は全APIが503になり打刻もできないので、その許容時間をユーザーに確認する。
