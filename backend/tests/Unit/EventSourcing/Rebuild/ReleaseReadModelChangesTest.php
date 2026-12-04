@@ -37,7 +37,8 @@ class ReleaseReadModelChangesTest extends TestCase
                 $created = [...$created, ...$names[1]];
             }
         }
-        $created = array_values(array_unique($created));
+        // 端末の疎通確認の表は、作り直しの対象外の直接書き込みの表(論点2。派生テーブルではない)なので除く。
+        $created = array_values(array_diff(array_unique($created), ['device_heartbeats']));
         sort($created);
 
         $expected = ReleaseReadModelChanges::emptyBeforeTables();
@@ -91,5 +92,40 @@ class ReleaseReadModelChangesTest extends TestCase
 
         $this->assertSame([], ReleaseReadModelChanges::violations([$this->row($view, 5, 5)], [], []));
         $this->assertCount(1, ReleaseReadModelChanges::violations([$this->row($view, 5, 6)], [], []));
+    }
+
+    #[Test]
+    public function orphan_rows_are_excluded_and_the_row_count_must_drop_by_the_orphan_count(): void
+    {
+        $rows = [$this->row('attendance_breaks', 5, 3)];
+        $orphans = ['attendance_breaks' => 2];
+
+        $ok = ReleaseReadModelChanges::excludeOrphans($rows, $orphans, ['attendance_breaks' => 'h'], ['attendance_breaks' => 'h'], []);
+        $this->assertSame([], $ok['violations']);
+        $this->assertSame([['table' => 'attendance_breaks', 'before' => 3, 'after' => 3, 'changed' => false]], $ok['rows']);
+        $this->assertSame([], ReleaseReadModelChanges::violations($ok['rows'], [], []));
+
+        $wrongCount = ReleaseReadModelChanges::excludeOrphans([$this->row('attendance_breaks', 5, 4)], $orphans, ['attendance_breaks' => 'h'], ['attendance_breaks' => 'h'], []);
+        $this->assertCount(1, $wrongCount['violations'], '減少が孤児の数と一致しない');
+    }
+
+    #[Test]
+    public function a_change_other_than_the_orphans_fails_even_with_orphans(): void
+    {
+        $rows = [$this->row('attendance_daily_calculations', 5, 3)];
+        $result = ReleaseReadModelChanges::excludeOrphans($rows, ['attendance_daily_calculations' => 2], ['attendance_daily_calculations' => 'a'], ['attendance_daily_calculations' => 'b'], []);
+
+        $this->assertSame([], $result['violations']);
+        $this->assertCount(1, ReleaseReadModelChanges::violations($result['rows'], [], []), '孤児以外が変わった');
+    }
+
+    #[Test]
+    public function allowed_tables_and_tables_without_orphans_are_passed_through(): void
+    {
+        $rows = [$this->row('calendar_bulk_operation_targets', 5, 5, true), $this->row('users', 2, 2)];
+        $result = ReleaseReadModelChanges::excludeOrphans($rows, ['calendar_bulk_operation_targets' => 1], [], [], ['calendar_bulk_operation_targets']);
+
+        $this->assertSame($rows, $result['rows']);
+        $this->assertSame([], $result['violations']);
     }
 }

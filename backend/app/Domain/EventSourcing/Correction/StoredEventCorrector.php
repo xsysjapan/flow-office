@@ -2,6 +2,7 @@
 
 namespace App\Domain\EventSourcing\Correction;
 
+use App\Domain\EventSourcing\Rebuild\StoredEventTimestampColumns;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use InvalidArgumentException;
@@ -110,7 +111,7 @@ final class StoredEventCorrector
                 if ($change['operation'] === StoredEventRewrite::DELETE) {
                     DB::table('stored_events')->where('id', $id)->delete();
                 } else {
-                    DB::table('stored_events')->where('id', $id)->update(['event_properties' => $afterJson]);
+                    DB::table('stored_events')->where('id', $id)->update(['event_properties' => $afterJson, ...StoredEventTimestampColumns::keepCurrent('stored_events')]);
                 }
 
                 DB::table(self::LOG_TABLE)->insert([

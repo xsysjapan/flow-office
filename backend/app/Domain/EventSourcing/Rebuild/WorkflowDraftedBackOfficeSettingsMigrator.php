@@ -143,7 +143,7 @@ final class WorkflowDraftedBackOfficeSettingsMigrator extends StoredEventBackfil
             }
 
             $afterJson = json_encode($event['after'], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE);
-            DB::table('stored_events')->where('id', $id)->update(['event_properties' => $afterJson]);
+            DB::table('stored_events')->where('id', $id)->update(['event_properties' => $afterJson, ...StoredEventTimestampColumns::keepCurrent('stored_events')]);
 
             DB::table(StoredEventCorrector::LOG_TABLE)->insert([
                 'correction_key' => self::CORRECTION_KEY,
@@ -226,10 +226,11 @@ final class WorkflowDraftedBackOfficeSettingsMigrator extends StoredEventBackfil
         }
 
         // (4) workflow_requests との突き合わせ(申請があり、申請種別があり、題名が一致する)
-        $requests = DB::table('workflow_requests')
-            ->whereIn('id', array_keys($expected))
-            ->get(['id', 'request_type_id', 'title'])
-            ->keyBy('id');
+        $requests = collect();
+        foreach (array_chunk(array_keys($expected), 1000) as $chunk) {
+            $requests = $requests->merge(DB::table('workflow_requests')->whereIn('id', $chunk)->get(['id', 'request_type_id', 'title']));
+        }
+        $requests = $requests->keyBy('id');
         foreach ($expected as $id => $row) {
             $request = $requests->get($id);
             if ($request === null || $request->request_type_id === null || (string) $request->title !== $row['title']) {

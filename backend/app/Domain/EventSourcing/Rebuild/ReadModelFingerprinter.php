@@ -10,7 +10,8 @@ use Illuminate\Support\Facades\Schema;
  * ReadModelの「件数」と「行の内容のハッシュ」(論点19 決定6。作り直し前のDBと、全ReadModelを空にして再生したDBの比較用)。
  *
  * 読み取りのみ。比較から除く列: created_at・updated_at、stored_events.id を指す列(EXCLUDED_COLUMNS)、
- * 自動採番の整数主キー(UUID等の主キーは比較に含める)。
+ * 自動採番の整数主キー(UUID等の主キーは比較に含める)。呼び出し側が指定した列(excludeColumns)と、
+ * 孤児行(excludeOrphans。ReadModelOrphans)も比較から除ける。
  * 自動採番の整数主キーを参照する外部キー列は、作り直しで採番が変わるため、参照先の行の内容(参照先の主キーを除いた
  * 正規化値のハッシュ)に置き換えて比較する(外部キーの定義から自動で判断する。参照先が無い孤児は
  * ORPHAN_MARK にして差分として出す)。
@@ -42,10 +43,14 @@ final class ReadModelFingerprinter
     /** @param  string|null  $connection 読む接続名(null は既定の接続) */
     public function __construct(private readonly ?string $connection = null) {}
 
-    /** @return array{count: int, hash: string}|null テーブルが無ければ null */
-    public function fingerprint(string $table): ?array
+    /**
+     * @param  bool  $excludeOrphans  孤児行(外部キーの参照先が無い行。ReadModelOrphans)を数えない
+     * @param  list<string>  $excludeColumns  比較から追加で除く列(例: `company_calendar_day_sources` の id)
+     * @return array{count: int, hash: string}|null テーブルが無ければ null
+     */
+    public function fingerprint(string $table, bool $excludeOrphans = false, array $excludeColumns = []): ?array
     {
-        $lines = $this->rows($table);
+        $lines = $this->rows($table, $excludeOrphans, $excludeColumns);
         if ($lines === null) {
             return null;
         }
@@ -56,11 +61,12 @@ final class ReadModelFingerprinter
     /**
      * 正規化した行(ソート済み)。テーブルが無ければ null。
      *
+     * @param  list<string>  $excludeColumns
      * @return list<string>|null
      */
-    public function rows(string $table): ?array
+    public function rows(string $table, bool $excludeOrphans = false, array $excludeColumns = []): ?array
     {
-        $data = $this->normalizedRows($table);
+        $data = $this->normalizedRows($table, $excludeOrphans, $excludeColumns);
         if ($data === null) {
             return null;
         }
@@ -81,9 +87,9 @@ final class ReadModelFingerprinter
      *
      * @return array{key: string|null, kinds: array<string, string>, rows: list<array<string, string>>}|null
      */
-    public function normalizedRows(string $table): ?array
+    public function normalizedRows(string $table, bool $excludeOrphans = false, array $excludeColumns = []): ?array
     {
-        $data = $this->collect($table, [$table]);
+        $data = $this->collect($table, [$table], $excludeOrphans, $excludeColumns);
         if ($data === null) {
             return null;
         }
@@ -95,9 +101,10 @@ final class ReadModelFingerprinter
      * 正規化した行と、各行の自動採番の主キー(ids。行と同じ順。自動採番の主キーが無ければ空)。
      *
      * @param  list<string>  $stack  参照をたどっている表(循環の検出用)
+     * @param  list<string>  $excludeColumns  比較から除く列(参照先の表の行の内容には使わない)
      * @return array{key: string|null, kinds: array<string, string>, rows: list<array<string, string>>, ids: list<string>}|null
      */
-    private function collect(string $table, array $stack): ?array
+    private function collect(string $table, array $stack, bool $excludeOrphans = false, array $excludeColumns = []): ?array
     {
         $schema = Schema::connection($this->connection);
         if (! $schema->hasTable($table)) {
@@ -112,7 +119,7 @@ final class ReadModelFingerprinter
         $types = [];
         foreach ($columns as $column) {
             $name = $column['name'];
-            if (in_array($name, self::EXCLUDED_COLUMNS, true) || $name === $autoIncrementPrimary) {
+            if (in_array($name, self::EXCLUDED_COLUMNS, true) || $name === $autoIncrementPrimary || in_array($name, $excludeColumns, true)) {
                 continue;
             }
             $types[$name] = isset($references[$name]) ? 'string' : $this->kind($column['type_name']);
@@ -138,10 +145,14 @@ final class ReadModelFingerprinter
         };
 
         $db = DB::connection($this->connection);
+        $base = $db->table($table);
+        if ($excludeOrphans) {
+            $base = (new ReadModelOrphans($this->connection))->excludeOrphans($base, $table);
+        }
         if ($primary !== null) {
-            $db->table($table)->chunkById(self::CHUNK, $handle, $primary);
+            $base->chunkById(self::CHUNK, $handle, $primary);
         } else {
-            $query = $db->table($table);
+            $query = $base;
             foreach (array_column($columns, 'name') as $name) {
                 $query->orderBy($name);
             }
@@ -253,6 +264,10 @@ final class ReadModelFingerprinter
         if ($type === 'date') {
             return 'date';
         }
+        if ($type === 'time') {
+            // 時刻だけの列(日付を持たない)。日付を補うと、比べる日によって値が変わるため別の種類にする。
+            return 'time';
+        }
         if (str_contains($type, 'time')) {
             return 'datetime';
         }
@@ -273,6 +288,7 @@ final class ReadModelFingerprinter
             'integer' => (string) (int) $value,
             'decimal' => $this->normalizeDecimal($value),
             'date' => substr((string) $value, 0, 10),
+            'time' => substr((string) $value, 0, 8),
             'datetime' => Carbon::parse((string) $value)->format('Y-m-d H:i:s'),
             'json_or_text' => $this->normalizeJsonOrText((string) $value),
             default => (string) $value,

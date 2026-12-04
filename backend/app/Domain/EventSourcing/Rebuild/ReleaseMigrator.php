@@ -14,13 +14,16 @@ use Throwable;
  * ReadModelを1回だけ作り直して検証する(docs/changesets/20261129-migration-review-fixes 論点高1・構成)。
  *
  * 手順:
- * 0. 事前条件(書き込みなし): snapshots に行が無い・削除の補正ログが無い。
+ * 0. 事前検査(書き込みなし): タイムゾーンの設定の出力と警告(`ReleaseTimeZoneCheck`・止めない)。
+ *    事前条件: snapshots に行が無い・削除の補正ログが無い。
  * 1. 計画(読み取りのみ): 真偽値・一括操作・利用者・Drafted・特別休暇の種別・付与ルール。補えない行・対応表に無い行があれば止める。
  *    保留が無ければ「対象なし」(冪等)。
  * 2. 本実行なら、トランザクションの前に `stored_events`・`stored_event_corrections` の全件のバックアップ表を1組作る。
  * 3. トランザクション(段の順序は固定): (1)真偽値 → (2)一括操作+利用者(計画を書き換えの後に取り直す。試し実行後の値の照合のため)
  *    → (3)Drafted のバックオフィス設定 → (4)付与ルール+特別休暇の種別(番号の振り直しを1回で行う)
- *    → 6つの検出器を全て処理対象として `ReadModelRebuilder::rebuild` を1回 → 検証(変わった表の和・段の内容)。
+ *    → 6つの検出器を全て処理対象として `ReadModelRebuilder::rebuild` を1回 → 検証(変わった表の和・段の内容・孤児の除外)。
+ *    孤児行(外部キーの参照先が無い行。イベントから導出できないため作り直しで消える)は、作り直しの前に表ごとに数え、
+ *    比較は孤児を除いて取る(`ReleaseReadModelChanges::excludeOrphans`)。
  * 4. 試し実行はロールバック。本実行は合格ならコミット、失敗なら全て戻す(バックアップ表は残る)。
  *
  * 1つのトランザクションの中ではDDL・TRUNCATEを発行しない(MySQLの暗黙コミット)。
@@ -30,8 +33,6 @@ final class ReleaseMigrator
     public const BACKUP_PREFIX = 'stored_events_backup_release_';
 
     public const CORRECTIONS_BACKUP_PREFIX = 'stored_event_corrections_backup_release_';
-
-    private const CHUNK = 500;
 
     /** @var list<string> 直近の migrate() で作ったバックアップ表の名前(失敗後の案内に使う。作っていなければ空)。 */
     private array $backupTables = [];
@@ -59,11 +60,12 @@ final class ReleaseMigrator
     public function migrate(bool $dryRun, float $startedAt): array
     {
         $this->backupTables = [];
+        $timeZone = ReleaseTimeZoneCheck::check();
         $this->assertPreconditions();
 
         $pending = RebuildBlockers::pending();
         if ($pending === []) {
-            return ['status' => 'nothing', 'dry_run' => $dryRun, 'stages' => [], 'backup_tables' => [], 'tables' => [], 'changed_tables' => 0, 'changed_table_names' => []];
+            return ['status' => 'nothing', 'dry_run' => $dryRun, 'timezone' => $timeZone, 'stages' => [], 'backup_tables' => [], 'tables' => [], 'orphans' => [], 'changed_tables' => 0, 'changed_table_names' => [], 'auto_increment' => null];
         }
         ReadModelRebuilder::heartbeat();
 
@@ -93,6 +95,7 @@ final class ReleaseMigrator
         if (! $hasWork) {
             throw new RuntimeException('旧形式のデータの保留が残っていますが、補正の計画が空です(原因を確かめてください): '.implode(' / ', array_keys($pending)));
         }
+        $allowed = $this->allowedChanged();
 
         // 2. 本実行なら、トランザクションの前に全件のバックアップ表を作る(検査はすべて済ませた後)。
         if (! $dryRun) {
@@ -114,6 +117,13 @@ final class ReleaseMigrator
 
             $sourcesBefore = $this->calendarSourcesWithoutIds();
             $bulkBefore = $this->bulk->captureRows();
+
+            // 孤児行(作り直しで消える行)を表ごとに数え、孤児を除いた内容のハッシュを作り直しの前に取る。
+            $orphans = (new ReadModelOrphans)->counts($this->rebuilder->existingTables());
+            $orphanFreeBefore = [];
+            foreach (array_keys($orphans) as $table) {
+                $orphanFreeBefore[$table] = (new ReadModelFingerprinter)->fingerprint($table, true)['hash'];
+            }
 
             // (1) 真偽値
             $this->boolean->rewriteAll($this->boolean->plan(), $startedAt);
@@ -146,14 +156,18 @@ final class ReleaseMigrator
                 throw new RuntimeException('作り直しの後も旧形式のデータが残っています: '.implode(' / ', array_keys($remaining)));
             }
 
-            // 検証
-            $allowed = $this->allowedChanged();
+            // 検証(孤児を除いて比べる。許可された表は段の検証に任せる)
+            $orphanAfter = [];
+            foreach (array_keys($orphans) as $table) {
+                $orphanAfter[$table] = (new ReadModelFingerprinter)->fingerprint($table)['hash'];
+            }
+            $adjusted = ReleaseReadModelChanges::excludeOrphans($readModels['tables'], $orphans, $orphanFreeBefore, $orphanAfter, $allowed);
             $sourcesAfter = $this->calendarSourcesWithoutIds();
-            $violations = ReleaseReadModelChanges::violations(
-                $readModels['tables'],
+            $violations = [...$adjusted['violations'], ...ReleaseReadModelChanges::violations(
+                $adjusted['rows'],
                 $allowed,
                 [ReleaseReadModelChanges::CALENDAR_SOURCES => $sourcesBefore === $sourcesAfter],
-            );
+            )];
             if ($violations !== []) {
                 throw new RuntimeException('検証に失敗しました(想定外の表の変化): '.implode(' / ', $violations));
             }
@@ -167,7 +181,7 @@ final class ReleaseMigrator
 
             $changed = array_values(array_map(
                 fn (array $row) => $row['table'],
-                array_filter($readModels['tables'], fn (array $row) => $row['changed']),
+                array_filter($adjusted['rows'], fn (array $row) => $row['changed']),
             ));
             $stages['drafted']['backoffice_rows'] = $draftedRows;
 
@@ -185,14 +199,20 @@ final class ReleaseMigrator
             Schema::enableForeignKeyConstraints();
         }
 
+        // 番号を振り直した後の採番値を合わせる(トランザクションの外。MySQL 5.7 の AUTO_INCREMENT)。
+        $autoIncrement = StoredEventAutoIncrement::forCurrentConnection()->sync();
+
         return [
             'status' => 'done',
             'dry_run' => $dryRun,
+            'timezone' => $timeZone,
             'stages' => $stages,
             'backup_tables' => $this->backupTables,
             'tables' => $readModels['tables'],
-            'changed_tables' => $readModels['changed_tables'],
+            'orphans' => $orphans,
+            'changed_tables' => count($changed),
             'changed_table_names' => $changed,
+            'auto_increment' => $autoIncrement,
         ];
     }
 
@@ -209,6 +229,12 @@ final class ReleaseMigrator
 
     private function assertPreconditions(): void
     {
+        // 時刻列の ON UPDATE が残っていれば止める(migration 2026_12_04_000020 が先。自己代入は防御として別に入れている)。
+        $onUpdate = StoredEventTimestampColumns::onUpdateColumnsInDatabase(DB::connection()->getDriverName());
+        if ($onUpdate !== []) {
+            throw new RuntimeException('時刻列に ON UPDATE CURRENT_TIMESTAMP が付いています('.implode(', ', $onUpdate).')。'
+                .'先に migration(2026_12_04_000020_remove_on_update_from_event_timestamps)を実行してください。何も変更していません。');
+        }
         $this->grant->assertNoSnapshots();
         $this->grant->assertNoDeleteCorrections();
     }
@@ -267,27 +293,13 @@ final class ReleaseMigrator
     }
 
     /**
-     * 行IDの列以外の内容(`company_calendar_day_sources`)。行の順は内容で決める。
+     * 行IDの列以外の内容(`company_calendar_day_sources`)。`ReadModelFingerprinter` の正規化(時刻列の除外・
+     * 自動採番の外部キーの参照先の内容への置換)に、`id` 列の除外を足したもの。行の順は内容で決める。
      *
      * @return list<string>
      */
     private function calendarSourcesWithoutIds(): array
     {
-        if (! Schema::hasTable(ReleaseReadModelChanges::CALENDAR_SOURCES)) {
-            return [];
-        }
-
-        $lines = [];
-        DB::table(ReleaseReadModelChanges::CALENDAR_SOURCES)->orderBy('id')->chunkById(self::CHUNK, function ($chunk) use (&$lines): void {
-            foreach ($chunk as $row) {
-                $values = (array) $row;
-                unset($values['id']);
-                ksort($values);
-                $lines[] = json_encode($values, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
-            }
-        });
-        sort($lines);
-
-        return $lines;
+        return (new ReadModelFingerprinter)->rows(ReleaseReadModelChanges::CALENDAR_SOURCES, false, ['id']) ?? [];
     }
 }

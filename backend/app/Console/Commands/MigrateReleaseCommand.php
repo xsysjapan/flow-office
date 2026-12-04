@@ -6,6 +6,7 @@ use App\Console\Attributes\AdminExecutable;
 use App\Console\CurrentAdminCommandRun;
 use App\Domain\EventSourcing\Rebuild\ReadModelRebuilder;
 use App\Domain\EventSourcing\Rebuild\ReleaseMigrator;
+use App\Domain\EventSourcing\Rebuild\ReleaseTimeZoneCheck;
 use App\Services\EventSourcing\CorrectionPendingService;
 use App\Services\EventSourcing\ReadModelRebuildRunService;
 use Illuminate\Console\Command;
@@ -67,6 +68,8 @@ class MigrateReleaseCommand extends Command
                 sleep($wait);
             }
 
+            // 事前検査: タイムゾーンの設定を作り直しの前に出す(警告は止めない)。
+            $this->printTimeZone(ReleaseTimeZoneCheck::check());
             $summary = $migrator->migrate($dryRun, $startedAt);
         } catch (Throwable $e) {
             report($e);
@@ -97,6 +100,29 @@ class MigrateReleaseCommand extends Command
         return self::SUCCESS;
     }
 
+    /** @param  array{lines: list<string>, warnings: list<string>}  $timeZone */
+    private function printTimeZone(array $timeZone): void
+    {
+        $this->line('タイムゾーンの確認(事前検査):');
+        foreach ($timeZone['lines'] as $line) {
+            $this->line('  '.$line);
+        }
+        foreach ($timeZone['warnings'] as $warning) {
+            $this->warn('  警告: '.$warning);
+        }
+    }
+
+    /** @param  array<string, int>  $orphans  表 => 孤児行の数 */
+    private function printOrphans(array $orphans): void
+    {
+        foreach ($orphans as $table => $count) {
+            $this->line("孤児 {$count} 行({$table}): イベントから導出できないため作り直しで消えます。");
+        }
+        if ($orphans === []) {
+            $this->line('孤児行: なし');
+        }
+    }
+
     /** @param  array<string, mixed>  $summary */
     private function printResult(array $summary): void
     {
@@ -116,6 +142,11 @@ class MigrateReleaseCommand extends Command
             ['4. 付与ルール', "作るイベント {$stages['grant']['events']} 件"],
             ['4. 特別休暇の種別', "作るイベント {$stages['special']['events']} 件・書き換え対象の参照 {$stages['special']['counts']['references']} 件"],
         ]);
+
+        $this->printOrphans($summary['orphans']);
+        if ($summary['auto_increment'] !== null) {
+            $this->line('AUTO_INCREMENT の同期(コミットの後・MySQL): '.$summary['auto_increment']);
+        }
 
         if ($summary['dry_run']) {
             $this->info('試し実行(データは変更していません。作り直しと検証まで行い、ロールバックしました。--execute で本実行します)');

@@ -43,7 +43,7 @@ final class EventStoreRebuildWriter
             $blueprint->string('event_class');
             $blueprint->json('event_properties');
             $blueprint->json('meta_data');
-            $blueprint->timestamp('created_at');
+            $blueprint->timestamp('created_at')->useCurrent();
             $blueprint->unique(['aggregate_uuid', 'aggregate_version'], $indexName);
         });
 

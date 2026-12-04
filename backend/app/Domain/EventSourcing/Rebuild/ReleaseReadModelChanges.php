@@ -62,6 +62,45 @@ final class ReleaseReadModelChanges
     }
 
     /**
+     * 孤児行(イベントから導出できない行。作り直しで消える)を除いて、表の比較に直す(論点1)。
+     *
+     * 孤児の無い表と、許可された表(段の検証に任せる)はそのまま返す。それ以外の孤児のある表は、
+     * 作り直し前の行数から孤児を引き、内容は孤児を除いたハッシュで比べる。行数の減少が孤児の数と一致しなければ違反にする。
+     *
+     * @param  list<array{table: string, before: int, after: int, changed: bool}>  $rows  作り直しの要約(表ごと。before は孤児を含む)
+     * @param  array<string, int>  $orphans  作り直し前の孤児行の数(表 => 数。0の表は無い)
+     * @param  array<string, string>  $orphanFreeBefore  作り直し前の、孤児を除いた内容のハッシュ(表 => hash)
+     * @param  array<string, string>  $after  作り直し後の内容のハッシュ(表 => hash)
+     * @param  list<string>  $allowedChanged
+     * @return array{rows: list<array{table: string, before: int, after: int, changed: bool}>, violations: list<string>}
+     */
+    public static function excludeOrphans(array $rows, array $orphans, array $orphanFreeBefore, array $after, array $allowedChanged): array
+    {
+        $result = [];
+        $violations = [];
+        foreach ($rows as $row) {
+            $table = $row['table'];
+            $orphan = $orphans[$table] ?? 0;
+            if ($orphan === 0 || in_array($table, $allowedChanged, true)) {
+                $result[] = $row;
+
+                continue;
+            }
+            if ($row['before'] - $row['after'] !== $orphan) {
+                $violations[] = "{$table}: 孤児{$orphan}行を除いても行数が一致しません(作り直し前{$row['before']}行・後{$row['after']}行)。";
+            }
+            $result[] = [
+                'table' => $table,
+                'before' => $row['before'] - $orphan,
+                'after' => $row['after'],
+                'changed' => ($orphanFreeBefore[$table] ?? null) !== ($after[$table] ?? null),
+            ];
+        }
+
+        return ['rows' => $result, 'violations' => $violations];
+    }
+
+    /**
      * 違反の一覧(空なら合格)。
      *
      * @param  list<array{table: string, before: int, after: int, changed: bool}>  $rows  作り直しの要約(表ごと)

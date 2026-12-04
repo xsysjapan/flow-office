@@ -10,6 +10,7 @@ use App\Domain\Attendance\Commands\CreateCompanyCalendar;
 use App\Domain\Attendance\Commands\RegisterHolidayCalendarSource;
 use App\Domain\Attendance\Commands\SyncHolidayCalendarSource;
 use App\Domain\Attendance\Events\HolidayCalendarSourceSynced;
+use App\Domain\Device\Commands\RegisterDevice;
 use App\Domain\EventSourcing\CommandBus;
 use App\Domain\EventSourcing\Rebuild\LegacyBooleanPropertyDetector;
 use App\Domain\EventSourcing\Rebuild\LegacyCalendarBulkOperationTargetIdDetector;
@@ -23,6 +24,7 @@ use App\Domain\EventSourcing\Rebuild\RebuildBlockers;
 use App\Domain\EventSourcing\Rebuild\ReleaseMigrator;
 use App\Domain\EventSourcing\Rebuild\SpecialLeaveTypeIds;
 use App\Domain\Workflow\Commands\DraftWorkflowRequest;
+use App\Models\DeviceHeartbeat;
 use App\Models\PaidLeaveGrantRule;
 use App\Models\PaidLeaveGrantRuleStep;
 use App\Models\RequestType;
@@ -468,5 +470,55 @@ class ReleaseCompositeScenarioTest extends TestCase
         $this->assertNothingChanged($events, $fingerprints);
         $this->assertSame([], $this->backupTables(), '旧コマンドも、拒否のときはバックアップ表を残さない');
         $this->assertAllSixPending();
+    }
+
+    /**
+     * 親の無い子の行(休憩・日次計算)を直接入れる。外部キーの検査を切って入れ、作り直しで消えることを確かめる(論点1)。
+     */
+    private function insertOrphanChildRows(): void
+    {
+        Schema::disableForeignKeyConstraints();
+        DB::table('attendance_breaks')->insert([
+            ['attendance_day_id' => (string) Str::uuid(), 'break_start_at' => '2026-06-01 12:00:00', 'break_end_at' => '2026-06-01 12:45:00', 'created_at' => '2026-11-21 10:00:00', 'updated_at' => '2026-11-21 10:00:00'],
+            ['attendance_day_id' => (string) Str::uuid(), 'break_start_at' => '2026-06-02 12:00:00', 'break_end_at' => null, 'created_at' => '2026-11-21 10:00:00', 'updated_at' => '2026-11-21 10:00:00'],
+        ]);
+        DB::table('attendance_daily_calculations')->insert([
+            'attendance_day_id' => (string) Str::uuid(), 'created_at' => '2026-11-21 10:00:00', 'updated_at' => '2026-11-21 10:00:00',
+        ]);
+        Schema::enableForeignKeyConstraints();
+    }
+
+    public function test_orphan_rows_a_device_heartbeat_and_the_holiday_source_pass_the_release_and_the_second_run(): void
+    {
+        $this->buildCompositeLegacyState();
+        $this->insertOrphanChildRows();
+        $device = $this->bus()->dispatch(new RegisterDevice(
+            'organization_shared', null, 'Heartbeat Reader', 'android', ['punch_reader'], null, null, null, null, null, false, true, true, $this->admin,
+        ))['device'];
+        DeviceHeartbeat::query()->create(['device_id' => $device->id, 'last_seen_at' => '2026-12-03 08:00:00', 'app_version' => '9.9.9']);
+        $sourceIdsBefore = DB::table('company_calendar_day_sources')->orderBy('id')->pluck('id')->all();
+        $events = $this->storedEvents();
+        $fingerprints = $this->readModelFingerprints();
+
+        // 試し実行: 孤児の表ごとの件数が出て、何も変わらない。
+        $this->artisan(self::COMMAND)
+            ->expectsOutputToContain('孤児 2 行(attendance_breaks)')
+            ->expectsOutputToContain('孤児 1 行(attendance_daily_calculations)')
+            ->expectsOutputToContain('試し実行')
+            ->assertExitCode(0);
+        $this->assertNothingChanged($events, $fingerprints);
+
+        // 本実行: 孤児は作り直しで消え、他は合格する。heartbeat は残る。
+        $this->artisan(self::COMMAND, ['--execute' => true])->expectsOutputToContain('検証に合格')->assertExitCode(0);
+        $this->assertSame([], RebuildBlockers::pending());
+        // 親の無い行は消える(合成状態の正当な日次計算は残る)。
+        $this->assertSame(0, DB::table('attendance_breaks')->whereNotIn('attendance_day_id', DB::table('attendance_days')->select('id'))->count());
+        $this->assertSame(0, DB::table('attendance_daily_calculations')->whereNotIn('attendance_day_id', DB::table('attendance_days')->select('id'))->count());
+        $this->assertDatabaseHas('device_heartbeats', ['device_id' => $device->id, 'app_version' => '9.9.9']);
+        $this->assertSame($sourceIdsBefore, DB::table('company_calendar_day_sources')->orderBy('id')->pluck('id')->all());
+
+        // 2回目は対象なし。作り直しの試し実行は変更0。
+        $this->artisan(self::COMMAND, ['--execute' => true])->expectsOutputToContain('対象なし')->assertExitCode(0);
+        $this->artisan('read-models:rebuild', ['--dry-run' => true])->expectsOutputToContain('変更のあったテーブル0件')->assertExitCode(0);
     }
 }

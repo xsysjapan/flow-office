@@ -5,6 +5,7 @@ namespace Tests\Unit\EventSourcing\Rebuild;
 use App\Domain\EventSourcing\Rebuild\ReadModelFingerprinter;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Tests\TestCase;
@@ -255,5 +256,45 @@ class ReadModelFingerprinterTest extends TestCase
         $rows = (new ReadModelFingerprinter)->normalizedRows('fingerprint_child');
 
         $this->assertSame('NULL', $rows['rows'][0]['parent_id']);
+    }
+
+    public function test_除外する列を指定すると_その列の値の違いは一致とみなし_他の列の違いは別になる(): void
+    {
+        $this->createParentChildTables();
+
+        $this->fillParentChild([['id' => 1, 'on_date' => '2026-05-05', 'label' => 'a']], [['11111111-1111-1111-1111-111111111111', 1]]);
+        $before = (new ReadModelFingerprinter)->rows('fingerprint_child', false, ['id']);
+        $withoutIdBefore = (new ReadModelFingerprinter)->rows('fingerprint_child');
+
+        // 行のIDだけが変わる(作り直しで採番が変わる)。
+        $this->fillParentChild([['id' => 1, 'on_date' => '2026-05-05', 'label' => 'a']], [['22222222-2222-2222-2222-222222222222', 1]]);
+        $this->assertSame($before, (new ReadModelFingerprinter)->rows('fingerprint_child', false, ['id']));
+        $this->assertNotSame($withoutIdBefore, (new ReadModelFingerprinter)->rows('fingerprint_child'));
+
+        // 除外していない列(種類)が変わると別になる。
+        $this->fillParentChild([['id' => 1, 'on_date' => '2026-05-05', 'label' => 'a']], [['22222222-2222-2222-2222-222222222222', 1]]);
+        DB::table('fingerprint_child')->update(['kind' => 'manual']);
+        $this->assertNotSame($before, (new ReadModelFingerprinter)->rows('fingerprint_child', false, ['id']));
+    }
+
+    public function test_時刻だけの列は_日付を補わず_比べる日が変わっても一致し_時刻が変われば別になる(): void
+    {
+        Schema::create('fingerprint_time', function (Blueprint $table) {
+            $table->id();
+            $table->time('start_at');
+        });
+        DB::table('fingerprint_time')->insert(['start_at' => '09:00:00']);
+
+        Carbon::setTestNow('2026-08-10 12:00:00');
+        $today = (new ReadModelFingerprinter)->fingerprint('fingerprint_time');
+        Carbon::setTestNow('2026-08-11 12:00:00');
+        $tomorrow = (new ReadModelFingerprinter)->fingerprint('fingerprint_time');
+        Carbon::setTestNow();
+
+        $this->assertSame('time', (new ReadModelFingerprinter)->normalizedRows('fingerprint_time')['kinds']['start_at']);
+        $this->assertSame($today, $tomorrow, '比べる日が変わっても一致する');
+
+        DB::table('fingerprint_time')->update(['start_at' => '10:00:00']);
+        $this->assertNotSame($today['hash'], (new ReadModelFingerprinter)->fingerprint('fingerprint_time')['hash']);
     }
 }

@@ -65,7 +65,7 @@ abstract class StoredEventBackfillMigrator
         $maxId = $oldRows === [] ? 0 : max(array_column($oldRows, 'id'));
         // 既存の行を、新しい番号(1〜total)と重ならない範囲へ一度ずらす。
         $shift = $maxId + $placed['total'] + 1;
-        DB::table('stored_events')->update(['id' => DB::raw('id + '.$shift)]);
+        DB::table('stored_events')->update([...StoredEventTimestampColumns::keepCurrent('stored_events'), 'id' => DB::raw('id + '.$shift)]);
 
         foreach (array_chunk($oldRows, self::CHUNK) as $chunk) {
             $ids = array_map(fn (array $row) => $row['id'] + $shift, $chunk);
@@ -84,7 +84,7 @@ abstract class StoredEventBackfillMigrator
                 if ($properties !== null) {
                     $update['event_properties'] = $properties;
                 }
-                DB::table('stored_events')->where('id', $row->id)->update($update);
+                DB::table('stored_events')->where('id', $row->id)->update([...$update, ...StoredEventTimestampColumns::keepCurrent('stored_events')]);
             }
             ReadModelRebuilder::heartbeat();
             $this->rebuilder->assertWithinTimeLimit($startedAt, $limitSeconds);
@@ -177,10 +177,10 @@ abstract class StoredEventBackfillMigrator
             ->filter(fn ($row) => isset($targets[(int) $row->stored_event_id]))
             ->values();
         foreach ($rows as $row) {
-            DB::table('stored_event_corrections')->where('id', $row->id)->update(['stored_event_id' => (int) $row->stored_event_id + $shift]);
+            DB::table('stored_event_corrections')->where('id', $row->id)->update(['stored_event_id' => (int) $row->stored_event_id + $shift, ...StoredEventTimestampColumns::keepCurrent('stored_event_corrections')]);
         }
         foreach ($rows as $row) {
-            DB::table('stored_event_corrections')->where('id', $row->id)->update(['stored_event_id' => $targets[(int) $row->stored_event_id]]);
+            DB::table('stored_event_corrections')->where('id', $row->id)->update(['stored_event_id' => $targets[(int) $row->stored_event_id], ...StoredEventTimestampColumns::keepCurrent('stored_event_corrections')]);
         }
     }
 

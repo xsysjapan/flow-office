@@ -44,9 +44,13 @@ final class SpecialLeaveTypeBackfillMigrator extends StoredEventBackfillMigrator
     /**
      * @return array<string, mixed> 要約。status は nothing(対象なし)か done
      */
+    /** 直近の移行で合わせた AUTO_INCREMENT の文(MySQLのみ。無ければ null)。 */
+    public ?string $autoIncrement = null;
+
     public function migrate(bool $dryRun, float $startedAt): array
     {
         $this->backupTable = null;
+        $this->autoIncrement = null;
         $this->assertNoSnapshots();
         $this->assertNoDeleteCorrections();
 
@@ -128,6 +132,9 @@ final class SpecialLeaveTypeBackfillMigrator extends StoredEventBackfillMigrator
         } finally {
             Schema::enableForeignKeyConstraints();
         }
+
+        // 番号を振り直した後の採番値を合わせる(トランザクションの外。MySQL 5.7 の AUTO_INCREMENT)。
+        $this->autoIncrement = StoredEventAutoIncrement::forCurrentConnection()->sync();
 
         return $summary;
     }

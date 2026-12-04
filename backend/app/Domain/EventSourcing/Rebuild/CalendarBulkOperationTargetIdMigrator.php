@@ -30,6 +30,9 @@ final class CalendarBulkOperationTargetIdMigrator
 
     private const SAMPLE = 20;
 
+    /** IN 句・バックアップの複写を分ける件数(バインドの上限に当てない)。 */
+    private const IN_CHUNK = 1000;
+
     private ?string $backupTable = null;
 
     public function __construct(
@@ -226,7 +229,7 @@ final class CalendarBulkOperationTargetIdMigrator
         }
 
         $afterJson = json_encode($event['after'], JSON_THROW_ON_ERROR);
-        DB::table('stored_events')->where('id', $event['id'])->update(['event_properties' => $afterJson]);
+        DB::table('stored_events')->where('id', $event['id'])->update(['event_properties' => $afterJson, ...StoredEventTimestampColumns::keepCurrent('stored_events')]);
         DB::table(StoredEventCorrector::LOG_TABLE)->insert([
             'correction_key' => self::CORRECTION_KEY,
             'stored_event_id' => $event['id'],
@@ -336,8 +339,12 @@ final class CalendarBulkOperationTargetIdMigrator
         }
 
         $ids = array_map('intval', $ids);
-        $placeholders = implode(',', array_fill(0, count($ids), '?'));
-        DB::statement("CREATE TABLE `{$backup}` AS SELECT * FROM `stored_events` WHERE `id` IN ({$placeholders})", $ids);
+        // 行数の多い移行でもバインドの上限に当たらないよう、番号を分けて複写する(表は空で作って追加する)。
+        DB::statement("CREATE TABLE `{$backup}` AS SELECT * FROM `stored_events` WHERE 1 = 0");
+        foreach (array_chunk($ids, self::IN_CHUNK) as $chunk) {
+            $placeholders = implode(',', array_fill(0, count($chunk), '?'));
+            DB::statement("INSERT INTO `{$backup}` SELECT * FROM `stored_events` WHERE `id` IN ({$placeholders})", $chunk);
+        }
         $this->backupTable = $backup;
 
         $copied = DB::table($backup)->count();

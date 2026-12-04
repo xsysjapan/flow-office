@@ -31,7 +31,7 @@ class DeviceHealthCheckCommand extends Command
         }
 
         foreach ($staleDevices as $device) {
-            $lastSeen = $device->last_seen_at?->toIso8601String() ?? '(一度も通信なし)';
+            $lastSeen = $device->heartbeat?->last_seen_at?->toIso8601String() ?? '(一度も通信なし)';
             $this->warn("端末#{$device->id}({$device->name})の最終通信: {$lastSeen}");
         }
 

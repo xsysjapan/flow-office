@@ -18,6 +18,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Resources\DeviceForDeviceAppResource;
 use App\Http\Resources\DeviceResource;
 use App\Models\Device;
+use App\Models\DeviceHeartbeat;
 use App\Models\DeviceOwnerType;
 use App\Models\DeviceRoleType;
 use App\Models\DeviceScopeType;
@@ -57,7 +58,7 @@ class DeviceController extends Controller
         $devices = Device::query()
             ->when((bool) ($validated['with_trashed'] ?? false), fn ($q) => $q->withTrashed())
             ->when($request->query('owner_type'), fn ($q, $ownerType) => $q->where('owner_type', $ownerType))
-            ->with(['roles', 'scopes'])
+            ->with(['roles', 'scopes', 'heartbeat'])
             ->orderByDesc('created_at')
             ->paginate(20);
 
@@ -67,7 +68,7 @@ class DeviceController extends Controller
     #[OA\Get(path: '/devices/{device}', operationId: 'devices.show', summary: '端末詳細を取得する(管理者)', tags: ['端末管理'], responses: [new OA\Response(response: 200, description: 'Successful response')])]
     public function show(Device $device): DeviceResource
     {
-        return new DeviceResource($device->load(['roles', 'scopes']));
+        return new DeviceResource($device->load(['roles', 'scopes', 'heartbeat']));
     }
 
     #[OA\Post(path: '/devices', operationId: 'devices.store', summary: '共有端末を登録する(UC-D001)', tags: ['端末管理'], responses: [new OA\Response(response: 201, description: 'Created')])]
@@ -132,7 +133,7 @@ class DeviceController extends Controller
         $devices = Device::query()
             ->where('owner_type', DeviceOwnerType::PERSONAL)
             ->where('owner_user_id', $request->user()->id)
-            ->with(['roles', 'scopes'])
+            ->with(['roles', 'scopes', 'heartbeat'])
             ->orderByDesc('created_at')
             ->get();
 
@@ -332,8 +333,9 @@ class DeviceController extends Controller
     }
 
     /**
-     * 端末アプリからの疎通確認。last_seen_at/app_versionを更新するだけの高頻度な
-     * 運用テレメトリのため、Command/EventStoreを経由しない(docs/23-usecases-devices.md参照)。
+     * 端末アプリからの疎通確認。last_seen_at/app_versionを`device_heartbeats`に書くだけの高頻度な
+     * 運用テレメトリのため、Command/EventStoreを経由しない(docs/23-usecases-devices.md参照。
+     * ReadModelの`devices`には書かない。作り直しで消えないよう分けている)。
      */
     #[OA\Post(path: '/devices/heartbeat', operationId: 'devices.heartbeat', summary: '端末の疎通確認を記録する', tags: ['端末管理'], responses: [new OA\Response(response: 200, description: 'Successful response')])]
     public function heartbeat(Request $request): DeviceForDeviceAppResource
@@ -343,11 +345,12 @@ class DeviceController extends Controller
 
         $data = $request->validate(['app_version' => ['nullable', 'string']]);
 
-        $device->last_seen_at = now();
+        $heartbeat = DeviceHeartbeat::query()->firstOrNew(['device_id' => $device->id]);
+        $heartbeat->last_seen_at = now();
         if (isset($data['app_version'])) {
-            $device->app_version = $data['app_version'];
+            $heartbeat->app_version = $data['app_version'];
         }
-        $device->save();
+        $heartbeat->save();
 
         return new DeviceForDeviceAppResource($device);
     }

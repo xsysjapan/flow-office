@@ -196,7 +196,7 @@ final class BooleanPropertyMigrator
                     if ($conversion->newJson === null) {
                         continue;
                     }
-                    DB::table('stored_events')->where('id', $row->id)->update(['event_properties' => $conversion->newJson]);
+                    DB::table('stored_events')->where('id', $row->id)->update(['event_properties' => $conversion->newJson, ...StoredEventTimestampColumns::keepCurrent('stored_events')]);
                     $updated++;
                 }
                 ReadModelRebuilder::heartbeat();
