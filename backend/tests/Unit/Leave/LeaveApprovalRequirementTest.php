@@ -29,7 +29,7 @@ class LeaveApprovalRequirementTest extends TestCase
     }
 
     #[DataProvider('kinds')]
-    public function test_the_requirement_follows_the_setting_of_its_own_kind(string $kind, string $column): void
+    public function test_the_requirement_follows_the_setting_of_its_own_kind(string $kind, string $column, string $subjectType, string $label): void
     {
         $requirement = new LeaveApprovalRequirement;
 
@@ -41,7 +41,7 @@ class LeaveApprovalRequirementTest extends TestCase
     }
 
     #[DataProvider('kinds')]
-    public function test_the_setting_of_another_kind_does_not_affect_it(string $kind, string $column): void
+    public function test_the_setting_of_another_kind_does_not_affect_it(string $kind, string $column, string $subjectType, string $label): void
     {
         $others = array_diff(array_column(self::kinds(), 1), [$column]);
         SystemSetting::current()->update([$column => true] + array_fill_keys($others, false));
