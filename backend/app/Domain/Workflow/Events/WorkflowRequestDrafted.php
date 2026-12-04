@@ -17,7 +17,7 @@ use Spatie\EventSourcing\StoredEvents\ShouldBeStored;
  * `backofficeTaskSettings`は申請種別マスタ(request_types)を持つ申請の、バックオフィスの設定の申請時点の値
  * (起票の入口がマスタの値を入れる。keys: requiresTask・taskType・assignedDepartment・requestTypeName・
  * allowedStatusTransitions)。承認時点のマスタの値ではなく、申請時点の値でバックオフィスのタスクを作る・遷移を判定するために持つ。
- * 旧いイベントには無い(null)ため、既存のイベントは`events:backfill-workflow-drafted-backoffice-settings`で補う(docs/27 3.13)。
+ * 旧いイベントには無い(null)ため、既存のイベントは リリース移行(`events:migrate-release`)の段で補う(docs/27)。
  */
 class WorkflowRequestDrafted extends ShouldBeStored
 {

@@ -9,8 +9,6 @@ namespace App\Domain\EventSourcing\Rebuild;
  */
 final class LegacyCalendarBulkOperationTargetIdDetector implements LegacyDataDetector
 {
-    public const COMMAND = 'events:fix-calendar-bulk-operation-target-ids';
-
     public function count(): int
     {
         return (new CalendarBulkOperationTargetIdPlanner)->uncorrectedCount();
@@ -29,7 +27,7 @@ final class LegacyCalendarBulkOperationTargetIdDetector implements LegacyDataDet
 
     public function commandName(): string
     {
-        return self::COMMAND;
+        return RebuildBlockers::RELEASE_COMMAND;
     }
 
     public function rejectionMessage(int $count): string

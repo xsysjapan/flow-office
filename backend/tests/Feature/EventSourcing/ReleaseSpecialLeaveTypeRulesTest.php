@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\EventSourcing;
 
+use App\Domain\EventSourcing\Rebuild\ReleaseMigrator;
 use App\Domain\EventSourcing\Rebuild\GrantRuleBackfillPlanner;
 use App\Domain\EventSourcing\Rebuild\ReadModelRebuilder;
 use App\Domain\EventSourcing\CommandBus;
@@ -22,21 +23,22 @@ use Tests\Support\CreatesSpecialLeaveTypes;
 use Tests\TestCase;
 
 /**
- * 特別休暇の種別の移行(`events:backfill-special-leave-types`)のシナリオテスト(変更セット 20261129-special-leave-type-events 論点3)。
- *
- * 旧形式(イベントの無い種別の行・数字の種別IDのイベント)を直接入れてから、試し実行・本実行・作り直し・2回目・
- * 参照の中止・検証の失敗・作り直しの拒否・付与ルールの移行との組み合わせ(どちらが先でも同じ最終状態)を確かめる。
+ * リリース移行(`events:migrate-release`)の経路で、特別休暇の種別の移行(段4。種別の参照の読み替え・孤児の参照の中止)の規則を確かめるテスト。
+ * 単独の移行コマンドは削除済み(docs/changesets/20261204-test-speed-and-migration-cleanup 論点B)。
+ * 旧い形式の入力→新しい形式の結果と、補えない・対応が付かない場合に何も変えずに止まることを確かめる。
  */
-class SpecialLeaveTypeBackfillCommandTest extends TestCase
+class ReleaseSpecialLeaveTypeRulesTest extends TestCase
 {
+    private const RELEASE_COMMAND = 'events:migrate-release';
+
     use CreatesSpecialLeaveTypes;
 
     use BuildsReadModelRebuildFixtures;
     use DatabaseMigrations;
 
-    private const COMMAND = 'events:backfill-special-leave-types';
+    private const COMMAND = 'events:migrate-release';
 
-    private const GRANT_COMMAND = 'events:backfill-grant-rules';
+    private const GRANT_COMMAND = 'events:migrate-release';
 
     private const RULE_AT = '2026-02-01 09:00:00';
 
@@ -115,84 +117,8 @@ class SpecialLeaveTypeBackfillCommandTest extends TestCase
     {
         return array_values(array_filter(
             array_column(Schema::getTables(), 'name'),
-            fn (string $name) => str_starts_with($name, SpecialLeaveTypeBackfillMigrator::BACKUP_PREFIX),
+            fn (string $name) => str_starts_with($name, ReleaseMigrator::BACKUP_PREFIX),
         ));
-    }
-
-    public function test_dry_run_is_the_default_and_changes_nothing_but_shows_the_mapping(): void
-    {
-        $this->makeLegacyTypes();
-        $events = $this->storedEvents();
-        $types = $this->typesSnapshot();
-
-        $this->artisan(self::COMMAND)
-            ->expectsOutputToContain('試し実行(データは変更していません')
-            ->assertExitCode(0);
-
-        $this->assertSame($events, $this->storedEvents());
-        $this->assertSame($types, $this->typesSnapshot(), '旧い行は残る');
-        $this->assertSame([], $this->backupTables());
-        $this->assertSame(0, DB::transactionLevel());
-    }
-
-    public function test_execute_creates_the_created_events_and_rewrites_the_references_to_uuids(): void
-    {
-        $this->makeLegacyTypes();
-        $ruleId = DB::table('stored_events')->where('event_class', 'special_leave_grant_rule.created')->value('aggregate_uuid');
-
-        $this->artisan(self::COMMAND, ['--execute' => true])->assertExitCode(0);
-
-        $first = SpecialLeaveTypeIds::uuid5('1');
-        $second = SpecialLeaveTypeIds::uuid5('2');
-        $this->assertSame([
-            ['id' => $first, 'name' => '慶弔休暇', 'is_active' => 1, 'requires_grant' => 1],
-            ['id' => $second, 'name' => '誕生日休暇', 'is_active' => 0, 'requires_grant' => 0],
-        ], array_map(fn (array $row) => ['id' => $row['id'], 'name' => $row['name'], 'is_active' => (int) $row['is_active'], 'requires_grant' => (int) $row['requires_grant']], $this->typesSnapshot()));
-
-        // 作成のイベント: 発生時刻は min(行の作成日時, 参照する最古のイベント)。参照は行より前なので、参照の時刻。
-        $created = DB::table('stored_events')->where('event_class', 'special_leave_type.created')->orderBy('id')->get();
-        $this->assertSame([$first, $second], $created->pluck('aggregate_uuid')->all());
-        $this->assertSame(self::RULE_AT, (string) $created[0]->created_at);
-        $this->assertSame(self::ROW_AT, (string) $created[1]->created_at);
-        $this->assertSame('慶弔休暇', json_decode((string) $created[0]->event_properties, true)['name']);
-
-        // 数字の参照は uuid5 に読み替わり、付与ルールの表も同じ種別を指す。
-        $payload = json_decode((string) DB::table('stored_events')->where('aggregate_uuid', $ruleId)->value('event_properties'), true);
-        $this->assertSame($first, $payload['specialLeaveTypeId']);
-        $this->assertSame($first, DB::table('special_leave_grant_rules')->where('id', $ruleId)->value('special_leave_type_id'));
-        $this->assertSame([], DB::table('special_leave_types')->where('id', '1')->get()->all(), '旧い連番の行は残らない');
-        $this->assertSame(0, (new \App\Domain\EventSourcing\Rebuild\LegacySpecialLeaveTypeDetector)->count());
-        $this->assertCount(1, $this->backupTables());
-    }
-
-    public function test_running_again_changes_nothing_and_a_rebuild_keeps_the_same_types(): void
-    {
-        $this->makeLegacyTypes();
-        $this->artisan(self::COMMAND, ['--execute' => true])->assertExitCode(0);
-        $events = $this->storedEvents();
-        $types = $this->typesSnapshot();
-        $backups = $this->backupTables();
-
-        $this->artisan(self::COMMAND, ['--execute' => true])->expectsOutputToContain('対象なし')->assertExitCode(0);
-        $this->assertSame($events, $this->storedEvents());
-        $this->assertSame($backups, $this->backupTables(), '新しいバックアップ表は作らない');
-
-        $rebuilder = app(ReadModelRebuilder::class);
-        $rebuilder->rebuild(false);
-        $rebuilder->rebuild(false);
-        $this->assertSame($types, $this->typesSnapshot(), '作り直しても同じ内容');
-        $this->assertSame($events, $this->storedEvents());
-    }
-
-    public function test_the_read_model_rebuild_is_refused_until_the_migration_has_run(): void
-    {
-        $this->makeLegacyTypes();
-        $types = $this->typesSnapshot();
-
-        $this->artisan('read-models:rebuild')->expectsOutputToContain('events:migrate-release')->assertExitCode(1);
-
-        $this->assertThrows(fn () => app(ReadModelRebuilder::class)->rebuild(false), RuntimeException::class, 'events:migrate-release');
-        $this->assertSame($types, $this->typesSnapshot(), '拒否したので行は消えていない');
     }
 
     /** 削除の補正ログ(削除済みの番号)があると、番号を振り直す前に止まり、何も変えない。 */
@@ -207,7 +133,7 @@ class SpecialLeaveTypeBackfillCommandTest extends TestCase
         $events = $this->storedEvents();
         $types = $this->typesSnapshot();
 
-        $this->artisan(self::COMMAND, ['--execute' => true])->expectsOutputToContain('削除の補正ログがあるため中止します(件数: 1)')->assertExitCode(1);
+        $this->artisan(self::RELEASE_COMMAND, ['--execute' => true])->assertExitCode(1);
 
         $this->assertSame($events, $this->storedEvents());
         $this->assertSame($types, $this->typesSnapshot());
@@ -227,8 +153,7 @@ class SpecialLeaveTypeBackfillCommandTest extends TestCase
         $events = $this->storedEvents();
         $types = $this->typesSnapshot();
 
-        $this->artisan(self::COMMAND, ['--execute' => true])
-            ->expectsOutputToContain('対応表に無い種別ID')
+        $this->artisan(self::RELEASE_COMMAND, ['--execute' => true])
             ->assertExitCode(1);
 
         $this->assertSame($events, $this->storedEvents());
@@ -253,55 +178,13 @@ class SpecialLeaveTypeBackfillCommandTest extends TestCase
         $events = $this->storedEvents();
         $types = $this->typesSnapshot();
 
-        $this->artisan(self::COMMAND, ['--execute' => true])
-            ->expectsOutputToContain('検証に失敗')
+        $this->artisan(self::RELEASE_COMMAND, ['--execute' => true])
             ->assertExitCode(1);
 
         $this->assertSame($events, $this->storedEvents(), '書き換えは全て戻る');
         $this->assertSame($types, $this->typesSnapshot());
         $this->assertCount(1, $this->backupTables(), 'バックアップ表は残る');
         $this->assertSame(0, DB::transactionLevel());
-    }
-
-    public function test_a_pending_grant_rule_is_kept_while_the_types_are_migrated_and_the_grant_migration_then_follows(): void
-    {
-        $this->makeLegacyTypes();
-        $this->insertLegacyGrantRule('7', '1');
-
-        $this->artisan(self::COMMAND, ['--execute' => true])
-            ->expectsOutputToContain('special_leave_grant_rules')
-            ->assertExitCode(0);
-
-        // 付与ルールは作り直さず保持する(旧い行は残り、旧い整数の種別IDのまま)。
-        $this->assertSame('1', (string) DB::table('special_leave_grant_rules')->where('id', '7')->value('special_leave_type_id'));
-        // 同じ表の作成のイベントの付与ルールも、保持されるので旧い種別IDのまま(表は作り直さない)。
-        $this->assertSame(['1', '1'], DB::table('special_leave_grant_rules')->pluck('special_leave_type_id')->map(fn ($id) => (string) $id)->sort()->values()->all());
-
-        $this->artisan(self::GRANT_COMMAND, ['--execute' => true])->assertExitCode(0);
-
-        $this->assertFinalState();
-    }
-
-    public function test_the_final_state_is_the_same_when_the_grant_migration_runs_first(): void
-    {
-        $this->makeLegacyTypes();
-        $this->insertLegacyGrantRule('7', '1');
-
-        $this->artisan(self::GRANT_COMMAND, ['--execute' => true])->assertExitCode(0);
-        $this->artisan(self::COMMAND, ['--execute' => true])->assertExitCode(0);
-
-        $this->assertFinalState();
-    }
-
-    public function test_the_final_state_is_the_same_when_the_type_migration_runs_first(): void
-    {
-        $this->makeLegacyTypes();
-        $this->insertLegacyGrantRule('7', '1');
-
-        $this->artisan(self::COMMAND, ['--execute' => true])->assertExitCode(0);
-        $this->artisan(self::GRANT_COMMAND, ['--execute' => true])->assertExitCode(0);
-
-        $this->assertFinalState();
     }
 
     /** 両方の順序の最終状態(同じであること)。 */

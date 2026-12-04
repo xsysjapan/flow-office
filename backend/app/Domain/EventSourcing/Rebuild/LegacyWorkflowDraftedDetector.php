@@ -13,8 +13,6 @@ use Illuminate\Support\Facades\DB;
  */
 final class LegacyWorkflowDraftedDetector implements LegacyDataDetector
 {
-    public const COMMAND = 'events:backfill-workflow-drafted-backoffice-settings';
-
     /** stored_events.event_class(エイリアス)。 */
     public const EVENT_CLASS = 'workflow_request.drafted';
 
@@ -40,7 +38,7 @@ final class LegacyWorkflowDraftedDetector implements LegacyDataDetector
 
     public function commandName(): string
     {
-        return self::COMMAND;
+        return RebuildBlockers::RELEASE_COMMAND;
     }
 
     public function rejectionMessage(int $count): string

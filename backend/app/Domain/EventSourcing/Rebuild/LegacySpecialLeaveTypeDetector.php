@@ -12,12 +12,10 @@ use Illuminate\Support\Facades\Schema;
  * 1. 旧い行: `special_leave_types` に行があるのに、その集約(行のID)の `special_leave_type.created` が無い(イベントから作れない・作り直しで消える)。
  * 2. 旧い参照: 種別IDを持つイベント(`SpecialLeaveTypeReferences`)に、数字の種別IDが残っている。
  *
- * 破壊的(作り直すと旧い行が消えて戻らない)。移行(`events:backfill-special-leave-types`)だけが、移行の作り直しで処理する。
+ * 破壊的(作り直すと旧い行が消えて戻らない)。リリース移行(`events:migrate-release`)の段だけが、移行の作り直しで処理する。
  */
 final class LegacySpecialLeaveTypeDetector implements LegacyDataDetector
 {
-    public const COMMAND = 'events:backfill-special-leave-types';
-
     /** @return list<object{id: string, name: string, is_active: bool, requires_grant: bool, created_at: string}> */
     public function legacyRows(): array
     {
@@ -76,7 +74,7 @@ final class LegacySpecialLeaveTypeDetector implements LegacyDataDetector
 
     public function commandName(): string
     {
-        return self::COMMAND;
+        return RebuildBlockers::RELEASE_COMMAND;
     }
 
     public function rejectionMessage(int $count): string

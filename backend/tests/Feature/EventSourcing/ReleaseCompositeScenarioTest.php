@@ -48,7 +48,7 @@ use Tests\TestCase;
  * 付与ルールの行(イベント無し)・特別休暇の種別(整数ID)と参照(整数の種別ID)・申請時点の設定が無い起票・祝日同期(dayChanges つき)・
  * 特別休暇の申請の起票(種別IDが整数)・新設の派生表は空)。その状態から、統括役(`events:migrate-release`)の試し実行・本実行・
  * 2回目・作り直しの試し実行・補正待ちの解消・新設の表・ID の不変を確かめる。異常系は、段の失敗の注入・許可外の表・
- * 事前条件・旧7コマンドの拒否で確かめる。
+ * 事前条件・作り直しの拒否で確かめる。
  */
 class ReleaseCompositeScenarioTest extends TestCase
 {
@@ -65,13 +65,6 @@ class ReleaseCompositeScenarioTest extends TestCase
         'paid_leave_request_days', 'special_leave_request_days', 'compensatory_leave_request_days',
         'expense_claim_workflow_links', 'shift_swap_workflow_links', 'attendance_month_workflow_links',
         'attendance_confirmation_revert_workflow_links', 'asset_loan_workflow_links', 'backoffice_workflow_task_settings',
-    ];
-
-    /** 旧コマンド(管理画面から外した7つ。単独で実行しても、他の保留があれば統括役を案内して拒否する)。 */
-    private const OLD_COMMANDS = [
-        'events:rename-boolean-properties', 'events:fix-user-settings-at-replay', 'events:fix-calendar-bulk-operation-target-ids',
-        'events:fix-rebuild-determinism', 'events:backfill-grant-rules', 'events:backfill-special-leave-types',
-        'events:backfill-workflow-drafted-backoffice-settings',
     ];
 
     private User $admin;
@@ -455,21 +448,6 @@ class ReleaseCompositeScenarioTest extends TestCase
 
         $this->assertNothingChanged($events, $fingerprints);
         $this->assertSame([], $this->backupTables(), '拒否したので、バックアップ表は残らない');
-    }
-
-    public function test_each_old_command_refuses_with_the_release_guidance_while_another_detector_is_pending(): void
-    {
-        $this->buildCompositeLegacyState();
-        $events = $this->storedEvents();
-        $fingerprints = $this->readModelFingerprints();
-
-        foreach (self::OLD_COMMANDS as $command) {
-            $this->artisan($command, ['--execute' => true])->expectsOutputToContain(self::COMMAND)->assertExitCode(1);
-        }
-
-        $this->assertNothingChanged($events, $fingerprints);
-        $this->assertSame([], $this->backupTables(), '旧コマンドも、拒否のときはバックアップ表を残さない');
-        $this->assertAllSixPending();
     }
 
     /**

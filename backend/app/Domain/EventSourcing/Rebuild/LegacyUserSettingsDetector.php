@@ -9,8 +9,6 @@ namespace App\Domain\EventSourcing\Rebuild;
  */
 final class LegacyUserSettingsDetector implements LegacyDataDetector
 {
-    public const COMMAND = 'events:fix-user-settings-at-replay';
-
     public function count(): int
     {
         return (new UserSettingsAtReplayPlanner)->uncorrectedCount();
@@ -29,7 +27,7 @@ final class LegacyUserSettingsDetector implements LegacyDataDetector
 
     public function commandName(): string
     {
-        return self::COMMAND;
+        return RebuildBlockers::RELEASE_COMMAND;
     }
 
     public function rejectionMessage(int $count): string

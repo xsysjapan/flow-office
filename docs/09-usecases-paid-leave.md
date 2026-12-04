@@ -951,7 +951,7 @@ UC-P003で説明した申請者本人による取消(`POST /paid-leave/requests/
   作成は`special_leave_type.created`、更新は`special_leave_type.updated`(name・isActive・requiresGrant の全項目。省略した項目は現在値を入れる)で記録し、
   表はProjectorが書く。履歴は残る。`POST`・`PUT /special-leave/types`は1つのCommand(`CreateSpecialLeaveType`・`UpdateSpecialLeaveType`)だけを発行する。
 - 種別IDは、種別を参照するすべての表・イベント・API・画面で文字列(UUID)。旧い連番の種別は、運用コマンド「特別休暇の種別のイベント化」
-  (`events:backfill-special-leave-types`)でイベントにし、参照を読み替える(`docs/27-release-runbook.md` 3.14)。
+  (`events:migrate-release`)でイベントにし、参照を読み替える(`docs/27-release-runbook.md` 3.14)。
 - 移行の前は、旧い種別の行が残るため作り直し(`read-models:rebuild`)は拒否する。種別の移行は、付与ルール・付与表の移行とどちらが先でもよい
   (どちらの移行も、他方が処理しない旧い表は作り直さずに保持する)。
 

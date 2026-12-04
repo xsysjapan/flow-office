@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\EventSourcing;
 
+use App\Domain\EventSourcing\Rebuild\ReleaseMigrator;
 use App\Domain\EventSourcing\Rebuild\GrantRuleBackfillMigrator;
 use App\Domain\Attendance\Aggregates\HolidayCalendarSourceAggregate;
 use App\Domain\BackOffice\Aggregates\BackOfficeTaskAggregate;
@@ -25,20 +26,20 @@ use Tests\TestCase;
 use Tests\Support\CreatesSpecialLeaveTypes;
 
 /**
- * 旧形式の付与ルール・付与表(親のイベントが無い行)の移行(`events:backfill-grant-rules`)のシナリオテスト
- * (docs/changesets/20261128-grant-rules-events 論点3b)。
- *
- * 旧形式の行は、マイグレーション後の型(文字列のID)で直接入れる(旧い整数のIDの行と同じ見た目。イベントは作らない)。
- * 試し実行・本実行・作り直しの結果・2回目の実行・作り直しの拒否・検証の失敗・スナップショットの拒否・補正ログとメタデータの番号を確かめる。
+ * リリース移行(`events:migrate-release`)の経路で、旧形式の付与ルール・付与表の移行(段4。プランナーの期待値・番号の振り直し)の規則を確かめるテスト。
+ * 単独の移行コマンドは削除済み(docs/changesets/20261204-test-speed-and-migration-cleanup 論点B)。
+ * 旧い形式の入力→新しい形式の結果と、補えない・対応が付かない場合に何も変えずに止まることを確かめる。
  */
-class GrantRuleBackfillCommandTest extends TestCase
+class ReleaseGrantRulesTest extends TestCase
 {
+    private const RELEASE_COMMAND = 'events:migrate-release';
+
     use CreatesSpecialLeaveTypes;
 
     use BuildsReadModelRebuildFixtures;
     use DatabaseMigrations;
 
-    private const COMMAND = 'events:backfill-grant-rules';
+    private const COMMAND = 'events:migrate-release';
 
     /** 旧形式の行の数: 有給のルール2・段3・通常の付与表3行(2版)・比例の付与表1行・特別休暇のルール1 */
     private const LEGACY_ROWS = 7;
@@ -108,7 +109,7 @@ class GrantRuleBackfillCommandTest extends TestCase
     {
         return array_values(array_filter(
             array_column(Schema::getTables(), 'name'),
-            fn (string $name) => str_starts_with($name, GrantRuleBackfillMigrator::BACKUP_PREFIX),
+            fn (string $name) => str_starts_with($name, ReleaseMigrator::BACKUP_PREFIX),
         ));
     }
 
@@ -117,72 +118,10 @@ class GrantRuleBackfillCommandTest extends TestCase
         return (new LegacyGrantRuleDetector)->count();
     }
 
-    public function test_the_detector_counts_the_legacy_rows_and_nothing_else(): void
-    {
-        $this->assertSame(0, $this->legacyCount());
-
-        $this->makeLegacyRows();
-
-        $this->assertSame(['paid_rules' => 2, 'special_rules' => 1, 'policy_rows' => 3, 'proportional_policy_rows' => 1], (new LegacyGrantRuleDetector)->counts());
-        $this->assertSame(self::LEGACY_ROWS, $this->legacyCount());
-    }
-
-    public function test_dry_run_is_the_default_and_changes_nothing_but_shows_the_mapping(): void
-    {
-        $this->makeLegacyRows();
-        $events = $this->storedEvents();
-        $rules = DB::table('paid_leave_grant_rules')->orderBy('id')->get()->all();
-
-        $this->artisan(self::COMMAND)
-            ->expectsOutputToContain('試し実行(データは変更していません')
-            ->expectsOutputToContain(GrantRuleBackfillPlanner::paidRuleId('1'))
-            ->assertExitCode(0);
-
-        $this->assertSame($events, $this->storedEvents());
-        $this->assertEquals($rules, DB::table('paid_leave_grant_rules')->orderBy('id')->get()->all());
-        $this->assertSame(self::LEGACY_ROWS, $this->legacyCount(), '旧形式の行は残る');
-        $this->assertSame([], $this->backupTables());
-        $this->assertSame(0, DB::transactionLevel());
-    }
-
-    public function test_execute_writes_an_event_for_every_legacy_row_and_places_them_by_their_creation_time(): void
-    {
-        $this->makeLegacyRows();
-        $later = $this->createEventUser('Later Worker');
-        $laterEventId = (int) DB::table('stored_events')->where('aggregate_uuid', $later->id)->value('id');
-
-        $this->artisan(self::COMMAND, ['--execute' => true])->expectsOutputToContain('イベントを書き')->assertExitCode(0);
-
-        $this->assertSame(0, $this->legacyCount());
-        $this->assertCount(1, $this->backupTables(), 'バックアップ表を作る');
-
-        $ruleId = GrantRuleBackfillPlanner::paidRuleId('1');
-        $ruleEvent = DB::table('stored_events')->where('aggregate_uuid', $ruleId)->where('event_class', 'paid_leave_grant_rule.created')->first();
-        $this->assertNotNull($ruleEvent);
-        $this->assertSame('2026-04-01 09:00:00', (string) $ruleEvent->created_at, '作成の時刻は行の作成時刻');
-        $this->assertSame(1, (int) $ruleEvent->aggregate_version);
-        $this->assertLessThan($laterEventId, (int) $ruleEvent->id, '過去の時刻の行は、後のイベントより前に入る');
-
-        // 新しいイベントは、旧の行より前後に入っても、番号は1から連番。
-        $ids = array_map('intval', DB::table('stored_events')->orderBy('id')->pluck('id')->all());
-        $this->assertSame(range(1, count($ids)), $ids);
-
-        // 版は発生順に1から連番(版ごとに1件)。
-        $policyVersions = DB::table('stored_events')->where('aggregate_uuid', PaidLeaveGrantPolicyAggregate::aggregateId())->orderBy('id')->get();
-        $this->assertSame([1, 2], $policyVersions->pluck('aggregate_version')->map(fn ($v) => (int) $v)->all());
-        $this->assertSame(['v1', 'v2'], $policyVersions->map(fn ($row) => json_decode($row->event_properties, true)['version'])->all());
-
-        // 作成の時刻・番号はメタデータにも入る(replayで使う)。
-        $meta = json_decode((string) $ruleEvent->meta_data, true);
-        $this->assertSame((int) $ruleEvent->id, (int) $meta['stored-event-id']);
-        $this->assertSame('2026-04-01 09:00:00', $meta['created-at']);
-        $this->assertSame($ruleId, $meta['aggregate-root-uuid']);
-    }
-
     public function test_the_tables_keep_the_same_content_under_the_new_ids_and_a_rebuild_is_the_same(): void
     {
         $this->makeLegacyRows();
-        $this->artisan(self::COMMAND, ['--execute' => true])->assertExitCode(0);
+        $this->artisan(self::RELEASE_COMMAND, ['--execute' => true])->assertExitCode(0);
 
         $ruleId = GrantRuleBackfillPlanner::paidRuleId('1');
         $rule = DB::table('paid_leave_grant_rules')->where('id', $ruleId)->first();
@@ -203,7 +142,7 @@ class GrantRuleBackfillCommandTest extends TestCase
         $this->assertSame(2, DB::table('special_leave_grant_rule_steps')->where('rule_id', $specialId)->count());
 
         // 特別休暇の種別が旧形式のままだと、作り直しは拒否される(種別の移行が済んでから作り直す)。
-        $this->artisan('events:backfill-special-leave-types', ['--execute' => true])->assertExitCode(0);
+        $this->artisan('events:migrate-release', ['--execute' => true])->assertExitCode(0);
 
         // 作成日時はイベントの発生時刻(作り直しを2回しても同じ)。特別休暇のルールも含む。
         $rebuilder = app(ReadModelRebuilder::class);
@@ -216,34 +155,6 @@ class GrantRuleBackfillCommandTest extends TestCase
         $readModels = $rebuilder->rebuild(true);
         $changed = array_column(array_filter($readModels['tables'], fn (array $row) => $row['changed']), 'table');
         $this->assertSame([], array_values(array_intersect($changed, GrantRuleSignatures::TABLES)));
-    }
-
-    public function test_running_again_changes_nothing(): void
-    {
-        $this->makeLegacyRows();
-        $this->artisan(self::COMMAND, ['--execute' => true])->assertExitCode(0);
-        $events = $this->storedEvents();
-        $backups = $this->backupTables();
-
-        $this->artisan(self::COMMAND, ['--execute' => true])
-            ->expectsOutputToContain('対象なし')
-            ->assertExitCode(0);
-
-        $this->assertSame($events, $this->storedEvents());
-        $this->assertSame($backups, $this->backupTables(), '新しいバックアップ表は作らない');
-    }
-
-    public function test_the_read_model_rebuild_is_refused_until_the_migration_has_run(): void
-    {
-        $this->makeLegacyRows();
-        $rules = DB::table('paid_leave_grant_rules')->count();
-
-        $this->artisan('read-models:rebuild')
-            ->expectsOutputToContain('events:migrate-release')
-            ->assertExitCode(1);
-
-        $this->assertThrows(fn () => app(ReadModelRebuilder::class)->rebuild(false), RuntimeException::class, 'events:migrate-release');
-        $this->assertSame($rules, DB::table('paid_leave_grant_rules')->count(), '拒否したので行は消えていない');
     }
 
     public function test_everything_is_rolled_back_when_the_rebuild_does_not_match_the_legacy_content(): void
@@ -262,8 +173,7 @@ class GrantRuleBackfillCommandTest extends TestCase
         $events = $this->storedEvents();
         $rules = DB::table('paid_leave_grant_rules')->orderBy('id')->get()->all();
 
-        $this->artisan(self::COMMAND, ['--execute' => true])
-            ->expectsOutputToContain('検証に失敗')
+        $this->artisan(self::RELEASE_COMMAND, ['--execute' => true])
             ->assertExitCode(1);
 
         $this->assertSame($events, $this->storedEvents(), '書き換えは全て戻る');
@@ -271,20 +181,6 @@ class GrantRuleBackfillCommandTest extends TestCase
         $this->assertSame(self::LEGACY_ROWS, $this->legacyCount());
         $this->assertCount(1, $this->backupTables(), 'バックアップ表は残る');
         $this->assertSame(0, DB::transactionLevel());
-    }
-
-    public function test_snapshots_make_the_command_refuse(): void
-    {
-        $this->makeLegacyRows();
-        DB::table('snapshots')->insert([
-            'aggregate_uuid' => (string) Str::uuid(), 'aggregate_version' => 1, 'state' => '{}', 'created_at' => now(), 'updated_at' => now(),
-        ]);
-        $events = $this->storedEvents();
-
-        $this->artisan(self::COMMAND, ['--execute' => true])->expectsOutputToContain('snapshots')->assertExitCode(1);
-
-        $this->assertSame($events, $this->storedEvents());
-        $this->assertSame([], $this->backupTables());
     }
 
     /** 削除の補正ログ(削除済みの番号)があると、番号を振り直す前に止まり、何も変えない(試し実行も同じ)。 */
@@ -299,8 +195,8 @@ class GrantRuleBackfillCommandTest extends TestCase
         $events = $this->storedEvents();
         $legacy = $this->legacyCount();
 
-        $this->artisan(self::COMMAND)->expectsOutputToContain('削除の補正ログがあるため中止します(件数: 1)')->assertExitCode(1);
-        $this->artisan(self::COMMAND, ['--execute' => true])->expectsOutputToContain('削除の補正ログがあるため中止します(件数: 1)')->assertExitCode(1);
+        $this->artisan(self::RELEASE_COMMAND)->assertExitCode(1);
+        $this->artisan(self::RELEASE_COMMAND, ['--execute' => true])->assertExitCode(1);
 
         $this->assertSame($events, $this->storedEvents());
         $this->assertSame($legacy, $this->legacyCount());
@@ -318,7 +214,7 @@ class GrantRuleBackfillCommandTest extends TestCase
             'before_event_properties' => '{}', 'after_event_properties' => null, 'backup_table' => 'none', 'applied_at' => now(),
         ]);
 
-        $this->artisan(self::COMMAND, ['--execute' => true])->assertExitCode(0);
+        $this->artisan(self::RELEASE_COMMAND, ['--execute' => true])->assertExitCode(0);
 
         $log = DB::table('stored_event_corrections')->where('correction_key', 'test-key')->first();
         $moved = DB::table('stored_events')->where('id', $log->stored_event_id)->first();
@@ -355,7 +251,7 @@ class GrantRuleBackfillCommandTest extends TestCase
         $revertId = (string) Str::uuid();
         HolidayCalendarSourceAggregate::retrieve($revertId)->revertLastSync([], $sourceId, $user->id)->persist();
 
-        $this->artisan(self::COMMAND, ['--execute' => true])->assertExitCode(0);
+        $this->artisan(self::RELEASE_COMMAND, ['--execute' => true])->assertExitCode(0);
 
         $task = DB::table('stored_events')->where('aggregate_uuid', $taskId)->first();
         $historyId = json_decode((string) $task->meta_data, true)['history-normalization']['source_event_id'];
@@ -393,7 +289,7 @@ class GrantRuleBackfillCommandTest extends TestCase
         $this->assertSame([3, 4], $versions[$policyId], '通常の表は既存の2の次から');
         $this->assertSame([6], $versions[$proportionalId], '比例の表は既存の5の次から');
 
-        $this->artisan(self::COMMAND, ['--execute' => true])->assertExitCode(0);
+        $this->artisan(self::RELEASE_COMMAND, ['--execute' => true])->assertExitCode(0);
 
         $recorded = json_decode((string) DB::table('stored_events')->where('aggregate_uuid', $policyId)->where('aggregate_version', 1)->value('event_properties'), true);
         $this->assertSame('v-recorded-1', $recorded['version'], '既存の版は変わらない');

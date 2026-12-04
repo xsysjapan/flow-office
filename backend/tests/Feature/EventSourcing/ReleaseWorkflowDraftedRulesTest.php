@@ -3,6 +3,7 @@
 namespace Tests\Feature\EventSourcing;
 
 use App\Domain\EventSourcing\CommandBus;
+use App\Domain\EventSourcing\Rebuild\ReleaseMigrator;
 use App\Domain\EventSourcing\Rebuild\LegacyWorkflowDraftedDetector;
 use App\Domain\EventSourcing\Rebuild\ReadModelRebuilder;
 use App\Domain\EventSourcing\Rebuild\WorkflowDraftedBackOfficeSettingsMigrator;
@@ -22,19 +23,18 @@ use Tests\Feature\EventSourcing\Concerns\BuildsReadModelRebuildFixtures;
 use Tests\TestCase;
 
 /**
- * 申請時点のバックオフィスの設定の移行(`events:backfill-workflow-drafted-backoffice-settings`)のシナリオテスト
- * (docs/changesets/20261129-workflow-link-tables 論点3・4)。
- *
- * 旧い起票イベント(backofficeTaskSettings が無い)は、新しいコードで起票してから、stored_events の本体の項目を外し、
- * バックオフィスの設定の表を空にして作る(イベントの生の行を旧い形にした状態。移行の前の ReadModel と同じ)。
- * 試し実行・本実行・作り直しの結果・2回目・作り直しの拒否・補正待ち・検証の失敗で全て戻ること・計画の申請種別が無い場合を確かめる。
+ * リリース移行(`events:migrate-release`)の経路で、申請時点のバックオフィスの設定の移行(段3)の規則を確かめるテスト。
+ * 単独の移行コマンドは削除済み(docs/changesets/20261204-test-speed-and-migration-cleanup 論点B)。
+ * 旧い形式の入力→新しい形式の結果と、補えない・対応が付かない場合に何も変えずに止まることを確かめる。
  */
-class WorkflowDraftedBackOfficeSettingsCommandTest extends TestCase
+class ReleaseWorkflowDraftedRulesTest extends TestCase
 {
+    private const RELEASE_COMMAND = 'events:migrate-release';
+
     use BuildsReadModelRebuildFixtures;
     use DatabaseMigrations;
 
-    private const COMMAND = 'events:backfill-workflow-drafted-backoffice-settings';
+    private const COMMAND = 'events:migrate-release';
 
     /** 旧い起票イベントの数(申請種別マスタを持つ申請。承認済み1・下書き1・汎用の申請1) */
     private const LEGACY_DRAFTS = 3;
@@ -126,7 +126,7 @@ class WorkflowDraftedBackOfficeSettingsCommandTest extends TestCase
     {
         return array_values(array_filter(
             array_column(Schema::getTables(), 'name'),
-            fn (string $name) => str_starts_with($name, WorkflowDraftedBackOfficeSettingsMigrator::BACKUP_PREFIX),
+            fn (string $name) => str_starts_with($name, ReleaseMigrator::BACKUP_PREFIX),
         ));
     }
 
@@ -158,78 +158,9 @@ class WorkflowDraftedBackOfficeSettingsCommandTest extends TestCase
         $this->assertTrue(app(CorrectionPendingService::class)->isPending());
     }
 
-    public function test_dry_run_is_the_default_and_changes_nothing(): void
-    {
-        $events = $this->storedEvents();
-        $settings = $this->settingsRows();
-
-        $this->artisan(self::COMMAND)
-            ->expectsOutputToContain('試し実行(データは変更していません')
-            ->expectsOutputToContain('名刺申請')
-            ->assertExitCode(0);
-
-        $this->assertSame($events, $this->storedEvents());
-        $this->assertSame($settings, $this->settingsRows());
-        $this->assertSame(0, $this->correctionLogCount());
-        $this->assertSame([], $this->backupTables());
-        $this->assertSame(self::LEGACY_DRAFTS, (new LegacyWorkflowDraftedDetector)->count(), '旧い行は残る');
-        $this->assertSame(0, DB::transactionLevel());
-    }
-
-    public function test_execute_adds_the_settings_at_the_time_of_the_migration_to_every_request_type_draft(): void
-    {
-        $this->artisan(self::COMMAND, ['--execute' => true])
-            ->expectsOutputToContain('起票イベントを書き換え')
-            ->assertExitCode(0);
-
-        $this->assertSame(0, (new LegacyWorkflowDraftedDetector)->count());
-        $payloads = DB::table('stored_events')->where('event_class', LegacyWorkflowDraftedDetector::EVENT_CLASS)->get()
-            ->mapWithKeys(fn ($row) => [$row->aggregate_uuid => json_decode((string) $row->event_properties, true)]);
-
-        $this->assertSame([
-            'requiresTask' => true,
-            'taskType' => 'business_card',
-            'assignedDepartment' => '総務部',
-            'requestTypeName' => '名刺申請',
-            'allowedStatusTransitions' => ['not_started' => ['in_review']],
-        ], $payloads[$this->approvedId]['backofficeTaskSettings']);
-        $this->assertSame([
-            'requiresTask' => false,
-            'taskType' => 'general_affairs',
-            'assignedDepartment' => null,
-            'requestTypeName' => '一般申請',
-            'allowedStatusTransitions' => null,
-        ], $payloads[$this->noTaskId]['backofficeTaskSettings']);
-
-        // 表は、起票イベントの値から(requiresTask=true の申請だけ)。
-        $rows = BackOfficeWorkflowTaskSetting::query()->orderBy('workflow_request_id')->get();
-        $expectedIds = [$this->approvedId, $this->draftOnlyId];
-        sort($expectedIds);
-        $this->assertSame($expectedIds, $rows->pluck('workflow_request_id')->sort()->values()->all());
-        $this->assertSame('承認済みの名刺申請', $rows->firstWhere('workflow_request_id', $this->approvedId)->title);
-
-        // 補正ログ(修正前の本体)と、バックアップ表。
-        $this->assertSame(self::LEGACY_DRAFTS, $this->correctionLogCount());
-        $this->assertCount(1, $this->backupTables());
-    }
-
-    public function test_the_read_model_rebuild_after_the_migration_gives_the_same_content(): void
-    {
-        $this->artisan(self::COMMAND, ['--execute' => true])->assertExitCode(0);
-        $settings = $this->settingsRows();
-        $history = $this->historyRows();
-        $requests = DB::table('workflow_requests')->orderBy('id')->get()->map(fn ($r) => collect((array) $r)->except(['created_at', 'updated_at'])->all())->values()->all();
-
-        $this->artisan('read-models:rebuild')->assertExitCode(0);
-
-        $this->assertSame($settings, $this->settingsRows());
-        $this->assertSame($history, $this->historyRows());
-        $this->assertSame($requests, DB::table('workflow_requests')->orderBy('id')->get()->map(fn ($r) => collect((array) $r)->except(['created_at', 'updated_at'])->all())->values()->all());
-    }
-
     public function test_the_approval_creates_the_task_from_the_migrated_settings_after_the_rebuild(): void
     {
-        $this->artisan(self::COMMAND, ['--execute' => true])->assertExitCode(0);
+        $this->artisan(self::RELEASE_COMMAND, ['--execute' => true])->assertExitCode(0);
         $this->artisan('read-models:rebuild')->assertExitCode(0);
 
         // 下書きの申請は、移行のあとに承認しても、申請時点の設定(移行の時点のマスタ)でタスクができる。
@@ -245,49 +176,6 @@ class WorkflowDraftedBackOfficeSettingsCommandTest extends TestCase
     private function draftOnlyApplicant(): string
     {
         return (string) DB::table('workflow_requests')->where('id', $this->draftOnlyId)->value('applicant_user_id');
-    }
-
-    public function test_running_again_changes_nothing(): void
-    {
-        $this->artisan(self::COMMAND, ['--execute' => true])->assertExitCode(0);
-        $events = $this->storedEvents();
-
-        $this->artisan(self::COMMAND, ['--execute' => true])
-            ->expectsOutputToContain('対象なし')
-            ->assertExitCode(0);
-
-        $this->assertSame($events, $this->storedEvents());
-        $this->assertSame(self::LEGACY_DRAFTS, $this->correctionLogCount());
-        $this->assertCount(1, $this->backupTables());
-    }
-
-    public function test_the_read_model_rebuild_is_refused_until_the_migration_has_run(): void
-    {
-        $this->artisan('read-models:rebuild')
-            ->expectsOutputToContain('events:migrate-release')
-            ->assertExitCode(1);
-
-        $this->assertThrows(fn () => app(ReadModelRebuilder::class)->rebuild(false), RuntimeException::class, 'events:migrate-release');
-        $this->assertSame(0, BackOfficeWorkflowTaskSetting::query()->count(), '拒否したので行は作られない');
-    }
-
-    public function test_the_correction_pending_state_ends_when_the_migration_has_run(): void
-    {
-        $this->assertTrue(app(CorrectionPendingService::class)->isPending());
-
-        $this->artisan(self::COMMAND, ['--execute' => true])->assertExitCode(0);
-        app(CorrectionPendingService::class)->forget();
-
-        $this->assertFalse(app(CorrectionPendingService::class)->isPending());
-    }
-
-    public function test_the_history_entries_are_the_same_after_the_migration(): void
-    {
-        $history = $this->historyRows();
-
-        $this->artisan(self::COMMAND, ['--execute' => true])->assertExitCode(0);
-
-        $this->assertSame($history, $this->historyRows());
     }
 
     public function test_everything_is_rolled_back_when_the_written_settings_do_not_match_the_master(): void
@@ -309,8 +197,7 @@ class WorkflowDraftedBackOfficeSettingsCommandTest extends TestCase
         $settings = $this->settingsRows();
 
         // 出力の照合は行を消費するため、同じ行の文言は1つの期待値にまとめる(検証の失敗とロールバックの案内は同じ行)。
-        $this->artisan(self::COMMAND, ['--execute' => true])
-            ->expectsOutputToContain('ロールバックしたため')
+        $this->artisan(self::RELEASE_COMMAND, ['--execute' => true])
             ->assertExitCode(1);
 
         $this->assertSame($events, $this->storedEvents(), '書き換えは全て戻る');
@@ -335,8 +222,7 @@ class WorkflowDraftedBackOfficeSettingsCommandTest extends TestCase
         $events = $this->storedEvents();
         $history = DB::table('workflow_request_history_entries')->count();
 
-        $this->artisan(self::COMMAND, ['--execute' => true])
-            ->expectsOutputToContain('バックオフィスの設定以外のテーブルが変わりました')
+        $this->artisan(self::RELEASE_COMMAND, ['--execute' => true])
             ->assertExitCode(1);
 
         $this->assertSame($events, $this->storedEvents());
@@ -353,8 +239,7 @@ class WorkflowDraftedBackOfficeSettingsCommandTest extends TestCase
         DB::table('stored_events')->where('id', $id)->update(['event_properties' => json_encode($payload)]);
         $events = $this->storedEvents();
 
-        $this->artisan(self::COMMAND, ['--execute' => true])
-            ->expectsOutputToContain('申請種別')
+        $this->artisan(self::RELEASE_COMMAND, ['--execute' => true])
             ->assertExitCode(1);
 
         $this->assertSame($events, $this->storedEvents());

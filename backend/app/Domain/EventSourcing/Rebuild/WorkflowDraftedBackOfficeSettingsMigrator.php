@@ -7,9 +7,7 @@ use App\Domain\EventSourcing\Correction\StoredEventRewrite;
 use App\Domain\Workflow\Support\BackOfficeTaskSettingsSnapshot;
 use App\Models\RequestType;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Schema;
 use RuntimeException;
-use Throwable;
 
 /**
  * 旧い Drafted の本体に、申請時点のバックオフィスの設定を足し、ReadModelを作り直して検証する
@@ -38,94 +36,8 @@ final class WorkflowDraftedBackOfficeSettingsMigrator extends StoredEventBackfil
     public function __construct(
         private readonly WorkflowDraftedBackOfficeSettingsPlanner $planner,
         ReadModelRebuilder $rebuilder,
-        EventStoreRebuildWriter $writer,
     ) {
-        parent::__construct($rebuilder, $writer);
-    }
-
-    protected function backupPrefix(): string
-    {
-        return self::BACKUP_PREFIX;
-    }
-
-    /**
-     * @return array<string, mixed> 要約。status は nothing(対象なし)か done
-     */
-    public function migrate(bool $dryRun, float $startedAt): array
-    {
-        $this->backupTable = null;
-        $this->assertNoSnapshots();
-        // 他の保留(旧形式のデータ)があれば、バックアップを作る前に拒否する(リリース移行を案内する)。
-        RebuildBlockers::preservedTables([LegacyWorkflowDraftedDetector::class]);
-
-        $plan = $this->planner->plan();
-        ReadModelRebuilder::heartbeat();
-
-        $summary = [
-            'status' => $plan['events'] === [] ? 'nothing' : 'done',
-            'dry_run' => $dryRun,
-            'event_count' => count($plan['events']),
-            'mapping' => array_map(fn (array $event) => [
-                'id' => $event['id'],
-                'aggregate_uuid' => $event['aggregate_uuid'],
-                'request_type' => $event['request_type'],
-                'requires_task' => $event['requires_task'],
-                'task_type' => $event['task_type'],
-            ], $plan['events']),
-            'backup_table' => null,
-            'tables' => [],
-            'changed_tables' => 0,
-            'changed_table_names' => [],
-            'backoffice_rows' => 0,
-        ];
-        if ($plan['events'] === []) {
-            return $summary;
-        }
-
-        if (! $dryRun) {
-            $this->createBackup(LegacyWorkflowDraftedDetector::EVENT_CLASS);
-            $summary['backup_table'] = $this->backupTable;
-            ReadModelRebuilder::heartbeat();
-        }
-
-        $limitSeconds = (int) config('read_model_rebuild.time_limit_minutes', 180) * 60;
-        // SQLiteではトランザクションの中で外部キーの検査を切れないため、先に切る(ReadModelRebuilder と同じ)。
-        Schema::disableForeignKeyConstraints();
-        $level = DB::transactionLevel();
-        try {
-            DB::beginTransaction();
-
-            $this->rewrite($plan);
-            ReadModelRebuilder::heartbeat();
-            $this->rebuilder->assertWithinTimeLimit($startedAt, $limitSeconds);
-
-            // 旧い行は作り直すまで残るため、作り直しの拒否はこの移行だけ外す(イベントを書いたあとの作り直し)。
-            $readModels = $this->rebuilder->rebuild(false, $startedAt, [LegacyWorkflowDraftedDetector::class]);
-            $summary['tables'] = $readModels['tables'];
-            $summary['changed_tables'] = $readModels['changed_tables'];
-            $changed = array_values(array_map(
-                fn (array $row) => $row['table'],
-                array_filter($readModels['tables'], fn (array $row) => $row['changed']),
-            ));
-            $summary['changed_table_names'] = $changed;
-
-            $summary['backoffice_rows'] = $this->verify($plan, $changed);
-
-            if ($dryRun) {
-                DB::rollBack();
-            } else {
-                DB::commit();
-            }
-        } catch (Throwable $e) {
-            while (DB::transactionLevel() > $level) {
-                DB::rollBack();
-            }
-            throw $e;
-        } finally {
-            Schema::enableForeignKeyConstraints();
-        }
-
-        return $summary;
+        parent::__construct($rebuilder);
     }
 
     /**
@@ -159,26 +71,6 @@ final class WorkflowDraftedBackOfficeSettingsMigrator extends StoredEventBackfil
                 'applied_at' => now(),
             ]);
         }
-    }
-
-    /**
-     * 検証(トランザクションの中で、作り直した後に呼ぶ)。合わなければ例外。
-     *
-     * 計画のイベントは、移行の時点の申請種別マスタを読み直した値と一致していること(書き込んだ値が、マスタの値と違えば止まる)。
-     *
-     * @param  array{events: list<array<string, mixed>>}  $plan
-     * @param  list<string>  $changed  作り直しで内容が変わったテーブル
-     * @return int 表の行数(期待どおりの件数)
-     */
-    private function verify(array $plan, array $changed): int
-    {
-        // (2) 変わったのはバックオフィスの設定の表だけ
-        $unexpected = array_values(array_diff($changed, [self::TABLE]));
-        if ($unexpected !== []) {
-            throw new RuntimeException('バックオフィスの設定以外のテーブルが変わりました(検証に失敗): '.implode(', ', $unexpected));
-        }
-
-        return $this->verifyRows($plan);
     }
 
     /**

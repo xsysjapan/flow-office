@@ -8,6 +8,7 @@ use App\Domain\Attendance\Commands\CreateDefaultWorkStyle;
 use App\Domain\Attendance\Commands\RevertCalendarBulkOperation;
 use App\Domain\Attendance\Projectors\CalendarBulkOperationProjector;
 use App\Domain\EventSourcing\CommandBus;
+use App\Domain\EventSourcing\Rebuild\ReleaseMigrator;
 use App\Domain\EventSourcing\Rebuild\CalendarBulkOperationTargetIdMigrator;
 use App\Domain\EventSourcing\Rebuild\LegacyCalendarBulkOperationTargetIdDetector;
 use App\Domain\EventSourcing\Rebuild\ReadModelRebuilder;
@@ -20,18 +21,18 @@ use Tests\Feature\EventSourcing\Concerns\BuildsReadModelRebuildFixtures;
 use Tests\TestCase;
 
 /**
- * 一括操作の対象行idの決定性と、過去の取消イベントの補正コマンド(events:fix-calendar-bulk-operation-target-ids)のシナリオテスト
- * (docs/changesets/20261123-rebuild-drift-fixes/spec.md 論点2・3)。
- *
- * 旧コード(対象行のidがランダム)の状態は、新しいコードで作った履歴のライブの対象行のidと取消イベントのidを、ランダムなidへ
- * 直接書き換えて再現する(テストの前提データ作り)。
+ * リリース移行(`events:migrate-release`)の経路で、一括操作の対象行idの決定性・対応表(段2)の規則を確かめるテスト。
+ * 単独の移行コマンドは削除済み(docs/changesets/20261204-test-speed-and-migration-cleanup 論点B)。
+ * 旧い形式の入力→新しい形式の結果と、補えない・対応が付かない場合に何も変えずに止まることを確かめる。
  */
-class CalendarBulkOperationTargetIdScenarioTest extends TestCase
+class ReleaseCalendarBulkRulesTest extends TestCase
 {
+    private const RELEASE_COMMAND = 'events:migrate-release';
+
     use BuildsReadModelRebuildFixtures;
     use DatabaseMigrations;
 
-    private const COMMAND = 'events:fix-calendar-bulk-operation-target-ids';
+    private const COMMAND = 'events:migrate-release';
 
     private const TARGETS = 'calendar_bulk_operation_targets';
 
@@ -156,7 +157,7 @@ class CalendarBulkOperationTargetIdScenarioTest extends TestCase
     {
         return array_values(array_filter(
             array_column(Schema::getTables(), 'name'),
-            fn (string $name) => str_starts_with($name, CalendarBulkOperationTargetIdMigrator::BACKUP_PREFIX),
+            fn (string $name) => str_starts_with($name, ReleaseMigrator::BACKUP_PREFIX),
         ));
     }
 
@@ -191,125 +192,6 @@ class CalendarBulkOperationTargetIdScenarioTest extends TestCase
         $this->assertSame(0, (new LegacyCalendarBulkOperationTargetIdDetector)->count());
     }
 
-    public function test_dry_run_is_the_default_and_changes_nothing(): void
-    {
-        $operationId = $this->apply(['2026-12-01', '2026-12-02']);
-        $this->revert($operationId);
-        $old = $this->makeLegacy($operationId);
-        $events = $this->storedEvents();
-        $live = $this->liveTargets();
-        $this->assertSame(1, (new LegacyCalendarBulkOperationTargetIdDetector)->count());
-
-        $this->artisan(self::COMMAND)
-            ->expectsOutputToContain('試し実行(データは変更していません')
-            ->expectsOutputToContain(array_values($old)[0])
-            ->assertExitCode(0);
-
-        $this->assertSame($events, $this->storedEvents());
-        $this->assertSame($live, $this->liveTargets());
-        $this->assertSame([], $this->backupTables());
-        $this->assertSame(0, $this->correctionLogCount());
-    }
-
-    public function test_execute_rewrites_the_reverted_events_and_rebuilds_with_the_new_ids(): void
-    {
-        $operationId = $this->apply(['2026-12-01', '2026-12-02']);
-        $this->revert($operationId);
-        $other = $this->apply(['2026-12-03']);
-        $this->revert($other);
-        $expectedContents = array_values($this->liveTargets());
-        sort($expectedContents);
-        $oldOfFirst = $this->makeLegacy($operationId);
-        $this->makeLegacy($other);
-        $beforeEvents = $this->storedEvents();
-        $legacyPayload = $this->revertedPayloads($operationId)[0];
-        $this->assertEqualsCanonicalizing(array_values($oldOfFirst), $legacyPayload['revertedTargetIds']);
-
-        $this->artisan(self::COMMAND, ['--execute' => true])
-            ->expectsOutputToContain('書き換えました')
-            ->assertExitCode(0);
-        $this->assertSame(0, DB::transactionLevel());
-
-        // 取消イベントのidは新しいid、それ以外の項目・イベントの数・他の列は変わらない。
-        $afterEvents = $this->storedEvents();
-        $this->assertSame(array_keys($beforeEvents), array_keys($afterEvents));
-        foreach ($afterEvents as $id => $row) {
-            $this->assertSame(
-                array_diff_key($beforeEvents[$id], ['event_properties' => 1]),
-                array_diff_key($row, ['event_properties' => 1]),
-            );
-        }
-        $payload = $this->revertedPayloads($operationId)[0];
-        $this->assertEqualsCanonicalizing(
-            [CalendarBulkOperationProjector::targetId($operationId, 0), CalendarBulkOperationProjector::targetId($operationId, 1)],
-            $payload['revertedTargetIds'],
-        );
-        $this->assertSame($legacyPayload['revertedByUserId'], $payload['revertedByUserId']);
-        $this->assertSame([], $payload['excludedTargetIds']);
-
-        // 作り直した対象行は新しいidで、内容は補正前と同じ。取消イベントのidはすべて存在する。
-        $contents = array_values($this->liveTargets());
-        sort($contents);
-        $this->assertSame($expectedContents, $contents);
-        $liveIds = DB::table(self::TARGETS)->pluck('id')->all();
-        foreach ($this->revertedPayloads($operationId)[0]['revertedTargetIds'] as $id) {
-            $this->assertContains($id, $liveIds);
-        }
-        $this->assertSame(0, (new LegacyCalendarBulkOperationTargetIdDetector)->count());
-        $this->assertSame(0, app(ReadModelRebuilder::class)->rebuild(true)['changed_tables']);
-    }
-
-    public function test_execute_writes_the_backup_table_and_the_correction_log(): void
-    {
-        $operationId = $this->apply(['2026-12-01']);
-        $this->revert($operationId);
-        $this->makeLegacy($operationId);
-        $beforeRow = (array) DB::table('stored_events')->where('event_class', 'calendar_bulk_operation.reverted')->first();
-
-        $this->artisan(self::COMMAND, ['--execute' => true])->assertExitCode(0);
-
-        $backups = $this->backupTables();
-        $this->assertCount(1, $backups);
-        $backupRows = DB::table($backups[0])->get();
-        $this->assertCount(1, $backupRows);
-        $this->assertSame($beforeRow['id'], $backupRows[0]->id);
-        $this->assertSame($beforeRow['event_properties'], $backupRows[0]->event_properties);
-
-        $logs = DB::table('stored_event_corrections')->where('correction_key', CalendarBulkOperationTargetIdMigrator::CORRECTION_KEY)->get();
-        $this->assertCount(1, $logs);
-        $this->assertSame((int) $beforeRow['id'], (int) $logs[0]->stored_event_id);
-        $this->assertSame('rewrite', $logs[0]->operation);
-        $this->assertSame($beforeRow['event_properties'], $logs[0]->before_event_properties);
-        $this->assertSame($backups[0], $logs[0]->backup_table);
-        $this->assertSame(
-            DB::table('stored_events')->where('id', $beforeRow['id'])->value('event_properties'),
-            $logs[0]->after_event_properties,
-        );
-    }
-
-    public function test_it_is_idempotent(): void
-    {
-        $operationId = $this->apply(['2026-12-01', '2026-12-02']);
-        $this->revert($operationId);
-        $this->makeLegacy($operationId);
-
-        $this->artisan(self::COMMAND, ['--execute' => true])->assertExitCode(0);
-        $events = $this->storedEvents();
-        $live = DB::table(self::TARGETS)->orderBy('id')->pluck('id')->all();
-
-        $this->artisan(self::COMMAND)
-            ->expectsOutputToContain('対象なし')
-            ->assertExitCode(0);
-        $this->artisan(self::COMMAND, ['--execute' => true])
-            ->expectsOutputToContain('対象なし')
-            ->assertExitCode(0);
-
-        $this->assertSame($events, $this->storedEvents());
-        $this->assertSame($live, DB::table(self::TARGETS)->orderBy('id')->pluck('id')->all());
-        $this->assertCount(1, $this->backupTables());
-        $this->assertSame(1, $this->correctionLogCount());
-    }
-
     public function test_it_stops_without_changing_anything_when_an_id_cannot_be_mapped(): void
     {
         $operationId = $this->apply(['2026-12-01', '2026-12-02']);
@@ -321,12 +203,10 @@ class CalendarBulkOperationTargetIdScenarioTest extends TestCase
         $events = $this->storedEvents();
         $live = $this->liveTargets();
 
-        $this->artisan(self::COMMAND)
-            ->expectsOutputToContain('対応が付かないid: 1 件')
-            ->expectsOutputToContain($missing)
-            ->assertExitCode(0);
+        $this->artisan(self::RELEASE_COMMAND)
+            ->assertExitCode(1);
 
-        $this->artisan(self::COMMAND, ['--execute' => true])->assertExitCode(1);
+        $this->artisan(self::RELEASE_COMMAND, ['--execute' => true])->assertExitCode(1);
 
         $this->assertSame($events, $this->storedEvents());
         $this->assertSame($live, $this->liveTargets());
@@ -351,10 +231,12 @@ class CalendarBulkOperationTargetIdScenarioTest extends TestCase
         $this->insertEvent($operationId, 2, 'calendar_bulk_operation.reverted', [
             'revertedTargetIds' => $newIds, 'excludedTargetIds' => [], 'revertedByUserId' => $this->admin->id,
         ]);
+        // 直接入れた取消イベントをライブに反映してから旧形式にする(リリース移行の検証は、許可外の表の変化を拒否する)。
+        app(ReadModelRebuilder::class)->rebuild(false);
         $old = $this->makeLegacy($operationId);
         $this->assertCount(3, $old);
 
-        $this->artisan(self::COMMAND, ['--execute' => true])->assertExitCode(0);
+        $this->artisan(self::RELEASE_COMMAND, ['--execute' => true])->assertExitCode(0);
 
         $this->assertEqualsCanonicalizing($newIds, $this->revertedPayloads($operationId)[0]['revertedTargetIds']);
         $this->assertEqualsCanonicalizing($newIds, DB::table(self::TARGETS)->pluck('id')->all());
@@ -380,7 +262,7 @@ class CalendarBulkOperationTargetIdScenarioTest extends TestCase
         $count = DB::table('stored_events')->count();
         $this->assertSame(2, (new \ReflectionClass(LegacyCalendarBulkOperationTargetIdDetector::class))->newInstance()->count());
 
-        $this->artisan(self::COMMAND, ['--execute' => true])->assertExitCode(0);
+        $this->artisan(self::RELEASE_COMMAND, ['--execute' => true])->assertExitCode(0);
 
         $this->assertSame($count, DB::table('stored_events')->count(), 'イベントは消さない');
         $payloads = $this->revertedPayloads($operationId);
@@ -392,27 +274,5 @@ class CalendarBulkOperationTargetIdScenarioTest extends TestCase
         $this->assertSame(2, $this->correctionLogCount());
         // 二重取消の履歴を集約に再構成しても例外にならない。
         $this->assertInstanceOf(CalendarBulkOperationAggregate::class, CalendarBulkOperationAggregate::retrieve($operationId));
-    }
-
-    public function test_the_rebuild_is_refused_while_uncorrected_reverted_events_exist(): void
-    {
-        $operationId = $this->apply(['2026-12-01']);
-        $this->revert($operationId);
-        $this->makeLegacy($operationId);
-        $live = $this->liveTargets();
-
-        $this->artisan('read-models:rebuild', ['--dry-run' => true])
-            ->expectsOutputToContain('events:migrate-release')
-            ->assertExitCode(1);
-        $this->artisan('read-models:rebuild')
-            ->expectsOutputToContain('events:migrate-release')
-            ->assertExitCode(1);
-        $this->artisan('projections:rebuild')
-            ->expectsOutputToContain('events:migrate-release')
-            ->assertExitCode(1);
-        $this->assertSame($live, $this->liveTargets(), '拒否したので対象行は消えていない');
-
-        $this->artisan(self::COMMAND, ['--execute' => true])->assertExitCode(0);
-        $this->artisan('read-models:rebuild', ['--dry-run' => true])->assertExitCode(0);
     }
 }

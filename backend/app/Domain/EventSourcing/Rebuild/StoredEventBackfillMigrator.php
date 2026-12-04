@@ -14,8 +14,9 @@ use Spatie\EventSourcing\Enums\MetaData;
  * `stored_events` を書き換える移行(旧形式の行にイベントを作る・payloadの種別IDを読み替える)の共通の基底クラス
  * (変更セット 20261129-special-leave-type-events 論点3の補足。付与ルール・Drafted・特別休暇の種別の3つの移行で共通)。
  *
- * 共通: バックアップ表(移行の前の複写。`backupPrefix()`で名前を決める)・snapshots の拒否・番号の振り直し(新しいイベントを
+ * 共通: snapshots の拒否・削除の補正ログの拒否・番号の振り直し(新しいイベントを
  * 発生時刻の位置に入れ、既存の行の id・meta_data の参照・補正ログの stored_event_id を付け替える)。
+ * バックアップ表は統括役(`ReleaseMigrator`)が作る(この基底クラスでは作らない)。
  * 子は `remapPayload()` を上書きして、payload の書き換えを足す(既定は、取消のイベントの取り消す元の番号の付け替え)。
  *
  * トランザクションの中ではDDL・TRUNCATEを発行しない(MySQLの暗黙コミット)。
@@ -28,22 +29,12 @@ abstract class StoredEventBackfillMigrator
 
     public function __construct(
         protected readonly ReadModelRebuilder $rebuilder,
-        protected readonly EventStoreRebuildWriter $writer,
     ) {}
-
-    /** バックアップ表の名前の接頭辞(例: `stored_events_backup_grantrules_`)。 */
-    abstract protected function backupPrefix(): string;
 
     /** リリース移行の統括役が、補正ログに書くバックアップ表の名前を渡す(試し実行では '(試し実行)')。 */
     public function useBackupTable(string $name): void
     {
         $this->backupTable = $name;
-    }
-
-    /** 直近の migrate() で作ったバックアップ表の名前(作っていなければnull)。 */
-    public function backupTable(): ?string
-    {
-        return $this->backupTable;
     }
 
     /**
@@ -185,36 +176,9 @@ abstract class StoredEventBackfillMigrator
     }
 
     /**
-     * トランザクションの前に、stored_events の複写(主キー・索引つき)を作る。既にあれば失敗する。
-     *
-     * @param  string|null  $eventClass  指定すれば、そのイベントの種類の行だけを複写する(移行が書き換える行だけのバックアップ)
-     */
-    protected function createBackup(?string $eventClass = null): void
-    {
-        $backup = $this->backupPrefix().now()->format('YmdHis');
-        if (Schema::hasTable($backup)) {
-            throw new RuntimeException("バックアップ表 {$backup} が既に存在します。");
-        }
-
-        if (DB::connection()->getDriverName() === 'mysql') {
-            DB::statement("CREATE TABLE `{$backup}` LIKE `stored_events`");
-        } else {
-            // SQLiteには LIKE が無いので、作り直し用の表と同じ構造で作る。
-            $this->writer->write([], $backup);
-        }
-        $this->backupTable = $backup;
-
-        $columns = ['id', 'aggregate_uuid', 'aggregate_version', 'event_version', 'event_class', 'event_properties', 'meta_data', 'created_at'];
-        DB::table($backup)->insertUsing(
-            $columns,
-            DB::table('stored_events')->select($columns)->when($eventClass !== null, fn ($query) => $query->where('event_class', $eventClass)),
-        );
-    }
-
-    /**
      * 削除の補正ログ(operation=delete。削除済みの番号を指す)があれば止める。番号を振り直すと、削除済みの番号が
      * 別のイベント(振り直し後に同じ番号になった行)を指してしまい、補正ログの意味が壊れるため。
-     * migrate() の最初(バックアップ表を作る前)に呼ぶ。何も変えずに止める。
+     * 統括役(`ReleaseMigrator`)が、バックアップ表を作る前に呼ぶ。何も変えずに止める。
      */
     public function assertNoDeleteCorrections(): void
     {

@@ -7,7 +7,7 @@ use App\Models\RequestType;
 /**
  * 申請種別マスタのバックオフィスの設定を、申請時点の値の配列にする(WorkflowRequestDrafted::backofficeTaskSettings)。
  *
- * 起票の入口(DraftWorkflowRequestHandler)と、既存の Drafted の移行(events:backfill-workflow-drafted-backoffice-settings)が
+ * 起票の入口(DraftWorkflowRequestHandler)と、既存の Drafted の移行(リリース移行 events:migrate-release の段)が
  * 同じ規則で作る。既定の処理区分(taskType)もここで決めて、イベントに実際の値を入れる。
  */
 final class BackOfficeTaskSettingsSnapshot

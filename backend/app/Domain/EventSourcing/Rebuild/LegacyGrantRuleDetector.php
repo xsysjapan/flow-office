@@ -11,12 +11,10 @@ use Illuminate\Support\Facades\Schema;
  * 対象は、有給の付与ルール(`paid_leave_grant_rules`)・特別休暇の付与ルール(`special_leave_grant_rules`)のうち、
  * その集約(`aggregate_uuid`=行のID)の作成のイベントが無い行、有給の法定の付与表(通常・比例)の版のうち、版の公開のイベントが無い行。
  * 子の段は親の判定で一緒に扱う。件数が0でない間は、作り直すと付与ルール・付与表が消えて戻らないため、`ReadModelRebuilder::rebuild()`が拒否する。
- * 移行(`events:backfill-grant-rules`)だけが、イベントを書いたあとに作り直す。
+ * リリース移行(`events:migrate-release`)の段(4)だけが、イベントを書いたあとに作り直す。
  */
 final class LegacyGrantRuleDetector implements LegacyDataDetector
 {
-    public const COMMAND = 'events:backfill-grant-rules';
-
     public const PAID_RULE_CREATED = 'paid_leave_grant_rule.created';
 
     public const SPECIAL_RULE_CREATED = 'special_leave_grant_rule.created';
@@ -54,7 +52,7 @@ final class LegacyGrantRuleDetector implements LegacyDataDetector
 
     public function commandName(): string
     {
-        return self::COMMAND;
+        return RebuildBlockers::RELEASE_COMMAND;
     }
 
     public function rejectionMessage(int $count): string

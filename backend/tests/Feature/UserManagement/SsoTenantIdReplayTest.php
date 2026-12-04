@@ -77,7 +77,7 @@ class SsoTenantIdReplayTest extends TestCase
 
         // 補正後は、記録した値(ライブの値 tenant-A)になる。設定を変えても変わらない。
         config(['read_model_rebuild.claim_wait_seconds' => 0]);
-        $code = Artisan::call('events:fix-user-settings-at-replay', ['--execute' => true]); $this->assertSame(0, $code, Artisan::output());
+        $code = Artisan::call('events:migrate-release', ['--execute' => true]); $this->assertSame(0, $code, Artisan::output());
         $this->assertSame('tenant-A', $this->storedPayload('user.created_from_sso_login')['externalTenantId']);
 
         SystemSetting::current()->update(['m365_tenant_id' => 'tenant-C']);

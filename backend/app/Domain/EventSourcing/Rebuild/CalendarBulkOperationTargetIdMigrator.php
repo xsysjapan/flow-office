@@ -5,126 +5,32 @@ namespace App\Domain\EventSourcing\Rebuild;
 use App\Domain\EventSourcing\Correction\StoredEventCorrector;
 use App\Domain\EventSourcing\Correction\StoredEventRewrite;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Schema;
 use RuntimeException;
-use Throwable;
 
 /**
- * 過去の取消イベント(calendar_bulk_operation.reverted)の`revertedTargetIds`・`excludedTargetIds`を、新しいidへ書き換え、
- * ReadModelを作り直して検証する(docs/changesets/20261123-rebuild-drift-fixes/spec.md 論点3。`data-correction`の安全手順)。
+ * 過去の取消イベント(calendar_bulk_operation.reverted)の`revertedTargetIds`・`excludedTargetIds`を、新しいidへ書き換える段の口
+ * (リリース移行の段(2)。docs/changesets/20261123-rebuild-drift-fixes/spec.md 論点3)。
  *
- * - 試し実行(既定): 書き換える件数・対応表・対応が付かないidを出すだけ。何も書かない。
- * - 本実行: 対応が付かないidがあれば何も変えずに止める。なければ、トランザクションの前に書き換え対象の行のバックアップ表を作る →
- *   1つのトランザクションで「書き換え → 補正ログ(stored_event_corrections)→ ReadModelの作り直し(1回だけ)→ 検証」。失敗したら全て戻る(バックアップ表は残る)。
- * - 検証: (1)作り直した後の対象行と、書き換え前のライブの対象行が、id以外の全列で一致する (2)対応表どおりに、旧idの行と新idの行が対応する
- *   (3)書き換えた取消イベントのidがすべて作り直した対象行に存在する。他の表の変更は合格条件にせず、表示だけする。
- * 書き換えるのは event_properties だけ。イベントは消さない(二重取消のイベントもすべて同じ対応表で書き換える)。
+ * 試し実行・本実行・バックアップ・作り直し・検証の手順は、統括役(`ReleaseMigrator`・`events:migrate-release`)が1つのトランザクションで行う。
+ * 単独の移行コマンドは削除済み(docs/changesets/20261204-test-speed-and-migration-cleanup 論点B)。
+ * 検証(合格条件)の本体は `verify` にある(作り直した後の対象行・対応表・取消イベントのid)。
  */
 final class CalendarBulkOperationTargetIdMigrator
 {
     public const CORRECTION_KEY = 'calendar_bulk_operation_target_ids';
 
-    public const BACKUP_PREFIX = 'stored_events_backup_calbulk_';
-
     public const TARGET_TABLE = 'calendar_bulk_operation_targets';
-
-    private const SAMPLE = 20;
-
-    /** IN 句・バックアップの複写を分ける件数(バインドの上限に当てない)。 */
-    private const IN_CHUNK = 1000;
 
     private ?string $backupTable = null;
 
     public function __construct(
         private readonly CalendarBulkOperationTargetIdPlanner $planner,
-        private readonly ReadModelRebuilder $rebuilder,
-        private readonly LegacyUserSettingsDetector $userSettingsDetector,
     ) {}
-
-    /** 直近の migrate() で作ったバックアップ表の名前(作っていなければnull)。 */
-    public function backupTable(): ?string
-    {
-        return $this->backupTable;
-    }
 
     /** リリース移行の統括役が、補正ログに書くバックアップ表の名前を渡す(試し実行では '(試し実行)')。 */
     public function useBackupTable(string $name): void
     {
         $this->backupTable = $name;
-    }
-
-    /** 前回のバックアップ表の名前を忘れる(まとめのコマンドが実行の前に呼ぶ)。 */
-    public function forgetBackup(): void
-    {
-        $this->backupTable = null;
-    }
-
-    /**
-     * @return array<string, mixed> 要約。status は nothing(対象なし)か done
-     */
-    public function migrate(bool $dryRun, float $startedAt, ?string $backupTable = null): array
-    {
-        $this->backupTable = null;
-        // 他の保留(旧形式のデータ)があれば、バックアップを作る前に拒否する(リリース移行を案内する)。
-        RebuildBlockers::preservedTables([LegacyCalendarBulkOperationTargetIdDetector::class]);
-
-        // 利用者の設定値が未補正の間は、作り直しが止まる(Projectorが例外にする)ため、まとめのコマンドを案内して止める。
-        $userSettingsCount = $this->userSettingsDetector->count();
-        if ($userSettingsCount > 0) {
-            throw new RuntimeException($this->userSettingsDetector->rejectionMessage($userSettingsCount));
-        }
-
-        $this->assertNoSnapshots();
-
-        $plan = $this->plan();
-        $summary = $this->summarize($plan, $dryRun);
-        if ($plan['events'] === [] || $dryRun) {
-            return $summary;
-        }
-        $this->assertExecutable($plan);
-
-        $this->createBackup(array_column($plan['events'], 'id'), $backupTable);
-        $summary['backup_table'] = $this->backupTable;
-        ReadModelRebuilder::heartbeat();
-
-        $limitSeconds = (int) config('read_model_rebuild.time_limit_minutes', 180) * 60;
-        // SQLiteではトランザクションの中で外部キーの検査を切れないため、先に切る(ReadModelRebuilder と同じ)。
-        Schema::disableForeignKeyConstraints();
-        $level = DB::transactionLevel();
-        try {
-            DB::beginTransaction();
-
-            $beforeRows = $this->captureRows();
-
-            $this->rewriteAll($plan);
-            $this->rebuilder->assertWithinTimeLimit($startedAt, $limitSeconds);
-
-            $readModels = $this->rebuilder->rebuild(false, $startedAt, [LegacyCalendarBulkOperationTargetIdDetector::class]);
-            $summary['tables'] = $readModels['tables'];
-            $summary['changed_tables'] = $readModels['changed_tables'];
-            $summary['other_changed_tables'] = $this->otherChangedTables($readModels);
-
-            $this->verify($plan, $beforeRows, $this->captureRows());
-
-            DB::commit();
-        } catch (Throwable $e) {
-            while (DB::transactionLevel() > $level) {
-                DB::rollBack();
-            }
-            throw $e;
-        } finally {
-            Schema::enableForeignKeyConstraints();
-        }
-
-        return $summary;
-    }
-
-    /** snapshots に行があれば止める(集約のスナップショットは書き換え後の履歴と一致しない)。 */
-    public function assertNoSnapshots(): void
-    {
-        if (Schema::hasTable('snapshots') && DB::table('snapshots')->exists()) {
-            throw new RuntimeException('snapshots テーブルに行があります(集約のスナップショットは書き換え後の履歴と一致しないため、削除してから実行してください)。');
-        }
     }
 
     /**
@@ -138,37 +44,6 @@ final class CalendarBulkOperationTargetIdMigrator
         ReadModelRebuilder::heartbeat();
 
         return $plan;
-    }
-
-    /**
-     * 要約(試し実行の表示用)。
-     *
-     * @param  array{events: list<array<string, mixed>>, mapping: array<string, array<string, string>>, unmapped: list<array<string, mixed>>}  $plan
-     * @return array<string, mixed>
-     */
-    public function summarize(array $plan, bool $dryRun): array
-    {
-        $mappingRows = [];
-        foreach ($plan['mapping'] as $operationId => $pairs) {
-            foreach ($pairs as $old => $new) {
-                $mappingRows[] = ['operation_id' => $operationId, 'old_id' => $old, 'new_id' => $new];
-            }
-        }
-        $idCount = 0;
-        foreach ($plan['events'] as $event) {
-            $idCount += count($this->idsOf($event['before']));
-        }
-
-        return [
-            'status' => $plan['events'] === [] ? 'nothing' : 'done',
-            'dry_run' => $dryRun,
-            'event_count' => count($plan['events']),
-            'id_count' => $idCount,
-            'mapping_count' => count($mappingRows),
-            'mapping' => array_slice($mappingRows, 0, self::SAMPLE),
-            'unmapped' => $plan['unmapped'],
-            'backup_table' => null,
-        ];
     }
 
     /**
@@ -194,20 +69,6 @@ final class CalendarBulkOperationTargetIdMigrator
             $this->rewrite($event);
         }
         ReadModelRebuilder::heartbeat();
-    }
-
-    /**
-     * 作り直しの結果のうち、対象行の表以外で変更のあった表の名前。
-     *
-     * @param  array{tables: list<array{table: string, changed: bool}>}  $readModels
-     * @return list<string>
-     */
-    public function otherChangedTables(array $readModels): array
-    {
-        return array_values(array_column(
-            array_filter($readModels['tables'], fn (array $row) => $row['changed'] && $row['table'] !== self::TARGET_TABLE),
-            'table',
-        ));
     }
 
     /**
@@ -321,35 +182,5 @@ final class CalendarBulkOperationTargetIdMigrator
 
         return '対応が付かないidが'.count($unmapped).'件あります(過去の事実が決められないため、人が確認してください): '
             .implode(' / ', $items).(count($unmapped) > 10 ? ' ほか'.(count($unmapped) - 10).'件' : '');
-    }
-
-    /**
-     * トランザクションの前に、書き換える行のバックアップ表を作る(MySQLのDDLは暗黙コミットされるため)。既にあれば失敗する。
-     *
-     * @param  list<int|string>  $ids
-     */
-    public function createBackup(array $ids, ?string $name): void
-    {
-        $backup = $name ?? self::BACKUP_PREFIX.now()->format('YmdHis');
-        if (preg_match('/\A[a-z][a-z0-9_]{0,55}\z/', $backup) !== 1) {
-            throw new RuntimeException('バックアップ表の名前は英小文字で始まる英小文字・数字・_ の56文字以内にしてください。');
-        }
-        if (Schema::hasTable($backup)) {
-            throw new RuntimeException("バックアップ表 {$backup} が既に存在します。");
-        }
-
-        $ids = array_map('intval', $ids);
-        // 行数の多い移行でもバインドの上限に当たらないよう、番号を分けて複写する(表は空で作って追加する)。
-        DB::statement("CREATE TABLE `{$backup}` AS SELECT * FROM `stored_events` WHERE 1 = 0");
-        foreach (array_chunk($ids, self::IN_CHUNK) as $chunk) {
-            $placeholders = implode(',', array_fill(0, count($chunk), '?'));
-            DB::statement("INSERT INTO `{$backup}` SELECT * FROM `stored_events` WHERE `id` IN ({$placeholders})", $chunk);
-        }
-        $this->backupTable = $backup;
-
-        $copied = DB::table($backup)->count();
-        if ($copied !== count($ids)) {
-            throw new RuntimeException("バックアップの行数が一致しません(期待 ".count($ids)."件、実際 {$copied}件)。");
-        }
     }
 }

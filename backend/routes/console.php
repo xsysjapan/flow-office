@@ -15,7 +15,7 @@ Artisan::command('inspire', function () {
 // crontab には `* * * * * php artisan schedule:run` のみを登録し、
 // 実際のジョブ実行はここで定義するスケジュールに委ねる。
 
-// メンテナンスを要するコマンド(ReadModelの作り直し`read-models:rebuild`、真偽値のイベント項目名の書き換え`events:rename-boolean-properties`。
+// メンテナンスを要するコマンド(ReadModelの作り直し`read-models:rebuild`、リリース移行`events:migrate-release`。
 // `ReadModelRebuildRunService::MAINTENANCE_COMMANDS`)の実行中は、全スケジュールを飛ばす
 // (実行中の書き込みが、トランザクションのロック待ち・再生との競合で漏れたり二重になったりしないように)。
 // 新しく起動されるものだけが止まる。飛ばされた日次バッチは後から追い付かない

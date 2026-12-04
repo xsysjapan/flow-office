@@ -20,24 +20,10 @@ class ReadModelRebuildRunService
 {
     public const COMMAND_NAME = 'read-models:rebuild';
 
-    public const RENAME_COMMAND_NAME = 'events:rename-boolean-properties';
-
-    public const FIX_BULK_COMMAND_NAME = 'events:fix-calendar-bulk-operation-target-ids';
-
-    public const FIX_USER_SETTINGS_COMMAND_NAME = 'events:fix-user-settings-at-replay';
-
-    public const FIX_DETERMINISM_COMMAND_NAME = 'events:fix-rebuild-determinism';
-
-    public const BACKFILL_GRANT_RULES_COMMAND_NAME = 'events:backfill-grant-rules';
-
-    public const BACKFILL_WORKFLOW_DRAFTED_COMMAND_NAME = 'events:backfill-workflow-drafted-backoffice-settings';
-
-    public const BACKFILL_SPECIAL_LEAVE_TYPES_COMMAND_NAME = 'events:backfill-special-leave-types';
-
     public const RELEASE_COMMAND_NAME = 'events:migrate-release';
 
     /** メンテナンス(全API 503)を要するコマンド名。いずれかが`running`の間はメンテナンスで、互いに同時には開始しない。 */
-    public const MAINTENANCE_COMMANDS = [self::COMMAND_NAME, self::RENAME_COMMAND_NAME, self::FIX_BULK_COMMAND_NAME, self::FIX_USER_SETTINGS_COMMAND_NAME, self::FIX_DETERMINISM_COMMAND_NAME, self::BACKFILL_GRANT_RULES_COMMAND_NAME, self::BACKFILL_WORKFLOW_DRAFTED_COMMAND_NAME, self::BACKFILL_SPECIAL_LEAVE_TYPES_COMMAND_NAME, self::RELEASE_COMMAND_NAME];
+    public const MAINTENANCE_COMMANDS = [self::COMMAND_NAME, self::RELEASE_COMMAND_NAME];
 
     public const LOCK_NAME = 'read-model-rebuild-run';
 

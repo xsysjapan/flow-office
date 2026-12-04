@@ -33,6 +33,15 @@ abstract class TestCase extends BaseTestCase
             'services.azure.tenant' => 'common',
             'access_control.allow_unconfigured_catalog' => true,
         ]);
+
+        // 並列実行(php artisan test --parallel)では、ファイルキャッシュ(読み取り再構築の心拍など)を
+        // ワーカーごとに分ける。分けないと、別プロセスの心拍の書き込み・削除がテストの期待を壊す。
+        if (($token = $_SERVER['TEST_TOKEN'] ?? null) !== null) {
+            config([
+                'cache.stores.file.path' => storage_path('framework/cache/testing-'.$token),
+                'cache.stores.file.lock_path' => storage_path('framework/cache/testing-'.$token),
+            ]);
+        }
     }
 
     public function actingAs(UserContract $user, $guard = null)

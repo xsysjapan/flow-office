@@ -11,8 +11,6 @@ use Illuminate\Support\Facades\DB;
  */
 final class LegacyBooleanPropertyDetector implements LegacyDataDetector
 {
-    public const COMMAND = 'events:rename-boolean-properties';
-
     private const CHUNK = 500;
 
     public function count(): int
@@ -47,7 +45,7 @@ final class LegacyBooleanPropertyDetector implements LegacyDataDetector
 
     public function commandName(): string
     {
-        return self::COMMAND;
+        return RebuildBlockers::RELEASE_COMMAND;
     }
 
     public function rejectionMessage(int $count): string

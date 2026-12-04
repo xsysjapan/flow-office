@@ -48,4 +48,21 @@
 - backend: `php artisan test --parallel`(終了コード0)と、並列なしの全件。GitHub の実行時間を確認する。
 
 ## 実装結果
-未着手
+### A(並列実行・完了)
+- 採用: `brianium/paratest ^7.20`(`require-dev` に追加、composer.lock 更新。paratest 7.20 は `phpunit/phpunit ^12.5.14 || ^13.0.5` に対応)。CI の `tests` ジョブを `php artisan test --parallel --processes=$(nproc)` に変更(`ubuntu-latest` は 4 コア)。`migrate-mysql` ジョブは変更なし。`backend/CLAUDE.md` のテストの節に並列の実行方法を追記。
+- 所要時間(`DB_DATABASE=:memory:`、4 プロセス): 最終状態(A と B の変更を両方含むライブのワークツリー)の並列は実時間 2 分 39 秒(paratest 計測 159 秒)、2656 件・assertions 11442・終了コード 0・全件成功。並列なしとの比較は、同じ環境で HEAD(B の変更前・2707 件)を並列と並列なしで計測: 並列 実時間 3 分 28 秒(paratest 計測 207 秒)、並列なし `php vendor/bin/phpunit --no-progress` 実時間 10 分 21 秒(phpunit 計測 620 秒)。いずれも全件成功。B の項の並列なし(削除後・2656 件)は phpunit 計測 546 秒。
+- 並列で直したテスト: 並列でだけ失敗するテストは観測されなかった(並列の全件実行を 4 回行い、いずれも全件成功)。予防として `tests/TestCase.php` の `setUp` で、`TEST_TOKEN`(ParaTest のワーカー識別子)がある場合に file キャッシュの保存先を `storage/framework/cache/testing-<token>` へ分けた。対象は、読み取り再構築の心拍を `Cache::store('file')` に置くため、ワーカー間で共有されていたテスト(`ReadModelRebuildRunServiceTest`・`BlockDuringReadModelRebuildTest` など)。`Storage::fake` は全て使われており、固定名の一時ファイルは無い。
+- 失敗の表示: 一時的な失敗テストで、並列実行の終了コードが 1 になり失敗内容が JSON で表示されることを確認(一時テストは削除済み)。
+
+### B(完了)
+- 基準(削除前): `cd backend && DB_DATABASE=:memory: php vendor/bin/phpunit --no-progress` = 2707 件・assertions 12286・終了コード0・警告0。phpunit の実行時間 714 秒(実時間 11 分 54 秒)。
+- 削除後: 2656 件・assertions 11442・終了コード0・警告0。phpunit の実行時間 546 秒(実時間 9 分 6 秒)。件数の内訳: 2707 − 削除した単独コマンドのテスト 82 件 − 複合シナリオの旧コマンド拒否のテスト 1 件 + 移した規則のテスト 32 件 = 2656。
+- 削除したもの(本体): 個別の7コマンドのクラス(`BackfillGrantRules`・`BackfillSpecialLeaveTypes`・`BackfillWorkflowDraftedBackOfficeSettings`・`FixCalendarBulkOperationTargetIds`・`FixRebuildDeterminism`・`FixUserSettingsAtReplay`・`RenameBooleanEventProperties`)、`RebuildDeterminismMigrator`。
+- 削除したもの(単独の migrate() と、そのためだけの補助): Grant・SpecialLeave・WorkflowDrafted・Boolean・CalendarBulk・UserSettings の各 `migrate()`。基底の `createBackup`・`backupPrefix`・`backupTable`・`writer` の依存、CalendarBulk の `forgetBackup`・`summarize`・`otherChangedTables`・`assertNoSnapshots`、UserSettings の `verify`・`summarize`・`assertNoSnapshots`・`createBackup`、Boolean の `createBackup`・`assertMatchesBackup`・`backupTable`、Drafted の `verify`。`ReleaseMigrator` が呼ぶ段の口は残した。
+- 検出器6つの `COMMAND` 定数を `RebuildBlockers::RELEASE_COMMAND`(`events:migrate-release`)へ置換(`commandName()` の戻り値も同じ)。`ReadModelRebuildRunService` の旧7定数を削除し、`MAINTENANCE_COMMANDS` は `read-models:rebuild` と `events:migrate-release` のみ。`routes/console.php`・`backend/CLAUDE.md` の案内を更新。
+- 残したもの: `ReleaseMigrator`・`ReleaseReadModelChanges`・段の口・検出器6つ・`RebuildBlockers`・`StoredEventBackfillMigrator`(基底)・`StoredEventCorrectionCommand`(data-correction の汎用基底。テストから参照あり)・`events:backfill-attendance-backoffice-tasks`(7件の対象外)。
+- 移したテスト(規則の判定を、リリース移行の経路で確かめる Feature テストへ。DB を使うため Unit ではなく Feature にした。全再生・全表のハッシュは移さず、複合シナリオに任せた): `tests/Feature/EventSourcing/ReleaseUserSettingsRulesTest.php` 10件(利用者設定の補正の判定)・`ReleaseCalendarBulkRulesTest.php` 4件(一括操作の対象IDの対応)・`ReleaseGrantRulesTest.php` 7件(付与ルールの期待値・番号の振り直し・中止)・`ReleaseSpecialLeaveTypeRulesTest.php` 3件(種別の参照の読み替え・孤児の参照での中止)・`ReleaseWorkflowDraftedRulesTest.php` 5件(申請時点の設定の判定・中止)・`ReleaseBooleanPropertyRulesTest.php` 3件(変換表と文書の一致・旧キーと新キーが両方ある行・補えない行での中止)。
+- 削除したテストのうち移していないもの(50件): 試し実行・本実行・2回目・失敗時の全戻し・snapshots の拒否・削除の補正ログの拒否・作り直しの拒否など、単独コマンドの操作に対応するもの。これらはリリース移行の複合シナリオ(`ReleaseCompositeScenarioTest` 10件・`ReleaseMigrationTest` 5件)と `CorrectionPendingMaintenanceTest` が、段ごとの結果と中止を確かめる。移していない確認: (a) 段の順序を入れ替えても同じ最終状態になることを確かめる2件(特別休暇と付与ルールの順序)は、リリース移行が常に固定の順序で1回に行うため、経路として存在しない(報告事項)。(b) 「付与ルールの保留を残したまま種別を移す」中間状態の1件も同じ理由で経路として存在しない。
+- 旧コマンドの `admin_command_runs` の `running` 記録の確認: 3.15 の (e) と S0 に記載(`queued`・`running` が 0 件であること)。
+- docs: docs/27 の 3.7〜3.14 の冒頭に「個別のコマンドは削除済み(履歴として残す)」の案内を付け、本文の個別コマンド名を `events:migrate-release` に揃えた(約22件)。3.15 の個別コマンドの行を削除済みの説明に変更。docs/17(4件)・docs/09(1件)も同様。docs/changesets の過去の spec は変更しない。
+- `events:export-history-types --check`: 最新(終了コード0)。
