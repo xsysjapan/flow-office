@@ -90,6 +90,7 @@ frontend/src配下: `ApprovalDetailPanel`、`UserManagementAccessPage`、`Calend
 ## 実装結果
 - 実装済み(コミット済み): No.3,4,5,7,8,9,10,19,20,21,24。No.11は実装済み(未コミット→本コミットで反映)。
 - 検証: `npx vitest run --project unit`(変更した9ファイル群で159件PASS、No.11で52件PASS)、`tsc -p tsconfig.app.json --noEmit` src/エラー0件。E2Eは流していない。
+- 実装済み: `useUsersByIds`の100件ずつ分割取得(`utils/chunkIds.ts`、`hooks/useUsers.ts`)。戻り値の形は変えず、meta/linksは結合後の件数・次ページなしに固定。どれかのチャンクが失敗したらhook全体がエラー。vitest 69件PASS、tsc src/エラー0件を私も再実行して確認(250件→3回、1000件→10回の呼び出しをテスト)。
 - 未実装: No.1・2(保留)、No.23(文言再確認待ち)。
 - 注意(確認済み): `GET /api/users`の`ids[]`は最大100件(`UserController`のバリデーション)。一括操作のプレビュー対象が101人以上だと名前の取得がエラーになり、全員「社員(名前不明)」になる。→ 100件ずつ分割取得に決定(上表「9追加2」)。
 - No.9の読み込み中表示(「読み込み中…」)を実装済み(`previewUsers.isLoading`で判定。vitest 8件PASS、tsc src/エラー0件を私も再実行して確認)。
