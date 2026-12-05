@@ -468,19 +468,27 @@ export interface WorkflowRequestShiftSwapRequestSubject {
 /**
  * 休暇の取消の申請(subject_type が *_cancellation)の詳細。元の休暇の申請の内容(期間・種類・日数)を、
  * 元の休暇の申請の subject と同じ形で持つ(`type` だけが *_cancellation)。
+ * `reason` は元の休暇の申請の理由(申請内容の理由)。取消の申請を出すときの理由は `cancellation_reason`(無ければnull)。
  */
-export type WorkflowRequestPaidLeaveCancellationSubject = Omit<WorkflowRequestPaidLeaveRequestSubject, "type"> & {
-  type: "paid_leave_cancellation";
+export type WorkflowRequestLeaveCancellationReasonFields = {
+  /** 取消の理由(取消の申請の入力)。無ければnull。 */
+  cancellation_reason: string | null;
 };
-export type WorkflowRequestSpecialLeaveCancellationSubject = Omit<WorkflowRequestSpecialLeaveRequestSubject, "type"> & {
-  type: "special_leave_cancellation";
-};
+export type WorkflowRequestPaidLeaveCancellationSubject = Omit<WorkflowRequestPaidLeaveRequestSubject, "type"> &
+  WorkflowRequestLeaveCancellationReasonFields & {
+    type: "paid_leave_cancellation";
+  };
+export type WorkflowRequestSpecialLeaveCancellationSubject = Omit<WorkflowRequestSpecialLeaveRequestSubject, "type"> &
+  WorkflowRequestLeaveCancellationReasonFields & {
+    type: "special_leave_cancellation";
+  };
 export type WorkflowRequestCompensatoryLeaveCancellationSubject = Omit<
   WorkflowRequestCompensatoryLeaveRequestSubject,
   "type"
-> & {
-  type: "compensatory_leave_cancellation";
-};
+> &
+  WorkflowRequestLeaveCancellationReasonFields & {
+    type: "compensatory_leave_cancellation";
+  };
 
 export type WorkflowRequestSubject =
   | WorkflowRequestPaidLeaveCancellationSubject

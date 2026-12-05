@@ -111,10 +111,32 @@ describe('resubmissionPath', () => {
     ['special_leave_cancellation', '/special-leave'],
     ['compensatory_leave_cancellation', '/compensatory-leave'],
   ] as const)('opens the %s target leave screen with the cancel dialog params (no resubmissionOf)', (type, screen) => {
-    const subject = { ...leaveSubject, type } as unknown as WorkflowRequestPaidLeaveCancellationSubject
+    const subject = { ...leaveSubject, type, cancellation_reason: '予定変更' } as unknown as WorkflowRequestPaidLeaveCancellationSubject
     const path = resubmissionPath({ ...base, subject_type: type, subject })
-    expect(path).toBe(`${screen}?cancelRequest=leave-1&reason=%E7%A7%81%E7%94%A8&approver=approver-1`)
+    expect(path).toBe(`${screen}?cancelRequest=leave-1&reason=%E4%BA%88%E5%AE%9A%E5%A4%89%E6%9B%B4&approver=approver-1`)
     expect(path).not.toContain('resubmissionOf')
+  })
+
+  it.each([
+    ['paid_leave_cancellation', '/paid-leave'],
+    ['special_leave_cancellation', '/special-leave'],
+    ['compensatory_leave_cancellation', '/compensatory-leave'],
+  ] as const)('carries the previous cancellation reason, not the original leave reason, for %s', (type, screen) => {
+    // 元の休暇の理由(reason=私用)ではなく、前回の取消の理由(cancellation_reason)を引き継ぐ。
+    const subject = { ...leaveSubject, type, cancellation_reason: '予定変更' } as unknown as WorkflowRequestPaidLeaveCancellationSubject
+    const path = resubmissionPath({ ...base, subject_type: type, subject })
+    expect(path?.startsWith(`${screen}?`)).toBe(true)
+    expect(new URLSearchParams(path?.split('?')[1]).get('reason')).toBe('予定変更')
+  })
+
+  it.each([
+    ['paid_leave_cancellation', '/paid-leave'],
+    ['special_leave_cancellation', '/special-leave'],
+    ['compensatory_leave_cancellation', '/compensatory-leave'],
+  ] as const)('leaves the reason empty for %s when no cancellation reason was given', (type, screen) => {
+    const subject = { ...leaveSubject, type, cancellation_reason: null } as unknown as WorkflowRequestPaidLeaveCancellationSubject
+    const path = resubmissionPath({ ...base, subject_type: type, subject })
+    expect(path).toBe(`${screen}?cancelRequest=leave-1&approver=approver-1`)
   })
 
   it('fails loudly for an unknown subject type instead of falling back to the API', () => {

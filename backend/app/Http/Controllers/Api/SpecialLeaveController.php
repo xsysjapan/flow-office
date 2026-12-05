@@ -540,6 +540,26 @@ class SpecialLeaveController extends Controller
     }
 
     #[OA\Get(
+        path: '/special-leave/requests/{specialLeaveRequest}',
+        operationId: 'specialLeave.requests.show',
+        summary: '自分の特別休暇申請を1件取得する',
+        description: '本人の特別休暇申請だけを返す。他人の申請・存在しないIDは404(存在を知らせない)。取消の申請がある場合は応答の cancellation に含む。承認者の閲覧は GET /workflow-requests/{id} を使う。',
+        tags: ['特別休暇'],
+        parameters: [new OA\Parameter(name: 'specialLeaveRequest', in: 'path', required: true, schema: new OA\Schema(type: 'string', format: 'uuid'))],
+        responses: [new OA\Response(response: 200, description: 'Successful response'), new OA\Response(response: 401, description: 'Unauthenticated'), new OA\Response(response: 403, description: 'Forbidden'), new OA\Response(response: 404, description: 'Not found(他人の申請を含む)')],
+    )]
+    public function showRequest(Request $request, SpecialLeaveRequest $specialLeaveRequest, LeaveRequestWorkflowLinks $links): SpecialLeaveRequestResource
+    {
+        // 本人の申請だけを返す(他人の申請は存在を知らせないため404)。
+        abort_unless($specialLeaveRequest->user_id === $request->user()->id, 404);
+
+        $specialLeaveRequest->load('user', 'approver', 'specialLeaveType', 'days');
+        $links->attachWorkflowRequestIds(LeaveRequestWorkflowLink::KIND_SPECIAL, [$specialLeaveRequest]);
+
+        return new SpecialLeaveRequestResource($specialLeaveRequest);
+    }
+
+    #[OA\Get(
         path: '/special-leave/requests/to-approve',
         operationId: 'specialLeave.requests.toApprove',
         summary: '承認待ち特別休暇申請一覧を取得する',

@@ -430,6 +430,7 @@ Route::middleware(['auth:sanctum', 'account.active', 'feature.route'])->group(fu
     Route::get('/paid-leave/grant-rules/{rule}/target-users', [PaidLeaveController::class, 'targetUsers']);
     Route::get('/paid-leave/requests/mine', [PaidLeaveController::class, 'myRequests'])->middleware('ability:leave:self:read');
     Route::get('/paid-leave/requests/to-approve', [PaidLeaveController::class, 'requestsToApprove'])->middleware('permission:approval.execute');
+    Route::get('/paid-leave/requests/{paidLeaveRequest}', [PaidLeaveController::class, 'showRequest'])->middleware('ability:leave:self:read');
     Route::get('/paid-leave/history/mine', [PaidLeaveController::class, 'myHistory'])->middleware('ability:leave:self:read');
     Route::post('/paid-leave/requests', [PaidLeaveController::class, 'storeRequest'])->middleware('ability:leave:self:create');
     Route::post('/paid-leave/requests/workflow', [PaidLeaveController::class, 'storeWorkflowRequest'])->middleware('ability:leave:self:create');
@@ -470,6 +471,7 @@ Route::middleware(['auth:sanctum', 'account.active', 'feature.route'])->group(fu
     Route::get('/special-leave/grants/mine', [SpecialLeaveController::class, 'myGrants']);
     Route::get('/special-leave/requests/mine', [SpecialLeaveController::class, 'myRequests']);
     Route::get('/special-leave/requests/to-approve', [SpecialLeaveController::class, 'requestsToApprove'])->middleware('permission:approval.execute');
+    Route::get('/special-leave/requests/{specialLeaveRequest}', [SpecialLeaveController::class, 'showRequest'])->middleware('ability:leave:self:read');
     Route::get('/special-leave/history/mine', [SpecialLeaveController::class, 'myHistory']);
     Route::post('/special-leave/requests', [SpecialLeaveController::class, 'storeRequest']);
     Route::post('/special-leave/requests/workflow', [SpecialLeaveController::class, 'storeWorkflowRequest']);
@@ -497,6 +499,7 @@ Route::middleware(['auth:sanctum', 'account.active', 'feature.route'])->group(fu
     Route::get('/compensatory-leave/history/mine', [CompensatoryLeaveController::class, 'myHistory']);
     Route::get('/compensatory-leave/requests/mine', [CompensatoryLeaveController::class, 'myRequests']);
     Route::get('/compensatory-leave/requests/to-approve', [CompensatoryLeaveController::class, 'requestsToApprove'])->middleware('permission:approval.execute');
+    Route::get('/compensatory-leave/requests/{compensatoryLeaveRequest}', [CompensatoryLeaveController::class, 'showRequest'])->middleware('ability:leave:self:read');
     Route::post('/compensatory-leave/requests', [CompensatoryLeaveController::class, 'storeRequest']);
     Route::post('/compensatory-leave/requests/workflow', [CompensatoryLeaveController::class, 'storeWorkflowRequest']);
     Route::post('/compensatory-leave/requests/{compensatoryLeaveRequest}/approve', [CompensatoryLeaveController::class, 'approveRequest'])->middleware('permission:approval.execute');

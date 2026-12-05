@@ -52,7 +52,8 @@ export function resubmissionPath(request: WorkflowRequest): string | null {
     case 'compensatory_leave_cancellation': {
       // 取消の申請は新しいワークフロー(resubmission_ofを持たない)。対象の休暇の画面で取消のダイアログを開く。
       params.set(CANCEL_REQUEST_PARAM, subject.id)
-      if (subject.reason) params.set('reason', subject.reason)
+      // 前回の取消の理由を引き継ぐ(元の休暇の理由 subject.reason は入れない)。取消の理由が無ければ空欄。
+      if (subject.cancellation_reason) params.set('reason', subject.cancellation_reason)
       if (approver) params.set('approver', approver)
       const base =
         subject.type === 'paid_leave_cancellation'

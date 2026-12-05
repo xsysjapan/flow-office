@@ -123,6 +123,11 @@ export function fetchMySpecialLeaveRequests(params: FetchMySpecialLeaveRequestsP
   return apiFetch('/special-leave/requests/mine', { query: { page: params.page, target_date: params.targetDate } })
 }
 
+/** 自分の特別休暇申請を1件取得する(本人以外・存在しないIDは404)。 */
+export function fetchSpecialLeaveRequest(id: string): Promise<SpecialLeaveRequest> {
+  return apiFetch(`/special-leave/requests/${id}`)
+}
+
 export interface CreateSpecialLeaveRequestInput {
   special_leave_type_id: string
   /** 申請する日(Y-m-d、1日以上、昇順)。2日以上は取得単位が全休だけで、1回の送信が1つの申請になる。 */

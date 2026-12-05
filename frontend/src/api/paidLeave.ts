@@ -139,6 +139,11 @@ export function fetchMyPaidLeaveRequests(params: FetchMyPaidLeaveRequestsParams 
   return apiFetch('/paid-leave/requests/mine', { query: { page: params.page, target_date: params.targetDate } })
 }
 
+/** 自分の有給申請を1件取得する(本人以外・存在しないIDは404)。 */
+export function fetchPaidLeaveRequest(id: string): Promise<PaidLeaveRequest> {
+  return apiFetch(`/paid-leave/requests/${id}`)
+}
+
 export interface CreatePaidLeaveRequestInput {
   /** 申請する日(Y-m-d、1日以上、昇順)。2日以上は取得単位が全休だけで、1回の送信が1つの申請になる。 */
   dates: string[]

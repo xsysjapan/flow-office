@@ -1,6 +1,6 @@
 # 取消の再申請で取消の理由を引き継ぐ・休暇申請の個別取得API・E2E の日付(E4・E5・C5の残り)
 
-ステータス: 実装中
+ステータス: 完了
 
 ## 変更要望(原文)
 「代休・産休以外の残タスクを全て対応してください。」(2026-12-05)。対象: `candidates-20261204.md` の E4(取消の再申請で前回の取消の理由を引き継ぐ)・E5(休暇申請の個別取得 API)・C5 の残り(`toISOString().slice(0,10)` の E2E)。
@@ -84,4 +84,9 @@ backend(`WorkflowRequestController` の取消 subject・休暇3種の `show`・r
 - 設計レビュー(独立, 2026-12-05)の指摘と対応: 重大(承認者 null の許容が連鎖全体に及ぶ→B1 を別の変更セットに分離、`StoredEventCorrector` は過去への挿入ができない→末尾追記に変更、migration での ID 置換は旧整数と code の対応が消える→型変更のみにして運用コマンドで書き換え、`drafted_at` は同一秒で順序が決まらない→`stored_event_id`、再生成の順序の矛盾→`release-order-20261205.md` で固定)と要修正(確認事項の丸投げの解消・E5 の所有者チェックの先例の誤り・E4 の builder の署名・CI の検証手順・規約の原則1の改訂など)を反映した。
 
 ## 実装結果
-未着手。
+- E4: 取消 subject 3種に `cancellation_reason`(取消の申請の `form_data.reason`。無ければ null)を追加。`reason` は元の休暇の理由のまま。再申請は `cancellation_reason` を初期値にし、承認者画面は「申請内容の理由」「取消の理由」の2行に分割。
+- E5: `GET /paid-leave|special-leave|compensatory-leave/requests/{id}`(本人のみ、他人・不在は404、`ability:leave:self:read`、`to-approve` 等の静的ルートの後)を追加。コントローラメソッド名は `showRequest`。`useLeaveRequestLookup` は一覧走査をやめ個別取得に置換し、404 は null に変換して従来の「見つかりません」表示を保つ。
+- C5(E2E の日付)は別コミット(2925f4b)で対応済み。
+- テスト: backend `LeaveCancellationReasonTest`(5)・`LeaveRequestShowTest`(5)、frontend `useLeaveRequestLookup.test`(6)・`LeaveCancelFromResubmission.test`(3) ほか既存の更新。
+- 検証(メインで再実行): backend 全件をCI相当(.env+key:generate+`php artisan test`)で 2582件 PASS、frontend vitest unit 2027件 PASS、tsc エラー0、oxlint エラー0。
+- 対象外のまま: E8(ShiftSwap show の所有者チェック欠落)。

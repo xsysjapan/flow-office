@@ -17,6 +17,11 @@ export function fetchMyCompensatoryLeaveRequests(params: FetchMyCompensatoryLeav
   return apiFetch('/compensatory-leave/requests/mine', { query: { page: params.page, target_date: params.targetDate } })
 }
 
+/** 自分の代休申請を1件取得する(本人以外・存在しないIDは404)。 */
+export function fetchCompensatoryLeaveRequest(id: string): Promise<CompensatoryLeaveRequest> {
+  return apiFetch(`/compensatory-leave/requests/${id}`)
+}
+
 export interface CreateCompensatoryLeaveRequestInput {
   /** 申請する日(Y-m-d、1日以上、昇順)。2日以上は取得単位が全休だけで、1回の送信が1つの申請になる。 */
   dates: string[]

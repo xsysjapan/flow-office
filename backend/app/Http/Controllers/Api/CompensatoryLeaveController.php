@@ -340,6 +340,26 @@ class CompensatoryLeaveController extends Controller
     }
 
     #[OA\Get(
+        path: '/compensatory-leave/requests/{compensatoryLeaveRequest}',
+        operationId: 'compensatoryLeave.requests.show',
+        summary: '自分の代休申請を1件取得する',
+        description: '本人の代休申請だけを返す。他人の申請・存在しないIDは404(存在を知らせない)。取消の申請がある場合は応答の cancellation に含む。承認者の閲覧は GET /workflow-requests/{id} を使う。',
+        tags: ['代休'],
+        parameters: [new OA\Parameter(name: 'compensatoryLeaveRequest', in: 'path', required: true, schema: new OA\Schema(type: 'string', format: 'uuid'))],
+        responses: [new OA\Response(response: 200, description: 'Successful response'), new OA\Response(response: 401, description: 'Unauthenticated'), new OA\Response(response: 403, description: 'Forbidden'), new OA\Response(response: 404, description: 'Not found(他人の申請を含む)')],
+    )]
+    public function showRequest(Request $request, CompensatoryLeaveRequest $compensatoryLeaveRequest, LeaveRequestWorkflowLinks $links): CompensatoryLeaveRequestResource
+    {
+        // 本人の申請だけを返す(他人の申請は存在を知らせないため404)。
+        abort_unless($compensatoryLeaveRequest->user_id === $request->user()->id, 404);
+
+        $compensatoryLeaveRequest->load('user', 'approver', 'days');
+        $links->attachWorkflowRequestIds(LeaveRequestWorkflowLink::KIND_COMPENSATORY, [$compensatoryLeaveRequest]);
+
+        return new CompensatoryLeaveRequestResource($compensatoryLeaveRequest);
+    }
+
+    #[OA\Get(
         path: '/compensatory-leave/requests/to-approve',
         operationId: 'compensatoryLeave.requests.toApprove',
         summary: '承認待ち代休申請一覧を取得する',

@@ -268,8 +268,10 @@ export function LeaveCancellationSubjectView({
         <dd className="text-foreground">{subject.leave_type_label}</dd>
         <dt className="font-medium text-muted-foreground">日数/時間</dt>
         <dd className="text-foreground">{leaveRequestedAmountLabel(subject)}</dd>
-        <dt className="font-medium text-muted-foreground">理由</dt>
+        <dt className="font-medium text-muted-foreground">申請内容の理由</dt>
         <dd className="text-foreground">{subject.reason ?? '-'}</dd>
+        <dt className="font-medium text-muted-foreground">取消の理由</dt>
+        <dd className="text-foreground">{subject.cancellation_reason ?? '-'}</dd>
       </dl>
     </div>
   )

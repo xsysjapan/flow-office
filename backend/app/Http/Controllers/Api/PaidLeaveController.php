@@ -674,6 +674,26 @@ class PaidLeaveController extends Controller
     }
 
     #[OA\Get(
+        path: '/paid-leave/requests/{paidLeaveRequest}',
+        operationId: 'paidLeave.requests.show',
+        summary: '自分の有給申請を1件取得する',
+        description: '本人の有給申請だけを返す。他人の申請・存在しないIDは404(存在を知らせない)。取消の申請がある場合は応答の cancellation に含む。承認者の閲覧は GET /workflow-requests/{id} を使う。',
+        tags: ['有給休暇'],
+        parameters: [new OA\Parameter(name: 'paidLeaveRequest', in: 'path', required: true, schema: new OA\Schema(type: 'string', format: 'uuid'))],
+        responses: [new OA\Response(response: 200, description: 'Successful response'), new OA\Response(response: 401, description: 'Unauthenticated'), new OA\Response(response: 403, description: 'Forbidden'), new OA\Response(response: 404, description: 'Not found(他人の申請を含む)')],
+    )]
+    public function showRequest(Request $request, PaidLeaveRequest $paidLeaveRequest, LeaveRequestWorkflowLinks $links): PaidLeaveRequestResource
+    {
+        // 本人の申請だけを返す(他人の申請は存在を知らせないため404)。
+        abort_unless($paidLeaveRequest->user_id === $request->user()->id, 404);
+
+        $paidLeaveRequest->load('user', 'approver', 'days');
+        $links->attachWorkflowRequestIds(LeaveRequestWorkflowLink::KIND_PAID, [$paidLeaveRequest]);
+
+        return new PaidLeaveRequestResource($paidLeaveRequest);
+    }
+
+    #[OA\Get(
         path: '/paid-leave/requests/to-approve',
         operationId: 'paidLeave.requests.toApprove',
         summary: '承認待ち有給申請一覧を取得する',

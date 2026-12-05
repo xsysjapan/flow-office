@@ -327,6 +327,8 @@ describe('WorkflowRequestDetailPage', () => {
         subject_type: 'paid_leave_cancellation',
         subject: {
           type: 'paid_leave_cancellation',
+          // 前回の取消の理由(引き継ぐのはこちら。元の休暇の理由 reason=私用 は引き継がない)。
+          cancellation_reason: '予定変更',
           id: 'leave-1',
           reason: '私用',
           dates: ['2026-08-10'],
@@ -338,7 +340,7 @@ describe('WorkflowRequestDetailPage', () => {
       await userEvent.click(await screen.findByRole('button', { name: '申請し直す' }))
 
       expect(await screen.findByTestId('paid-leave-location')).toHaveTextContent(
-        '/paid-leave?cancelRequest=leave-1&reason=%E7%A7%81%E7%94%A8&approver=approver-1',
+        '/paid-leave?cancelRequest=leave-1&reason=%E4%BA%88%E5%AE%9A%E5%A4%89%E6%9B%B4&approver=approver-1',
       )
     })
 

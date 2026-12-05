@@ -516,6 +516,11 @@ describe('MyPaidLeavePage', () => {
     const approved = { ...submittedRequest, status: 'approved' as const, approved_at: '2026-08-02T00:00:00+09:00' }
     const query = `cancelRequest=request-1&reason=${encodeURIComponent('私用')}&approver=${approver.id}`
 
+    beforeEach(() => {
+      // 取消の申請の「申請し直す」は元の休暇を個別取得する(一覧は走査しない)。
+      vi.spyOn(paidLeaveApi, 'fetchPaidLeaveRequest').mockResolvedValue(approved)
+    })
+
     it('opens the cancel dialog prefilled with the reason and approver, and sends no resubmission_of', async () => {
       vi.spyOn(paidLeaveApi, 'fetchMyPaidLeaveGrants').mockResolvedValue([])
       vi.spyOn(paidLeaveApi, 'requestPaidLeaveCancellation').mockResolvedValue(approved)
@@ -543,7 +548,9 @@ describe('MyPaidLeavePage', () => {
     ])('shows the reason instead of the dialog when the leave cannot be cancelled (%#)', async (override, message) => {
       vi.spyOn(paidLeaveApi, 'fetchMyPaidLeaveGrants').mockResolvedValue([])
 
-      renderPage([{ ...approved, ...override }], true, `/paid-leave?${query}`)
+      vi.spyOn(paidLeaveApi, 'fetchPaidLeaveRequest').mockResolvedValue({ ...approved, ...override })
+
+      renderPage([approved], true, `/paid-leave?${query}`)
 
       expect(await screen.findByText(message)).toBeInTheDocument()
       expect(screen.queryByRole('dialog')).not.toBeInTheDocument()

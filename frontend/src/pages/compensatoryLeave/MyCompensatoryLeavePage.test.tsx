@@ -466,6 +466,11 @@ describe('MyCompensatoryLeavePage', () => {
     const approved = { ...submittedRequest, status: 'approved' as const, approved_at: '2026-08-02T00:00:00+09:00' }
     const query = `cancelRequest=request-1&reason=${encodeURIComponent('私用')}&approver=${approver.id}`
 
+    beforeEach(() => {
+      // 取消の申請の「申請し直す」は元の休暇を個別取得する(一覧は走査しない)。
+      vi.spyOn(compensatoryLeaveApi, 'fetchCompensatoryLeaveRequest').mockResolvedValue(approved)
+    })
+
     it('opens the cancel dialog prefilled with the reason and approver', async () => {
       vi.spyOn(compensatoryLeaveApi, 'fetchMyCompensatoryLeaveGrants').mockResolvedValue([])
       vi.spyOn(compensatoryLeaveApi, 'requestCompensatoryLeaveCancellation').mockResolvedValue(approved)
@@ -487,7 +492,9 @@ describe('MyCompensatoryLeavePage', () => {
     it('shows the reason instead of the dialog when the leave is already cancelled', async () => {
       vi.spyOn(compensatoryLeaveApi, 'fetchMyCompensatoryLeaveGrants').mockResolvedValue([])
 
-      renderPage([{ ...approved, status: 'cancelled' as const }], true, `/compensatory-leave?${query}`)
+      vi.spyOn(compensatoryLeaveApi, 'fetchCompensatoryLeaveRequest').mockResolvedValue({ ...approved, status: 'cancelled' as const })
+
+      renderPage([approved], true, `/compensatory-leave?${query}`)
 
       expect(await screen.findByText('元の休暇は既に取り消されているため、取消を申請できません。')).toBeInTheDocument()
       expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
