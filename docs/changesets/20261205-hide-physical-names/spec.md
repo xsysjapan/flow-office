@@ -33,7 +33,7 @@ investigatorによる全画面調査(2026-12-05。`docs/delegation-reviews/20261
 | 8 | WORK→勤務日、OFF→休日、LEAVE→休暇日。表示名の関数を新設 | ユーザー決定 |
 | 9 | 列名を「社員」にし、UIで`useUsersByIds`等から社員名を解決して表示。APIは変えない | ユーザー指示(APIは表示を意識しない) |
 | 10 | 見出し「Permission」→「アクセス権限」 | ユーザー決定 |
-| 11 | resource→日本語名の対応表をUIに用意。**resourceの一覧と日本語名の案を作成し、実装前に全件確認する** | 全件の中身が未確定 |
+| 11 | resource→日本語名の対応表をUIに用意(24件)。user=ユーザー / group=グループ / group_type=グループ種別 / role=ロール / feature=機能 / external_identity=外部ID / field_authority=項目の管理元 / authentication_key=認証キー / external_hr=外部HR取込 / backoffice_task=バックオフィスタスク / attendance=勤怠 / leave=休暇 / expense=経費 / expense_preset=共有経費プリセット / expense_category=経費区分 / request_type=申請種別 / attendance_reminder_exclusion=勤怠未提出の督促除外 / device=共有端末 / external_integration_connection=外部連携設定 / audit_log=監査ログ / approval=承認 / system_settings=システム設定 / admin_command=運用コマンド / asset=備品。未定義のresourceは物理名を出さず「その他」 | ユーザー承認(2026-12-05) |
 | 12 | 現状のまま(例外記録) | descriptionの日本語説明が併記されているため |
 | 13 | 現状のまま(運用コマンドの引数名として例外記録) | 運用コマンド名と同じ扱い |
 | 14 | 現状のまま(CSVヘッダーとして例外記録) | 綴りを正確に入力させる必要がある |
@@ -42,13 +42,13 @@ investigatorによる全画面調査(2026-12-05。`docs/delegation-reviews/20261
 | 17 | 現状のまま(監査ログの識別子として例外記録) | 同上 |
 | 18 | 現状のまま(監査ログの種別コードの入力例として例外記録) | 同上 |
 | 19 | 見出しを「QRコード(識別文字列)」にする | ユーザー決定 |
-| 20 | 全呼び出し元を調査して`labels`の渡し漏れを修正。フォールバックは「対象(名称不明)」。IDは出さない | ユーザー決定 |
+| 20 | 全呼び出し元を調査(13件・12ファイル)し、`labels`の明確な渡し漏れは0件。名称が取れないときにIDが出得る4件(SpecialLeaveAdminPage、PaidLeavePolicyPage、CompensatoryLeaveAdminPage、PaidLeaveSchedulePage)は、部品側のフォールバックを「対象(名称不明)」にして解消する | ユーザー決定(調査結果で渡し漏れが無かったため部品側で対応) |
 | 21 | 見出しを「ペアリングURL」「ペアリングコード」にして識別子として表示 | ユーザー決定 |
 | 22 | 現状のまま(発行直後の秘密値として例外記録) | 一度だけ表示する値 |
 | 23 | 「form_dataのキー」を「入力項目の識別名」など日本語に言い換える(文言全体の案は実装前に再提示) | ユーザー決定 |
 | 24 | aria-labelのフォールバックを「社員(名前不明)」にする | IDを読み上げさせない |
 
-- 未確定・要確認事項: No.2(保留)、No.11(対応表の全件確認)、No.20(調査結果の報告)、No.21/23(実装前の文言再確認)。これらが解消するまでステータスは`検討中`のまま。
+- 未確定・要確認事項: No.2(保留。No.1も含む)、No.23(実装前の文言再確認)。
 
 ## 仕様確定事項(まとめ)
 - 例外記録の対象(§2.29の対象外に追記する): No.6, 12, 13, 14, 15, 16, 17, 18, 22(理由は上表)。
