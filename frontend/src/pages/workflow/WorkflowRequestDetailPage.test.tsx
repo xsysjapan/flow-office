@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import * as assetApi from '../../api/asset'
 import * as attachmentsApi from '../../api/attachments'
@@ -106,10 +106,17 @@ function renderPage(
       <MemoryRouter initialEntries={[entry]}>
         <Routes>
           <Route path="/requests/:id" element={<WorkflowRequestDetailPage />} />
+          <Route path="/requests/new" element={<LocationProbe testId="new-request-location" />} />
+          <Route path="/paid-leave" element={<LocationProbe testId="paid-leave-location" />} />
         </Routes>
       </MemoryRouter>
     </QueryClientProvider>,
   )
+}
+
+function LocationProbe({ testId }: { testId: string }) {
+  const location = useLocation()
+  return <div data-testid={testId}>{`${location.pathname}${location.search}`}</div>
 }
 
 describe('WorkflowRequestDetailPage', () => {
@@ -277,7 +284,23 @@ describe('WorkflowRequestDetailPage', () => {
       expect(screen.queryByRole('button', { name: '申請し直す' })).not.toBeInTheDocument()
     })
 
-    it('creates a duplicated draft and opens it for a generic request', async () => {
+    it('opens the new request screen with the original content for a generic request (no draft is created)', async () => {
+      const resubmitDraft = vi.spyOn(workflowRequestsApi, 'resubmitDraftWorkflowRequest')
+
+      renderPage({
+        ...returnedRequest,
+        subject_type: null,
+        request_type: requestTypeWith('general', [{ key: 'amount', label: '金額', type: 'number', required: true }]),
+      })
+      await userEvent.click(await screen.findByRole('button', { name: '申請し直す' }))
+
+      expect(await screen.findByTestId('new-request-location')).toHaveTextContent(
+        '/requests/new?type=general&resubmissionOf=workflow-request-1&approver=approver-1&amount=1200',
+      )
+      expect(resubmitDraft).not.toHaveBeenCalled()
+    })
+
+    it('creates a duplicated draft and opens it for an asset loan (the only API route)', async () => {
       vi.spyOn(workflowRequestsApi, 'resubmitDraftWorkflowRequest').mockResolvedValue({
         ...submittedRequest,
         id: 'workflow-request-2',
@@ -285,11 +308,38 @@ describe('WorkflowRequestDetailPage', () => {
         resubmission_of: 'workflow-request-1',
       })
 
-      renderPage(returnedRequest)
+      vi.spyOn(assetApi, 'getAsset').mockRejectedValue(new Error('unused'))
+      renderPage({
+        ...returnedRequest,
+        subject_type: null,
+        request_type: requestTypeWith('asset_loan', []),
+        form_data: { asset_id: 'asset-1' },
+      })
       await userEvent.click(await screen.findByRole('button', { name: '申請し直す' }))
 
       await waitFor(() => expect(workflowRequestsApi.resubmitDraftWorkflowRequest).toHaveBeenCalledWith('workflow-request-1'))
       await waitFor(() => expect(notify.success).toHaveBeenCalledWith('申請し直すための下書きを作成しました'))
+    })
+
+    it('opens the paid leave screen with the cancel dialog params for a returned cancellation request', async () => {
+      renderPage({
+        ...returnedRequest,
+        subject_type: 'paid_leave_cancellation',
+        subject: {
+          type: 'paid_leave_cancellation',
+          id: 'leave-1',
+          reason: '私用',
+          dates: ['2026-08-10'],
+          target_date: '2026-08-10',
+          leave_type: 'full',
+          hours: null,
+        } as never,
+      })
+      await userEvent.click(await screen.findByRole('button', { name: '申請し直す' }))
+
+      expect(await screen.findByTestId('paid-leave-location')).toHaveTextContent(
+        '/paid-leave?cancelRequest=leave-1&reason=%E7%A7%81%E7%94%A8&approver=approver-1',
+      )
     })
 
     it('shows the previous return reason on the new request', async () => {

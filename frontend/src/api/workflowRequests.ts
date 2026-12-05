@@ -47,6 +47,8 @@ export interface CreateWorkflowRequestInput {
   title: string
   form_data: Record<string, unknown>
   approver_user_id?: string
+  /** 「申請し直す」の元の(差戻しされた)ワークフローID。指定すると元の添付が複製される。 */
+  resubmission_of?: string
 }
 
 export function createWorkflowRequest(input: CreateWorkflowRequestInput): Promise<WorkflowRequest> {

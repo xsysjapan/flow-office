@@ -73,13 +73,26 @@ test("§5-1: 承認差し戻し→再申請", async ({ browser }) => {
       0,
     );
     await applicantPage.getByRole("button", { name: "申請し直す" }).click();
-    // 元の内容を複製した新しい下書きが開く(承認者も引き継ぐ)。前回の差戻しの理由が表示される。
+    // 元の内容を入れた新規申請画面に遷移する(種別は固定・承認者も引き継ぐ)。前回の差戻しの理由が表示される。
+    await expect(applicantPage).toHaveURL(/\/requests\/new\?.*resubmissionOf=/);
     await expect(
-      applicantPage.getByRole("status", { name: "下書き" }),
+      applicantPage.getByText("差し戻された申請を元にしています"),
     ).toBeVisible();
+    await expect(applicantPage.getByLabel("申請種別")).toBeDisabled();
+    await expect(applicantPage.getByLabel("タイトル")).toHaveValue(title);
+    await expect(applicantPage.getByLabel("内容")).toHaveValue(
+      "E2Eテスト用の一般申請",
+    );
     await expect(applicantPage.getByText("前回の差戻しの理由")).toBeVisible();
     await expect(applicantPage.getByText("内容を確認してください").first()).toBeVisible();
+    const resubmitted = applicantPage.waitForResponse(
+      (response) =>
+        /\/workflow-requests\/[^/]+\/submit$/.test(response.url()) &&
+        response.request().method() === "POST" &&
+        response.ok(),
+    );
     await applicantPage.getByRole("button", { name: "提出する" }).click();
+    await resubmitted;
     await expect(
       applicantPage.getByRole("status", { name: "提出済み" }),
     ).toBeVisible();

@@ -462,6 +462,38 @@ describe('MyCompensatoryLeavePage', () => {
     await waitFor(() => expect(compensatoryLeaveApi.cancelCompensatoryLeaveRequest).toHaveBeenCalledWith(submittedRequest.id))
   })
 
+  describe('差し戻された取消の申請の「申請し直す」(cancelRequest)', () => {
+    const approved = { ...submittedRequest, status: 'approved' as const, approved_at: '2026-08-02T00:00:00+09:00' }
+    const query = `cancelRequest=request-1&reason=${encodeURIComponent('私用')}&approver=${approver.id}`
+
+    it('opens the cancel dialog prefilled with the reason and approver', async () => {
+      vi.spyOn(compensatoryLeaveApi, 'fetchMyCompensatoryLeaveGrants').mockResolvedValue([])
+      vi.spyOn(compensatoryLeaveApi, 'requestCompensatoryLeaveCancellation').mockResolvedValue(approved)
+
+      renderPage([approved], true, `/compensatory-leave?${query}`)
+
+      const dialog = await screen.findByRole('dialog')
+      expect(screen.getByText('差し戻された申請を元にしています')).toBeInTheDocument()
+      expect(within(dialog).getByLabelText('理由(任意)')).toHaveValue('私用')
+      expect(await within(dialog).findByText('承認者花子(hanako@example.com)')).toBeInTheDocument()
+
+      await userEvent.click(within(dialog).getByRole('button', { name: '取消を申請する' }))
+
+      await waitFor(() =>
+        expect(compensatoryLeaveApi.requestCompensatoryLeaveCancellation).toHaveBeenCalledWith('request-1', { approver_user_id: approver.id, reason: '私用' }),
+      )
+    })
+
+    it('shows the reason instead of the dialog when the leave is already cancelled', async () => {
+      vi.spyOn(compensatoryLeaveApi, 'fetchMyCompensatoryLeaveGrants').mockResolvedValue([])
+
+      renderPage([{ ...approved, status: 'cancelled' as const }], true, `/compensatory-leave?${query}`)
+
+      expect(await screen.findByText('元の休暇は既に取り消されているため、取消を申請できません。')).toBeInTheDocument()
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    })
+  })
+
   describe('承認済みの休暇の取消', () => {
     const approvedRequest = { ...submittedRequest, status: 'approved' as const, approved_at: '2026-08-02T00:00:00+09:00' }
 

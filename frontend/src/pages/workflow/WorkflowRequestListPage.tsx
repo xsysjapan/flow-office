@@ -34,6 +34,7 @@ import {
   workflowRequestStatusLabel,
 } from '../../utils/statusLabels'
 import { isValidPageParam } from '../../utils/searchParamValidators'
+import { fieldErrorOf } from '../../utils/fieldErrors'
 
 /** 「新規申請」で選べる申請種別と、各ドメインの既存作成(または作成導線を持つ)ページへの
  *  遷移先。作成ページ自体はドメインごとに既存のものをそのまま使う。 */
@@ -454,7 +455,7 @@ export function WorkflowRequestListPage() {
         onSucceeded={removeFromSelection}
         successMessage={(count) => `${count}件の申請を取り消しました`}
       >
-        <FormField label="取消理由" htmlFor="bulk-cancel-reason" required>
+        <FormField label="取消理由" htmlFor="bulk-cancel-reason" required error={fieldErrorOf(bulkCancel.error, 'reason')}>
           <Input
             id="bulk-cancel-reason"
             placeholder="取消理由"

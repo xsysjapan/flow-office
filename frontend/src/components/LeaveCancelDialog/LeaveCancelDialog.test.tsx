@@ -50,6 +50,21 @@ describe('LeaveCancelDialog', () => {
     expect(screen.getByText('取り消すと、消化した残数が戻ります。')).toBeInTheDocument()
   })
 
+  it('starts the request mode with the given initial approver and reason', async () => {
+    vi.spyOn(paidLeaveApi, 'requestPaidLeaveCancellation').mockResolvedValue({ id: 'request-1' } as PaidLeaveRequest)
+    renderDialog({ mode: 'request', initialApproverUserId: 'approver-1', initialReason: '私用' })
+
+    expect(screen.getByLabelText('理由(任意)')).toHaveValue('私用')
+    const confirm = screen.getByRole('button', { name: '取消を申請する' })
+    expect(confirm).toBeEnabled()
+
+    await userEvent.click(confirm)
+
+    await waitFor(() =>
+      expect(paidLeaveApi.requestPaidLeaveCancellation).toHaveBeenCalledWith('request-1', { approver_user_id: 'approver-1', reason: '私用' }),
+    )
+  })
+
   it('shows the withdraw text that also cancels the approval request', () => {
     renderDialog({ mode: 'withdraw' })
 
