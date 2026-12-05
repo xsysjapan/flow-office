@@ -141,8 +141,8 @@ describe('UserManagementAccessPage identities section', () => {
 
     await screen.findByRole('option', { name: '対象社員' })
     await userEvent.selectOptions(screen.getByLabelText('ユーザー'), 'user-1')
-    await userEvent.type(screen.getByPlaceholderText('Provider'), 'microsoft')
-    await userEvent.type(screen.getByPlaceholderText('Subject ID'), 'subject-1')
+    await userEvent.type(screen.getByPlaceholderText('連携先'), 'microsoft')
+    await userEvent.type(screen.getByPlaceholderText('外部ID'), 'subject-1')
     await userEvent.click(screen.getByRole('button', { name: 'リンク' }))
 
     await waitFor(() => expect(link).toHaveBeenCalled())
@@ -186,8 +186,8 @@ describe('UserManagementAccessPage 422 field errors', () => {
 
     await screen.findByRole('option', { name: '対象社員' })
     await userEvent.selectOptions(screen.getByLabelText('ユーザー'), 'user-1')
-    await userEvent.type(screen.getByPlaceholderText('Provider'), 'microsoft')
-    await userEvent.type(screen.getByPlaceholderText('Subject ID'), 'subject-1')
+    await userEvent.type(screen.getByPlaceholderText('連携先'), 'microsoft')
+    await userEvent.type(screen.getByPlaceholderText('外部ID'), 'subject-1')
     await userEvent.click(screen.getByRole('button', { name: 'リンク' }))
 
     for (const message of ['Providerエラー。', 'Tenant IDエラー。', 'Subject IDエラー。', '外部コードエラー。', '外部メールエラー。', '未知のエラー。']) {

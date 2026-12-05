@@ -5,7 +5,13 @@ import { describe, expect, it, vi } from 'vitest'
 import * as attachmentsApi from '../../api/attachments'
 import { ApiError } from '../../api/client'
 import * as attendanceApi from '../../api/attendance'
-import type { AttendanceMonthlyCalculationTotals, User, WorkflowRequest } from '../../api/types'
+import type {
+  AttendanceMonthlyCalculationTotals,
+  RequestFormFieldSchema,
+  RequestType,
+  User,
+  WorkflowRequest,
+} from '../../api/types'
 import { ApprovalDetailPanel } from './ApprovalDetailPanel'
 
 const currentUser: User = {
@@ -64,6 +70,26 @@ const genericRequest: WorkflowRequest = {
   cancelled_at: null,
   created_at: '2026-07-01T00:00:00+09:00',
   subject_type: null,
+}
+
+function requestTypeWith(form_schema: RequestFormFieldSchema[]): RequestType {
+  return {
+    id: 10,
+    code: 'name_card',
+    name: '名刺作成申請',
+    description: null,
+    form_schema,
+    requires_attachment: false,
+    attachment_max_size_kb: null,
+    attachment_allowed_extensions: null,
+    eligible_role_codes: null,
+    requires_backoffice_task: false,
+    backoffice_task_type: null,
+    backoffice_department: null,
+    export_amount_field: null,
+    allowed_status_transitions: null,
+    is_active: true,
+  }
 }
 
 const attendanceRequest: WorkflowRequest = {
@@ -218,12 +244,28 @@ function renderPanel(request: WorkflowRequest, overrides: Partial<Parameters<typ
 }
 
 describe('ApprovalDetailPanel', () => {
-  it('shows form_data and attachments for a generic workflow request (subject_type=null)', async () => {
+  it('shows form_data by schema label and attachments for a generic workflow request (subject_type=null)', async () => {
+    renderPanel({
+      ...genericRequest,
+      form_data: { quantity: '100', secret_key: 'hidden-value' },
+      request_type: requestTypeWith([{ key: 'quantity', label: '部数', type: 'number' }]),
+    })
+
+    expect(await screen.findByText('申請内容')).toBeInTheDocument()
+    expect(screen.getByText('部数')).toBeInTheDocument()
+    expect(screen.getByText('100')).toBeInTheDocument()
+    expect(screen.queryByText('quantity')).not.toBeInTheDocument()
+    expect(screen.queryByText('secret_key')).not.toBeInTheDocument()
+    expect(screen.queryByText('入力内容')).not.toBeInTheDocument()
+    expect(await screen.findByLabelText('添付ファイル')).toBeInTheDocument()
+  })
+
+  it('shows 申請内容はありません when the generic request has no form schema', async () => {
     renderPanel(genericRequest)
 
-    expect(await screen.findByText('部数')).toBeInTheDocument()
-    expect(screen.getByText('100')).toBeInTheDocument()
-    expect(await screen.findByLabelText('添付ファイル')).toBeInTheDocument()
+    expect(await screen.findByText('申請内容はありません。')).toBeInTheDocument()
+    expect(screen.queryByText('部数')).not.toBeInTheDocument()
+    expect(screen.queryByText('入力内容')).not.toBeInTheDocument()
   })
 
   it('shows the monthly drilldown by default for an attendance month subject', async () => {

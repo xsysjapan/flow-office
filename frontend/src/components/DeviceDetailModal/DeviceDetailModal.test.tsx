@@ -94,6 +94,24 @@ describe('DeviceDetailModal', () => {
     expect(screen.getByRole('img', { name: '端末ペアリング用QRコード' })).toBeInTheDocument()
   })
 
+  it('labels the pairing URL and code with logical names', async () => {
+    const user = userEvent.setup()
+    vi.spyOn(devicesApi, 'issueDevicePairingClaim').mockResolvedValue({
+      device: { ...device, status: 'pending_pairing' },
+      claim_token: '1|abc123secret',
+      claim_url: 'https://example.com/flow-office/api/devices/pairing/claim',
+    })
+    renderModal({ status: 'pending_pairing' })
+
+    await user.click(screen.getByRole('button', { name: '詳細' }))
+    await user.click(screen.getByRole('button', { name: 'ペアリング用QRを発行' }))
+
+    expect(await screen.findByText('ペアリングURL')).toBeInTheDocument()
+    expect(screen.getByText('ペアリングコード')).toBeInTheDocument()
+    expect(screen.getByText('https://example.com/flow-office/api/devices/pairing/claim')).toBeInTheDocument()
+    expect(screen.getByText('1|abc123secret')).toBeInTheDocument()
+  })
+
   it('lets the admin re-pair an already active device after confirming', async () => {
     const user = userEvent.setup()
     const issueSpy = vi.spyOn(devicesApi, 'issueDevicePairingClaim').mockResolvedValue({

@@ -14,6 +14,7 @@ import { LoadingState } from '../../components/LoadingState/LoadingState'
 import { PermissionDenied } from '../../components/PermissionDenied/PermissionDenied'
 import { Input } from '../../components/ui/input'
 import { Separator } from '../../components/ui/separator'
+import { WorkflowRequestFormDataView } from '../../components/WorkflowRequestFormDataView/WorkflowRequestFormDataView'
 import { WorkflowRequestSubjectDetail } from '../../components/WorkflowRequestSubjectDetail/WorkflowRequestSubjectDetail'
 import { useForwardState } from '../../navigation/backState'
 import { useAsset } from '../../hooks/useAsset'
@@ -117,6 +118,11 @@ export function WorkflowRequestDetailPage() {
     request.subject_type !== 'attendance_month' ||
     (user?.effective_permissions?.includes('attendance.submission_revoke') ?? false)
 
+  /** 備品貸出申請の対象備品欄(AssetLoanRequestSubjectView)を出すかどうか。出すときは「申請内容」見出しを
+   *  その欄が持つため、汎用の申請内容(WorkflowRequestFormDataView)側の見出しは出さない。 */
+  const showAssetLoanSubject =
+    request.request_type?.code === 'asset_loan' && typeof request.form_data.asset_id === 'string'
+
   /** 取消は元に戻せない操作(SKILL.md §2.12)のため、確認ダイアログ(ConfirmActionDialog)を
    *  経由させる。理由未入力の場合はダイアログを開いたまま留める。 */
   async function handleCancel() {
@@ -193,24 +199,18 @@ export function WorkflowRequestDetailPage() {
           </div>
         )}
 
-        {request.request_type?.code === 'asset_loan' && typeof request.form_data.asset_id === 'string' && (
+        {showAssetLoanSubject && typeof request.form_data.asset_id === 'string' && (
           <div className="flex flex-col gap-2">
             <SectionHeading>申請内容</SectionHeading>
             <AssetLoanRequestSubjectView assetId={request.form_data.asset_id} />
           </div>
         )}
 
-        <div className="flex flex-col gap-2">
-          <SectionHeading>入力内容</SectionHeading>
-          <dl className="flex flex-col">
-            {Object.entries(request.form_data).map(([key, value]) => (
-              <div key={key} className="flex gap-2 border-b border-border py-1.5 text-sm last:border-b-0">
-                <dt className="min-w-[7.5rem] font-medium text-muted-foreground">{key}</dt>
-                <dd className="text-foreground">{String(value)}</dd>
-              </div>
-            ))}
-          </dl>
-        </div>
+        {/* 専用の申請内容欄を持つ申請(subject_typeあり)は、その欄が論理名で表示済みのため入力内容欄を出さない。
+            汎用申請は申請種別のform_schemaのlabel(日本語名)で申請内容として表示する(form_schema外のキーは出さない)。 */}
+        {!request.subject_type && (
+          <WorkflowRequestFormDataView request={request} showHeading={!showAssetLoanSubject} />
+        )}
 
         <div className="flex flex-col gap-2">
           <SectionHeading>添付ファイル</SectionHeading>

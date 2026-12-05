@@ -24,12 +24,13 @@ describe('BulkOperationError', () => {
     expect(screen.getByText('サーバーの表示名: 現在アクティブな貸出がありません。')).toBeInTheDocument()
   })
 
-  it('falls back to the id when no label is known', () => {
+  it('shows 対象(名称不明) instead of the id when no label is known', () => {
     const error = new ApiError(422, 'x', {}, 'bulk_operation_rejected', [{ id: 'a-9', message: '失敗' }])
 
-    render(<BulkOperationError error={error} />)
+    const { container } = render(<BulkOperationError error={error} />)
 
-    expect(screen.getByText('a-9: 失敗')).toBeInTheDocument()
+    expect(screen.getByText('対象(名称不明): 失敗')).toBeInTheDocument()
+    expect(container.textContent).not.toContain('a-9')
   })
 
   it('shows a normal error message for other errors', () => {

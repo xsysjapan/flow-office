@@ -105,6 +105,18 @@ function renderPage(history: CalendarBulkOperation[] = []) {
   )
 }
 
+/** calendar_apply の入力を埋めてプレビューを押す(既存の「プレビューと適用」テストと同じ入力)。 */
+async function previewCalendarApply() {
+  await userEvent.type(screen.getByLabelText('理由'), '9月分の勤務予定を一括生成')
+  await pickDate(userEvent.setup(), '対象期間(開始)', '2026-09-01')
+  await pickDate(userEvent.setup(), '対象期間(終了)', '2026-09-30')
+  await userEvent.selectOptions(screen.getByLabelText('勤務形態'), 'work-style-1')
+  const comboboxes = screen.getAllByRole('combobox')
+  await userEvent.click(comboboxes[comboboxes.length - 1])
+  await userEvent.click(await screen.findByRole('option', { name: '対象社員一郎(ichiro@example.com)' }))
+  await userEvent.click(screen.getByRole('button', { name: 'プレビューする' }))
+}
+
 vi.mock('../../lib/notify', () => ({ notify: { success: vi.fn() } }))
 
 describe('CalendarBulkOperationsPage', () => {
@@ -196,6 +208,66 @@ describe('CalendarBulkOperationsPage', () => {
     }
     expect(screen.getByText('入力内容を確認してください。')).toBeInTheDocument()
     expect(screen.queryByText('最初のエラーの文です。')).not.toBeInTheDocument()
+  })
+
+  it('shows the work day kind of bulk edit rows as Japanese labels while keeping the values', async () => {
+    renderPage()
+
+    await userEvent.selectOptions(screen.getByLabelText('操作種別'), 'bulk_edit')
+
+    const select = screen.getByLabelText('勤務区分')
+    expect(within(select).getByRole('option', { name: '勤務日' })).toHaveValue('WORK')
+    expect(within(select).getByRole('option', { name: '休日' })).toHaveValue('OFF')
+    expect(within(select).getByRole('option', { name: '休暇日' })).toHaveValue('LEAVE')
+    expect(within(select).queryByRole('option', { name: 'WORK' })).not.toBeInTheDocument()
+    expect(within(select).queryByRole('option', { name: 'OFF' })).not.toBeInTheDocument()
+    expect(within(select).queryByRole('option', { name: 'LEAVE' })).not.toBeInTheDocument()
+  })
+
+  it('shows the resolved user name instead of the user id in the preview table', async () => {
+    vi.spyOn(calendarBulkOperationsApi, 'previewCalendarBulkOperation').mockResolvedValue(previewResult)
+
+    renderPage()
+    await previewCalendarApply()
+
+    expect(await screen.findByRole('columnheader', { name: '社員' })).toBeInTheDocument()
+    expect(screen.queryByRole('columnheader', { name: '社員ID' })).not.toBeInTheDocument()
+    // プレビュー前は表が無いので、プレビュー表はこの1つだけ。
+    const previewTable = screen.getByRole('table')
+    expect(await within(previewTable).findByRole('cell', { name: '対象社員一郎' })).toBeInTheDocument()
+    expect(within(previewTable).queryByRole('cell', { name: 'user-1' })).not.toBeInTheDocument()
+  })
+
+  it('shows the unknown-user label instead of the user id when the name cannot be resolved', async () => {
+    vi.spyOn(calendarBulkOperationsApi, 'previewCalendarBulkOperation').mockResolvedValue(previewResult)
+
+    renderPage()
+    // IDでの社員名の解決だけ空にする(社員の検索は通常どおり返す)。
+    vi.mocked(usersApi.searchUsers).mockImplementation(async (_query, _perPage, _permission, ids) =>
+      ids
+        ? { data: [], meta: { current_page: 1, last_page: 1, total: 0 }, links: { next: null, prev: null } }
+        : paginatedUsers,
+    )
+    await previewCalendarApply()
+
+    expect(await screen.findByRole('cell', { name: '社員(名前不明)' })).toBeInTheDocument()
+    expect(screen.queryByRole('cell', { name: 'user-1' })).not.toBeInTheDocument()
+  })
+
+  it('shows the loading label instead of the user id while the user name is being fetched', async () => {
+    vi.spyOn(calendarBulkOperationsApi, 'previewCalendarBulkOperation').mockResolvedValue(previewResult)
+
+    renderPage()
+    // IDでの社員名の解決を未解決のままにして、取得中の表示を確かめる。
+    vi.mocked(usersApi.searchUsers).mockImplementation(async (_query, _perPage, _permission, ids) =>
+      ids ? new Promise(() => {}) : paginatedUsers,
+    )
+    await previewCalendarApply()
+
+    const previewTable = await screen.findByRole('table')
+    expect(await within(previewTable).findByRole('cell', { name: '読み込み中…' })).toBeInTheDocument()
+    expect(within(previewTable).queryByRole('cell', { name: 'user-1' })).not.toBeInTheDocument()
+    expect(within(previewTable).queryByRole('cell', { name: '社員(名前不明)' })).not.toBeInTheDocument()
   })
 
   it('reverts an applied operation from the history list', async () => {

@@ -36,6 +36,7 @@ import { RoleAssignmentSection } from "../../components/RoleAssignmentSection/Ro
 import * as access from "../../hooks/useAccessControl";
 import { useUnsavedChangesGuard } from "../../hooks/useUnsavedChangesGuard";
 import { fieldErrors } from "../../utils/fieldErrors";
+import { permissionResourceLabel } from "../../utils/statusLabels";
 import { isRoleDefinitionDirty, type RoleDefinitionValues } from "./roleDefinitionDirty";
 import * as userManagement from "../../hooks/useUserManagement";
 import type {
@@ -520,11 +521,11 @@ function RoleDetail({
           </FormField>
         </FormSection>
 
-        <FormSection title="Permission">
+        <FormSection title="アクセス権限">
           <div className="mb-4 grid gap-3">
             {permissionGroups.map(([resource, items]) => (
               <fieldset className="rounded-md border p-3" key={resource}>
-                <legend className="px-1 text-sm font-medium">{resource}</legend>
+                <legend className="px-1 text-sm font-medium">{permissionResourceLabel(resource)}</legend>
                 {items.map((permission) => (
                   <label className="flex gap-2 text-sm" key={permission.id}>
                     <Checkbox

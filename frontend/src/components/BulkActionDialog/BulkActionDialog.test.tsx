@@ -251,13 +251,15 @@ describe('BulkActionDialog', () => {
       expect(notify.success).not.toHaveBeenCalled()
     })
 
-    it('falls back to the id when neither label nor mapping exists', async () => {
+    it('shows 対象(名称不明) instead of the id when neither label nor mapping exists', async () => {
       const user = userEvent.setup()
       render(<Harness resultMode="allOrNothing" onExecute={() => Promise.reject(rejectedError())} />)
 
       await user.click(screen.getByRole('button', { name: '3件を完了にする' }))
 
-      expect(await screen.findByText('b: 理由B')).toBeInTheDocument()
+      expect(await screen.findByText('対象(名称不明): 理由B')).toBeInTheDocument()
+      expect(screen.queryByText(/\bb: 理由B/)).not.toBeInTheDocument()
+      expect(screen.queryByText(/\bb\b/)).not.toBeInTheDocument()
     })
 
     it('shows other errors like the normal error display', async () => {

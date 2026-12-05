@@ -132,6 +132,16 @@ describe('AssetDetailPage', () => {
     expect(await screen.findByText(/権限がありません/)).toBeInTheDocument()
   })
 
+  it('labels the QR token as the identifier string and shows its value', async () => {
+    vi.spyOn(assetApi, 'getAsset').mockResolvedValue(lendingAsset)
+    vi.spyOn(assetApi, 'getAssetHistory').mockResolvedValue([])
+
+    renderPage()
+
+    expect(await screen.findByText('QRコード(識別文字列)')).toBeInTheDocument()
+    expect(screen.getByText('qr-token-1')).toBeInTheDocument()
+  })
+
   it('shows lending details for a loaned lending asset', async () => {
     vi.spyOn(assetApi, 'getAsset').mockResolvedValue(lendingAsset)
     vi.spyOn(assetApi, 'getAssetHistory').mockResolvedValue([])

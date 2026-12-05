@@ -90,6 +90,16 @@ describe('RequestTypeEditPage', () => {
     expect(screen.getByDisplayValue('amount')).toBeInTheDocument()
   })
 
+  it('does not show the CSV amount field even when back office task is required', async () => {
+    renderPage('/admin/request-types/1')
+
+    expect(await screen.findByLabelText('コード')).toHaveValue('expense_reimbursement')
+    expect(screen.getByLabelText('バックオフィス処理を発生させる')).toBeChecked()
+    expect(screen.getByLabelText('バックオフィスタスク種別')).toBeInTheDocument()
+    expect(screen.queryByText(/会計\/振込CSV/)).not.toBeInTheDocument()
+    expect(screen.queryByLabelText(/金額項目/)).not.toBeInTheDocument()
+  })
+
   it('adds a new schema row', async () => {
     renderPage('/admin/request-types/new')
     await screen.findByLabelText('コード')
@@ -129,7 +139,6 @@ describe('RequestTypeEditPage', () => {
         requires_backoffice_task: false,
         backoffice_task_type: undefined,
         backoffice_department: undefined,
-        export_amount_field: undefined,
         allowed_status_transitions: undefined,
         is_active: true,
       }),
@@ -158,7 +167,6 @@ describe('RequestTypeEditPage', () => {
         requires_backoffice_task: true,
         backoffice_task_type: 'expense_reimbursement',
         backoffice_department: undefined,
-        export_amount_field: undefined,
         allowed_status_transitions: undefined,
         is_active: true,
       }),
@@ -184,7 +192,6 @@ describe('RequestTypeEditPage', () => {
         attachment_allowed_extensions: ['拡張子のエラー'],
         backoffice_task_type: ['タスク種別のエラー'],
         backoffice_department: ['処理部署のエラー'],
-        export_amount_field: ['金額項目のエラー'],
         allowed_status_transitions: ['ステータス遷移のエラー'],
         unknown_key: ['未知のキーのエラー'],
       }

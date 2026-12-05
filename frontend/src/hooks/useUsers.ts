@@ -20,6 +20,8 @@ import {
   type UserProfileInput,
   type UserDetailsInput,
 } from "../api/users";
+import type { Paginated, UserSearchResult } from "../api/types";
+import { chunkIds } from "../utils/chunkIds";
 
 export function useUsers(
   query?: string,
@@ -59,11 +61,27 @@ export function useUserSearch(
   });
 }
 
-/** IDから社員の氏名等を引く(UserPickerが、IDだけ渡されたときの表示用)。`permission`は渡さない。 */
+/**
+ * IDから社員の氏名等を引く(UserPickerが、IDだけ渡されたときの表示用)。`permission`は渡さない。
+ * APIの`ids[]`は最大100件のため、100件ずつに分けて並列に取得し、結果を1つに結合して返す。
+ * いずれかのチャンクが失敗したらhook全体がエラーになる(部分的な結果では返さない)。
+ */
 export function useUsersByIds(ids: string[]) {
   return useQuery({
     queryKey: ["users", "by-ids", ids],
-    queryFn: () => searchUsers(undefined, undefined, undefined, ids),
+    queryFn: async (): Promise<Paginated<UserSearchResult>> => {
+      const pages = await Promise.all(
+        chunkIds(ids).map((chunk) =>
+          searchUsers(undefined, undefined, undefined, chunk),
+        ),
+      );
+      const merged = pages.flatMap((page) => page.data);
+      return {
+        data: merged,
+        meta: { current_page: 1, last_page: 1, total: merged.length },
+        links: { next: null, prev: null },
+      };
+    },
     enabled: ids.length > 0,
   });
 }

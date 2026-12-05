@@ -19,6 +19,7 @@ import { NativeSelect } from '../../components/ui/native-select'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../components/ui/table'
 import { useEditableRows } from '../../hooks/useEditableRows'
 import { useWorkStyles } from '../../hooks/useWorkStyles'
+import { useUsersByIds } from '../../hooks/useUsers'
 import type {
   CalendarBulkOperationConflictPolicy,
   CalendarBulkOperationType,
@@ -30,6 +31,7 @@ import {
   useRevertCalendarBulkOperation,
 } from '../../hooks/useCalendarBulkOperations'
 import { fieldErrors } from '../../utils/fieldErrors'
+import { workDayKindLabel } from '../../utils/statusLabels'
 
 const OPERATION_TYPE_OPTIONS: { value: CalendarBulkOperationType; label: string }[] = [
   { value: 'calendar_apply', label: '会社カレンダー適用' },
@@ -87,6 +89,12 @@ export function CalendarBulkOperationsPage() {
   const preview = usePreviewCalendarBulkOperation()
   const apply = useCreateCalendarBulkOperation()
   const revert = useRevertCalendarBulkOperation()
+  // プレビュー表の社員名は、プレビュー結果のIDからUI側で引く(APIは名称を返さない)。
+  const previewUserIds = [...new Set(preview.data?.targets.map((target) => target.user_id) ?? [])]
+  const previewUsers = useUsersByIds(previewUserIds)
+  const previewUserNames = new Map<string, string>(
+    previewUsers.data?.data.map((user): [string, string] => [user.id, user.name]),
+  )
 
   const [isApplyConfirmOpen, setIsApplyConfirmOpen] = useState(false)
   const [operationType, setOperationType] = useState<CalendarBulkOperationType>('calendar_apply')
@@ -294,9 +302,9 @@ export function CalendarBulkOperationsPage() {
                           updateEntryRow(row.rowId, { scheduleState: e.target.value as BulkEditEntryRow['scheduleState'] })
                         }
                       >
-                        <option value="WORK">WORK</option>
-                        <option value="OFF">OFF</option>
-                        <option value="LEAVE">LEAVE</option>
+                        <option value="WORK">{workDayKindLabel('WORK')}</option>
+                        <option value="OFF">{workDayKindLabel('OFF')}</option>
+                        <option value="LEAVE">{workDayKindLabel('LEAVE')}</option>
                       </NativeSelect>
                     </TableCell>
                     <TableCell>
@@ -361,7 +369,7 @@ export function CalendarBulkOperationsPage() {
               <Table>
                 <TableHeader>
                   <TableRow>
-                    <TableHead>社員ID</TableHead>
+                    <TableHead>社員</TableHead>
                     <TableHead>対象日</TableHead>
                     <TableHead>競合</TableHead>
                     <TableHead>結果</TableHead>
@@ -370,7 +378,10 @@ export function CalendarBulkOperationsPage() {
                 <TableBody>
                   {preview.data.targets.map((target) => (
                     <TableRow key={`${target.user_id}-${target.work_date}`}>
-                      <TableCell>{target.user_id}</TableCell>
+                      <TableCell>
+                        {previewUserNames.get(target.user_id) ??
+                          (previewUsers.isLoading ? '読み込み中…' : '社員(名前不明)')}
+                      </TableCell>
                       <TableCell>{target.work_date}</TableCell>
                       <TableCell>{target.conflict ? 'あり' : 'なし'}</TableCell>
                       <TableCell>

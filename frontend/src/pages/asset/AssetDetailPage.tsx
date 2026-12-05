@@ -595,7 +595,7 @@ export function AssetDetailPage() {
               </>
             )}
 
-            <dt className="font-medium text-muted-foreground">QRコード</dt>
+            <dt className="font-medium text-muted-foreground">QRコード(識別文字列)</dt>
             <dd className="font-mono text-xs text-foreground">{asset.qr_token}</dd>
             <dt className="font-medium text-muted-foreground">備考</dt>
             <dd className="text-foreground">{asset.notes ?? '-'}</dd>

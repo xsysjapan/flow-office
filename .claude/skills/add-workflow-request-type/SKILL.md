@@ -80,6 +80,7 @@ flow-office の汎用申請は「申請種別マスタ (`request_types`)」で�
 ## チェックリスト (実装後)
 
 - [ ] コード分岐を追加せず `request_types` の設定だけで動く
+- [ ] `form_schema`の各項目に日本語の`label`を付けた(申請フォームと、申請詳細・承認画面の「申請内容」欄(`WorkflowRequestFormDataView`)は`label`で表示する。`form_schema`に無いキーは画面に出ない)
 - [ ] `requires_backoffice_task` に応じたタスク生成 (`docs/11-usecases-backoffice.md`)
       が正しく発火する
 - [ ] 承認者は任意の社員から選択できる

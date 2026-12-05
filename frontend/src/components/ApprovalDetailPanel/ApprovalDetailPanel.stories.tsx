@@ -38,7 +38,7 @@ const genericRequest: WorkflowRequest = {
   id: 'workflow-request-1',
   title: '名刺作成申請',
   status: 'submitted',
-  form_data: { 部数: '100', 部署: '営業部' },
+  form_data: { quantity: '100', department: '営業部' },
   applicant,
   submitted_at: '2026-07-01T00:00:00+09:00',
   approved_at: null,
@@ -46,6 +46,26 @@ const genericRequest: WorkflowRequest = {
   cancelled_at: null,
   created_at: '2026-07-01T00:00:00+09:00',
   subject_type: null,
+  request_type: {
+    id: 10,
+    code: 'name_card',
+    name: '名刺作成申請',
+    description: null,
+    form_schema: [
+      { key: 'quantity', label: '部数', type: 'number', required: true },
+      { key: 'department', label: '部署', type: 'text' },
+    ],
+    requires_attachment: false,
+    attachment_max_size_kb: null,
+    attachment_allowed_extensions: null,
+    eligible_role_codes: null,
+    requires_backoffice_task: false,
+    backoffice_task_type: null,
+    backoffice_department: null,
+    export_amount_field: null,
+    allowed_status_transitions: null,
+    is_active: true,
+  },
 }
 
 const attendanceRequest: WorkflowRequest = {

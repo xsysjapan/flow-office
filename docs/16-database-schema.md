@@ -152,6 +152,7 @@ API境界(リクエスト・レスポンスの両方)では常にオフセット
 - form_schema
 - requires_backoffice_task
 - backoffice_task_type
+- export_amount_field(廃止・未使用: 経費精算は専用ドメイン(`expense_claims`)に統合済みで、CSV出力は読まない。画面の入力欄は削除済み。カラムとAPIの項目は互換のため残す。2026-12-05、変更セット`20261205-hide-physical-names`)
 - is_active
 - created_at / updated_at
 
