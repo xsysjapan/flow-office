@@ -553,7 +553,7 @@ WHERE w.subject_type = 'shift_swap_request' AND w.status = 'submitted' AND s.sta
 > **移行は完了済み。実装は削除済み(コミット `7a1fbea` から参照)**。以下の手順・用語(`events:migrate-release`・補正待ち・検出器・`RebuildBlockers`・`CorrectionPendingService` 等)は履歴として残す。
 > 旧形式のDB(古い開発・ステージング・e2e)は `php artisan migrate:fresh --seed` で作り直す。`read-models:rebuild` は旧形式の検出による拒否をしない。
 > 削除した旧実装の参照: `git show 7a1fbea:backend/app/Domain/EventSourcing/Rebuild/ReleaseMigrator.php` など。
-> `ReadModelOrphans`(孤児行の除外)を削除したため、本番の孤児行(下の (g) 12。27件)は、最初の `read-models:rebuild` の `changed_tables` に出る。想定の差分である。孤児の調査SQL(B11)はその前に実行する(`docs/changesets/release-order-20261205.md`)。
+> `ReadModelOrphans`(孤児行の除外)を削除したため、本番の孤児行(下の (g) 12。27件)は、最初の `read-models:rebuild` の `changed_tables` に出る。想定の差分である(ただし 2026-12-05 の調査 SQL〔B11〕の結果は 0 件だったため、実際の本番に孤児が無ければ差分は出ない。差分が出た場合はこの注記と B11 の結果を突き合わせる)。孤児の調査SQL(B11)はその前に実行する(`docs/changesets/release-order-20261205.md`)。
 > 変更セット: `docs/changesets/20261205-release-migration-removal/spec.md`。
 
 このリリースは、`origin/main` から HEAD を**1回の配備**で入れ、旧形式のデータを**運用コマンド `events:migrate-release` 1本**で補正する。

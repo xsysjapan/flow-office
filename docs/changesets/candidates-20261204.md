@@ -28,7 +28,7 @@ PR(ブランチ `claude/great-turing-6ul4k2`)の全体レビュー(2026-11-29)�
 | B8 | `BackOfficeTaskController::bulkAssign` が、どのタスクの担当も一括で変えられる(以前から) | `permission:backoffice_task.execute,any` |
 | B9 | リリース移行を2段に分ける予備案(コード未実装)。本番の複製でも1トランザクションが通ったので、必要になれば実装する | docs/27 3.15 (b)3 |
 | B10 | 移行の同じ秒の参照・id順と発生時刻の順のずれ、主キーの無い ReadModel の分割読み | レビュー(低)。実害は小さい |
-| B11 | 孤児行を作った過去の処理の特定(現行コードに経路は無い。2026-11-24 の `5a7d2154` より前は cascade 頼り)。**2026-12-05 対応(変更セット `20261205-ci-mysql57-and-orphan-investigation`)**: 読み取り専用の調査 SQL(`assets/orphan-investigation.sql`)を用意し、削除経路の PHPUnit(`AttendanceDayDeletionCascadeTest`。FK 有効・無効)を追加した。**孤児 27 件の分類の結果は未確認**(本番またはその複製でユーザーが SQL を実行して共有する。結果が出るまで変更セットは実装中) | 変更セット `20261204-release-migration-rehearsal-fixes` |
+| B11 | 孤児行を作った過去の処理の特定(現行コードに経路は無い。2026-11-24 の `5a7d2154` より前は cascade 頼り)。**2026-12-05 対応(変更セット `20261205-ci-mysql57-and-orphan-investigation`)**: 読み取り専用の調査 SQL(`assets/orphan-investigation.sql`)を用意し、削除経路の PHPUnit(`AttendanceDayDeletionCascadeTest`。FK 有効・無効)を追加した。**調査 SQL の結果(2026-12-05、ユーザー報告): 3つの結果とも 0 件(行ごとの分類 0 件→区分ごとの件数 0 件→親イベントの有無 0,0)**。調査時点では孤児行は無く、削除経路由来の欠陥は見つからなかった(修正の変更セットは不要)。実行した DB(本番か複製か)と時点は未確認(CI の MySQL 5.7 ジョブの結果待ちのため変更セットは実装中) | 変更セット `20261204-release-migration-rehearsal-fixes` |
 
 ## C. frontend・E2E・docs の整合(レビューの中・低)
 
