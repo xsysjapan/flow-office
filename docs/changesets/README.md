@@ -14,6 +14,12 @@
 
 | フォルダ | タイトル | ステータス |
 |---|---|---|
+| [20261205-architecture-convention](./20261205-architecture-convention/spec.md) | CQRS・Event Sourcing 適用規約の追加(業務マスター・業務設定の扱い。原則18) | 検討中 |
+| [20261205-ci-mysql57-and-orphan-investigation](./20261205-ci-mysql57-and-orphan-investigation/spec.md) | CI に MySQL 5.7 のジョブを足す・孤児行の調査(D3・B11) | 検討中 |
+| [20261205-attendance-special-leave-type-view](./20261205-attendance-special-leave-type-view/spec.md) | 勤怠・Export が読む特別休暇種別を勤怠文脈の読み取りビューにする(B3) | 検討中 |
+| [20261205-leave-resubmission-reason-and-lookup](./20261205-leave-resubmission-reason-and-lookup/spec.md) | 取消の再申請で取消の理由を引き継ぐ・休暇申請の個別取得API・E2E の日付(E4・E5・C5) | 検討中 |
+| [20261205-request-type-events](./20261205-request-type-events/spec.md) | 申請種別マスタ(request_types)のイベント化と ID の UUID 化(B4) | 検討中 |
+| [20261205-approval-api-unification](./20261205-approval-api-unification/spec.md) | 承認・差戻しを共通の承認APIに統一し、承認要否の判定を Controller から外す(B1・B2) | 検討中 |
 | [20261205-approval-not-required-submit-fix](./20261205-approval-not-required-submit-fix/spec.md) | 承認不要設定のとき、承認権限のない社員が月次勤怠・経費精算を提出できない不具合の修正 | 実装中 |
 | [20261205-release-migration-removal](./20261205-release-migration-removal/spec.md) | リリース移行の一回限りの実装の削除と、残る作り直しのテスト高速化(D5・B5・B9・B10・D4) | 検討中 |
 | [20261205-compensatory-leave-validity-from-work-date](./20261205-compensatory-leave-validity-from-work-date/spec.md) | 代休の有効期限を休日出勤日からN日(既定90日)にし、システム設定で変更できるようにする(保留: 代休のフローを再検討中) | 検討中 |
