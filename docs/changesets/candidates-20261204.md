@@ -45,7 +45,7 @@ PR(ブランチ `claude/great-turing-6ul4k2`)の全体レビュー(2026-11-29)�
 ## D. 継続的な作業・以前の候補
 
 - D1: 業務シナリオを PHPUnit の業務シナリオテストへ段階的に移す(原則16)。
-- D2: UI の課題(`docs/changesets/candidates-20261124.md` の #10 Dialog の大きな作業をページへ・#11 複数機能の画面の分割・#12 一覧の中の作成フォーム。docs/18 の課題のまま)。
+- D2: UI の課題(`docs/changesets/candidates-20261124.md` の #10 Dialog の大きな作業をページへ・#11 複数機能の画面の分割・#12 一覧の中の作成フォーム。docs/18 の課題のまま)。**規模が大きいため後日。現状調査の結果は `candidates-d2-ui-investigation-20261205.md` に保存済み**(2026-12-05 ユーザー判断)。
 - D3: MySQL 8 の環境で動かす場合の再確認(本番は 5.7.27。リハーサルは 5.7.44 で成功)。
 - D4: テストの高速化の残り(C)。作り直し(`ReadModelRebuilder`)・移行のテストは1件 1.5〜12 秒。並列実行で GitHub の Backend Tests は約 275 秒に収まったので行っていない。`ReadModelFingerprinter` の表の定義の調査(外部キー・主キー・列の型)をプロセス内でキャッシュする、テストで比べる表を絞る、などはプロファイルしてから(変更セット `20261204-test-speed-and-migration-cleanup`)。
 - D5: 本番のリリース移行が済んだ後、リリース移行の実装(`ReleaseMigrator`・各 Migrator・検出器・`RebuildBlockers`・複合シナリオのテスト・補正待ちの仕組みのうち一回限りのもの)を削除する(docs/27 に実行の記録を残す)。
