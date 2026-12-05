@@ -76,7 +76,7 @@ API境界(リクエスト・レスポンスの両方)では常にオフセット
 
 `system_settings`と同じく、イベントではなく直接更新する正データ(Projectorの書き込み先では
 ない)。パスワードの平文・ハッシュは`stored_events`に記録しない。旧`users.password`・
-`users.remember_token`から移行済み(論点19 決定7)。`leave:rebuild-event-store --list-readmodels`の
+`users.remember_token`から移行済み(論点19 決定7)。`ReadModelTableLister`の
 対象外。
 
 ## system_settings (システム全体設定。単一行)
@@ -139,6 +139,8 @@ API境界(リクエスト・レスポンスの両方)では常にオフセット
 - rejected_at (nullable。汎用「却下」機能(`RejectWorkflowRequest`/`WorkflowRequestRejected`)で
   設定する終端状態`REJECTED`の却下日時。docs/34-usecases-asset-management.md参照)
 - rejection_reason (nullable, text。却下理由)
+- subject_type / subject_id (nullable。業務側を持つ申請の種類・ID)
+- resubmission_of (nullable, uuid。「申請し直す」で作った新しい申請の元の(差戻しされた)ワークフローID。`workflow_request.drafted`の`resubmissionOf`から埋める)
 - created_at / updated_at
 
 ## request_types
@@ -353,7 +355,7 @@ API境界(リクエスト・レスポンスの両方)では常にオフセット
   `system_settings.default_work_style_id`(勤怠計算のフォールバック先)と同期させる。
   未設定(=デフォルトがどの働き方にも設定されていない)状態と、デフォルトが適用されている
   状態は明確に区別し、未設定を暗黙的な固定時間勤務として扱わない)
-- system_generated (初回オンボーディングで自動生成された働き方であることの印。
+- is_system_generated (初回オンボーディングで自動生成された働き方であることの印。
   編集後も通常の働き方として利用でき、この値自体が変わることはない)
 - legal_holiday_rule (`weekly`=毎週1日 / `four_weeks_four_days`=4週4日以上の変形休日制 /
   `undetermined`=決めない方式(UC-C007参照)。`is_shift_based`の勤務形態にのみ意味を持つ。
@@ -652,7 +654,7 @@ A勤・B勤・C勤・休のような繰り返し周期を1つの働き方の中�
   本人が打刻した場合は`user_id`と同じ値になる)
 - integration_id (nullable。`application_integrations`への外部キー。個人API/MCP連携経由の
   打刻の場合に設定する。Claude等のAIアプリ自体は操作主体にならない(docs/03-architecture.md 3.5))
-- offline (boolean。既定値false。端末がオフライン時にローカルキューされ、後から送信された
+- is_offline (boolean。既定値false。端末がオフライン時にローカルキューされ、後から送信された
   打刻かどうか。docs/23-usecases-devices.md「オフライン対応」参照)
 - idempotency_key (nullable。端末・クライアントが生成する冪等性キー。同一キーでの再送を
   重複登録として扱わない。unique制約を張るが、nullは複数許容する(MySQL/SQLite共通の挙動)。
@@ -704,13 +706,11 @@ FIDO等)は`authentication_keys`で、NFCカード専用の列を`users`に持�
   へ自動反映する値。上記列挙値。未設定なら自動反映しない)
 - timezone (端末設置場所のタイムゾーン。未設定なら`system_settings.default_timezone`)
 - allowed_punch_types (json、nullable。この端末で許可する打刻種別の制限。未設定なら全種別許可)
-- allow_offline (boolean。オフライン時のローカルキュー・後日同期を許可するか)
-- require_location (boolean。打刻時に位置情報の送信を必須にするか)
-- auto_detect_punch_type (boolean。現在の勤怠状態から次の打刻種別を自動判定するか
+- allows_offline (boolean。オフライン時のローカルキュー・後日同期を許可するか)
+- requires_location (boolean。打刻時に位置情報の送信を必須にするか)
+- punch_type_auto_detection_enabled (boolean。現在の勤怠状態から次の打刻種別を自動判定するか
   (true)、複数候補を選択させるか(false)。docs/23「自動判定と手動選択」参照)
-- last_seen_at (nullable。最終通信日時)
-- app_version (nullable。端末アプリのバージョン)
-- paired_at (nullable。ペアリング完了日時)
+- paired_at (nullable。ペアリング完了日時。最終通信日時・アプリのバージョンは`device_heartbeats`(下記)にある)
 - disabled_at / revoked_at (nullable)
 - created_at / updated_at
 
@@ -718,6 +718,19 @@ FIDO等)は`authentication_keys`で、NFCカード専用の列を`users`に持�
 端末という性質の違いはあるが、どちらもCommand/EventStore経由で更新する。テーブル自体は
 1つに統合する(役割・権限の違いは
 `owner_type`と下記`device_roles`/`device_scopes`で表現し、テーブルを分けない)。
+
+### device_heartbeats (端末の疎通確認の状態。直接書く観測値)
+
+- device_id (主キー。`devices.id` を指す。外部キーにしない: 作り直しの間は `devices` を空にするため、カスケードで疎通確認の行が消えてしまう)
+- last_seen_at (nullable。最終通信日時)
+- app_version (nullable。端末アプリのバージョン)
+- created_at / updated_at
+
+端末アプリの疎通確認(`POST /devices/heartbeat`。docs/23)が直接更新する。イベントを経ず、Projector も書かない
+(業務の事実ではない観測値)。そのため `ReadModelTableLister` の作り直しの対象外で、作り直しの後も値が残る。
+最終通信の警告(`WarnStaleDevicesHandler`)はこの表を読む。
+`devices` の `last_seen_at`・`app_version` 列は、この表へ値を写したうえで削除した(migration `2026_12_04_000010`。
+変更セット `20261204-release-migration-rehearsal-fixes`)。
 
 ### device_roles (端末役割。1端末に複数可)
 
@@ -789,7 +802,7 @@ UC-D006の管理者モード(社員証NFCの現地登録)専用のスコープ�
 - authentication_key_id
 - device_id (nullable。特定端末のみに制限する場合)
 - site_id (nullable。特定事業所のみに制限する場合)
-- allow (boolean。既定値true。明示的に拒否するルールも表現できるようにする)
+- allows_use (boolean。既定値true。明示的に拒否するルールも表現できるようにする)
 - created_at / updated_at
 
 行が1件も無ければ制限なし(全端末・全事業所で利用可能)として扱う。
@@ -834,6 +847,7 @@ moneyforward等の外部クラウドAPIを「呼び出す側」として使う�
   freeeでは未使用)
 - auth_type (`oauth2` / `api_key`)
 - status (`active` / `disconnected`)
+- publishing_enabled (boolean。既定false。trueかつ`status=active`の行から勤怠月次確定データの送信先を選ぶ。docs/33参照)
 - access_token (encrypted。OAuth2のみ)
 - refresh_token (encrypted。OAuth2のみ)
 - api_key (encrypted。APIキー方式のみ)
@@ -903,10 +917,8 @@ docs/30-usecases-expense.md参照。MoneyForwardクラウド経費APIの`ex_item
 - 所定外法定外: `non_prescribed_statutory_excess_work_minutes`
 - 法定休日: `legal_holiday_work_minutes`
 
-既存データは管理画面の「勤怠5区分データ移行」
-(`attendance:migrate-work-classifications`)で移行する。未適用では対象件数だけを確認し、
-`apply`を有効にすると、イベントのバックアップ・5区分への履歴補正・勤怠計算Projection再構築・
-提出済み/承認済み/締め済み月次スナップショット再計算を順番に実行する。Projectionを旧集計値から
+既存データの移行(管理画面の「勤怠5区分データ移行」)は本番で実施済みで、コマンド(`attendance:migrate-work-classifications`)は削除済み。
+Projectionを旧集計値から
 SQLだけで推測変換しないため、日次実績とイベント履歴から再生成できる。
 - late_night_work_minutes
 - late_night_prescribed_work_minutes (深夜のうち所定労働にあたる分。late_night_work_minutesの内訳)
@@ -926,7 +938,7 @@ SQLだけで推測変換しないため、日次実績とイベント履歴か�
   されると、falseに戻る)
 - adjusted_by_user_id / adjusted_at (手動補正した社員・日時。`is_manually_adjusted=false`
   の場合はnull)
-- core_time_violation (フレックスタイム制(`work_time_system=flex`)でコアタイムを設定した日、
+- has_core_time_violation (フレックスタイム制(`work_time_system=flex`)でコアタイムを設定した日、
   実際の勤務がコアタイムを全てカバーしていないかどうか。労働時間の不足とは別枠の警告として
   扱う。フレックス以外の勤務形態、および出退勤の実績が無い日は常にfalse。docs/07-usecases
   -attendance.md「フレックスタイム制」参照)
@@ -1028,6 +1040,8 @@ backend/側は、既存の日次編集(UC-A005)・月次提出(UC-A008)のAPIと
 
 ## paid_leave_grant_rules
 
+主キーはUUID(文字列)。1ルール=1集約で、作成・編集・削除は Command → イベント(`paid_leave_grant_rule.*`)→ Projector で作る派生データ(変更セット 20261128-grant-rules-events)。作り直し(ReadModelRebuilder)の対象。
+
 - id
 - name
 - work_style_id
@@ -1050,6 +1064,8 @@ Schedule候補は生成されない(`docs/changesets/20260914-port-to-pr112/spec
 (`PaidLeaveGrantRuleResolver`)。
 
 ## paid_leave_grant_rule_steps
+
+`rule_id`は親(`paid_leave_grant_rules`)のUUIDを参照する。段の主キーは連番。段は親のイベントの全件から作り直す。
 
 - id
 - rule_id
@@ -1164,6 +1180,17 @@ Assessment/Grantの根拠を変えずに新版を追加できるようにする�
 `GET/POST /paid-leave/proportional-grant-policies`(上記と同様の参照・新バージョン
 作成パターン)。
 
+## special_leave_types (特別休暇の種別。Projection)
+
+- 種別の正は`special_leave.`のイベントではなく`special_leave_type.created`・`special_leave_type.updated`(1種別=1集約)。
+  表はProjectorが書く(直接書き込みは無い)。作り直しで同じ行を作る。
+- 主キー: `id` (string・UUID。Handlerが発番し集約IDにする。`$incrementing=false`・`$keyType='string'`)、name、is_active (boolean)、
+  requires_grant (boolean)、timestamps(作成・更新日時はイベントの発生時刻)。
+- 種別IDを持つ全ての表の`special_leave_type_id`は文字列(UUID)。対象は`special_leave_types`の子の
+  `special_leave_grant_rules`・`special_leave_requests`・`special_leave_grants`(外部キーあり)、
+  `attendance_special_leave_shortages`・`attendance_day_leaves`(外部キーなし。`attendance_day_leaves`は種別ではない休暇の行で null を持つため nullable)。
+  マイグレーション`2026_11_29_000070`で型を変えた(値は移行の運用コマンドまで '1','2' のまま)。
+
 ## paid_leave_grants (有給付与の正のProjection)
 
 `App\Domain\PaidLeaveAccount\Aggregates\PaidLeaveAccountAggregate`(AggregateId = `PaidLeaveAccountAggregate::streamIdFor(userId)`)の
@@ -1196,19 +1223,28 @@ Aggregateをreplayして行う(docs/changesets/20260906-paid-leave-domain-redesi
 再設計の対象外で、引き続き旧構造のまま実装されている)。取り消した付与(`status=revoked`)は
 `remaining_days`も0になる。
 
+## paid_leave_request_days・special_leave_request_days・compensatory_leave_request_days (休暇申請の日の子テーブル。Projection)
+
+期間・複数日の1つの申請が持つ日(1日の申請は1行)。各休暇申請のProjectorが申請のイベント(`days()`)から作る。
+外部キーは付けない(作り直しは外部キーの検査を切って全表を空にして再生するため)。
+
+- id、request_id (申請ID)、work_date (`Y-m-d`)
+- unique(request_id, work_date。`plr_days_request_date_unique`・`slr_days_...`・`clr_days_...`)、index(work_date)
+- 自分の申請一覧の`target_date`絞り込み・取得日数(`LeaveUsageQuery`)・応答の`dates`はこの表から作る。
+
 ## paid_leave_requests (有給申請の申請テーブル。Projection)
 
 - id
-- request_group_id (nullable。期間指定でまとめて申請した複数日分(1日1行)を束ねるID。
-  単日申請ではnull。承認者がこのうち1件を承認すると、同じIDを持つ他の提出中の行も
+- request_group_id (nullable。既存の「期間でまとめて申請された日ごとの申請」(1日1行)を束ねるID。
+  新しい期間・複数日の申請は1行で、このIDを持たない。承認者がこのうち1件を承認すると、同じIDを持つ他の提出中の行も
   まとめて承認される)
 - user_id
 - approver_user_id
 - status (`submitted` / `approved` / `returned` / `cancelled`)
 - leave_type (`full` / `am_half` / `pm_half` / `hourly`)
-- target_date
+- target_date (日の一覧の最初の日。日の一覧は`paid_leave_request_days`)
 - hours (leave_type=hourlyのときのみ使用)
-- requested_days (取得日数。full=1.0、half=0.5、hourly=hours÷所定労働時間から計算)
+- requested_days (取得日数。full=1.0、half=0.5、hourly=hours÷所定労働時間から計算。期間・複数日は日の数)
 - reason
 - submitted_at / approved_at / returned_at / cancelled_at
 - created_at / updated_at
@@ -1239,13 +1275,13 @@ Aggregateをreplayして行う(docs/changesets/20260906-paid-leave-domain-redesi
 - used_days
 - used_minutes (nullable)
 - usage_type (nullable。full / am_half / pm_half / hourly)
-- confirmed (boolean, default false。承認によりUsageが確定済みかどうか)
-- cancelled (boolean, default false。取消済みかどうか)
+- is_confirmed (boolean, default false。承認によりUsageが確定済みかどうか。`PaidLeaveUsageDesignated`で false、`PaidLeaveUsageConfirmed`で true)
+- is_cancelled (boolean, default false。取消済みかどうか。`PaidLeaveUsageCancelled`で true。行は物理削除せず残す)
 - created_at / updated_at
 
 行のライフサイクル: 申請時点(承認前)で`PaidLeaveUsageDesignated`イベントにより
-`confirmed=false`の行が1件作られる(勤怠は休暇ビュー`attendance_day_leaves`から休暇を判定し、この行を読まない)。承認時、`PaidLeaveUsageConfirmed`イベントが`confirmed=true`にする。取消時は
-`PaidLeaveUsageCancelled`イベントが`cancelled=true`にする(行は物理削除しない。監査可能に
+`is_confirmed=false`の行が1件作られる(勤怠は休暇ビュー`attendance_day_leaves`から休暇を判定し、この行を読まない)。承認時、`PaidLeaveUsageConfirmed`イベントが`is_confirmed=true`にする。取消時は
+`PaidLeaveUsageCancelled`イベントが`is_cancelled=true`にする(行は物理削除しない。監査可能に
 残す)。実際にどのGrantへ何日充当されたかは`paid_leave_usage_allocations`(下記)を参照する。
 
 特別休暇・代休の消化記録は口座集約が持つ(下記「休暇まわりの新設テーブル」)。
@@ -1297,16 +1333,6 @@ Assessment・Grantの根拠(`policyVersion`)を変えずに新版を追加でき
 
 `(version, weekly_scheduled_days, continuous_service_months)`のユニーク制約を持つ。
 
-## paid_leave_grant_expiry_policy (有給付与の時効ルール)
-
-労働基準法115条(既定2年)。`version`で版管理し、現在有効な版は「最大version」とする。
-`expiry_years`は`Carbon::addYears()`にそのまま使える整数の年数。
-
-- id
-- version (unique)
-- expiry_years
-- created_at / updated_at
-
 ## paid_leave_balances (社員単位の現在残高キャッシュ)
 
 `PaidLeaveAccountAggregate`のGrant/Usage/Allocationイベントから`PaidLeaveBalanceProjector`が
@@ -1340,10 +1366,24 @@ Aggregateをreplayして行う)。
 - `leave_request_workflow_links` (Projection。休暇申請文脈): workflow_request_id (PK)、leave_kind
   (paid/special/compensatory)、leave_request_id (index)。ワークフローIDから休暇申請を引く対応表。
   `workflow_request.drafted`と各休暇の`*.shared`から作り、`workflow_requests`を読まない。
+- 業務の対応表(原則15。変更セット`20261129-workflow-link-tables`。Projection。各文脈が持つ。主キーは`workflow_request_id`(ワークフローのUUID)で、
+  `workflow_request.drafted`から`updateOrCreate`で作る。承認・差戻し・取消の Reactor はこの表だけを読む):
+  - `expense_claim_workflow_links` (経費精算文脈): workflow_request_id (PK)、claim_id(経費精算ID)。subject_type=expense_claim の申請のみ。
+  - `shift_swap_workflow_links` (振替休日文脈): workflow_request_id (PK)、shift_swap_request_id。subject_type=shift_swap_request の申請のみ。
+  - `attendance_month_workflow_links` (勤怠文脈): workflow_request_id (PK)、attendance_month_id。subject_type=attendance_month の申請のみ。
+  - `attendance_confirmation_revert_workflow_links` (勤怠文脈): workflow_request_id (PK)、applicant_user_id、target_year_month、reason。
+    確定取消依頼(subject を持たず requestTypeCode=attendance_confirmation_revert の申請)のみ。申請者・対象年月・理由は form_data から写す。
+  - `asset_loan_workflow_links` (備品文脈): workflow_request_id (PK)、asset_id、applicant_user_id、purpose。requestTypeCode=asset_loan かつ
+    form_data.asset_id が null でない申請のみ(下書きの時点で作る)。提出の貸出申請の行は、この表から作る。
+  - `backoffice_workflow_task_settings` (バックオフィス文脈): workflow_request_id (PK)、task_type、assigned_department、request_type_name、
+    allowed_status_transitions (JSON・null は制限なし)、title。起票イベントの`backofficeTaskSettings`(申請時点の値)があり requiresTask=true の申請のみ。
+    承認によるタスクの作成と遷移の判定は、この表だけを読む(申請種別マスタを読まない)。
+  - 外部キーは付けない(自動名がMySQLの64文字制限を超えるため)。`workflow_requests`・`request_types`は読まない。
+  - リリース時(対応表を新設した配備)は、既存の申請から作るため`read-models:rebuild`で全件作り直す(対応表は空で始まるため必須)。
 - `attendance_day_leaves` (Projection。勤怠の休暇ビュー): id、leave_kind、leave_request_id、user_id、
   work_date、unit (full/am_half/pm_half/hourly)、hours、minutes、special_leave_type_id、workflow_request_id、
-  request_status (submitted/approved/returned/cancelled)、timestamps。unique(leave_kind, leave_request_id)、index(user_id, work_date)。
-  差戻し・取消では行を削除せずrequest_statusを更新する(画面で履歴を追えるようにするため)。
+  request_status (submitted/approved/returned/cancelled)、timestamps。unique(leave_kind, leave_request_id, work_date)、index(user_id, work_date)。期間・複数日の申請は日ごとに1行。
+  差戻し・取消では行を削除せずrequest_statusを更新する(その申請の全行を更新する)(画面で履歴を追えるようにするため)。
   読み手は申請中・承認済みの行だけを扱う。`work_type`・勤怠日の休暇値の代わりに休暇の有無・種類・取得単位を持つ。
 - `attendance_special_leave_shortages` (Projection。勤怠側の特別休暇の残数不足ビュー。マイグレーション`2026_10_11_000003`): usage_id (PK)、
   user_id、work_date、special_leave_request_id、special_leave_type_id、used_days、used_minutes (nullable)、
@@ -1372,11 +1412,11 @@ Aggregateをreplayして行う)。
 - `compensatory_grant_day_view_allocations` (Projection): (usage_id, grant_id) (PK)、allocated_days、
   allocated_minutes、index(grant_id)。
 - `leave_attendance_rate_days` (Projection。有給の出勤率ビュー、利用者×日付): id、user_id、work_date、
-  is_working_day (分母)、attended (分子の出勤)、full_leave_kinds・partial_leave_kinds (json)。unique(user_id, work_date)。
+  is_working_day (分母)、has_attended (分子の出勤)、full_leave_kinds・partial_leave_kinds (json)。unique(user_id, work_date)。
 - `leave_attendance_rate_leaves` (Projection): id、leave_kind、leave_request_id、user_id、work_date、unit、
   workflow_request_id (nullable)、request_status。
-  unique(leave_kind, leave_request_id)、index(user_id, work_date)。
-- `leave_attendance_rate_attendance_days` (Projection): id (勤怠日ID、PK)、user_id、work_date、clocked_out。
+  unique(leave_kind, leave_request_id, work_date)、index(user_id, work_date)。期間・複数日の申請は日ごとに1行。
+- `leave_attendance_rate_attendance_days` (Projection): id (勤怠日ID、PK)、user_id、work_date、has_clocked_out。
   index(user_id, work_date)。
 - `special_leave_attendance_rate_days`・`special_leave_attendance_rate_leaves`・`special_leave_attendance_rate_attendance_days`
   (特別休暇の出勤率ビュー、有給と同じ列。`special_leave_attendance_rate_days`は`work_style_id` (nullable。自動付与の
@@ -1503,7 +1543,7 @@ docs/34-usecases-asset-management.md「管理番号の自動採番」参照。�
 - digit_count (unsigned tinyint。既定5。ゼロパディング桁数)
 - next_number (unsigned int。既定1。次に払い出す連番。行ロックしてから払い出し・
   インクリメントする)
-- enabled (boolean。既定true)
+- is_active (boolean。既定true。falseのルールは採番に使わず、デフォルトへフォールバックしない)
 - is_default (boolean。既定false)
 - created_at / updated_at
 
@@ -1649,10 +1689,11 @@ ReadModelの作り直し(`read-models:rebuild`)の実行の記録。運用の記
 | 分類 | テーブル | 特徴 |
 |---|---|---|
 | EventStore (正) | `stored_events` | 全ドメインイベントの唯一の正。削除・改変しない。 |
-| マスタ | `request_types`, `company_calendars`, `company_calendar_years`, `company_calendar_days`, `company_calendar_day_sources`, `holiday_calendar_sources`, `holiday_calendar_events`, `employment_categories`, `work_styles`, `shift_patterns`, `rotation_patterns`, `rotation_pattern_items`, `paid_leave_grant_rules`, `paid_leave_grant_rule_steps`, `system_settings`, `devices`(`owner_type=organization_shared`), `device_roles`, `device_scopes`, `agreement_36_rules`, `expense_categories` | 管理者が設定する参照データ。`system_settings`は直接更新するが監査イベントを記録する。 |
-| 正データ (書き込み対象) | `users`, `workflow_requests`, `backoffice_tasks`, `employee_calendar_entries`, `employee_rotation_assignments`, `calendar_bulk_operations`, `calendar_bulk_operation_targets`, `attendance_days`, `attendance_breaks`, `attendance_leave_segments`, `legal_holiday_designations`, `paid_leave_grants`, `paid_leave_usages`, `attachments`, `devices`(`owner_type=personal`), `authentication_keys`, `authentication_key_device_rules`, `application_integrations`, `integration_scopes`, `monthly_attendance_drafts`, `attendance_import_sessions`, `attendance_import_items`, `field_provenances`, `expense_claims`, `expense_items` | Command経由でのみ更新。 |
+| マスタ | `request_types`, `company_calendars`, `company_calendar_years`, `company_calendar_days`, `company_calendar_day_sources`, `holiday_calendar_sources`, `holiday_calendar_events`, `employment_categories`, `work_styles`, `shift_patterns`, `rotation_patterns`, `rotation_pattern_items`, `system_settings`, `device_roles`, `device_scopes`, `agreement_36_rules`, `expense_categories` | 管理者が設定する参照データ。`system_settings`は直接更新するが監査イベントを記録する。 |
+| 正データ (書き込み対象) | `users`, `workflow_requests`, `backoffice_tasks`, `employee_calendar_entries`, `employee_rotation_assignments`, `calendar_bulk_operations`, `calendar_bulk_operation_targets`, `attendance_days`, `attendance_breaks`, `attendance_leave_segments`, `legal_holiday_designations`, `paid_leave_grants`, `attachments`, `authentication_keys`, `application_integrations`, `integration_scopes`, `monthly_attendance_drafts`, `attendance_import_sessions`, `attendance_import_items`, `field_provenances`, `expense_claims`, `expense_items` | Command経由でのみ更新。 |
 | 参考ログ (正ではない) | `attendance_punches` | 矛盾があっても記録される生ログ。矛盾なく組み立てられた場合のみ正データ (`attendance_days`) に反映される。 |
-| Projection (再生成可能) | `attendance_daily_calculations`, `attendance_months`, `notifications`, `paid_leave_requests`(休暇申請文脈のProjector)、`attendance_day_leaves`・`leave_request_workflow_links`・出勤率ビュー・代休の付与ビュー(下記「休暇まわりの新設テーブル」) | `stored_events` + 正データから再計算できる派生データ。`projections:rebuild`で再生成できる。 |
+| 観測値(直接書く。イベントを経ない) | `device_heartbeats` | 端末の疎通確認の状態(`POST /devices/heartbeat` が直接書く)。業務の事実ではなく、Projector も書かないため、作り直しの対象外(`ReadModelTableLister` に入らない)。 |
+| Projection (再生成可能) | `devices`(owner_type を問わない)・`paid_leave_usages`・`authentication_key_device_rules`(イベントが正。表はProjectorが書くReadModel。`authentication_key_device_rules`は書き手が無く読み取りのみ), `attendance_daily_calculations`, `attendance_months`, `notifications`, `paid_leave_requests`(休暇申請文脈のProjector)、`attendance_day_leaves`・`leave_request_workflow_links`・出勤率ビュー・代休の付与ビュー(下記「休暇まわりの新設テーブル」) | `stored_events` + 正データから再計算できる派生データ。`projections:rebuild`で再生成できる。 |
 
 会社カレンダー・従業員予定関連(`company_calendars`/`company_calendar_years`/`company_calendar_days`/
 `employee_calendar_entries`/`calendar_bulk_operations`等)の状態変更は、既存の

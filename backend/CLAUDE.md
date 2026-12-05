@@ -18,6 +18,7 @@ php artisan test
 
 既存の開発DBは `php artisan migrate:fresh --seed` で作り直す(開発用シーダーが管理者の連携をイベントで作るため。
 管理者にランダムなentra_user_idが入った古いDBでは連携が拒否される)。
+利用者のタイムゾーン・テナントIDを持たない旧イベントがある既存の開発・ステージング・e2eのDBは、リリース移行`events:migrate-release`(管理画面の運用コマンドから。または`migrate:fresh --seed`)を実行するまで`read-models:rebuild`が拒否される。
 
 API仕様書(Swagger UI)の生成手順は `docs/02-tech-stack.md` を参照。
 
@@ -82,7 +83,7 @@ database/        migrations(タイムスタンプ順、素朴なLaravel構成) /
 
 - `tests/Feature/<DomainName>/`は`app/Domain/<DomainName>/`のグルーピングに合わせる。
   ドメイン横断のテスト(監査ログ・Swaggerドキュメント生成など)は`tests/Feature/`直下に置く。
-- `php artisan test` で Feature/Unit 両方を実行する。
+- `php artisan test` で Feature/Unit 両方を実行する。並列実行は `php artisan test --parallel --processes=$(nproc)`(ParaTest。CIの`tests`ジョブと同じ。各プロセスは別々の`:memory:` DBとファイルキャッシュを使う)。
 - `php artisan events:export-history-types` は履歴画面に出るイベント種別を `frontend/src/generated/historyEventTypes.ts` へ書き出す(イベント追加後に実行し、生成物をコミットする。`--check` で比較のみ)。PHPUnitの `HistoryEventTypesExporterTest` も生成ファイルの最新性を確かめる。
 - 業務ルールと文脈間のイベント連鎖は、UIに依存しないテスト(SQLite+Eloquent可)で網羅する。ルールのテストは
   `tests/Unit/<DomainName>/`、ユースケースの連鎖全体のシナリオテストは`tests/Feature/<DomainName>/`(ルート
@@ -94,8 +95,10 @@ database/        migrations(タイムスタンプ順、素朴なLaravel構成) /
 
 - `add-domain-event` — 新しいドメインイベント(Command/Event/Projector反映)を追加する
 - `add-projection` — 新しいProjection Table + Projector + 再生成コマンドを追加する
+- `api-design` — backend APIの仕様(エンドポイント・クエリ・JSON・レスポンス・OpenAPI)の決め方
 - `add-workflow-request-type` — 新しい汎用申請種別(申請種別マスタ)を追加する
 - `add-notification` — 新しいメール通知種別をDBキュー経由で追加する
+- `data-correction` — データ補正・移行(stored_eventsの書き換え・作り直し)。コマンドは`AdminExecutable`にして管理画面の運用コマンドから試し実行・実行できるようにし(CLIだけにしない)、`stored_events`を書き換えるものは`ReadModelRebuildRunService::MAINTENANCE_COMMANDS`に登録、マイグレーションでデータを補正しない
 - `attendance-calc-review` — 勤怠集計ロジック変更時のセルフレビューチェックリスト
 
 ## 常駐プロセスを前提にしない

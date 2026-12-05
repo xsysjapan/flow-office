@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-import { Link, useNavigate, useSearchParams } from "react-router-dom";
-import { useForwardState } from "../../navigation/backState";
+import { Link, useNavigate } from "react-router-dom";
+import { useForwardState, useSearchParamsKeepingBackState } from "../../navigation/backState";
 import { Badge } from "../../components/Badge/Badge";
 import { Card } from "../../components/Card/Card";
 import { Button } from "../../components/Button/Button";
@@ -9,6 +9,10 @@ import { EmptyState } from "../../components/EmptyState/EmptyState";
 import { ErrorMessage } from "../../components/ErrorMessage/ErrorMessage";
 import { LoadingState } from "../../components/LoadingState/LoadingState";
 import { Pagination } from "../../components/Pagination/Pagination";
+import { FormField } from "../../components/FormField/FormField";
+import { ListFilterBar } from "../../components/ListFilterBar/ListFilterBar";
+import { filterWidth } from "../../components/ListFilterBar/filterWidth";
+import { TextFilterInput } from "../../components/TextFilterInput/TextFilterInput";
 import { Checkbox } from "../../components/ui/checkbox";
 import { Input } from "../../components/ui/input";
 import { NativeSelect } from "../../components/ui/native-select";
@@ -22,6 +26,7 @@ import {
 } from "../../components/ui/table";
 import { useCreateUser, useUsers } from "../../hooks/useUsers";
 import { useGroupTypes, useManagedGroups } from "../../hooks/useUserManagement";
+import { PageHeader } from "../../components/PageHeader/PageHeader";
 import { notify } from "../../lib/notify";
 import {
   ACCOUNT_STATUS_OPTIONS,
@@ -34,6 +39,8 @@ import {
   isValidPositiveIntIdParam,
   isValidUuidParam,
 } from "../../utils/searchParamValidators";
+import { userSourceTypeLabel } from '../../utils/statusLabels'
+import { fieldErrors } from '../../utils/fieldErrors'
 
 const FILTER_PARAM_KEYS = [
   "q",
@@ -46,6 +53,8 @@ const FILTER_PARAM_KEYS = [
 
 const PER_PAGE = 20;
 
+const CREATE_ERROR_KEYS = ["name", "email", "employee_number", "department", "job_title"] as const;
+
 /**
  * UC-M001: ユーザーを検索し、人事・所属情報を確認する一覧。
  * 検索文字列・フィルター・ページはURL(`?q=...&account_status=...&page=...`)へ反映し、
@@ -54,7 +63,7 @@ const PER_PAGE = 20;
 export function UserListPage() {
   const navigate = useNavigate();
   const forwardState = useForwardState();
-  const [searchParams, setSearchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParamsKeepingBackState();
   const query = searchParams.get("q") ?? "";
   const accountStatusParam = searchParams.get("account_status");
   const externalUnlinked = searchParams.get("external_unlinked") === "1";
@@ -120,6 +129,8 @@ export function UserListPage() {
     query || accountStatus || externalUnlinked || externalHr || groupId || groupTypeId,
   );
 
+  const advancedActiveCount = (externalUnlinked ? 1 : 0) + (externalHr ? 1 : 0);
+
   function updateParam(key: (typeof FILTER_PARAM_KEYS)[number], value: string) {
     setSearchParams(
       (prev) => {
@@ -145,18 +156,18 @@ export function UserListPage() {
     );
   }
 
+  /** 詳細条件を含む全条件とpageを消す。 */
   function clearFilters() {
-    setSearchParams({}, { replace: true });
-  }
-
-  if (isLoading) return <LoadingState />;
-  if (error)
-    return (
-      <ErrorMessage
-        error={error}
-        fallback="ユーザー一覧の取得に失敗しました。"
-      />
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        for (const key of FILTER_PARAM_KEYS) next.delete(key);
+        next.delete("page");
+        return next;
+      },
+      { replace: true },
     );
+  }
 
   const users = data?.data ?? [];
   // フィルターの選択肢は現在のページのユーザーからではなく、グループ・グループ種別の
@@ -164,73 +175,89 @@ export function UserListPage() {
   // 「今のページに写っているユーザーが持つグループしか選べない」状態を避けるため。
   const groupOptions = managedGroups ?? [];
   const groupTypeOptions = groupTypes ?? [];
+  const { of: createOf, rest: createRest } = fieldErrors(createUser.error, CREATE_ERROR_KEYS);
 
   return (
-    <Card
-      title="ユーザー一覧"
-      actions={
-        <Link
-          className="text-sm font-medium text-primary hover:underline"
-          to="/admin/hr-import"
-        >
-          外部ID・HR連携
-        </Link>
-      }
-    >
-      <div className="mb-4">
-        {/* Pattern exception: ユーザー作成をDialog/Sheet/Pageではなく、一覧のCard内に
-            展開するインラインフォームで実装する(ui-interaction-patterns SKILL.md §2.11は
-            Dialog/Sheet/Pageの3種のみを標準としている)。
-            Reason: 入力項目が氏名・メールアドレス・社員番号・部署・役職の5項目のみで、かつ
-            管理者にとって頻度の高い操作であるため、Dialog/Pageへの遷移コストを避け、
-            一覧のコンテキストを保ったまま作成できる価値を優先した。 */}
-        <Button
-          variant="secondary"
-          onClick={() => setShowCreate((value) => !value)}
-        >
-          {showCreate ? "キャンセル" : "ユーザーを作成"}
-        </Button>
+    <div className="space-y-6">
+      <PageHeader
+        description="社員・協力会社社員のアカウントを検索し、作成や詳細の確認・編集ができます。"
+        actions={
+          <>
+            <Button variant="secondary" asChild>
+              <Link to="/admin/hr-import">外部ID・HR連携</Link>
+            </Button>
+            {/* Pattern exception: ユーザー作成をDialog/Sheet/Pageではなく、一覧のCard内に
+                展開するインラインフォームで実装する(ui-interaction-patterns SKILL.md §2.11は
+                Dialog/Sheet/Pageの3種のみを標準としている)。
+                Reason: 入力項目が氏名・メールアドレス・社員番号・部署・役職の5項目のみで、かつ
+                管理者にとって頻度の高い操作であるため、Dialog/Pageへの遷移コストを避け、
+                一覧のコンテキストを保ったまま作成できる価値を優先した。 */}
+            <Button
+              variant={showCreate ? "secondary" : "primary"}
+              onClick={() => setShowCreate((value) => !value)}
+            >
+              {showCreate ? "閉じる" : "新規作成"}
+            </Button>
+          </>
+        }
+      />
+      <Card>
         {showCreate && (
-          <div className="mt-3 grid gap-2 rounded border p-3 md:grid-cols-3">
-            <Input
-              aria-label="氏名"
-              placeholder="氏名"
-              value={newUser.name}
-              onChange={(e) => setNewUser({ ...newUser, name: e.target.value })}
-            />
-            <Input
-              aria-label="メールアドレス"
-              type="email"
-              placeholder="メールアドレス"
-              value={newUser.email}
-              onChange={(e) =>
-                setNewUser({ ...newUser, email: e.target.value })
-              }
-            />
-            <Input
-              aria-label="社員番号"
-              placeholder="社員番号（任意）"
-              value={newUser.employee_number}
-              onChange={(e) =>
-                setNewUser({ ...newUser, employee_number: e.target.value })
-              }
-            />
-            <Input
-              aria-label="部署"
-              placeholder="部署（任意）"
-              value={newUser.department}
-              onChange={(e) =>
-                setNewUser({ ...newUser, department: e.target.value })
-              }
-            />
-            <Input
-              aria-label="役職"
-              placeholder="役職（任意）"
-              value={newUser.job_title}
-              onChange={(e) =>
-                setNewUser({ ...newUser, job_title: e.target.value })
-              }
-            />
+          <div className="mb-4 grid gap-2 rounded border p-3 md:grid-cols-3">
+            <div>
+              <Input
+                aria-label="氏名"
+                placeholder="氏名"
+                value={newUser.name}
+                onChange={(e) => setNewUser({ ...newUser, name: e.target.value })}
+              />
+              {createOf("name") && <p className="mt-1 text-xs text-destructive">{createOf("name")}</p>}
+            </div>
+            <div>
+              <Input
+                aria-label="メールアドレス"
+                type="email"
+                placeholder="メールアドレス"
+                value={newUser.email}
+                onChange={(e) =>
+                  setNewUser({ ...newUser, email: e.target.value })
+                }
+              />
+              {createOf("email") && <p className="mt-1 text-xs text-destructive">{createOf("email")}</p>}
+            </div>
+            <div>
+              <Input
+                aria-label="社員番号"
+                placeholder="社員番号（任意）"
+                value={newUser.employee_number}
+                onChange={(e) =>
+                  setNewUser({ ...newUser, employee_number: e.target.value })
+                }
+              />
+              {createOf("employee_number") && <p className="mt-1 text-xs text-destructive">{createOf("employee_number")}</p>}
+            </div>
+            <div>
+              <Input
+                aria-label="部署"
+                placeholder="部署（任意）"
+                value={newUser.department}
+                onChange={(e) =>
+                  setNewUser({ ...newUser, department: e.target.value })
+                }
+              />
+              {createOf("department") && <p className="mt-1 text-xs text-destructive">{createOf("department")}</p>}
+            </div>
+            <div>
+              <Input
+                aria-label="役職"
+                placeholder="役職（任意）"
+                value={newUser.job_title}
+                onChange={(e) =>
+                  setNewUser({ ...newUser, job_title: e.target.value })
+                }
+              />
+              {createOf("job_title") && <p className="mt-1 text-xs text-destructive">{createOf("job_title")}</p>}
+            </div>
             <div>
               <Button
                 disabled={!newUser.name || !newUser.email}
@@ -270,84 +297,109 @@ export function UserListPage() {
                 </p>
               )}
             </div>
-            {createUser.error && (
+            {createRest != null && (
               <div className="md:col-span-3">
-                <ErrorMessage error={createUser.error} />
+                <ErrorMessage error={createRest} />
               </div>
             )}
           </div>
         )}
-      </div>
-      <Input
-        className="mb-4 max-w-xs"
-        placeholder="氏名またはメールアドレスで検索"
-        value={query}
-        onChange={(e) => updateParam("q", e.target.value)}
-      />
-      <div className="mb-4 flex flex-wrap items-center gap-3">
-        <NativeSelect
-          aria-label="グループ種別で絞り込み"
-          value={groupTypeId}
-          onChange={(e) => updateParam("group_type_id", e.target.value)}
-        >
-          <option value="">すべてのグループ種別</option>
-          {groupTypeOptions.map((type) => (
-            <option key={type.id} value={type.id}>
-              {type.name}
-            </option>
-          ))}
-        </NativeSelect>
-        <NativeSelect
-          aria-label="グループで絞り込み"
-          value={groupId}
-          onChange={(e) => updateParam("group_id", e.target.value)}
-        >
-          <option value="">すべてのグループ</option>
-          {groupOptions.map((group) => (
-            <option key={group.id} value={group.id}>
-              {group.name}
-            </option>
-          ))}
-        </NativeSelect>
-        <NativeSelect
-          value={accountStatus}
-          onChange={(e) => updateParam("account_status", e.target.value)}
-        >
-          <option value="">全アカウント状態</option>
-          {ACCOUNT_STATUS_OPTIONS.map((status) => (
-            <option key={status.value} value={status.value}>
-              {status.label}
-            </option>
-          ))}
-        </NativeSelect>
-        <label className="flex items-center gap-2 text-sm text-foreground">
-          <Checkbox
-            checked={externalUnlinked}
-            onCheckedChange={(checked) => updateParam("external_unlinked", checked === true ? "1" : "")}
-          />
-          Microsoft未連携
-        </label>
-        <label className="flex items-center gap-2 text-sm text-foreground">
-          <Checkbox
-            checked={externalHr}
-            onCheckedChange={(checked) => updateParam("external_hr", checked === true ? "1" : "")}
-          />
-          外部HR管理
-        </label>
-        {isFiltered && (
-          <Button variant="secondary" onClick={clearFilters}>
-            フィルターをクリア
-          </Button>
-        )}
-      </div>
+      <ListFilterBar
+        className="mb-4"
+        isFiltered={isFiltered}
+        onClear={clearFilters}
+        advancedActiveCount={advancedActiveCount}
+        advanced={
+          <>
+            <label className="flex h-9 items-center gap-2 text-sm text-foreground">
+              <Checkbox
+                checked={externalUnlinked}
+                onCheckedChange={(checked) => updateParam("external_unlinked", checked === true ? "1" : "")}
+              />
+              Microsoft未連携
+            </label>
+            <label className="flex h-9 items-center gap-2 text-sm text-foreground">
+              <Checkbox
+                checked={externalHr}
+                onCheckedChange={(checked) => updateParam("external_hr", checked === true ? "1" : "")}
+              />
+              外部HR管理
+            </label>
+          </>
+        }
+      >
+        <TextFilterInput
+          label="キーワード"
+          placeholder="氏名・メールアドレス・社員番号"
+          maxLength={100}
+          className={filterWidth.keyword}
+          value={query || null}
+          onChange={(next) => updateParam("q", next ?? "")}
+        />
+        <FormField label="アカウント状態" htmlFor="user-account-status-filter" className={filterWidth.select}>
+          <NativeSelect
+            id="user-account-status-filter"
+            value={accountStatus}
+            onChange={(e) => updateParam("account_status", e.target.value)}
+          >
+            <option value="">すべて</option>
+            {ACCOUNT_STATUS_OPTIONS.map((status) => (
+              <option key={status.value} value={status.value}>
+                {status.label}
+              </option>
+            ))}
+          </NativeSelect>
+        </FormField>
+        <FormField label="グループ種別" htmlFor="user-group-type-filter" className={filterWidth.select}>
+          <NativeSelect
+            id="user-group-type-filter"
+            value={groupTypeId}
+            onChange={(e) => updateParam("group_type_id", e.target.value)}
+          >
+            <option value="">すべて</option>
+            {groupTypeOptions.map((type) => (
+              <option key={type.id} value={type.id}>
+                {type.name}
+              </option>
+            ))}
+          </NativeSelect>
+        </FormField>
+        <FormField label="グループ" htmlFor="user-group-filter" className={filterWidth.select}>
+          <NativeSelect
+            id="user-group-filter"
+            value={groupId}
+            onChange={(e) => updateParam("group_id", e.target.value)}
+          >
+            <option value="">すべて</option>
+            {groupOptions.map((group) => (
+              <option key={group.id} value={group.id}>
+                {group.name}
+              </option>
+            ))}
+          </NativeSelect>
+        </FormField>
+      </ListFilterBar>
 
-      {users.length === 0 ? (
+      {error && !data ? (
+        <ErrorMessage error={error} fallback="ユーザー一覧の取得に失敗しました。" />
+      ) : isLoading ? (
+        <LoadingState />
+      ) : users.length === 0 ? (
         <EmptyState
-          title={isFiltered ? "条件に一致するユーザーはいません。" : "該当するユーザーはいません。"}
+          title={isFiltered ? "条件に一致するユーザーはいません。" : "ユーザーはまだありません。"}
           description={
             isFiltered
-              ? "検索条件を変更するか、上の「フィルターをクリア」から条件を解除してください。"
-              : "「ユーザーを作成」から新しいユーザーを追加できます。"
+              ? "検索条件を変えると表示される場合があります。"
+              : "「新規作成」からユーザーを作成できます。"
+          }
+          action={
+            isFiltered ? (
+              <Button variant="secondary" onClick={clearFilters}>
+                検索条件をクリア
+              </Button>
+            ) : showCreate ? undefined : (
+              <Button onClick={() => setShowCreate(true)}>新規作成</Button>
+            )
           }
         />
       ) : (
@@ -446,7 +498,7 @@ export function UserListPage() {
                       user.source_type === "external_hr" ? "info" : "neutral"
                     }
                   >
-                    {user.source_type ?? "local"}
+                    {userSourceTypeLabel(user.source_type ?? "local")}
                   </Badge>
                 </TableCell>
                 <TableCell>
@@ -480,5 +532,6 @@ export function UserListPage() {
         />
       )}
     </Card>
+    </div>
   );
 }

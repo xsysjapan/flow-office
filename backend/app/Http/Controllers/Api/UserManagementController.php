@@ -133,14 +133,16 @@ class UserManagementController extends Controller
 
     public function storeGroup(Request $r, CommandBus $bus): JsonResponse
     {
-        $d = $r->validate(['group_type_id' => ['required', 'integer'], 'name' => ['required', 'string', 'max:255'], 'code' => ['sometimes', 'string', 'max:100'], 'description' => ['nullable', 'string'], 'parent_group_id' => ['nullable', 'uuid']]);
+        $d = $r->validate(['group_type_id' => ['required', 'integer'], 'name' => ['required', 'string', 'max:255'], 'code' => ['sometimes', 'string', 'max:100'], 'description' => ['nullable', 'string'], 'parent_group_id' => ['nullable', 'uuid'], 'initial_role_id' => ['nullable', 'integer']]);
         if (! $this->hasGlobalAccess($r)) {
             abort_unless(isset($d['parent_group_id']), 403, 'スコープ付き管理者は管理対象内の親Groupを指定してください。');
             $this->assertGroupAllowed($r, $d['parent_group_id']);
         }
+        // 初期ロールの割当は全社のrole.assign(今の割当のAPIが全社の割当に要する権限と同じ)が要る。
+        abort_if(isset($d['initial_role_id']) && ! $this->access->hasGlobalPermission($r->user(), 'role.assign'), 403, '初期ロールを付けるには全社のロール割当の権限が必要です。');
         $id = (string) Str::uuid();
         $code = $d['code'] ?? 'GROUP_'.strtoupper(str_replace('-', '', $id));
-        $bus->dispatch(new CreateGroup($id, $d['group_type_id'], $d['name'], $code, $d['description'] ?? null, $d['parent_group_id'] ?? null, $r->user()->id));
+        $bus->dispatch(new CreateGroup($id, $d['group_type_id'], $d['name'], $code, $d['description'] ?? null, $d['parent_group_id'] ?? null, $r->user()->id, $d['initial_role_id'] ?? null));
 
         return response()->json(['id' => $id], 201);
     }
@@ -148,8 +150,8 @@ class UserManagementController extends Controller
     public function storeGroupType(Request $r, CommandBus $bus): JsonResponse
     {
         $this->assertGlobal($r);
-        $d = $r->validate(['code' => ['required', 'string', 'max:100'], 'name' => ['required', 'string', 'max:255'], 'display_order' => ['integer', 'min:0'], 'membership_limit_type' => ['required', Rule::in(['unlimited', 'limited'])], 'max_memberships_per_user' => ['nullable', 'integer', 'min:1'], 'primary_membership_required' => ['boolean'], 'max_primary_memberships' => ['nullable', 'integer', 'min:1']]);
-        $bus->dispatch(new CreateGroupType(strtoupper($d['code']), $d['name'], $d['display_order'] ?? 0, $d['membership_limit_type'], $d['max_memberships_per_user'] ?? null, $d['primary_membership_required'] ?? false, $d['max_primary_memberships'] ?? null, $r->user()->id));
+        $d = $r->validate(['code' => ['required', 'string', 'max:100'], 'name' => ['required', 'string', 'max:255'], 'display_order' => ['integer', 'min:0'], 'membership_limit_type' => ['required', Rule::in(['unlimited', 'limited'])], 'max_memberships_per_user' => ['nullable', 'integer', 'min:1'], 'requires_primary_membership' => ['boolean'], 'primary_membership_required' => ['prohibited'], 'max_primary_memberships' => ['nullable', 'integer', 'min:1']]);
+        $bus->dispatch(new CreateGroupType(strtoupper($d['code']), $d['name'], $d['display_order'] ?? 0, $d['membership_limit_type'], $d['max_memberships_per_user'] ?? null, $d['requires_primary_membership'] ?? false, $d['max_primary_memberships'] ?? null, $r->user()->id));
 
         return response()->json([], 201);
     }
@@ -158,8 +160,8 @@ class UserManagementController extends Controller
     {
         $this->assertGlobal($r);
         $current = GroupType::query()->findOrFail($groupType);
-        $d = $r->validate(['name' => ['sometimes', 'string', 'max:255'], 'display_order' => ['integer', 'min:0'], 'status' => ['sometimes', Rule::in(['active', 'inactive'])], 'membership_limit_type' => ['sometimes', Rule::in(['unlimited', 'limited'])], 'max_memberships_per_user' => ['nullable', 'integer', 'min:1'], 'primary_membership_required' => ['boolean'], 'max_primary_memberships' => ['nullable', 'integer', 'min:1']]);
-        $bus->dispatch(new UpdateGroupType($groupType, $d['name'] ?? $current->name, $d['display_order'] ?? $current->display_order, $d['status'] ?? $current->status, $d['membership_limit_type'] ?? $current->membership_limit_type, array_key_exists('max_memberships_per_user', $d) ? $d['max_memberships_per_user'] : $current->max_memberships_per_user, $d['primary_membership_required'] ?? $current->primary_membership_required, array_key_exists('max_primary_memberships', $d) ? $d['max_primary_memberships'] : $current->max_primary_memberships, $r->user()->id));
+        $d = $r->validate(['name' => ['sometimes', 'string', 'max:255'], 'display_order' => ['integer', 'min:0'], 'status' => ['sometimes', Rule::in(['active', 'inactive'])], 'membership_limit_type' => ['sometimes', Rule::in(['unlimited', 'limited'])], 'max_memberships_per_user' => ['nullable', 'integer', 'min:1'], 'requires_primary_membership' => ['boolean'], 'primary_membership_required' => ['prohibited'], 'max_primary_memberships' => ['nullable', 'integer', 'min:1']]);
+        $bus->dispatch(new UpdateGroupType($groupType, $d['name'] ?? $current->name, $d['display_order'] ?? $current->display_order, $d['status'] ?? $current->status, $d['membership_limit_type'] ?? $current->membership_limit_type, array_key_exists('max_memberships_per_user', $d) ? $d['max_memberships_per_user'] : $current->max_memberships_per_user, $d['requires_primary_membership'] ?? $current->requires_primary_membership, array_key_exists('max_primary_memberships', $d) ? $d['max_primary_memberships'] : $current->max_primary_memberships, $r->user()->id));
 
         return response()->json([]);
     }

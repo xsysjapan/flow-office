@@ -4,7 +4,11 @@ import { BackLink } from '../../components/BackLink/BackLink'
 import { Button } from '../../components/Button/Button'
 import { Card } from '../../components/Card/Card'
 import { ErrorMessage } from '../../components/ErrorMessage/ErrorMessage'
+import { FormActions } from '../../components/FormActions/FormActions'
 import { FormField } from '../../components/FormField/FormField'
+import { FormLayout } from '../../components/FormLayout/FormLayout'
+import { FormSection } from '../../components/FormSection/FormSection'
+import { PageHeader } from '../../components/PageHeader/PageHeader'
 import { LoadingState } from '../../components/LoadingState/LoadingState'
 import { Checkbox } from '../../components/ui/checkbox'
 import { Input } from '../../components/ui/input'
@@ -14,7 +18,15 @@ import { notify } from '../../lib/notify'
 import { useBackTarget, useKeepBackState } from '../../navigation/backState'
 import { useEditableRows } from '../../hooks/useEditableRows'
 import { useCreateRequestType, useRequestTypes, useUpdateRequestType } from '../../hooks/useRequestTypes'
+import { useUnsavedChangesGuard } from '../../hooks/useUnsavedChangesGuard'
+import { fieldErrors } from '../../utils/fieldErrors'
 import type { RequestFormFieldSchema } from '../../api/types'
+import {
+  INITIAL_REQUEST_TYPE_FORM,
+  isRequestTypeFormDirty,
+  requestTypeToForm,
+  type RequestTypeFormValues,
+} from './requestTypeEditDirty'
 
 const LIST_PATH = '/admin/request-types'
 
@@ -53,6 +65,26 @@ export function RequestTypeEditPage() {
   const [isActive, setIsActive] = useState(true)
   const { rows, addRow, updateRow, removeRow, reset, toData } = useEditableRows<RequestFormFieldSchema>([])
 
+  // 比べる元(編集は読み込んだ値、新規は初期値)。編集は読み込むまで変更なしとして扱う。
+  const [base, setBase] = useState<RequestTypeFormValues | null>(isCreate ? INITIAL_REQUEST_TYPE_FORM : null)
+  const currentForm: RequestTypeFormValues = {
+    code,
+    name,
+    description,
+    requiresAttachment,
+    attachmentMaxSizeKb,
+    attachmentAllowedExtensions,
+    eligibleRoleCodes,
+    requiresBackOfficeTask,
+    backOfficeTaskType,
+    backOfficeDepartment,
+    exportAmountField,
+    allowedStatusTransitionsJson,
+    isActive,
+    formSchema: toData(),
+  }
+  const { navigateAfterSave } = useUnsavedChangesGuard(base !== null && isRequestTypeFormDirty(base, currentForm))
+
   useEffect(() => {
     if (!existing) return
     setCode(existing.code)
@@ -71,6 +103,7 @@ export function RequestTypeEditPage() {
     )
     setIsActive(existing.is_active)
     reset(existing.form_schema)
+    setBase(requestTypeToForm(existing))
   }, [existing, reset])
 
   const parseCommaSeparated = (value: string): string[] | undefined => {
@@ -78,11 +111,48 @@ export function RequestTypeEditPage() {
     return items.length > 0 ? items : undefined
   }
 
-  if (!isCreate && isLoading) return <LoadingState />
-  if (!isCreate && listError) return <ErrorMessage error={listError} fallback="申請種別の取得に失敗しました。" />
+  const top = (
+    <>
+      <BackLink className="mb-0" />
+      <PageHeader description="申請種別のフォーム項目や承認・バックオフィス処理の設定を入力し、保存します。" />
+    </>
+  )
+  if (!isCreate && isLoading)
+    return (
+      <div className="flex flex-col gap-6">
+        {top}
+        <LoadingState />
+      </div>
+    )
+  if (!isCreate && listError)
+    return (
+      <div className="flex flex-col gap-6">
+        {top}
+        <ErrorMessage error={listError} fallback="申請種別の取得に失敗しました。" />
+      </div>
+    )
 
   const isBusy = createType.isPending || updateType.isPending
-  const error = createType.error ?? updateType.error
+  // 項目の下に出す422のキー。描く項目(添付・バックオフィスの設定は該当のチェックが入っているときだけ)と同じ条件で組み立てる。
+  const { of, ofAny, rest } = fieldErrors(createType.error ?? updateType.error, [
+    'code',
+    'name',
+    'description',
+    'eligible_role_codes',
+    'eligible_role_codes.*',
+    ...(requiresAttachment
+      ? ['attachment_max_size_kb', 'attachment_allowed_extensions', 'attachment_allowed_extensions.*']
+      : []),
+    ...(requiresBackOfficeTask
+      ? [
+          'backoffice_task_type',
+          'backoffice_department',
+          'export_amount_field',
+          'allowed_status_transitions',
+        ]
+      : []),
+  ])
+  const anyOf = (prefix: string) => ofAny(prefix).join(' ') || undefined
 
   const handleSave = async () => {
     let allowedStatusTransitions: Record<string, string[]> | undefined
@@ -121,9 +191,9 @@ export function RequestTypeEditPage() {
     notify.success('申請種別を保存しました')
 
     if (backTarget && backTarget.to.split(/[?#]/)[0] === LIST_PATH) {
-      navigate(backTarget.to, { state: backTarget.state })
+      navigateAfterSave(backTarget.to, { state: backTarget.state })
     } else {
-      navigate(LIST_PATH, { state: keepBackState })
+      navigateAfterSave(LIST_PATH, { state: keepBackState })
     }
   }
 
@@ -137,24 +207,27 @@ export function RequestTypeEditPage() {
 
   return (
     <div className="flex flex-col gap-6">
-      <BackLink className="mb-0" />
+      {top}
 
-      <Card title={isCreate ? '申請種別の新規作成' : '申請種別の編集'}>
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <FormField label="コード" htmlFor="code" required>
+      <Card>
+        <FormLayout>
+          <FormField label="コード" htmlFor="code" required error={of('code')}>
             <Input id="code" value={code} disabled={!isCreate} onChange={(e) => setCode(e.target.value)} />
           </FormField>
 
-          <FormField label="名称" htmlFor="name" required>
+          <FormField label="名称" htmlFor="name" required error={of('name')}>
             <Input id="name" value={name} onChange={(e) => setName(e.target.value)} />
           </FormField>
-        </div>
 
-        <FormField label="説明" htmlFor="description">
+        <FormField label="説明" htmlFor="description" error={of('description')}>
           <Textarea id="description" value={description} onChange={(e) => setDescription(e.target.value)} />
         </FormField>
 
-        <FormField label="申請可能な対象者(ロールコード、カンマ区切り。空欄なら全員)" htmlFor="eligible-role-codes">
+        <FormField
+          label="申請可能な対象者(ロールコード、カンマ区切り。空欄なら全員)"
+          htmlFor="eligible-role-codes"
+          error={anyOf('eligible_role_codes')}
+        >
           <Input
             id="eligible-role-codes"
             placeholder="admin, hr_staff"
@@ -163,7 +236,7 @@ export function RequestTypeEditPage() {
           />
         </FormField>
 
-        <div className="mb-4 flex flex-col gap-2">
+        <div className="mb-4 flex flex-col gap-4">
           <label className="flex items-center gap-2 text-sm font-medium text-foreground">
             <Checkbox
               id="requires-attachment"
@@ -174,8 +247,8 @@ export function RequestTypeEditPage() {
           </label>
 
           {requiresAttachment && (
-            <div className="grid grid-cols-1 gap-4 rounded-md border border-border p-4 sm:grid-cols-2">
-              <FormField label="添付ファイルの上限サイズ(KB)" htmlFor="attachment-max-size-kb">
+            <div>
+              <FormField label="添付ファイルの上限サイズ(KB)" htmlFor="attachment-max-size-kb" error={of('attachment_max_size_kb')}>
                 <Input
                   id="attachment-max-size-kb"
                   type="number"
@@ -185,7 +258,11 @@ export function RequestTypeEditPage() {
                 />
               </FormField>
 
-              <FormField label="許可する拡張子(カンマ区切り)" htmlFor="attachment-allowed-extensions">
+              <FormField
+                label="許可する拡張子(カンマ区切り)"
+                htmlFor="attachment-allowed-extensions"
+                error={anyOf('attachment_allowed_extensions')}
+              >
                 <Input
                   id="attachment-allowed-extensions"
                   placeholder="pdf, jpg, png"
@@ -197,7 +274,7 @@ export function RequestTypeEditPage() {
           )}
         </div>
 
-        <div className="mb-4 flex flex-col gap-2">
+        <div className="mb-4 flex flex-col gap-4">
           <label className="flex items-center gap-2 text-sm font-medium text-foreground">
             <Checkbox
               id="requires-backoffice-task"
@@ -208,8 +285,8 @@ export function RequestTypeEditPage() {
           </label>
 
           {requiresBackOfficeTask && (
-            <div className="grid grid-cols-1 gap-4 rounded-md border border-border p-4 sm:grid-cols-2">
-              <FormField label="バックオフィスタスク種別" htmlFor="backoffice-task-type">
+            <div>
+              <FormField label="バックオフィスタスク種別" htmlFor="backoffice-task-type" error={of('backoffice_task_type')}>
                 <Input
                   id="backoffice-task-type"
                   value={backOfficeTaskType}
@@ -217,7 +294,7 @@ export function RequestTypeEditPage() {
                 />
               </FormField>
 
-              <FormField label="初期処理部署" htmlFor="backoffice-department">
+              <FormField label="初期処理部署" htmlFor="backoffice-department" error={of('backoffice_department')}>
                 <Input
                   id="backoffice-department"
                   value={backOfficeDepartment}
@@ -225,7 +302,11 @@ export function RequestTypeEditPage() {
                 />
               </FormField>
 
-              <FormField label="会計/振込CSVの金額項目(form_dataのキー。空欄ならCSV対象外)" htmlFor="export-amount-field">
+              <FormField
+                label="会計/振込CSVの金額項目(form_dataのキー。空欄ならCSV対象外)"
+                htmlFor="export-amount-field"
+                error={of('export_amount_field')}
+              >
                 <Input
                   id="export-amount-field"
                   value={exportAmountField}
@@ -233,16 +314,18 @@ export function RequestTypeEditPage() {
                 />
               </FormField>
 
-              <FormField label="ステータス遷移(JSON、任意)" htmlFor="allowed-status-transitions">
+              <FormField
+                label="ステータス遷移(JSON、任意)"
+                htmlFor="allowed-status-transitions"
+                error={of('allowed_status_transitions')}
+                description="未設定なら遷移制限なし。設定するとUC-B003のステータス変更がこの定義に従う。"
+              >
                 <Textarea
                   id="allowed-status-transitions"
                   placeholder={'{"not_started": ["in_review"], "in_review": ["payment_scheduled"]}'}
                   value={allowedStatusTransitionsJson}
                   onChange={(e) => setAllowedStatusTransitionsJson(e.target.value)}
                 />
-                <p className="mt-1 text-xs text-muted-foreground">
-                  未設定なら遷移制限なし。設定するとUC-B003のステータス変更がこの定義に従う。
-                </p>
                 {allowedStatusTransitionsError && <p className="mt-1 text-xs text-destructive">{allowedStatusTransitionsError}</p>}
               </FormField>
             </div>
@@ -254,60 +337,65 @@ export function RequestTypeEditPage() {
           </label>
         </div>
 
-        <h3 className="mb-3 text-sm font-semibold text-foreground">入力項目</h3>
-        <ul className="mb-3 flex flex-col gap-2">
-          {rows.map((row) => (
-            <li key={row.rowId} className="flex flex-wrap items-center gap-2">
-              <Input
-                className="w-auto"
-                placeholder="キー"
-                value={row.key}
-                onChange={(e) => updateRow(row.rowId, { key: e.target.value })}
-              />
-              <Input
-                className="w-auto"
-                placeholder="ラベル"
-                value={row.label}
-                onChange={(e) => updateRow(row.rowId, { label: e.target.value })}
-              />
-              <NativeSelect
-                className="w-auto"
-                value={row.type}
-                onChange={(e) => updateRow(row.rowId, { type: e.target.value as RequestFormFieldSchema['type'] })}
-              >
-                <option value="text">テキスト</option>
-                <option value="number">数値</option>
-                <option value="date">日付</option>
-              </NativeSelect>
-              <label className="flex items-center gap-2 text-sm text-foreground">
-                <Checkbox
-                  checked={row.required ?? false}
-                  onCheckedChange={(checked) => updateRow(row.rowId, { required: checked === true })}
-                />
-                必須
-              </label>
-              <Button variant="danger" onClick={() => removeRow(row.rowId)}>
-                削除
-              </Button>
-            </li>
-          ))}
-        </ul>
-        <Button variant="secondary" onClick={() => addRow({ key: '', label: '', type: 'text' })}>
-          項目を追加
-        </Button>
+        </FormLayout>
 
-        <div className="mt-5 flex items-center gap-3">
-          <Button variant="secondary" disabled={isBusy} onClick={handleCancel}>
-            キャンセル
+        <FormSection title="入力項目" headingLevel={2}>
+          <ul className="mb-3 flex flex-col gap-2">
+            {rows.map((row) => (
+              <li key={row.rowId} className="flex flex-wrap items-center gap-2">
+                <Input
+                  className="w-auto"
+                  placeholder="キー"
+                  value={row.key}
+                  onChange={(e) => updateRow(row.rowId, { key: e.target.value })}
+                />
+                <Input
+                  className="w-auto"
+                  placeholder="ラベル"
+                  value={row.label}
+                  onChange={(e) => updateRow(row.rowId, { label: e.target.value })}
+                />
+                <NativeSelect
+                  className="w-auto"
+                  value={row.type}
+                  onChange={(e) => updateRow(row.rowId, { type: e.target.value as RequestFormFieldSchema['type'] })}
+                >
+                  <option value="text">テキスト</option>
+                  <option value="number">数値</option>
+                  <option value="date">日付</option>
+                </NativeSelect>
+                <label className="flex items-center gap-2 text-sm text-foreground">
+                  <Checkbox
+                    checked={row.required ?? false}
+                    onCheckedChange={(checked) => updateRow(row.rowId, { required: checked === true })}
+                  />
+                  必須
+                </label>
+                <Button variant="danger" onClick={() => removeRow(row.rowId)}>
+                  削除
+                </Button>
+              </li>
+            ))}
+          </ul>
+          <Button variant="secondary" onClick={() => addRow({ key: '', label: '', type: 'text' })}>
+            項目を追加
           </Button>
-          <Button isLoading={isBusy} disabled={!code || !name} onClick={() => void handleSave()}>
-            保存する
-          </Button>
-        </div>
-        {error && <ErrorMessage error={error} />}
-        {(!code || !name) && (
-          <p className="mt-2 text-xs text-muted-foreground">コードと名称を入力すると保存できます。</p>
-        )}
+        </FormSection>
+
+        <FormLayout className="mt-4">
+          {(!code || !name) && (
+            <p className="mb-2 text-xs text-muted-foreground">コードと名称を入力すると保存できます。</p>
+          )}
+          {rest != null && <ErrorMessage error={rest} />}
+          <FormActions>
+            <Button variant="secondary" disabled={isBusy} onClick={handleCancel}>
+              キャンセル
+            </Button>
+            <Button isLoading={isBusy} disabled={!code || !name} onClick={() => void handleSave().catch(() => undefined)}>
+              {isCreate ? '作成' : '保存'}
+            </Button>
+          </FormActions>
+        </FormLayout>
       </Card>
     </div>
   )

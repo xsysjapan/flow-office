@@ -26,4 +26,20 @@ final class LeaveUsageId
 
         return Uuid::uuid5(self::NAMESPACE, "{$leaveKind}:{$requestId}:{$resubmitCount}")->toString();
     }
+
+    /**
+     * 期間・複数日の申請の消化記録ID(日ごと)。名前は「{種類}:{申請ID}:{Y-m-d}」で、旧式の
+     * 「{種類}:{申請ID}:{再提出の回数}」と衝突しない。
+     */
+    public static function forDate(string $leaveKind, string $requestId, string $date): string
+    {
+        if ($leaveKind === '' || $requestId === '') {
+            throw new InvalidArgumentException('種類と申請IDは空にできません。');
+        }
+        if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $date) !== 1) {
+            throw new InvalidArgumentException('日はY-m-d形式で指定してください。');
+        }
+
+        return Uuid::uuid5(self::NAMESPACE, "{$leaveKind}:{$requestId}:{$date}")->toString();
+    }
 }

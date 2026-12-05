@@ -11,6 +11,7 @@ use App\Domain\UserManagement\Aggregates\UserMembershipAggregate;
 use App\Domain\UserManagement\Commands\ApplyExternalHrImport;
 use App\Domain\UserManagement\Services\MembershipConstraintValidator;
 use App\Domain\UserManagement\Support\UserManagementStreamId;
+use App\Models\SystemSetting;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
@@ -42,7 +43,7 @@ class ApplyExternalHrImportHandler implements CommandHandler
             $isNew = ! DB::table('users')->where('id', $userId)->exists();
             if ($isNew && (! isset($changes['display_name']) || ! isset($changes['email']))) {
                 throw new DomainRuleException('新規ユーザーにはdisplay_nameとemailが必要です。');
-            } $normalized[] = ['user_id' => $userId, 'external_subject_id' => $subject, 'changes' => $changes, 'group_code' => $row['group_code'] ?? null, 'effective_at' => $row['effective_at'] ?? now()->toISOString(), 'is_new' => $isNew];
+            } $normalized[] = ['user_id' => $userId, 'external_subject_id' => $subject, 'changes' => $changes, 'group_code' => $row['group_code'] ?? null, 'effective_at' => $row['effective_at'] ?? now()->toISOString(), 'is_new' => $isNew] + ($isNew ? ['timezone' => SystemSetting::current()->default_timezone] : []);
         } ExternalHrImportAggregate::retrieve($c->importId)->applyImport($normalized, $c->actorUserId)->persist();
         $allUsers = DB::table('groups')->where('code', 'ALL_USERS')->where('status', 'active')->first();
         foreach ($normalized as $row) {
@@ -58,7 +59,7 @@ class ApplyExternalHrImportHandler implements CommandHandler
             } $existing = DB::table('memberships')->join('groups', 'memberships.group_id', '=', 'groups.id')->where('memberships.user_id', $row['user_id'])->where('groups.group_type_id', $group->group_type_id)->first();
             if ($existing && $existing->group_id === $group->id) {
                 continue;
-            } $primaryRequired = (bool) DB::table('group_types')->where('id', $group->group_type_id)->value('primary_membership_required');
+            } $primaryRequired = (bool) DB::table('group_types')->where('id', $group->group_type_id)->value('requires_primary_membership');
             $item = $existing ? ['operation' => 'replace', 'group_type_id' => $group->group_type_id, 'from_group_id' => $existing->group_id, 'to_group_id' => $group->id, 'is_primary' => (bool) $existing->is_primary] : ['operation' => 'add', 'group_type_id' => $group->group_type_id, 'target_group_id' => $group->id, 'is_primary' => $primaryRequired];
             $this->validator->validateItems($row['user_id'], [$item]);
             $changeSetId = (string) Str::uuid();

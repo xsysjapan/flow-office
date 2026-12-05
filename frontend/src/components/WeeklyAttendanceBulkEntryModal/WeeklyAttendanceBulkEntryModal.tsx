@@ -3,6 +3,7 @@ import { useAuth } from '../../auth/useAuth'
 import { useGenerateAttendancePattern } from '../../hooks/useAttendance'
 import { notify } from '../../lib/notify'
 import { attendancePatternResultMessage } from '../../utils/attendancePatternResultMessage'
+import { fieldErrors } from '../../utils/fieldErrors'
 import { browserOffsetString } from '../../utils/offsetDateTime'
 import type { StatusMeta } from '../../utils/statusLabels'
 import { addDays, isoWeekdayOf } from '../../utils/weekDates'
@@ -15,7 +16,7 @@ import {
   SimplePatternFields,
   type SimplePatternState,
 } from '../SimplePatternFields/SimplePatternFields'
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '../ui/dialog'
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '../ui/dialog'
 import { Input } from '../ui/input'
 import { NativeSelect } from '../ui/native-select'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../ui/tabs'
@@ -61,6 +62,25 @@ export function WeeklyAttendanceBulkEntryModal({
   const [overwriteMode, setOverwriteMode] = useState<'skip_existing' | 'overwrite_existing'>('skip_existing')
 
   const generatePattern = useGenerateAttendancePattern()
+  // 曜日ごとの時刻は「曜日ごとに設定」タブでだけ描くので、fields も同じ条件で組み立てる。
+  const patternErrors = fieldErrors(
+    generatePattern.error,
+    activeTab === 'detailed'
+      ? ([
+          'utc_offset',
+          'reason',
+          'overwrite_mode',
+          'weekly_pattern.*.start_time',
+          'weekly_pattern.*.end_time',
+          'weekly_pattern.*.break_start_time',
+          'weekly_pattern.*.break_end_time',
+        ] as const)
+      : (['utc_offset', 'reason', 'overwrite_mode'] as const),
+  )
+  const weekdayErrors: Record<number, string[]> = {}
+  for (let iso = 1; iso <= 7; iso++) {
+    weekdayErrors[iso] = ['start_time', 'end_time', 'break_start_time', 'break_end_time'].flatMap((key) => patternErrors.ofRow('weekly_pattern', iso, key) ?? [])
+  }
 
   const handleOpenChange = (next: boolean) => {
     if (!isControlled) setUncontrolledOpen(next)
@@ -127,11 +147,10 @@ export function WeeklyAttendanceBulkEntryModal({
           <DialogDescription>出退勤・休憩時刻を指定して一括で確定する。</DialogDescription>
         </DialogHeader>
 
+        <div>
         <p className="text-sm text-muted-foreground">適用期間: {defaultFrom} 〜 {defaultTo}</p>
 
-        {generatePattern.error && <ErrorMessage error={generatePattern.error} />}
-
-        <FormField label="タイムゾーンオフセット" htmlFor="weekly-attendance-offset" required>
+        <FormField label="タイムゾーンオフセット" htmlFor="weekly-attendance-offset" required error={patternErrors.of('utc_offset')}>
           <Input
             id="weekly-attendance-offset"
             value={offset}
@@ -151,20 +170,18 @@ export function WeeklyAttendanceBulkEntryModal({
               state={simplePatternState}
               onChange={(patch) => setSimplePatternState((prev) => ({ ...prev, ...patch }))}
             />
-            <p className="mt-3 text-xs text-muted-foreground">
-              内容を確認のうえ確定するため、「次へ(曜日ごとの内容を確認)」を押すと「曜日ごとに設定」タブに展開されます。ここではまだ確定されません。
-            </p>
           </TabsContent>
           <TabsContent value="detailed">
             <WeekdayScheduleFields
               state={detailedPatternState}
               onChange={handleDetailedWeekdayChange}
               rowBadges={rowBadges}
+              rowErrors={weekdayErrors}
             />
           </TabsContent>
         </Tabs>
 
-        <FormField label="確定理由(任意)" htmlFor="weekly-attendance-reason">
+        <FormField label="確定理由(任意)" htmlFor="weekly-attendance-reason" error={patternErrors.of('reason')}>
           <Input
             id="weekly-attendance-reason"
             value={reason}
@@ -173,7 +190,12 @@ export function WeeklyAttendanceBulkEntryModal({
           />
         </FormField>
 
-        <FormField label="既存の実績がある日の扱い" htmlFor="weekly-attendance-overwrite-mode">
+        <FormField
+          label="既存の実績がある日の扱い"
+          htmlFor="weekly-attendance-overwrite-mode"
+          error={patternErrors.of('overwrite_mode')}
+          description="締め済み・承認済みの月に属する日はどちらを選んでも変更されない。"
+        >
           <NativeSelect
             id="weekly-attendance-overwrite-mode"
             value={overwriteMode}
@@ -182,16 +204,29 @@ export function WeeklyAttendanceBulkEntryModal({
             <option value="skip_existing">既存の実績がある日はスキップする(安全)</option>
             <option value="overwrite_existing">既存の実績がある日も上書きする</option>
           </NativeSelect>
-          <p className="mt-1 text-xs text-muted-foreground">締め済み・承認済みの月に属する日はどちらを選んでも変更されない。</p>
         </FormField>
 
-        {activeTab === 'simple' ? (
-          <Button onClick={handleExpandToDetailed}>次へ(曜日ごとの内容を確認)</Button>
-        ) : (
-          <Button isLoading={generatePattern.isPending} disabled={!user} onClick={handleGenerate}>
-            確定する
-          </Button>
+        {activeTab === 'simple' && (
+          <p className="text-xs text-muted-foreground">
+            内容を確認のうえ確定するため、「次へ(曜日ごとの内容を確認)」を押すと「曜日ごとに設定」タブに展開されます。ここではまだ確定されません。
+          </p>
         )}
+        </div>
+
+        {generatePattern.error && <ErrorMessage error={patternErrors.rest} />}
+
+        <DialogFooter>
+          <Button variant="secondary" onClick={() => handleOpenChange(false)}>
+            キャンセル
+          </Button>
+          {activeTab === 'simple' ? (
+            <Button onClick={handleExpandToDetailed}>次へ(曜日ごとの内容を確認)</Button>
+          ) : (
+            <Button isLoading={generatePattern.isPending} disabled={!user} onClick={handleGenerate}>
+              確定する
+            </Button>
+          )}
+        </DialogFooter>
       </DialogContent>
     </Dialog>
   )

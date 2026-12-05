@@ -4,8 +4,10 @@ import { useCorrectWorkCalendarYearFiscalYear } from '../../hooks/useWorkCalenda
 import { Button } from '../Button/Button'
 import { ErrorMessage } from '../ErrorMessage/ErrorMessage'
 import { FormField } from '../FormField/FormField'
+import { FormRow } from '../FormRow/FormRow'
 import { Input } from '../ui/input'
 import { Textarea } from '../ui/textarea'
+import { fieldErrors } from '../../utils/fieldErrors'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '../ui/dialog'
 
 export interface CorrectFiscalYearDialogProps {
@@ -29,6 +31,7 @@ export function CorrectFiscalYearDialog({ year, companyCalendarId, onOpenChange,
   const [startsOn, setStartsOn] = useState('')
   const [endsOn, setEndsOn] = useState('')
   const [reason, setReason] = useState('')
+  const { of, rest } = fieldErrors(correctFiscalYear.error, ['fiscal_year', 'starts_on', 'ends_on', 'reason'] as const)
 
   // 呼び出し側はDialogを常時マウントしたまま`year`のnull/非nullで開閉を制御するため
   // (`WorkCalendarDaysPage`参照)、Radixの`onOpenChange`は開いた瞬間には発火しない。
@@ -84,10 +87,8 @@ export function CorrectFiscalYearDialog({ year, companyCalendarId, onOpenChange,
           </DialogDescription>
         </DialogHeader>
 
-        {correctFiscalYear.error && <ErrorMessage error={correctFiscalYear.error} />}
-
-        <div className="flex flex-col gap-1">
-          <FormField label="年度番号" htmlFor="correct-fiscal-year">
+        <div>
+          <FormField label="年度番号" htmlFor="correct-fiscal-year" error={of('fiscal_year')}>
             <Input
               id="correct-fiscal-year"
               type="number"
@@ -95,21 +96,25 @@ export function CorrectFiscalYearDialog({ year, companyCalendarId, onOpenChange,
               onChange={(e) => setFiscalYear(e.target.value)}
             />
           </FormField>
-          <FormField label="開始日" htmlFor="correct-starts-on">
-            <Input
-              id="correct-starts-on"
-              type="date"
-              value={startsOn}
-              onChange={(e) => setStartsOn(e.target.value)}
-            />
-          </FormField>
-          <FormField label="終了日" htmlFor="correct-ends-on">
-            <Input id="correct-ends-on" type="date" value={endsOn} onChange={(e) => setEndsOn(e.target.value)} />
-          </FormField>
-          <FormField label="訂正理由(任意)" htmlFor="correct-reason">
+          <FormRow>
+            <FormField label="開始日" htmlFor="correct-starts-on" error={of('starts_on')}>
+              <Input
+                id="correct-starts-on"
+                type="date"
+                value={startsOn}
+                onChange={(e) => setStartsOn(e.target.value)}
+              />
+            </FormField>
+            <FormField label="終了日" htmlFor="correct-ends-on" error={of('ends_on')}>
+              <Input id="correct-ends-on" type="date" value={endsOn} onChange={(e) => setEndsOn(e.target.value)} />
+            </FormField>
+          </FormRow>
+          <FormField label="訂正理由(任意)" htmlFor="correct-reason" error={of('reason')}>
             <Textarea id="correct-reason" value={reason} onChange={(e) => setReason(e.target.value)} />
           </FormField>
         </div>
+
+        {rest != null && <ErrorMessage error={rest} />}
 
         <DialogFooter>
           <Button variant="secondary" onClick={() => handleOpenChange(false)}>

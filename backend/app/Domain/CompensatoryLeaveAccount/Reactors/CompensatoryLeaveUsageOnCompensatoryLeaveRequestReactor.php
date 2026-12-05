@@ -21,7 +21,7 @@ use Spatie\EventSourcing\EventHandlers\Reactors\Reactor;
  * - approved → 消化記録の確定(残数不足でも確定し、充当できた分だけ充当。論点17)
  * - returned / cancelled → 消化記録の取消(承認済みは充当を解除し残数を戻す)
  *
- * 対象の消化記録は申請IDで特定する。全て viaReactor=true で発行し、既に目的の状態なら何もしない(冪等)。
+ * 対象の消化記録は申請IDと日で特定する(期間・複数日の申請は日ごとに消化記録を作り、確定・取消はその申請の消化記録すべてが対象)。全て viaReactor=true で発行し、既に目的の状態なら何もしない(冪等)。
  */
 class CompensatoryLeaveUsageOnCompensatoryLeaveRequestReactor extends Reactor
 {
@@ -32,7 +32,7 @@ class CompensatoryLeaveUsageOnCompensatoryLeaveRequestReactor extends Reactor
         $this->designate(
             requestId: $event->aggregateRootUuid(),
             userId: $event->userId,
-            usedOn: $event->targetDate,
+            dates: $event->days(),
             leaveType: $event->leaveType,
             requestedDays: $event->requestedDays,
             requestedMinutes: $event->requestedMinutes,
@@ -52,7 +52,7 @@ class CompensatoryLeaveUsageOnCompensatoryLeaveRequestReactor extends Reactor
         $this->designate(
             requestId: $event->aggregateRootUuid(),
             userId: $event->userId,
-            usedOn: $event->targetDate,
+            dates: [$event->targetDate],
             leaveType: $event->leaveType,
             requestedDays: $event->requestedDays,
             requestedMinutes: $event->requestedMinutes,
@@ -92,24 +92,33 @@ class CompensatoryLeaveUsageOnCompensatoryLeaveRequestReactor extends Reactor
         ));
     }
 
+    /**
+     * 日ごとに消化記録を作る。1日の申請は申請の日数・分数、2日以上の申請は全日なので1日1.0。
+     *
+     * @param  list<string>  $dates
+     */
     private function designate(
         string $requestId,
         string $userId,
-        string $usedOn,
+        array $dates,
         string $leaveType,
         ?float $requestedDays,
         ?int $requestedMinutes,
         ?string $initiatedByUserId,
     ): void {
-        $this->commandBus->dispatch(new DesignateCompensatoryLeaveUsage(
-            userId: $userId,
-            requestId: $requestId,
-            usedOn: $usedOn,
-            usageType: $leaveType,
-            usedDays: (float) ($requestedDays ?? 0.0),
-            usedMinutes: $requestedMinutes,
-            viaReactor: true,
-            initiatedByUserId: $initiatedByUserId,
-        ));
+        $multiple = count($dates) > 1;
+
+        foreach ($dates as $date) {
+            $this->commandBus->dispatch(new DesignateCompensatoryLeaveUsage(
+                userId: $userId,
+                requestId: $requestId,
+                usedOn: $date,
+                usageType: $leaveType,
+                usedDays: $multiple ? 1.0 : (float) ($requestedDays ?? 0.0),
+                usedMinutes: $multiple ? null : $requestedMinutes,
+                viaReactor: true,
+                initiatedByUserId: $initiatedByUserId,
+            ));
+        }
     }
 }

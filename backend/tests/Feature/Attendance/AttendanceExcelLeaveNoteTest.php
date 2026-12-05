@@ -11,12 +11,14 @@ use App\Models\SpecialLeaveType;
 use App\Models\User;
 use App\Models\WorkflowRequest;
 use App\Models\WorkStyle;
+use App\Models\SystemSetting;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use PhpOffice\PhpSpreadsheet\IOFactory;
 use PhpOffice\PhpSpreadsheet\Worksheet\Worksheet;
 use Tests\Feature\CompensatoryLeave\CompensatoryLeaveTestHelpers;
 use Tests\Feature\SpecialLeave\SpecialLeaveTestHelpers;
 use Tests\TestCase;
+use Tests\Support\CreatesSpecialLeaveTypes;
 
 /**
  * 勤怠管理表(Excel)の日別の備考(K列)に、その日の休暇が種類(特別休暇は種別名)と単位つきで出ることを、
@@ -25,6 +27,8 @@ use Tests\TestCase;
  */
 class AttendanceExcelLeaveNoteTest extends TestCase
 {
+    use CreatesSpecialLeaveTypes;
+
     use CompensatoryLeaveTestHelpers;
     use RefreshDatabase;
     use SpecialLeaveTestHelpers;
@@ -57,7 +61,7 @@ class AttendanceExcelLeaveNoteTest extends TestCase
     /** 誕生日休暇の種別を作り、利用者に付与する(残数は承認時に消化する)。 */
     private function createSpecialType(User $employee): SpecialLeaveType
     {
-        $type = SpecialLeaveType::query()->create(['name' => '誕生日休暇', 'is_active' => true, 'requires_grant' => true]);
+        $type = $this->createSpecialLeaveType(['name' => '誕生日休暇', 'is_active' => true, 'requires_grant' => true]);
         $this->grantSpecialLeave([
             'user_id' => $employee->id, 'special_leave_type_id' => $type->id,
             'granted_on' => '2026-07-01', 'expires_on' => null, 'granted_days' => 3,
@@ -85,7 +89,7 @@ class AttendanceExcelLeaveNoteTest extends TestCase
     {
         $this->ensureWorkingDay($employee, $date);
 
-        return $this->actingAs($employee)->postJson('/api/special-leave/requests', [
+        return $this->actingAs($employee)->postJson('/api/special-leave/requests/workflow', [
             'special_leave_type_id' => $type->id,
             'target_date' => $date,
             'leave_type' => 'full',
@@ -97,7 +101,7 @@ class AttendanceExcelLeaveNoteTest extends TestCase
     {
         $this->ensureWorkingDay($employee, $date);
 
-        return $this->actingAs($employee)->postJson('/api/paid-leave/requests', [
+        return $this->actingAs($employee)->postJson('/api/paid-leave/requests/workflow', [
             'target_date' => $date,
             'leave_type' => $leaveType,
             'approver_user_id' => $approver->id,
@@ -217,13 +221,14 @@ class AttendanceExcelLeaveNoteTest extends TestCase
 
         $requestId = $this->requestSpecialLeave($employee, $approver, $type, '2026-09-06');
         $this->approveSpecialLeave($approver, $requestId);
+        SystemSetting::current()->update(['special_leave_requires_approval' => false]); // 承認不要の設定なら承認済みの休暇を直接取り消せる(承認が必要な設定は取消の申請から。LeaveCancellationRequestScenarioTest)
         $this->actingAs($employee)->postJson("/api/special-leave/requests/{$requestId}/cancel")->assertOk();
         $this->closeMonth($employee);
 
         $this->assertSame('', $this->noteOn($this->exportSheet($admin), 6));
     }
 
-    public function test_resubmitted_compensatory_leave_after_a_return_is_written_as_submitted(): void
+    public function test_compensatory_leave_resubmitted_as_a_new_request_after_a_return_is_written_as_submitted(): void
     {
         [$employee, $approver, $admin] = $this->setUpEmployee();
 
@@ -232,7 +237,14 @@ class AttendanceExcelLeaveNoteTest extends TestCase
             'comment' => '日付を見直してください',
         ])->assertOk();
         $workflowRequestId = WorkflowRequest::query()->where('subject_id', $requestId)->value('id');
-        $this->actingAs($employee)->postJson("/api/workflow-requests/{$workflowRequestId}/submit")->assertSuccessful();
+        // 差戻しは終わり。「申請し直す」で新しい申請(元への参照付き)を作る。
+        $this->actingAs($employee)->postJson('/api/compensatory-leave/requests/workflow', [
+            'target_date' => '2026-09-07',
+            'leave_type' => 'full',
+            'approver_user_id' => $approver->id,
+            'reason' => '代休消化',
+            'resubmission_of' => $workflowRequestId,
+        ])->assertCreated();
         $this->closeMonth($employee);
 
         $this->assertSame('代休(全休・申請中)', $this->noteOn($this->exportSheet($admin), 7));

@@ -2,6 +2,7 @@
 
 namespace App\Http\Resources;
 
+use App\Domain\Leave\Support\LeaveCancellationRequestStatus;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -19,6 +20,8 @@ class CompensatoryLeaveRequestResource extends JsonResource
             'approver' => new UserResource($this->whenLoaded('approver')),
             'status' => $this->status,
             'leave_type' => $this->leave_type,
+            // 日の一覧(昇順。期間・複数日の申請は2日以上)。target_dateは日の一覧の最初の日(互換)。
+            'dates' => $this->days->map(fn ($day): string => substr((string) $day->work_date, 0, 10))->values()->all(),
             'target_date' => $this->target_date?->toDateString(),
             'hours' => $this->hours !== null ? (float) $this->hours : null,
             'requested_days' => (float) $this->requested_days,
@@ -31,6 +34,8 @@ class CompensatoryLeaveRequestResource extends JsonResource
             'approved_at' => $this->approved_at?->toIso8601String(),
             'returned_at' => $this->returned_at?->toIso8601String(),
             'cancelled_at' => $this->cancelled_at?->toIso8601String(),
+            // 取消の申請(承認済みの休暇の取消の申請)の最新。無ければnull。status: submitted / approved / returned / cancelled。
+            'cancellation' => LeaveCancellationRequestStatus::summary($this->cancellation_workflow_request_id, $this->cancellation_status),
         ];
     }
 }

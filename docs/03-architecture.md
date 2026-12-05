@@ -26,6 +26,10 @@ Controller / UI
 
 Projection は画面表示用の派生データであり、再生成可能なものとして扱う。
 
+直接書いてよい表は次の例外に限る(それ以外の正データ・ReadModelは Command → EventStore を経由して書く。一覧は docs/16 の「テーブル分類」)。
+- `system_settings`: 管理者専用APIから直接更新する。同一トランザクションで監査イベントを `stored_events` へ記録する。
+- `device_heartbeats`: 端末の疎通確認の状態(最終通信日時・アプリのバージョン)。業務の事実ではない観測値のため、イベント化せず直接書く。Projector が書かないので作り直しの対象外。
+
 ## 3.3 勤怠の正は日次実績・勤務予定・有給付与
 
 勤怠では以下を正とする。
@@ -242,17 +246,51 @@ AIやMCPサーバー側に重複実装しない。
              休暇ビュー(attendance_day_leaves)・月次集計は休暇ビューを読む
 ```
 
-連携の向きは「申請・承認→休暇申請→残数・使用→勤怠」の一方向を基本とする。逆方向は次の3つだけ
-である。
+連携の向きは「申請・承認→休暇申請→残数・使用→勤怠」の一方向を基本とする。承認済みの休暇の取消の申請
+(変更セット`20261128-leave-cancellation-request`)も同じ向きで、取消の申請のワークフロー
+(`*_leave_cancellation`)の下書き・承認・差戻し・取消を休暇の文脈のReactor(休暇の申請自身のワークフローを受けるReactorとは
+購読を分ける)が受け、休暇の集約の取消の申請の開始・終わり(承認なら休暇の取消)を記録する。対応表の用途(申請・取消)で、
+取消の申請のワークフローが休暇の申請の連鎖(差戻し・取消・承認)に作用しない。逆方向は次の4つだけである。
 
 - 休暇申請の申請(`*.shared`)→ワークフローの提出
+- 取消の申請の開始(`*.cancellation_requested`)→取消の申請のワークフローの提出
 - 休暇申請の承認(まとめ申請の兄弟)→兄弟ワークフローの承認
-- 休暇申請の取消→ワークフローの取消
+- 休暇申請の取消→ワークフローの取消(管理者の取消などで休暇が取り消されたとき、申請中の取消の申請のワークフローも自動で取り下げる)
 
 このほか、勤怠→代休の口座(日次計算からの代休付与の同期、月次提出での付与確定)は、休暇の連鎖とは
 別の向きの連携として維持する。
 
 ### 連携の横断ルール
+
+- **入口は1つのCommand(設計原則17)**: API・MCP等の入口は、1回の呼び出しで1つのCommandだけをdispatchする。
+  複数の集約・文脈にまたがる変更は、入口で複数のCommandを並べず、そのCommandのイベントを起点とする同期Reactorの
+  連鎖で整合させる(全体が1トランザクションになり、途中の拒否で全体が戻る)。複数の変更を1回で受ける操作(まとめて
+  保存等)は、その単位を1つのCommand(とイベント)として設計する。承認の要否などの業務の判定は入口に置かず、
+  ドメイン(Handler・Aggregate・判定クラス)に置く。根拠: ユーザーの指示(2026-11-27)。
+  - 既存の例外(入口で複数のCommandを発行している): 2026-11-28 時点で是正済み。
+    - 変更セット`20261128-single-command-entrypoints`: 利用者詳細・ロール詳細のまとめて保存、ロールの複製、経費の明細のまとめて登録、
+      週の残業の振分、休暇・振替休日の申請、付与予定の再判定。
+    - 変更セット`20261128-bulk-operations`: 一括操作(バックオフィスの一括完了・担当の一括変更、申請の一括取消・承認の一括、
+      休暇の手動付与、付与予定の一括付与、備品の一括操作)。一括は1つのCommandで、各件を同じ文脈の1件のCommandで行い、
+      1件でも失敗したら全体を戻す(`BulkItemRunner`・`BulkOperationRejected`)。
+    - 変更セット`20261128-remaining-entrypoints`: 利用者の作成と所属、カレンダーの作成と年度・年度の作り直し、端末の管理者の初回の登録と
+      認証キー、グループの作成と初期ロール、経費の明細と添付、月次勤怠の承認・差戻し(ワークフローの経路だけ)。
+  - 原則15の残り(経費・振替休日・月次勤怠)は解消済み(変更セット`20261129-workflow-link-tables`、2026-11-29): 経費精算・振替休日・勤怠の各文脈が
+    自分の対応表(`expense_claim_workflow_links`・`shift_swap_workflow_links`・`attendance_month_workflow_links`・
+    `attendance_confirmation_revert_workflow_links`)を`workflow_request.drafted`から作り、承認・差戻し・取消・確定取消依頼の
+    Reactorはその表だけを読む(`workflow_requests`・`request_types`を読まない)。業務のCommandを発行するReactorは業務の`Reactors/`へ移した。
+    アーキテクチャテスト`WorkflowTablesNotReadByOtherContextsTest`が他の文脈のコードを検査する。
+  - 備品の貸出の申請とバックオフィスのタスク作成は、対応表(`asset_loan_workflow_links`・`backoffice_workflow_task_settings`)を読むように直した
+    (解消。変更セット `20261129-workflow-link-tables`。申請時点の設定と移行は docs/27 の3.13)。バックオフィスの遷移の判定も申請時点の設定で行う。
+  - 原則15の残りの候補(未解消。別の変更で扱う): Controller・Consoleの`workflow_requests`の読み取り(`ExpenseClaimController::submittedWorkflowRequestId`・
+    `ShiftSwapRequestController`・`AttendanceController::submittedWorkflowRequestFor`・`BackOfficeTaskController`の`loadMorph`・
+    `RepairCancelledAttendanceMonthsCommand`)は、「提出済み」などの状態を引くため対象外として残す(変更セット `20261129-workflow-link-tables` の対象外)。
+  - 特別休暇の種別の読み取り(未解消。別の変更セットで扱う。変更セット `20261129-special-leave-type-events`): 勤怠の月次集計(`MonthlyOvertimeCalculator`)・
+    勤怠の休暇の一覧(`AttendanceController`)・Export(`AttendanceExcelBuilder`)は、特別休暇の種別の表(`special_leave_types`。特別休暇の文脈のProjectionだが
+    他の文脈が直接読む)を読む。種別の表は作り直しでのみ変わるため、読み取りの整合は保たれるが、対応表(勤怠の文脈の読み取りビュー)への置き換えは未了。
+  - **一括操作の同期・非同期**(ユーザーの指示 2026-11-28): 一括操作は、対象を画面で選んで(IDを指定して)行うのを基本とし、
+    同期で処理する。非同期(DBキュー・cron)にするのは、IDを指定せず条件で数千件を処理するような一括処理を作るときだけ
+    (現状は該当なし)。期間の休暇の申請は1つの申請として扱い、どれか1日でも拒否されたら全部申請しない。
 
 - **同期実行と1トランザクション**: Reactorは同期実行する。1回の利用者操作から始まる連鎖全体を
   1トランザクションとし、途中のReactor/Handlerで例外が出れば全体を取り消して利用者にエラーを返す。

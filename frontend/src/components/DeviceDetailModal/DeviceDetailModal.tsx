@@ -4,6 +4,7 @@ import { Button } from '../Button/Button'
 import { ConfirmActionDialog } from '../ConfirmActionDialog/ConfirmActionDialog'
 import { ErrorMessage } from '../ErrorMessage/ErrorMessage'
 import { FormField } from '../FormField/FormField'
+import { FormSection } from '../FormSection/FormSection'
 import { DevicePairingQr } from '../DevicePairingQr/DevicePairingQr'
 import { Checkbox } from '../ui/checkbox'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '../ui/dialog'
@@ -19,7 +20,11 @@ import {
 } from '../../hooks/useDevices'
 import type { Device, DeviceRoleType, DeviceScopeType, DeviceStatus, DeviceType, WorkLocationType } from '../../api/types'
 import { notify } from '../../lib/notify'
+import { fieldErrors } from '../../utils/fieldErrors'
 import { WORK_LOCATION_TYPE_OPTIONS } from '../../utils/statusLabels'
+
+const ROLES_ERROR_KEYS = ['role_types', 'role_types.*'] as const
+const SETTINGS_ERROR_KEYS = ['name', 'location_name', 'default_work_location_type', 'timezone'] as const
 
 const DEVICE_TYPE_LABELS: Record<DeviceType, string> = {
   android: 'Android',
@@ -127,9 +132,9 @@ export function DeviceDetailModal({ device, open: controlledOpen, onOpenChange }
     device.default_work_location_type ?? '',
   )
   const [timezone, setTimezone] = useState(device.timezone ?? '')
-  const [allowOffline, setAllowOffline] = useState(device.allow_offline)
-  const [requireLocation, setRequireLocation] = useState(device.require_location)
-  const [autoDetectPunchType, setAutoDetectPunchType] = useState(device.auto_detect_punch_type)
+  const [allowOffline, setAllowOffline] = useState(device.allows_offline)
+  const [requireLocation, setRequireLocation] = useState(device.requires_location)
+  const [autoDetectPunchType, setAutoDetectPunchType] = useState(device.punch_type_auto_detection_enabled)
 
   const handleOpenChange = (next: boolean) => {
     if (!isControlled) setUncontrolledOpen(next)
@@ -139,9 +144,9 @@ export function DeviceDetailModal({ device, open: controlledOpen, onOpenChange }
       setLocationName(device.location_name ?? '')
       setDefaultWorkLocationType(device.default_work_location_type ?? '')
       setTimezone(device.timezone ?? '')
-      setAllowOffline(device.allow_offline)
-      setRequireLocation(device.require_location)
-      setAutoDetectPunchType(device.auto_detect_punch_type)
+      setAllowOffline(device.allows_offline)
+      setRequireLocation(device.requires_location)
+      setAutoDetectPunchType(device.punch_type_auto_detection_enabled)
       setRoleTypes((device.roles ?? []).filter((role) => EDITABLE_ROLE_TYPES.includes(role)))
       updateSettings.reset()
       issuePairingClaim.reset()
@@ -187,12 +192,20 @@ export function DeviceDetailModal({ device, open: controlledOpen, onOpenChange }
     setLocationName(device.location_name ?? '')
     setDefaultWorkLocationType(device.default_work_location_type ?? '')
     setTimezone(device.timezone ?? '')
-    setAllowOffline(device.allow_offline)
-    setRequireLocation(device.require_location)
-    setAutoDetectPunchType(device.auto_detect_punch_type)
+    setAllowOffline(device.allows_offline)
+    setRequireLocation(device.requires_location)
+    setAutoDetectPunchType(device.punch_type_auto_detection_enabled)
     setRoleTypes((device.roles ?? []).filter((role) => EDITABLE_ROLE_TYPES.includes(role)))
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [device.id])
+
+  const { ofAny: rolesOfAny, rest: rolesRest } = fieldErrors(updateRoles.error, ROLES_ERROR_KEYS)
+  const { of: settingsOf, rest: settingsRest } = fieldErrors(updateSettings.error, SETTINGS_ERROR_KEYS)
+  // スコープの選択は未付与のスコープがあるときだけ描かれる。
+  const { of: scopeOf, rest: scopeRest } = fieldErrors(
+    grantScope.error,
+    ungrantedScopes.length > 0 ? (['scope'] as const) : ([] as const),
+  )
 
   const handleSave = () => {
     updateSettings.mutate(
@@ -203,9 +216,9 @@ export function DeviceDetailModal({ device, open: controlledOpen, onOpenChange }
           location_name: locationName || undefined,
           default_work_location_type: defaultWorkLocationType || undefined,
           timezone: timezone || undefined,
-          allow_offline: allowOffline,
-          require_location: requireLocation,
-          auto_detect_punch_type: autoDetectPunchType,
+          allows_offline: allowOffline,
+          requires_location: requireLocation,
+          punch_type_auto_detection_enabled: autoDetectPunchType,
         },
       },
       { onSuccess: () => notify.success(`${name}の設定を保存しました`) },
@@ -242,11 +255,8 @@ export function DeviceDetailModal({ device, open: controlledOpen, onOpenChange }
           <dd className="text-foreground">{device.app_version ?? '-'}</dd>
         </dl>
 
-        <div className="rounded-md border border-border p-3">
-          <p className="mb-3 text-sm font-medium text-foreground">役割</p>
-          {updateRoles.error && <ErrorMessage error={updateRoles.error} />}
-
-          <fieldset className="mb-3">
+        <FormSection title="役割">
+          <fieldset className="mb-4">
             <div className="flex flex-wrap gap-4">
               {EDITABLE_ROLE_TYPES.map((roleType) => (
                 <label key={roleType} className="flex items-center gap-2 text-sm text-foreground">
@@ -255,17 +265,27 @@ export function DeviceDetailModal({ device, open: controlledOpen, onOpenChange }
                 </label>
               ))}
             </div>
+            {rolesOfAny('role_types').map((message) => (
+              <p key={message} className="mt-1.5 text-xs text-destructive">
+                {message}
+              </p>
+            ))}
           </fieldset>
 
-          <Button
-            size="sm"
-            isLoading={updateRoles.isPending}
-            disabled={roleTypes.length === 0}
-            onClick={handleSaveRoles}
-          >
-            役割を保存する
-          </Button>
-        </div>
+          {rolesRest != null && <ErrorMessage error={rolesRest} />}
+
+          <div className="flex justify-end">
+            <Button
+              size="sm"
+              variant="secondary"
+              isLoading={updateRoles.isPending}
+              disabled={roleTypes.length === 0}
+              onClick={handleSaveRoles}
+            >
+              役割を保存
+            </Button>
+          </div>
+        </FormSection>
 
         {(device.status === 'pending_pairing' || device.status === 'active') && (
           <div className="rounded-md border border-border p-3">
@@ -348,15 +368,12 @@ export function DeviceDetailModal({ device, open: controlledOpen, onOpenChange }
           </div>
         )}
 
-        <div className="rounded-md border border-border p-3">
-          <p className="mb-3 text-sm font-medium text-foreground">設定変更</p>
-          {updateSettings.error && <ErrorMessage error={updateSettings.error} />}
-
-          <div className="grid gap-3 sm:grid-cols-2">
-            <FormField label="名称" htmlFor="device-detail-name" required>
+        <FormSection title="設定変更">
+          <div>
+            <FormField label="名称" htmlFor="device-detail-name" required error={settingsOf('name')}>
               <Input id="device-detail-name" value={name} onChange={(e) => setName(e.target.value)} />
             </FormField>
-            <FormField label="設置場所" htmlFor="device-detail-location">
+            <FormField label="設置場所" htmlFor="device-detail-location" error={settingsOf('location_name')}>
               <Input
                 id="device-detail-location"
                 value={locationName}
@@ -364,7 +381,11 @@ export function DeviceDetailModal({ device, open: controlledOpen, onOpenChange }
                 placeholder="例: 本社1階受付"
               />
             </FormField>
-            <FormField label="自動反映する勤務形態区分" htmlFor="device-detail-work-location-type">
+            <FormField
+              label="自動反映する勤務形態区分"
+              htmlFor="device-detail-work-location-type"
+              error={settingsOf('default_work_location_type')}
+            >
               <NativeSelect
                 id="device-detail-work-location-type"
                 value={defaultWorkLocationType}
@@ -378,7 +399,7 @@ export function DeviceDetailModal({ device, open: controlledOpen, onOpenChange }
                 ))}
               </NativeSelect>
             </FormField>
-            <FormField label="タイムゾーン" htmlFor="device-detail-timezone">
+            <FormField label="タイムゾーン" htmlFor="device-detail-timezone" error={settingsOf('timezone')}>
               <Input
                 id="device-detail-timezone"
                 value={timezone}
@@ -388,7 +409,7 @@ export function DeviceDetailModal({ device, open: controlledOpen, onOpenChange }
             </FormField>
           </div>
 
-          <div className="mt-3 flex flex-wrap gap-4">
+          <div className="mb-4 flex flex-col gap-2">
             <label className="flex items-center gap-2 text-sm text-foreground">
               <Checkbox checked={allowOffline} onCheckedChange={(v) => setAllowOffline(v === true)} />
               オフライン打刻を許可する
@@ -403,15 +424,16 @@ export function DeviceDetailModal({ device, open: controlledOpen, onOpenChange }
             </label>
           </div>
 
-          <Button className="mt-4" isLoading={updateSettings.isPending} disabled={!name} onClick={handleSave}>
-            保存する
-          </Button>
-        </div>
+          {settingsRest != null && <ErrorMessage error={settingsRest} />}
 
-        <div className="rounded-md border border-border p-3">
-          <p className="mb-2 text-sm font-medium text-foreground">スコープ(APIアクセス権)</p>
-          {grantScope.error && <ErrorMessage error={grantScope.error} />}
+          <div className="flex justify-end">
+            <Button variant="secondary" isLoading={updateSettings.isPending} disabled={!name} onClick={handleSave}>
+              設定を保存
+            </Button>
+          </div>
+        </FormSection>
 
+        <FormSection title="スコープ(APIアクセス権)">
           <div className="mb-3 flex flex-wrap gap-1">
             {grantedScopes.length === 0 ? (
               <span className="text-sm text-muted-foreground">付与済みのスコープはありません。</span>
@@ -422,7 +444,7 @@ export function DeviceDetailModal({ device, open: controlledOpen, onOpenChange }
 
           {ungrantedScopes.length > 0 && (
             <div className="flex flex-wrap items-end gap-2">
-              <FormField label="スコープを付与する" htmlFor="device-detail-scope-select">
+              <FormField label="スコープを付与する" htmlFor="device-detail-scope-select" error={scopeOf('scope')}>
                 <NativeSelect
                   id="device-detail-scope-select"
                   value={scopeToGrant}
@@ -447,7 +469,8 @@ export function DeviceDetailModal({ device, open: controlledOpen, onOpenChange }
               </Button>
             </div>
           )}
-        </div>
+          {scopeRest != null && <ErrorMessage error={scopeRest} />}
+        </FormSection>
       </DialogContent>
     </Dialog>
   )

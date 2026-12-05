@@ -3,12 +3,16 @@
 namespace App\Domain\SpecialLeave\Aggregates;
 
 use App\Domain\EventSourcing\Exceptions\DomainRuleException;
+use App\Domain\Leave\Support\LeaveCancellationRequestStatus;
+use App\Domain\Leave\Support\LeaveRequestDates;
 use App\Domain\SpecialLeave\Events\SpecialLeaveRequestApproved;
 use App\Domain\SpecialLeave\Events\SpecialLeaveRequestCancelled;
 use App\Domain\SpecialLeave\Events\SpecialLeaveRequested;
 use App\Domain\SpecialLeave\Events\SpecialLeaveRequestResubmitted;
 use App\Domain\SpecialLeave\Events\SpecialLeaveRequestReturned;
 use App\Domain\SpecialLeave\Events\SpecialLeaveRequestShared;
+use App\Domain\SpecialLeave\Events\SpecialLeaveRequestCancellationEnded;
+use App\Domain\SpecialLeave\Events\SpecialLeaveRequestCancellationRequested;
 use Spatie\EventSourcing\AggregateRoots\AggregateRoot;
 
 /**
@@ -17,7 +21,9 @@ use Spatie\EventSourcing\AggregateRoots\AggregateRoot;
  * 残数・消化記録は特別休暇口座(SpecialLeaveAccount)、勤怠の休暇は勤怠の休暇ビューが持ち、本集約は関与しない。
  *
  * 状態遷移: none → submitted(申請中) → approved / returned / cancelled、
- * returned → submitted(再提出) / cancelled、approved → cancelled。
+ * approved → cancelled。returnedは終わり(取消・再提出なし。再申請は新しい申請)。旧イベントのResubmittedはapplyだけ残す。
+ * 承認済みの休暇は取消の申請(requestCancellation)を出せる(取消の申請中は2つ目を出せない)。承認(approveCancellation)で取消、
+ * 差戻し・取下げ(endCancellationRequest)で承認済みのまま(取消の申請が終わる)。
  *
  * 冪等性(viaReactorで既に目的の状態なら何もしない)は呼び出し側(Handler)がisXxx()で判断する。
  * 本集約は不正な遷移を DomainRuleException で拒否する。Eloquent・DB・Facadeには依存しない。
@@ -36,9 +42,15 @@ class SpecialLeaveRequestAggregate extends AggregateRoot
 
     private string $status = self::STATUS_NONE;
 
+    /** 取消の申請中か(承認済みの休暇の取消の申請。開始から承認・差戻し・取下げまで)。 */
+    private bool $cancellationPending = false;
+
+    /** 取消の申請中のワークフローID(取消の申請中でなければnull)。 */
+    private ?string $cancellationWorkflowRequestId = null;
+
     private ?string $userId = null;
 
-    private ?int $specialLeaveTypeId = null;
+    private ?string $specialLeaveTypeId = null;
 
     private ?string $targetDate = null;
 
@@ -59,8 +71,8 @@ class SpecialLeaveRequestAggregate extends AggregateRoot
 
     public function request(
         string $userId,
-        int $specialLeaveTypeId,
-        string $targetDate,
+        string $specialLeaveTypeId,
+        array $dates,
         string $leaveType,
         ?float $hours,
         float $requestedDays,
@@ -72,10 +84,13 @@ class SpecialLeaveRequestAggregate extends AggregateRoot
             throw new DomainRuleException('既に申請されている特別休暇申請です。');
         }
 
+        $dates = LeaveRequestDates::normalize($dates, $leaveType);
+
         $this->recordThat(new SpecialLeaveRequested(
             userId: $userId,
             specialLeaveTypeId: $specialLeaveTypeId,
-            targetDate: $targetDate,
+            targetDate: $dates[0],
+            dates: $dates,
             leaveType: $leaveType,
             hours: $hours,
             requestedDays: $requestedDays,
@@ -136,33 +151,10 @@ class SpecialLeaveRequestAggregate extends AggregateRoot
         return $this;
     }
 
-    /**
-     * 差戻し後の再提出。申請の内容は変えず申請中に戻す(新しい消化記録は残数側がこのイベントから作る)。
-     */
-    public function resubmit(?string $resubmittedByUserId): self
-    {
-        $this->assertStatus([self::STATUS_RETURNED], '差戻し中でない特別休暇申請は再提出できません。');
-
-        $this->recordThat(new SpecialLeaveRequestResubmitted(
-            resubmittedByUserId: $resubmittedByUserId,
-            userId: $this->userId,
-            specialLeaveTypeId: $this->specialLeaveTypeId,
-            targetDate: $this->targetDate,
-            leaveType: $this->leaveType,
-            hours: $this->hours,
-            requestedDays: $this->requestedDays,
-            approverUserId: $this->approverUserId,
-            reason: $this->reason,
-            requestGroupId: $this->requestGroupId,
-        ));
-
-        return $this;
-    }
-
     public function cancel(string $cancelledByUserId, ?string $reason = null): self
     {
         $this->assertStatus(
-            [self::STATUS_SUBMITTED, self::STATUS_RETURNED, self::STATUS_APPROVED],
+            [self::STATUS_SUBMITTED, self::STATUS_APPROVED],
             '取消できない状態の特別休暇申請です。',
         );
 
@@ -180,6 +172,92 @@ class SpecialLeaveRequestAggregate extends AggregateRoot
         return $this;
     }
 
+    /**
+     * 承認済みの特別休暇の取消の申請を開始する。承認済みで、取消の申請中でなく、申請者本人であること。
+     * 締められた日を含むかの判定は勤怠文脈のReactor(SpecialLeaveRequestCancellationRequestedを受ける)が行い、例外で拒否する。
+     */
+    public function requestCancellation(string $requestedByUserId, string $workflowRequestId, ?string $approverUserId, ?string $reason): self
+    {
+        $this->assertStatus([self::STATUS_APPROVED], '取消の申請ができるのは承認済みの特別休暇申請だけです。');
+
+        if ($this->userId !== $requestedByUserId) {
+            throw new DomainRuleException('自分の特別休暇申請のみ取消を申請できます。');
+        }
+
+        if ($this->cancellationPending) {
+            throw new DomainRuleException('この特別休暇申請は既に取消を申請中です。');
+        }
+
+        $this->recordThat(new SpecialLeaveRequestCancellationRequested(
+            userId: $this->userId,
+            workflowRequestId: $workflowRequestId,
+            approverUserId: $approverUserId,
+            reason: $reason,
+        ));
+
+        return $this;
+    }
+
+    /**
+     * 取消の申請の承認: 取消の申請の終わり(approved)を記録し、続けて特別休暇を取り消す(取消の理由は専用の文言)。
+     * 残数の戻し・勤怠の解除は取消のイベントを受けた各文脈のReactorが行う。
+     */
+    public function approveCancellation(string $workflowRequestId, ?string $approvedByUserId): self
+    {
+        $this->assertCancellationPending($workflowRequestId);
+        $this->assertStatus([self::STATUS_APPROVED], '承認済みでない特別休暇申請は取消の申請の承認で取り消せません。');
+
+        $this->recordThat(new SpecialLeaveRequestCancellationEnded(
+            userId: $this->userId,
+            workflowRequestId: $workflowRequestId,
+            outcome: LeaveCancellationRequestStatus::APPROVED,
+            endedByUserId: $approvedByUserId,
+        ));
+
+        return $this->cancel((string) ($approvedByUserId ?? $this->userId), LeaveCancellationRequestStatus::APPROVAL_CANCEL_REASON);
+    }
+
+    /**
+     * 取消の申請の終わり(差戻し・取下げ)を記録する。特別休暇申請の状態は変えない。
+     * outcomeはreturned・cancelled(承認はapproveCancellation)。
+     */
+    public function endCancellationRequest(string $workflowRequestId, string $outcome, ?string $endedByUserId): self
+    {
+        if (! in_array($outcome, [LeaveCancellationRequestStatus::RETURNED, LeaveCancellationRequestStatus::CANCELLED], true)) {
+            throw new DomainRuleException('取消の申請の終わりの種類が不正です。');
+        }
+
+        $this->assertCancellationPending($workflowRequestId);
+
+        $this->recordThat(new SpecialLeaveRequestCancellationEnded(
+            userId: $this->userId,
+            workflowRequestId: $workflowRequestId,
+            outcome: $outcome,
+            endedByUserId: $endedByUserId,
+        ));
+
+        return $this;
+    }
+
+    /** 取消の申請中か。 */
+    public function isCancellationPending(): bool
+    {
+        return $this->cancellationPending;
+    }
+
+    /** 指定のワークフローが、今の取消の申請中のものか(Reactorからの冪等な終わりの判定に使う)。 */
+    public function isCancellationPendingFor(string $workflowRequestId): bool
+    {
+        return $this->cancellationPending && $this->cancellationWorkflowRequestId === $workflowRequestId;
+    }
+
+    private function assertCancellationPending(string $workflowRequestId): void
+    {
+        if (! $this->isCancellationPendingFor($workflowRequestId)) {
+            throw new DomainRuleException('この取消の申請は申請中ではありません。');
+        }
+    }
+
     /** 現在の状態。申請前は'none'。 */
     public function status(): string
     {
@@ -191,7 +269,7 @@ class SpecialLeaveRequestAggregate extends AggregateRoot
         return $this->userId;
     }
 
-    public function specialLeaveTypeId(): ?int
+    public function specialLeaveTypeId(): ?string
     {
         return $this->specialLeaveTypeId;
     }
@@ -235,7 +313,7 @@ class SpecialLeaveRequestAggregate extends AggregateRoot
         $this->applyDetails(
             $event->userId,
             $event->specialLeaveTypeId,
-            $event->targetDate,
+            $event->days()[0],
             $event->leaveType,
             $event->hours,
             $event->requestedDays,
@@ -270,9 +348,21 @@ class SpecialLeaveRequestAggregate extends AggregateRoot
         $this->status = self::STATUS_CANCELLED;
     }
 
+    protected function applySpecialLeaveRequestCancellationRequested(SpecialLeaveRequestCancellationRequested $event): void
+    {
+        $this->cancellationPending = true;
+        $this->cancellationWorkflowRequestId = $event->workflowRequestId;
+    }
+
+    protected function applySpecialLeaveRequestCancellationEnded(SpecialLeaveRequestCancellationEnded $event): void
+    {
+        $this->cancellationPending = false;
+        $this->cancellationWorkflowRequestId = null;
+    }
+
     private function applyDetails(
         string $userId,
-        int $specialLeaveTypeId,
+        string $specialLeaveTypeId,
         string $targetDate,
         string $leaveType,
         ?float $hours,

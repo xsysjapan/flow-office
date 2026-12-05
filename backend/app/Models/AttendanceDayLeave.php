@@ -21,6 +21,7 @@ use Illuminate\Database\Eloquent\Model;
     'special_leave_type_id',
     'workflow_request_id',
     'request_status',
+    'cancellation_status',
 ])]
 class AttendanceDayLeave extends Model
 {
@@ -38,12 +39,14 @@ class AttendanceDayLeave extends Model
 
     public const STATUS_CANCELLED = 'cancelled';
 
+    /** 取消の申請中(承認済みの休暇の取消の申請。cancellation_statusの値。取消の申請が無い・終わったらnull)。 */
+    public const CANCELLATION_SUBMITTED = 'submitted';
+
     protected function casts(): array
     {
         return [
             'hours' => 'float',
             'minutes' => 'integer',
-            'special_leave_type_id' => 'integer',
         ];
     }
 }

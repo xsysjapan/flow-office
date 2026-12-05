@@ -5,15 +5,17 @@ namespace Tests\Unit\PaidLeaveSchedule;
 use App\Domain\PaidLeaveSchedule\Support\GrantCategoryClassifier;
 use App\Domain\PaidLeaveSchedule\Support\ScheduleCandidateGenerator;
 use App\Models\PaidLeaveFiscalYearSetting;
-use App\Models\PaidLeaveGrantPolicy;
 use App\Models\PaidLeaveGrantRule;
 use App\Models\PaidLeaveScheduleEntry;
 use App\Models\User;
 use App\Models\UserWorkStyleMonthlyAssignment;
 use App\Models\WorkStyle;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Database\Seeders\PaidLeaveGrantPolicySeeder;
+use Database\Seeders\PaidLeaveGrantRuleSeeder;
 use Illuminate\Support\Carbon;
 use PHPUnit\Framework\Attributes\DataProvider;
+use Tests\Support\CreatesPaidLeaveGrants;
 use Tests\TestCase;
 
 /**
@@ -23,6 +25,7 @@ use Tests\TestCase;
  */
 class ScheduleCandidateGeneratorTest extends TestCase
 {
+    use CreatesPaidLeaveGrants;
     use RefreshDatabase;
 
     private function generator(): ScheduleCandidateGenerator
@@ -54,19 +57,41 @@ class ScheduleCandidateGeneratorTest extends TestCase
         ]);
     }
 
-    private function seedNormalPolicyUpTo(int $days = 20): void
+    /**
+     * 通常の法定表(0〜66か月)を版として公開する。候補の計算は法定表を読まない(付与ルールの段だけを読む)ため、
+     * 段の検査に通るよう既定は0日にする。
+     */
+    private function seedNormalPolicyUpTo(int $days = 0): void
     {
-        foreach (range(0, 66, 6) as $months) {
-            PaidLeaveGrantPolicy::query()->create([
-                'version' => 'v1', 'continuous_service_months' => $months, 'grant_days' => $days,
-                'effective_from' => '2000-01-01', 'is_active' => true,
-            ]);
-        }
+        $this->publishPaidLeaveGrantPolicy(array_map(
+            fn (int $months) => ['continuous_service_months' => $months, 'grant_days' => $days],
+            range(0, 66, 6),
+        ));
+    }
+
+    /**
+     * 付与ルールを作ってモデルを返す(段は addStep で追加する)。
+     */
+    private function createRuleModel(array $attributes): PaidLeaveGrantRule
+    {
+        return PaidLeaveGrantRule::query()->findOrFail($this->createPaidLeaveGrantRule($attributes));
+    }
+
+    /**
+     * 段を1件追加する(段は親のイベントが全件を持つため、既存の段に足して全置換する)。
+     */
+    private function addStep(PaidLeaveGrantRule $rule, array $step): void
+    {
+        $steps = $rule->steps()->get(['grant_category', 'continuous_service_months', 'grant_days'])
+            ->map(fn ($existing) => $existing->only(['grant_category', 'continuous_service_months', 'grant_days']))
+            ->all();
+
+        $this->updatePaidLeaveGrantRule($rule->id, [], [...$steps, $step + ['grant_category' => 'normal']]);
     }
 
     private function createMassGrantRule(WorkStyle $workStyle): PaidLeaveGrantRule
     {
-        return PaidLeaveGrantRule::query()->create([
+        return $this->createRuleModel([
             'name' => '一斉付与(work_style固有)',
             'work_style_id' => $workStyle->id,
             'min_attendance_rate' => 80,
@@ -150,8 +175,8 @@ class ScheduleCandidateGeneratorTest extends TestCase
         // なってしまう不具合を検証する。
         $workStyle = $this->createWorkStyle();
         $rule = $this->createMassGrantRule($workStyle);
-        $rule->steps()->create(['continuous_service_months' => 6, 'grant_days' => 10]);
-        $rule->steps()->create(['continuous_service_months' => 18, 'grant_days' => 11]);
+        $this->addStep($rule, ['continuous_service_months' => 6, 'grant_days' => 10]);
+        $this->addStep($rule, ['continuous_service_months' => 18, 'grant_days' => 11]);
 
         // 12月入社: 前倒しで2026-04-01が初回付与(実経過月数は4ヶ月)。
         $user = User::factory()->create(['hire_date' => '2025-12-01', 'employment_status' => 'active']);
@@ -180,7 +205,7 @@ class ScheduleCandidateGeneratorTest extends TestCase
     {
         $workStyle = $this->createWorkStyle();
         $rule = $this->createMassGrantRule($workStyle);
-        $rule->steps()->create(['continuous_service_months' => 6, 'grant_days' => 10]);
+        $this->addStep($rule, ['continuous_service_months' => 6, 'grant_days' => 10]);
 
         // 4月入社: 一斉付与月(4月)より6ヶ月後(10月)の方が早いため6ヶ月後付与。
         $user = User::factory()->create(['hire_date' => '2025-04-01', 'employment_status' => 'active']);
@@ -198,7 +223,7 @@ class ScheduleCandidateGeneratorTest extends TestCase
         $this->seedNormalPolicyUpTo();
         $workStyle = $this->createWorkStyle();
 
-        $rule = PaidLeaveGrantRule::query()->create([
+        $rule = $this->createRuleModel([
             'name' => '周年ルール',
             'work_style_id' => $workStyle->id,
             'min_attendance_rate' => 80,
@@ -207,8 +232,8 @@ class ScheduleCandidateGeneratorTest extends TestCase
             'grant_cycle_type' => PaidLeaveGrantRule::CYCLE_TYPE_ANNIVERSARY,
             'is_active' => true,
         ]);
-        $rule->steps()->create(['continuous_service_months' => 6, 'grant_days' => 10]);
-        $rule->steps()->create(['continuous_service_months' => 18, 'grant_days' => 11]);
+        $this->addStep($rule, ['continuous_service_months' => 6, 'grant_days' => 10]);
+        $this->addStep($rule, ['continuous_service_months' => 18, 'grant_days' => 11]);
 
         $user = User::factory()->create(['hire_date' => '2025-12-01', 'employment_status' => 'active']);
         $this->assignWorkStyle($user, $workStyle, '2020-01');
@@ -229,7 +254,7 @@ class ScheduleCandidateGeneratorTest extends TestCase
 
         // work_style固有ルールを作らず、マイグレーションでシードされた全社共通ルールも
         // 無効化する(=work_style固有・全社共通のいずれも存在しないケース)。
-        PaidLeaveGrantRule::query()->whereNull('work_style_id')->update(['is_active' => false]);
+        $this->deactivatePaidLeaveGrantRules();
 
         $candidates = $this->generator()->candidatesFor($user, Carbon::parse('2025-01-01'), Carbon::parse('2027-12-31'));
 
@@ -239,7 +264,7 @@ class ScheduleCandidateGeneratorTest extends TestCase
     public function test_rule_without_covering_step_is_flagged_indeterminate(): void
     {
         $workStyle = $this->createWorkStyle();
-        PaidLeaveGrantRule::query()->create([
+        $this->createRuleModel([
             'name' => 'ステップ無し',
             'work_style_id' => $workStyle->id,
             'min_attendance_rate' => 80,
@@ -266,7 +291,7 @@ class ScheduleCandidateGeneratorTest extends TestCase
         $this->seedNormalPolicyUpTo();
         $workStyle = $this->createWorkStyle();
 
-        $rule = PaidLeaveGrantRule::query()->create([
+        $rule = $this->createRuleModel([
             'name' => '周年ルール',
             'work_style_id' => $workStyle->id,
             'min_attendance_rate' => 80,
@@ -275,8 +300,8 @@ class ScheduleCandidateGeneratorTest extends TestCase
             'grant_cycle_type' => PaidLeaveGrantRule::CYCLE_TYPE_ANNIVERSARY,
             'is_active' => true,
         ]);
-        $rule->steps()->create(['continuous_service_months' => 6, 'grant_days' => 10]);
-        $rule->steps()->create(['continuous_service_months' => 18, 'grant_days' => 11]);
+        $this->addStep($rule, ['continuous_service_months' => 6, 'grant_days' => 10]);
+        $this->addStep($rule, ['continuous_service_months' => 18, 'grant_days' => 11]);
 
         $user = User::factory()->create([
             'hire_date' => '2025-12-01',
@@ -366,7 +391,7 @@ class ScheduleCandidateGeneratorTest extends TestCase
      */
     private function createRuleWithTables(WorkStyle $workStyle, array $tables, string $cycleType = PaidLeaveGrantRule::CYCLE_TYPE_MASS_GRANT_MONTH): PaidLeaveGrantRule
     {
-        $rule = PaidLeaveGrantRule::query()->create([
+        $rule = $this->createRuleModel([
             'name' => '一斉付与(区分ごとの表)',
             'work_style_id' => $workStyle->id,
             'min_attendance_rate' => 80,
@@ -378,7 +403,7 @@ class ScheduleCandidateGeneratorTest extends TestCase
 
         foreach ($tables as $category => $rows) {
             foreach ($rows as $months => $days) {
-                $rule->steps()->create(['grant_category' => $category, 'continuous_service_months' => $months, 'grant_days' => $days]);
+                $this->addStep($rule, ['grant_category' => $category, 'continuous_service_months' => $months, 'grant_days' => $days]);
             }
         }
 
@@ -527,7 +552,7 @@ class ScheduleCandidateGeneratorTest extends TestCase
         $this->assertSame(['2026-02-28', 6], [$mass[0]['scheduledOn'], $mass[0]['nominalServiceMonths']]);
         $this->assertSame(['2026-04-01', 18], [$mass[1]['scheduledOn'], $mass[1]['nominalServiceMonths']]);
 
-        PaidLeaveGrantRule::query()->where('work_style_id', $workStyle->id)->update(['grant_cycle_type' => PaidLeaveGrantRule::CYCLE_TYPE_ANNIVERSARY]);
+        $this->updatePaidLeaveGrantRule((string) PaidLeaveGrantRule::query()->where('work_style_id', $workStyle->id)->value('id'), ['grant_cycle_type' => PaidLeaveGrantRule::CYCLE_TYPE_ANNIVERSARY]);
         $anniversary = $this->generator()->candidatesFor($user, Carbon::parse('2020-01-01'), Carbon::parse('2027-12-31'));
         $this->assertSame(['2026-02-28', '2027-02-28'], array_column($anniversary, 'scheduledOn'));
     }
@@ -762,7 +787,9 @@ class ScheduleCandidateGeneratorTest extends TestCase
     public function test_user_without_work_style_needs_review_even_when_rule_has_tables(): void
     {
         $this->setFiscalYearStart(4, 1);
-        // 勤務形態が無い社員は区分を決められない(全社ルールに表があっても要確認)。
+        // 全社ルール(表あり)があっても、勤務形態が無い社員は区分を決められない(要確認)。
+        (new PaidLeaveGrantPolicySeeder)->run();
+        (new PaidLeaveGrantRuleSeeder)->run();
         $user = User::factory()->create(['hire_date' => '2025-10-01', 'employment_status' => 'active']);
 
         $candidates = $this->generator()->candidatesFor($user, Carbon::parse('2020-01-01'), Carbon::parse('2026-12-31'));
@@ -773,7 +800,9 @@ class ScheduleCandidateGeneratorTest extends TestCase
 
     public function test_default_global_rule_gives_statutory_days_to_normal_and_proportional_workers(): void
     {
-        // マイグレーションの初期の全社ルール(年度はじめ一斉付与・法定の写し)。
+        // 初期の全社ルール(年度はじめ一斉付与・法定の写し)。開発・新規導入と同じシーダーで作る。
+        (new PaidLeaveGrantPolicySeeder)->run();
+        (new PaidLeaveGrantRuleSeeder)->run();
         $normal = $this->createWorkStyle();
         $proportional = $this->createWorkStyleWith(['weekly_scheduled_days' => 3, 'annual_scheduled_days' => null]);
         $normalUser = $this->userHiredOn('2026-01-01', $normal);

@@ -9,10 +9,15 @@ import { DatePicker } from '../../components/DatePicker/DatePicker'
 import { EmptyState } from '../../components/EmptyState/EmptyState'
 import { ErrorMessage } from '../../components/ErrorMessage/ErrorMessage'
 import { notify } from '../../lib/notify'
+import { FormActions } from '../../components/FormActions/FormActions'
 import { FormField } from '../../components/FormField/FormField'
+import { FormLayout } from '../../components/FormLayout/FormLayout'
+import { FormRow } from '../../components/FormRow/FormRow'
+import { FormSection } from '../../components/FormSection/FormSection'
+import { PageHeader } from '../../components/PageHeader/PageHeader'
 import { LoadingState } from '../../components/LoadingState/LoadingState'
 import { Checkbox } from '../../components/ui/checkbox'
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from '../../components/ui/dialog'
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '../../components/ui/dialog'
 import { Input } from '../../components/ui/input'
 import { NativeSelect } from '../../components/ui/native-select'
 import type {
@@ -37,7 +42,9 @@ import {
   useWorkCalendars,
 } from '../../hooks/useWorkCalendars'
 import { useUnsavedChangesGuard } from '../../hooks/useUnsavedChangesGuard'
+import { isWorkCalendarSettingsDirty, type WorkCalendarSettingsValues } from './workCalendarSettingsDirty'
 import { useForwardState } from '../../navigation/backState'
+import { fieldErrors } from '../../utils/fieldErrors'
 
 const SYNC_STATUS_LABEL: Record<string, string> = {
   pending: '未同期',
@@ -129,6 +136,26 @@ function formatSyncSummary(summary: HolidayCalendarSyncSummary): string {
  * Reason: 外部iCalendarソースの取り込み自体が「登録」と呼ばれる業務用語のため
  * (ui-interaction-patterns SKILL.md §2.7の例外)。
  */
+/** 基本設定の保存で項目の下に出す422のキー。 */
+const SETTINGS_ERROR_KEYS = [
+  'name',
+  'week_starts_on',
+  'fiscal_year_start_month',
+  'fiscal_year_start_day',
+  'weekday_holiday_pattern',
+  'allows_daily_holiday_override',
+] as const
+
+/** 休日ソースの割当で項目の下に出す422のキー。 */
+const SOURCE_ASSIGN_ERROR_KEYS = ['holiday_calendar_source_id'] as const
+
+/** 休日ソースの登録・編集(展開したときだけ描く)で項目の下に出す422のキー。 */
+const SOURCE_FORM_ERROR_KEYS = ['name'] as const
+const SOURCE_URL_ERROR_KEYS = ['ics_url'] as const
+const SOURCE_FILE_ERROR_KEYS = ['ics_file'] as const
+
+const YEAR_ERROR_KEYS = ['fiscal_year', 'starts_on', 'ends_on'] as const
+
 export function WorkCalendarDetailPage() {
   const forwardState = useForwardState()
   const { id: companyCalendarId } = useParams<{ id: string }>()
@@ -167,20 +194,34 @@ export function WorkCalendarDetailPage() {
     setWeekStartsOn(String(calendar.week_starts_on))
     setFiscalYearStartMonth(String(calendar.fiscal_year_start_month))
     setFiscalYearStartDay(String(calendar.fiscal_year_start_day))
-    setAllowDailyHolidayOverride(calendar.allow_daily_holiday_override)
+    setAllowDailyHolidayOverride(calendar.allows_daily_holiday_override)
     setWeekdayPattern(calendar.weekday_holiday_pattern)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [calendar?.id])
 
-  const isSettingsDirty = Boolean(
-    calendar &&
-      (name !== calendar.name ||
-        weekStartsOn !== String(calendar.week_starts_on) ||
-        fiscalYearStartMonth !== String(calendar.fiscal_year_start_month) ||
-        fiscalYearStartDay !== String(calendar.fiscal_year_start_day) ||
-        allowDailyHolidayOverride !== calendar.allow_daily_holiday_override ||
-        JSON.stringify(weekdayPattern) !== JSON.stringify(calendar.weekday_holiday_pattern)),
-  )
+  // 保存に成功したら比べる元を「送った値」にする(再取得を待つ間に変更ありと誤判定しない)。
+  const [savedSettings, setSavedSettings] = useState<{ calendarId: string; values: WorkCalendarSettingsValues } | null>(null)
+  const baseSettings: WorkCalendarSettingsValues | null = calendar
+    ? savedSettings?.calendarId === calendar.id
+      ? savedSettings.values
+      : {
+          name: calendar.name,
+          weekStartsOn: String(calendar.week_starts_on),
+          fiscalYearStartMonth: String(calendar.fiscal_year_start_month),
+          fiscalYearStartDay: String(calendar.fiscal_year_start_day),
+          allowDailyHolidayOverride: calendar.allows_daily_holiday_override,
+          weekdayPattern: calendar.weekday_holiday_pattern,
+        }
+    : null
+  const currentSettings: WorkCalendarSettingsValues = {
+    name,
+    weekStartsOn,
+    fiscalYearStartMonth,
+    fiscalYearStartDay,
+    allowDailyHolidayOverride,
+    weekdayPattern,
+  }
+  const isSettingsDirty = baseSettings !== null && isWorkCalendarSettingsDirty(baseSettings, currentSettings)
   useUnsavedChangesGuard(isSettingsDirty)
 
   const [selectedSourceId, setSelectedSourceId] = useState<string>(NONE_OPTION_VALUE)
@@ -209,12 +250,64 @@ export function WorkCalendarDetailPage() {
   const [yearStartsOn, setYearStartsOn] = useState('')
   const [yearEndsOn, setYearEndsOn] = useState('')
 
-  if (!companyCalendarId) return <p className="text-sm text-muted-foreground">カレンダーが見つかりません。</p>
-  if (isLoading) return <LoadingState />
-  if (error) return <ErrorMessage error={error} fallback="カレンダー一覧の取得に失敗しました。" />
-  if (!calendar) return <p className="text-sm text-muted-foreground">カレンダーが見つかりません。</p>
+  const pageDescription = '会社カレンダーの基本設定、年度、休日ソースを確認・編集できます。'
+  const plainHeader = (
+    <>
+      <BackLink className="mb-0" />
+      <PageHeader description={pageDescription} />
+    </>
+  )
+  if (!companyCalendarId)
+    return (
+      <div className="flex flex-col gap-6">
+        {plainHeader}
+        <p className="text-sm text-muted-foreground">カレンダーが見つかりません。</p>
+      </div>
+    )
+  if (isLoading)
+    return (
+      <div className="flex flex-col gap-6">
+        {plainHeader}
+        <LoadingState />
+      </div>
+    )
+  if (error)
+    return (
+      <div className="flex flex-col gap-6">
+        {plainHeader}
+        <ErrorMessage error={error} fallback="カレンダー一覧の取得に失敗しました。" />
+      </div>
+    )
+  if (!calendar)
+    return (
+      <div className="flex flex-col gap-6">
+        {plainHeader}
+        <p className="text-sm text-muted-foreground">カレンダーが見つかりません。</p>
+      </div>
+    )
+
+  const settingsErrors = fieldErrors(
+    calendarUpdateTarget === 'settings' ? updateCalendar.error : null,
+    SETTINGS_ERROR_KEYS,
+  )
+  const assignErrors = fieldErrors(
+    calendarUpdateTarget === 'source' ? updateCalendar.error : null,
+    SOURCE_ASSIGN_ERROR_KEYS,
+  )
+  const createSourceErrors = fieldErrors(createSource.error, [
+    ...(isRegisteringSource ? SOURCE_FORM_ERROR_KEYS : []),
+    ...(isRegisteringSource && newSourceMode === 'url' ? SOURCE_URL_ERROR_KEYS : []),
+    ...(isRegisteringSource && newSourceMode === 'upload' ? SOURCE_FILE_ERROR_KEYS : []),
+  ] as const)
+  const updateSourceErrors = fieldErrors(updateSource.error, [
+    ...(isEditingSource ? SOURCE_FORM_ERROR_KEYS : []),
+    ...(isEditingSource && editSourceMode === 'url' ? SOURCE_URL_ERROR_KEYS : []),
+    ...(isEditingSource && editSourceMode === 'upload' ? SOURCE_FILE_ERROR_KEYS : []),
+  ] as const)
+  const yearErrors = fieldErrors(createYear.error, YEAR_ERROR_KEYS)
 
   const handleSaveSettings = () => {
+    const sentSettings = currentSettings
     setCalendarUpdateTarget('settings')
     updateCalendar.mutate(
       {
@@ -226,10 +319,15 @@ export function WorkCalendarDetailPage() {
           fiscal_year_start_day: Number(fiscalYearStartDay),
           holiday_calendar_source_id: calendar.holiday_calendar_source_id,
           weekday_holiday_pattern: weekdayPattern ? weekdayPattern : undefined,
-          allow_daily_holiday_override: allowDailyHolidayOverride,
+          allows_daily_holiday_override: allowDailyHolidayOverride,
         },
       },
-      { onSuccess: () => notify.success('カレンダーの基本設定を保存しました') },
+      {
+        onSuccess: () => {
+          setSavedSettings({ calendarId: calendar.id, values: sentSettings })
+          notify.success('カレンダーの基本設定を保存しました')
+        },
+      },
     )
   }
 
@@ -354,13 +452,15 @@ export function WorkCalendarDetailPage() {
     <div className="flex flex-col gap-6">
       <BackLink className="mb-0" />
 
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-lg font-semibold text-foreground">{calendar.name}</h1>
-        <div className="flex items-center gap-3">
+      <PageHeader
+        description={pageDescription}
+        meta={
           <Badge tone={calendar.is_default ? 'success' : 'neutral'}>
             {calendar.is_default ? 'デフォルト' : '非デフォルト'}
           </Badge>
-          {!calendar.is_default && (
+        }
+        actions={
+          !calendar.is_default ? (
             <Button
               variant="secondary"
               isLoading={setDefaultCalendar.isPending}
@@ -372,18 +472,19 @@ export function WorkCalendarDetailPage() {
             >
               デフォルトに設定する
             </Button>
-          )}
-        </div>
-        {setDefaultCalendar.error && <ErrorMessage error={setDefaultCalendar.error} />}
-      </div>
+          ) : undefined
+        }
+      />
+      {setDefaultCalendar.error && <ErrorMessage error={setDefaultCalendar.error} />}
 
-      <Card title="基本設定">
-        <div className="flex flex-col gap-4">
-          <FormField label="カレンダー名" htmlFor="company-calendar-name" required>
+      <Card title={calendar.name}>
+        <FormLayout>
+          <FormSection title="基本設定">
+          <FormField label="カレンダー名" htmlFor="company-calendar-name" required error={settingsErrors.of('name')}>
             <Input id="company-calendar-name" value={name} onChange={(e) => setName(e.target.value)} />
           </FormField>
 
-          <FormField label="週の開始日(0=日曜)" htmlFor="company-calendar-week-starts-on">
+          <FormField label="週の開始日(0=日曜)" htmlFor="company-calendar-week-starts-on" error={settingsErrors.of('week_starts_on')}>
             <Input
               id="company-calendar-week-starts-on"
               type="number"
@@ -394,8 +495,12 @@ export function WorkCalendarDetailPage() {
             />
           </FormField>
 
-          <div className="grid grid-cols-2 gap-4">
-            <FormField label="年度開始月" htmlFor="company-calendar-fiscal-year-start-month">
+          <FormRow>
+            <FormField
+              label="年度開始月"
+              htmlFor="company-calendar-fiscal-year-start-month"
+              error={settingsErrors.of('fiscal_year_start_month')}
+            >
               <Input
                 id="company-calendar-fiscal-year-start-month"
                 type="number"
@@ -406,7 +511,11 @@ export function WorkCalendarDetailPage() {
               />
             </FormField>
 
-            <FormField label="年度開始日" htmlFor="company-calendar-fiscal-year-start-day">
+            <FormField
+              label="年度開始日"
+              htmlFor="company-calendar-fiscal-year-start-day"
+              error={settingsErrors.of('fiscal_year_start_day')}
+            >
               <Input
                 id="company-calendar-fiscal-year-start-day"
                 type="number"
@@ -416,13 +525,12 @@ export function WorkCalendarDetailPage() {
                 onChange={(e) => setFiscalYearStartDay(e.target.value)}
               />
             </FormField>
-          </div>
+          </FormRow>
 
-          <div className="flex flex-col gap-3 rounded-md border border-border p-4">
-            <p className="text-xs text-muted-foreground">
-              未変更の曜日は既定値のままです。ここで設定した内容がこのカレンダーの曜日ごとの休日区分になります。
-            </p>
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <p className="mb-3 text-xs text-muted-foreground">
+            未変更の曜日は既定値のままです。ここで設定した内容がこのカレンダーの曜日ごとの休日区分になります。
+          </p>
+          <FormRow columns={4}>
               {WEEKDAY_KEYS.map((weekdayKey) => (
                 <FormField
                   key={weekdayKey}
@@ -447,7 +555,11 @@ export function WorkCalendarDetailPage() {
                   </NativeSelect>
                 </FormField>
               ))}
-            </div>
+          </FormRow>
+          {settingsErrors.of('weekday_holiday_pattern') && (
+            <p className="mb-4 text-xs text-destructive">{settingsErrors.of('weekday_holiday_pattern')}</p>
+          )}
+          <div className="mb-4">
             <label className="flex items-center gap-2 text-sm text-foreground">
               <Checkbox
                 aria-label="曜日ごとの休日設定を日ごとに個別変更できるようにする"
@@ -456,19 +568,23 @@ export function WorkCalendarDetailPage() {
               />
               曜日ごとの休日設定を日ごとに個別変更できるようにする
             </label>
-            <p className="text-xs text-muted-foreground">
+            <p className="mt-1 text-xs text-muted-foreground">
               この設定を有効にすると、会社カレンダーの各日ごとに休日区分を個別に変更できるようになります。
             </p>
+            {settingsErrors.of('allows_daily_holiday_override') && (
+              <p className="mt-1 text-xs text-destructive">{settingsErrors.of('allows_daily_holiday_override')}</p>
+            )}
           </div>
-        </div>
+          </FormSection>
 
-        <div className="mt-4 flex flex-col items-end gap-1">
-          <Button isLoading={updateCalendar.isPending} disabled={!name} onClick={handleSaveSettings}>
-            保存する
-          </Button>
-          {!name && <p className="text-xs text-muted-foreground">カレンダー名を入力してください。</p>}
-          {updateCalendar.error && calendarUpdateTarget === 'settings' && <ErrorMessage error={updateCalendar.error} />}
-        </div>
+          {!name && <p className="mb-2 text-xs text-muted-foreground">カレンダー名を入力してください。</p>}
+          {settingsErrors.rest != null && <ErrorMessage error={settingsErrors.rest} />}
+          <FormActions>
+            <Button isLoading={updateCalendar.isPending} disabled={!name} onClick={handleSaveSettings}>
+              基本設定を保存
+            </Button>
+          </FormActions>
+        </FormLayout>
       </Card>
 
       <Card
@@ -481,10 +597,8 @@ export function WorkCalendarDetailPage() {
               <DialogTitle>カレンダー年度を作成</DialogTitle>
             </DialogHeader>
 
-            {createYear.error && <ErrorMessage error={createYear.error} />}
-
-            <div className="flex flex-col gap-4">
-              <FormField label="年度" htmlFor="year-fiscal-year" required>
+            <div>
+              <FormField label="年度" htmlFor="year-fiscal-year" required error={yearErrors.of('fiscal_year')}>
                 <Input
                   id="year-fiscal-year"
                   type="number"
@@ -493,39 +607,43 @@ export function WorkCalendarDetailPage() {
                 />
               </FormField>
 
-              <FormField label="開始日" htmlFor="year-starts-on" required>
-                <DatePicker
-                  id="year-starts-on"
-                  value={yearStartsOn || undefined}
-                  onChange={(date) => setYearStartsOn(date ?? '')}
-                />
-              </FormField>
+              <FormRow>
+                <FormField label="開始日" htmlFor="year-starts-on" required error={yearErrors.of('starts_on')}>
+                  <DatePicker
+                    id="year-starts-on"
+                    value={yearStartsOn || undefined}
+                    onChange={(date) => setYearStartsOn(date ?? '')}
+                  />
+                </FormField>
 
-              <FormField label="終了日" htmlFor="year-ends-on" required>
-                <DatePicker
-                  id="year-ends-on"
-                  value={yearEndsOn || undefined}
-                  onChange={(date) => setYearEndsOn(date ?? '')}
-                />
-              </FormField>
+                <FormField label="終了日" htmlFor="year-ends-on" required error={yearErrors.of('ends_on')}>
+                  <DatePicker
+                    id="year-ends-on"
+                    value={yearEndsOn || undefined}
+                    onChange={(date) => setYearEndsOn(date ?? '')}
+                  />
+                </FormField>
+              </FormRow>
             </div>
 
             <p className="text-xs text-muted-foreground">
               年度を入力すると、このカレンダーの年度開始月日(設定は「基本設定」から変更できます)から開始日・終了日を自動計算します。開始日・終了日は個別に変更できます。
             </p>
 
-            <div className="flex flex-wrap gap-3">
+            {yearErrors.rest != null && <ErrorMessage error={yearErrors.rest} />}
+
+            <DialogFooter>
+              <Button variant="secondary" onClick={() => handleYearModalOpenChange(false)}>
+                キャンセル
+              </Button>
               <Button
                 isLoading={createYear.isPending}
                 disabled={!fiscalYear || !yearStartsOn || !yearEndsOn}
                 onClick={handleCreateYear}
               >
-                年度を作成する
+                作成
               </Button>
-              <Button variant="secondary" onClick={() => handleYearModalOpenChange(false)}>
-                キャンセル
-              </Button>
-            </div>
+            </DialogFooter>
           </DialogContent>
         </Dialog>
 
@@ -538,12 +656,8 @@ export function WorkCalendarDetailPage() {
             {yearList.length === 0 ? (
               <EmptyState
                 title="年度はまだありません。"
-                description="カレンダー年度を作成すると、日別の勤務区分・休日を設定できます。"
-                action={
-                  <Button variant="secondary" size="sm" onClick={() => handleYearModalOpenChange(true)}>
-                    カレンダー年度を作成
-                  </Button>
-                }
+                description="「新規作成」から年度を作成できます。"
+                action={<Button onClick={() => handleYearModalOpenChange(true)}>新規作成</Button>}
               />
             ) : (
               <ul className="divide-y divide-border">
@@ -577,7 +691,12 @@ export function WorkCalendarDetailPage() {
           <ErrorMessage error={sourcesError} fallback="休日iCalendarソース一覧の取得に失敗しました。" />
         ) : (
           <div className="flex flex-col gap-4">
-            <FormField label="使用する休日iCalendarソース" htmlFor="holiday-source-select">
+            <FormLayout>
+            <FormField
+              label="使用する休日iCalendarソース"
+              htmlFor="holiday-source-select"
+              error={assignErrors.of('holiday_calendar_source_id')}
+            >
               <NativeSelect
                 id="holiday-source-select"
                 value={selectedSourceId}
@@ -593,13 +712,15 @@ export function WorkCalendarDetailPage() {
             </FormField>
 
             {!isRegisteringSource ? (
-              <Button variant="secondary" onClick={() => setIsRegisteringSource(true)}>
-                新しいiCalendarを登録する
-              </Button>
+              <div className="mb-4">
+                <Button variant="secondary" onClick={() => setIsRegisteringSource(true)}>
+                  新しいiCalendarを登録する
+                </Button>
+              </div>
             ) : (
-              <div className="flex flex-col gap-4 rounded-md border border-border p-4">
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                  <FormField label="名称" htmlFor="holiday-source-name" required>
+              <div className="mb-4">
+                <div>
+                  <FormField label="名称" htmlFor="holiday-source-name" required error={createSourceErrors.of('name')}>
                     <Input
                       id="holiday-source-name"
                       value={newSourceName}
@@ -607,7 +728,7 @@ export function WorkCalendarDetailPage() {
                     />
                   </FormField>
 
-                  <div className="flex flex-col gap-2">
+                  <div className="mb-4 flex flex-col gap-2">
                     <span className="text-sm font-medium text-foreground">登録方法</span>
                     <div className="flex gap-4">
                       <label className="flex items-center gap-2 text-sm text-foreground">
@@ -633,7 +754,12 @@ export function WorkCalendarDetailPage() {
                 </div>
 
                 {newSourceMode === 'url' ? (
-                  <FormField label="iCalendar URL" htmlFor="holiday-source-ics-url" required>
+                  <FormField
+                    label="iCalendar URL"
+                    htmlFor="holiday-source-ics-url"
+                    required
+                    error={createSourceErrors.of('ics_url')}
+                  >
                     <Input
                       id="holiday-source-ics-url"
                       type="url"
@@ -642,8 +768,13 @@ export function WorkCalendarDetailPage() {
                     />
                   </FormField>
                 ) : (
-                  <FormField label="iCalendarファイル" htmlFor="holiday-source-ics-file" required>
-                    <input
+                  <FormField
+                    label="iCalendarファイル"
+                    htmlFor="holiday-source-ics-file"
+                    required
+                    error={createSourceErrors.of('ics_file')}
+                  >
+                    <Input
                       id="holiday-source-ics-file"
                       type="file"
                       accept={ICS_FILE_ACCEPT}
@@ -652,7 +783,8 @@ export function WorkCalendarDetailPage() {
                   </FormField>
                 )}
 
-                <div className="flex justify-end gap-2">
+                {createSourceErrors.rest != null && <ErrorMessage error={createSourceErrors.rest} />}
+                <FormActions>
                   <Button variant="secondary" onClick={() => setIsRegisteringSource(false)}>
                     キャンセル
                   </Button>
@@ -663,21 +795,21 @@ export function WorkCalendarDetailPage() {
                   >
                     登録する
                   </Button>
-                </div>
-                {createSource.error && <ErrorMessage error={createSource.error} />}
+                </FormActions>
               </div>
             )}
 
             {selectedSourceId !== (calendar.holiday_calendar_source_id ?? NONE_OPTION_VALUE) && (
-              <div className="flex justify-end">
-                <Button isLoading={updateCalendar.isPending} onClick={handleAssignSource}>
-                  このカレンダーに設定する
-                </Button>
-                {updateCalendar.error && calendarUpdateTarget === 'source' && (
-                  <ErrorMessage error={updateCalendar.error} />
-                )}
-              </div>
+              <>
+                {assignErrors.rest != null && <ErrorMessage error={assignErrors.rest} />}
+                <FormActions>
+                  <Button isLoading={updateCalendar.isPending} onClick={handleAssignSource}>
+                    このカレンダーに設定する
+                  </Button>
+                </FormActions>
+              </>
             )}
+            </FormLayout>
 
             {selectedSource && (
               <div className="flex flex-col gap-3 rounded-md border border-border p-4">
@@ -764,9 +896,9 @@ export function WorkCalendarDetailPage() {
                     </div>
                   </div>
                 ) : (
-                  <div className="flex flex-col gap-4 rounded-md border border-border p-4">
-                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                      <FormField label="名称" htmlFor="holiday-source-edit-name" required>
+                  <FormLayout>
+                    <div>
+                      <FormField label="名称" htmlFor="holiday-source-edit-name" required error={updateSourceErrors.of('name')}>
                         <Input
                           id="holiday-source-edit-name"
                           value={editSourceName}
@@ -774,7 +906,7 @@ export function WorkCalendarDetailPage() {
                         />
                       </FormField>
 
-                      <div className="flex flex-col gap-2">
+                      <div className="mb-4 flex flex-col gap-2">
                         <span className="text-sm font-medium text-foreground">登録方法</span>
                         <div className="flex gap-4">
                           <label className="flex items-center gap-2 text-sm text-foreground">
@@ -800,7 +932,12 @@ export function WorkCalendarDetailPage() {
                     </div>
 
                     {editSourceMode === 'url' ? (
-                      <FormField label="iCalendar URL" htmlFor="holiday-source-edit-ics-url" required>
+                      <FormField
+                        label="iCalendar URL"
+                        htmlFor="holiday-source-edit-ics-url"
+                        required
+                        error={updateSourceErrors.of('ics_url')}
+                      >
                         <Input
                           id="holiday-source-edit-ics-url"
                           type="url"
@@ -809,12 +946,16 @@ export function WorkCalendarDetailPage() {
                         />
                       </FormField>
                     ) : (
-                      <div className="flex flex-col gap-2">
+                      <div className="mb-4 flex flex-col gap-2">
                         <span className="text-xs text-muted-foreground">
                           現在のファイル: {selectedSource.uploaded_ics_filename ?? '未アップロード'}
                         </span>
-                        <FormField label="iCalendarファイル(置き換え)" htmlFor="holiday-source-edit-ics-file">
-                          <input
+                        <FormField
+                          label="iCalendarファイル(置き換え)"
+                          htmlFor="holiday-source-edit-ics-file"
+                          error={updateSourceErrors.of('ics_file')}
+                        >
+                          <Input
                             id="holiday-source-edit-ics-file"
                             type="file"
                             accept={ICS_FILE_ACCEPT}
@@ -824,7 +965,8 @@ export function WorkCalendarDetailPage() {
                       </div>
                     )}
 
-                    <div className="flex justify-end gap-2">
+                    {updateSourceErrors.rest != null && <ErrorMessage error={updateSourceErrors.rest} />}
+                    <FormActions>
                       <Button variant="secondary" onClick={() => setIsEditingSource(false)}>
                         キャンセル
                       </Button>
@@ -835,11 +977,10 @@ export function WorkCalendarDetailPage() {
                         }
                         onClick={handleUpdateSource}
                       >
-                        更新する
+                        ソースを保存
                       </Button>
-                    </div>
-                    {updateSource.error && <ErrorMessage error={updateSource.error} />}
-                  </div>
+                    </FormActions>
+                  </FormLayout>
                 )}
               </div>
             )}

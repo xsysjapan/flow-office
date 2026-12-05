@@ -50,22 +50,26 @@ test("カレンダー作成〜公開〜勤務形態作成〜シフト生成〜�
   // WorkCalendarCreatePageは作成後に作成したカレンダー自身の詳細画面へ遷移する
   // (SKILL.md §2.5)ため、一覧画面へ戻って行を探し直す必要はない。
   await page.goto("/admin/work-calendars");
-  await page.getByRole("link", { name: "新規作成" }).click();
+  // 一覧が空だと空状態にも同名のリンクが出るため、画面見出し(PageHeader)の範囲で押す
+  await page
+    .getByRole("region", { name: "会社カレンダー", exact: true })
+    .getByRole("link", { name: "新規作成" })
+    .click();
   await page.getByLabel("カレンダー名").fill(calendarName);
-  await page.getByRole("button", { name: "作成する" }).click();
+  await page.getByRole("button", { name: "作成", exact: true }).click();
 
   await expect(
-    page.getByRole("heading", { name: calendarName, level: 1 }),
+    page.getByRole("heading", { name: calendarName, level: 2 }),
   ).toBeVisible();
   await expect(
     page.getByRole("heading", { name: "カレンダー年度" }),
   ).toBeVisible();
 
-  await page.getByRole("button", { name: "新規作成" }).click();
+  await page.getByRole("button", { name: "新規作成" }).first().click(); // 一覧が空だと空状態にも同名のボタンが出る。Card の actions(先頭)を押す
   await page.getByLabel("年度", { exact: true }).fill(String(fiscalYear));
   await pickDate(page, "開始日", `${fiscalYear}-04-01`, { exact: true });
   await pickDate(page, "終了日", `${fiscalYear + 1}-03-31`, { exact: true });
-  await page.getByRole("button", { name: "年度を作成する" }).click();
+  await page.getByRole("button", { name: "作成", exact: true }).click();
 
   const yearRow = page.locator("li", {
     has: page.getByRole("link", { name: `${fiscalYear}年度` }),
@@ -83,9 +87,9 @@ test("カレンダー作成〜公開〜勤務形態作成〜シフト生成〜�
   await page.getByLabel(`${workDate}の勤務区分`).selectOption({ value: "working" });
   await page.keyboard.press("Escape");
 
-  await page.getByRole("button", { name: "保存する" }).click();
+  await page.getByRole("button", { name: "保存", exact: true }).click();
   await expect(
-    page.getByRole("button", { name: "保存する" }),
+    page.getByRole("button", { name: "保存", exact: true }),
   ).not.toBeDisabled();
 
   await page.getByRole("button", { name: "公開する" }).click();
@@ -97,7 +101,7 @@ test("カレンダー作成〜公開〜勤務形態作成〜シフト生成〜�
 
   // --- UC-C002: 勤務形態作成(一覧のモーダル経由) ---
   await page.goto("/admin/work-styles");
-  await page.getByRole("button", { name: "新規作成" }).click();
+  await page.getByRole("button", { name: "新規作成" }).first().click(); // 一覧が空だと空状態にも同名のボタンが出る。Card の actions(先頭)を押す
   await page.getByLabel("コード").fill(workStyleCode);
   await page.getByLabel("名称").fill("E2Eテスト用勤務形態");
   await page.getByLabel("労働時間制").selectOption({ value: "fixed" });
@@ -106,7 +110,7 @@ test("カレンダー作成〜公開〜勤務形態作成〜シフト生成〜�
   await pickTime(page, "標準開始時刻", "09:00");
   await pickTime(page, "標準終了時刻", "18:00");
   await page.getByLabel("カレンダー").selectOption({ label: calendarName });
-  await page.getByRole("button", { name: "登録する" }).click();
+  await page.getByRole("button", { name: "作成", exact: true }).click();
   await expect(page.getByText(workStyleCode)).toBeVisible();
 
   // --- UC-C003: シフト生成(シフトページ) ---
@@ -156,6 +160,11 @@ test("カレンダー作成〜公開〜勤務形態作成〜シフト生成〜�
   await pickDate(page, "失効日", `${fiscalYear + 2}-03-31`, { exact: true });
   await page.locator("#grant-granted-days").fill("5");
   await page.getByRole("button", { name: /名に付与する$/ }).click();
+  // 全部か無しかの一括付与は、確認ダイアログを経て実行する。
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: "付与する", exact: true })
+    .click();
   await expect(
     page.getByText(`${fiscalYear}-04-01 〜 ${fiscalYear + 2}-03-31`),
   ).toBeVisible();

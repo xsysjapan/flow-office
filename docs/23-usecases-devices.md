@@ -14,8 +14,8 @@
 5. 利用可能な打刻種別(`allowed_punch_types`)、利用可能なユーザー範囲を設定する
 6. この端末で打刻した場合に自動反映する勤務形態区分(`default_work_location_type`)を
    任意で設定する(docs/07-usecases-attendance.md「勤務形態区分」参照)
-7. オフライン利用可否(`allow_offline`)、位置情報必須可否(`require_location`)、
-   自動判定可否(`auto_detect_punch_type`)を設定する
+7. オフライン利用可否(`allows_offline`)、位置情報必須可否(`requires_location`)、
+   自動判定可否(`punch_type_auto_detection_enabled`)を設定する
 8. `device.registered`イベントを記録する
 9. `is_active`(内部的には`status=pending_pairing`)で保存し、UC-D002のペアリングへ進む
 
@@ -66,7 +66,7 @@ Sanctumトークンだけを認可根拠にし、その場で
    APIコール先を確実に把握できるようにする
 6. `device.paired`イベントを記録する
 7. 以降、端末アプリは`POST /devices/heartbeat`を10分に1回程度の間隔で送り、定期的に疎通確認
-   (`last_seen_at`/`app_version`の更新)を行う。これは高頻度な運用テレメトリでありCommand/
+   (`device_heartbeats`の`last_seen_at`/`app_version`の更新。docs/16)を行う。これは高頻度な運用テレメトリでありCommand/
    EventStoreを経由しない(業務上の事実ではないための意図的な例外。system_settings/
    request_typesと同じ「マスタ的な設定の直接更新」の扱いに準ずる)
 8. 管理者が端末管理画面で最終通信日時が更新されたことを確認する。`status=active`のまま
@@ -266,3 +266,33 @@ Web管理画面からIDを直接入力させるのではなく、共有Android�
 `docs/07-usecases-attendance.md`のUC-A012「打刻ログを記録する」を参照。端末認証(本ドキュメント)
 と打刻の身元解決(`docs/24-usecases-authentication-keys.md`)は別の関心事として分離している
 (docs/03-architecture.md 3.5)。
+
+## 端末向けAPIの互換期間(真偽値の改名)
+
+変更セット `20261123-boolean-column-naming` で、端末設定と打刻の真偽値の名前を命名ルールに合わせた。
+リポジトリ外の共有Androidアプリが旧名を使うため、端末が呼ぶAPIだけ互換期間を設け、旧名と新名の両方を受け付け・返す。
+
+| 項目 | 新名 | 旧名(互換期間中) | 対象 |
+|---|---|---|---|
+| 打刻 | `is_offline` | `offline` | `POST /device-punches` の入力、打刻の応答(`AttendancePunchResource`) |
+| オフライン利用可否 | `allows_offline` | `allow_offline` | `POST /devices/pairing/claim`・`POST /devices/heartbeat` の応答の端末設定 |
+| 位置情報必須可否 | `requires_location` | `require_location` | 同上 |
+| 自動判定可否 | `punch_type_auto_detection_enabled` | `auto_detect_punch_type` | 同上 |
+
+- 打刻の入力は`is_offline`を正とし、無ければ`offline`を読む。両方あって値が違えば422にする。
+- 打刻の応答は`is_offline`と`offline`の両方を返す。端末設定の応答は新名と旧名の両方を返す(旧名は`DeviceForDeviceAppResource`だけに置く)。
+- 管理画面向けの入力API(端末設定の更新など)は、旧名を送られたら422にする(互換期間は設けない)。管理画面と端末アプリの
+  配備の順序は`docs/27-release-runbook.md`の3.8(真偽値の命名統一)による。
+- 旧名の受付と返却は、端末アプリの更新が済んだ後に別の変更セットで削除する(コードに「端末アプリの更新後に削除する」と書いている)。
+
+## 補正待ちの間の端末
+
+旧形式のイベントの補正(命名統一など。`docs/27-release-runbook.md` 3.8、変更セット`20261124-correction-pending-maintenance`)が済むまでの間は、システムが
+「補正待ち」のメンテナンスになり、端末が呼ぶAPI(`POST /device-punches`・`POST /devices/heartbeat`・ペアリング等)は503(`code=correction_pending`)を返す。
+端末の打刻は`attendance_punches`へ記録されず、定期の疎通確認(`devices:health-check`)も補正が済むまで飛ばされる。
+
+- 端末アプリが503を受けたときの動き(オフラインの打刻としてローカルにためて再送するか)は、この仕様書・backendのコードのどこにも定められていない
+  (docs/07 UC-A012は`is_offline`・`idempotency_key`による再送の吸収を述べるが、ネットワーク断を想定したもの。端末アプリはリポジトリ外)。
+  そのため、503でためて再送すると仮定しない。窓の間(配備から補正の完了まで)に押された打刻は、失われるものとして扱う。
+- 運用: 配備の前に、共有端末の利用者へ、窓の間は打刻できない旨と、窓の後に勤怠の編集(日次の入力)で入力する旨を案内する(`docs/27` 3.8 手順2)。
+  端末アプリが503でためて再送する実装であることを確認できたら、この節を更新する。

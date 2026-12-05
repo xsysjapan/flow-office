@@ -1,15 +1,22 @@
 import { useState } from 'react'
-import { useNavigate } from 'react-router-dom'
 import { useAuth } from '../../auth/useAuth'
 import { Button } from '../../components/Button/Button'
 import { Card } from '../../components/Card/Card'
 import { ErrorMessage } from '../../components/ErrorMessage/ErrorMessage'
+import { FormActions } from '../../components/FormActions/FormActions'
 import { FormField } from '../../components/FormField/FormField'
+import { FormLayout } from '../../components/FormLayout/FormLayout'
 import { Ms365CredentialsFields, type Ms365CredentialsFieldsValue } from '../../components/Ms365CredentialsFields/Ms365CredentialsFields'
 import { Input } from '../../components/ui/input'
 import { useCompleteOnboardingLocal, useStartOnboardingSso } from '../../hooks/useOnboarding'
+import { useUnsavedChangesGuard } from '../../hooks/useUnsavedChangesGuard'
+import { fieldErrors } from '../../utils/fieldErrors'
+import { INITIAL_ONBOARDING_FORM, isOnboardingDirty } from './onboardingDirty'
 
 type OnboardingMode = 'sso' | 'local'
+
+const SSO_ERROR_KEYS = ['m365_tenant_id', 'm365_client_id', 'm365_client_secret', 'm365_mock_enabled'] as const
+const LOCAL_ERROR_KEYS = ['admin_name', 'admin_email', 'admin_password'] as const
 
 const DEFAULT_MS365_VALUE: Ms365CredentialsFieldsValue = {
   tenantId: '',
@@ -27,7 +34,6 @@ const DEFAULT_MS365_VALUE: Ms365CredentialsFieldsValue = {
  */
 export function OnboardingPage() {
   const { applySession } = useAuth()
-  const navigate = useNavigate()
   const startSso = useStartOnboardingSso()
   const completeLocal = useCompleteOnboardingLocal()
 
@@ -39,12 +45,28 @@ export function OnboardingPage() {
   const [adminPassword, setAdminPassword] = useState('')
   const [adminPasswordConfirmation, setAdminPasswordConfirmation] = useState('')
 
+  const { navigateAfterSave, leaveWithoutGuard } = useUnsavedChangesGuard(
+    isOnboardingDirty(INITIAL_ONBOARDING_FORM, {
+      ms365TenantId: ms365Value.tenantId,
+      ms365ClientId: ms365Value.clientId,
+      ms365ClientSecret: ms365Value.clientSecret,
+      ms365MockEnabled: ms365Value.mockEnabled,
+      adminName,
+      adminEmail,
+      adminPassword,
+      adminPasswordConfirmation,
+    }),
+  )
+
   const isSsoValid = ms365Value.tenantId && ms365Value.clientId && ms365Value.clientSecret
   const isLocalValid =
     adminName &&
     adminEmail &&
     adminPassword.length >= 8 &&
     adminPassword === adminPasswordConfirmation
+
+  const { of: ssoOf, rest: ssoRest } = fieldErrors(startSso.error, SSO_ERROR_KEYS)
+  const { of: localOf, rest: localRest } = fieldErrors(completeLocal.error, LOCAL_ERROR_KEYS)
 
   const handleSubmitSso = () => {
     startSso.mutate(
@@ -56,7 +78,9 @@ export function OnboardingPage() {
       },
       {
         onSuccess: ({ redirect_url: redirectUrl }) => {
-          window.location.href = redirectUrl
+          leaveWithoutGuard(() => {
+            window.location.href = redirectUrl
+          })
         },
       },
     )
@@ -68,7 +92,7 @@ export function OnboardingPage() {
       {
         onSuccess: ({ token, user }) => {
           applySession(token, user)
-          navigate('/', { replace: true })
+          navigateAfterSave('/', { replace: true })
         },
       },
     )
@@ -101,38 +125,43 @@ export function OnboardingPage() {
           </div>
 
           {mode === 'sso' && (
-            <>
-              {startSso.error != null && <ErrorMessage error={startSso.error} fallback="設定の保存に失敗しました。" />}
-              <p className="mb-4 text-sm text-muted-foreground">
+            <FormLayout>
+              <Ms365CredentialsFields
+                idPrefix="onboarding-sso"
+                value={ms365Value}
+                onChange={setMs365Value}
+                required
+                errors={{
+                  tenantId: ssoOf('m365_tenant_id'),
+                  clientId: ssoOf('m365_client_id'),
+                  clientSecret: ssoOf('m365_client_secret'),
+                  mockEnabled: ssoOf('m365_mock_enabled'),
+                }}
+              />
+              <p className="mb-2 text-xs text-muted-foreground">
                 保存すると、そのままMicrosoftのログイン画面へ遷移します。ログインに成功した
                 アカウントがそのまま管理者になります(氏名・メールアドレスの事前入力は不要です)。
               </p>
-              <Ms365CredentialsFields idPrefix="onboarding-sso" value={ms365Value} onChange={setMs365Value} required />
-              <Button
-                className="w-full"
-                disabled={!isSsoValid}
-                isLoading={startSso.isPending}
-                onClick={handleSubmitSso}
-              >
-                保存してMicrosoftにログインする
-              </Button>
               {!isSsoValid && (
-                <p className="mt-1 text-xs text-muted-foreground">
+                <p className="mb-2 text-xs text-muted-foreground">
                   テナントID・クライアントID・クライアントシークレットを入力してください。
                 </p>
               )}
-            </>
+              {ssoRest != null && <ErrorMessage error={ssoRest} fallback="設定の保存に失敗しました。" />}
+              <FormActions>
+                <Button disabled={!isSsoValid} isLoading={startSso.isPending} onClick={handleSubmitSso}>
+                  保存してMicrosoftにログインする
+                </Button>
+              </FormActions>
+            </FormLayout>
           )}
 
           {mode === 'local' && (
-            <>
-              {completeLocal.error != null && (
-                <ErrorMessage error={completeLocal.error} fallback="セットアップに失敗しました。" />
-              )}
-              <FormField label="氏名" htmlFor="onboarding-local-name" required>
+            <FormLayout>
+              <FormField label="氏名" htmlFor="onboarding-local-name" required error={localOf('admin_name')}>
                 <Input id="onboarding-local-name" value={adminName} onChange={(e) => setAdminName(e.target.value)} />
               </FormField>
-              <FormField label="メールアドレス" htmlFor="onboarding-local-email" required>
+              <FormField label="メールアドレス" htmlFor="onboarding-local-email" required error={localOf('admin_email')}>
                 <Input
                   id="onboarding-local-email"
                   type="email"
@@ -140,7 +169,7 @@ export function OnboardingPage() {
                   onChange={(e) => setAdminEmail(e.target.value)}
                 />
               </FormField>
-              <FormField label="パスワード(8文字以上)" htmlFor="onboarding-local-password" required>
+              <FormField label="パスワード(8文字以上)" htmlFor="onboarding-local-password" required error={localOf('admin_password')}>
                 <Input
                   id="onboarding-local-password"
                   type="password"
@@ -156,20 +185,18 @@ export function OnboardingPage() {
                   onChange={(e) => setAdminPasswordConfirmation(e.target.value)}
                 />
               </FormField>
-              <Button
-                className="w-full"
-                disabled={!isLocalValid}
-                isLoading={completeLocal.isPending}
-                onClick={handleSubmitLocal}
-              >
-                セットアップを完了する
-              </Button>
               {!isLocalValid && (
-                <p className="mt-1 text-xs text-muted-foreground">
+                <p className="mb-2 text-xs text-muted-foreground">
                   氏名・メールアドレス・8文字以上のパスワード(確認と一致)を入力してください。
                 </p>
               )}
-            </>
+              {localRest != null && <ErrorMessage error={localRest} fallback="セットアップに失敗しました。" />}
+              <FormActions>
+                <Button disabled={!isLocalValid} isLoading={completeLocal.isPending} onClick={handleSubmitLocal}>
+                  セットアップを完了する
+                </Button>
+              </FormActions>
+            </FormLayout>
           )}
         </Card>
       </div>

@@ -720,8 +720,9 @@ class SpecialLeaveAccountAggregateTest extends TestCase
                     'status_u1' => $aggregate->usageStatus('u1'),
                     'status_u2' => $aggregate->usageStatus('u2'),
                     'status_missing' => $aggregate->usageStatus('missing'),
-                    'request_r1' => $aggregate->usageIdForRequest('r1'),
-                    'request_missing' => $aggregate->usageIdForRequest('missing'),
+                    'request_r1' => $aggregate->usageIdForRequestDate('r1', '2026-10-10'),
+                    'request_r1_ids' => $aggregate->usageIdsForRequest('r1'),
+                    'request_missing' => $aggregate->usageIdForRequestDate('missing', '2026-10-10'),
                 ];
             });
 
@@ -732,6 +733,7 @@ class SpecialLeaveAccountAggregateTest extends TestCase
             'status_u2' => 'designated',
             'status_missing' => null,
             'request_r1' => 'u2',
+            'request_r1_ids' => ['u2'],
             'request_missing' => null,
         ], $results);
     }

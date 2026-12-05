@@ -21,18 +21,23 @@ class ConfirmSpecialLeaveUsageHandler implements CommandHandler
 
         $aggregate = SpecialLeaveAccountAggregate::retrieve(SpecialLeaveAccountAggregate::streamIdFor($command->userId));
 
-        $usageId = $aggregate->usageIdForRequest($command->requestId);
+        // その申請の日ごとの消化記録すべて(期間・複数日の申請)。
+        $usageIds = $aggregate->usageIdsForRequest($command->requestId);
 
-        if ($usageId === null) {
+        if ($usageIds === []) {
             throw new DomainRuleException("特別休暇申請 [{$command->requestId}] に対応する消化記録が存在しません。");
         }
 
-        // viaReactor=true: 既に確定済みなら何もしない。
-        if ($command->viaReactor && $aggregate->usageStatus($usageId) === 'confirmed') {
-            return null;
+        foreach ($usageIds as $usageId) {
+            // viaReactor=true: 既に確定済みなら何もしない。
+            if ($command->viaReactor && $aggregate->usageStatus($usageId) === 'confirmed') {
+                continue;
+            }
+
+            $aggregate->confirmUsage($usageId, $command->requiresGrant);
         }
 
-        $aggregate->confirmUsage($usageId, $command->requiresGrant)->persist();
+        $aggregate->persist();
 
         return null;
     }

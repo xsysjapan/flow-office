@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as attendanceApi from '../../api/attendance'
+import { ApiError } from '../../api/client'
 import * as requestTypesApi from '../../api/requestTypes'
 import * as userWorkStyleAssignmentsApi from '../../api/userWorkStyleMonthlyAssignments'
 import * as usersApi from '../../api/users'
@@ -317,7 +318,7 @@ describe('AttendanceMonthDetailPage', () => {
 
     renderPage('2026-08')
 
-    await screen.findByText('月次勤怠')
+    await screen.findByText('2026年8月の勤怠')
     expect(screen.queryByRole('button', { name: '提出する' })).not.toBeInTheDocument()
   })
 
@@ -331,7 +332,7 @@ describe('AttendanceMonthDetailPage', () => {
 
     renderPage()
 
-    await screen.findByText('月次勤怠')
+    await screen.findByText('2026年7月の勤怠')
     expect(screen.queryByRole('button', { name: '提出する' })).not.toBeInTheDocument()
   })
 
@@ -443,7 +444,7 @@ describe('AttendanceMonthDetailPage', () => {
 
     renderPage()
 
-    await screen.findByText('月次勤怠')
+    await screen.findByText('2026年7月の勤怠')
     expect(screen.queryByText(/差戻し理由/)).not.toBeInTheDocument()
   })
 
@@ -472,7 +473,7 @@ describe('AttendanceMonthDetailPage', () => {
 
     renderPage()
 
-    await screen.findByText('月次勤怠')
+    await screen.findByText('2026年7月の勤怠')
     expect(screen.queryByText(/未提出に戻した理由/)).not.toBeInTheDocument()
   })
 
@@ -537,7 +538,7 @@ describe('AttendanceMonthDetailPage', () => {
         const { unmount } = renderPage()
 
         await waitFor(() => expect(requestTypesApi.fetchRequestTypes).toHaveBeenCalled())
-        await screen.findByText('月次勤怠')
+        await screen.findByText('2026年7月の勤怠')
         expect(screen.queryByRole('link', { name: revertLinkName })).not.toBeInTheDocument()
         expect(screen.queryByText(/この月は承認済みのため編集できません/)).not.toBeInTheDocument()
         unmount()
@@ -556,7 +557,7 @@ describe('AttendanceMonthDetailPage', () => {
       renderPage()
 
       await waitFor(() => expect(requestTypesApi.fetchRequestTypes).toHaveBeenCalled())
-      await screen.findByText('月次勤怠')
+      await screen.findByText('2026年7月の勤怠')
       expect(screen.queryByRole('link', { name: revertLinkName })).not.toBeInTheDocument()
       expect(screen.queryByText(/この月は承認済みのため編集できません/)).not.toBeInTheDocument()
     })
@@ -572,7 +573,7 @@ describe('AttendanceMonthDetailPage', () => {
 
       renderPage()
 
-      await screen.findByText('月次勤怠')
+      await screen.findByText('2026年7月の勤怠')
       expect(screen.queryByRole('link', { name: revertLinkName })).not.toBeInTheDocument()
       expect(screen.queryByText(/この月は承認済みのため編集できません/)).not.toBeInTheDocument()
       expect(requestTypesApi.fetchRequestTypes).not.toHaveBeenCalled()
@@ -588,7 +589,7 @@ describe('AttendanceMonthDetailPage', () => {
     it('shows no back link when opened from the menu, and links to the months list instead', async () => {
       mockMonth()
       renderPage()
-      await screen.findByText('月次勤怠')
+      await screen.findByText('2026年7月の勤怠')
 
       expect(screen.queryByRole('link', { name: /に戻る$/ })).not.toBeInTheDocument()
       expect(screen.getByRole('link', { name: '月の一覧' })).toHaveAttribute('href', '/attendance/months')
@@ -597,7 +598,7 @@ describe('AttendanceMonthDetailPage', () => {
     it('hides the 月の一覧 link while the back link to the list is shown', async () => {
       mockMonth()
       renderPage(yearMonth, true, { backTo: { pathname: '/attendance/months', search: '', hash: '' } })
-      await screen.findByText('月次勤怠')
+      await screen.findByText('2026年7月の勤怠')
 
       expect(screen.getByRole('link', { name: '月次勤怠に戻る' })).toBeInTheDocument()
       expect(screen.queryByRole('link', { name: '月の一覧' })).not.toBeInTheDocument()
@@ -606,7 +607,7 @@ describe('AttendanceMonthDetailPage', () => {
     it('returns to the recorded list with its query and keeps it after moving to the previous month', async () => {
       mockMonth()
       renderPage(yearMonth, true, { backTo: { pathname: '/attendance/months', search: '?year=2026&page=2', hash: '' } })
-      await screen.findByText('月次勤怠')
+      await screen.findByText('2026年7月の勤怠')
 
       expect(screen.getByRole('link', { name: '月次勤怠に戻る' })).toHaveAttribute('href', '/attendance/months?year=2026&page=2')
 
@@ -623,7 +624,7 @@ describe('AttendanceMonthDetailPage', () => {
         Promise.resolve({ days: [], month: { ...notSubmittedMonth, year_month: ym }, flex_settlement_summary: null, monthly_calculation_totals: zeroMonthlyCalculationTotals }),
       )
       renderPage()
-      await screen.findByText('月次勤怠')
+      await screen.findByText('2026年7月の勤怠')
 
       expect(screen.getByRole('button', { name: '前月' })).not.toBeDisabled()
       expect(screen.getByRole('button', { name: '次月' })).toBeDisabled()
@@ -638,7 +639,7 @@ describe('AttendanceMonthDetailPage', () => {
         monthly_calculation_totals: zeroMonthlyCalculationTotals,
       })
       renderPage()
-      await screen.findByText('月次勤怠')
+      await screen.findByText('2026年7月の勤怠')
 
       expect(screen.getByRole('button', { name: '前月' })).not.toBeDisabled()
       expect(screen.getByRole('button', { name: '次月' })).toBeDisabled()
@@ -649,11 +650,64 @@ describe('AttendanceMonthDetailPage', () => {
         Promise.resolve({ days: [], month: { ...notSubmittedMonth, year_month: ym }, flex_settlement_summary: null, monthly_calculation_totals: zeroMonthlyCalculationTotals }),
       )
       renderPage()
-      await screen.findByText('月次勤怠')
+      await screen.findByText('2026年7月の勤怠')
 
       await userEvent.click(screen.getByRole('button', { name: '前月' }))
 
       expect(await screen.findByText('2026-06')).toBeInTheDocument()
+    })
+  })
+
+  describe('422の項目エラー', () => {
+    const SERVER_MESSAGE = 'サーバーの最初のエラー文'
+    const HEADING = '入力内容を確認してください。'
+
+    function unprocessable(keys: string[]) {
+      return new ApiError(422, SERVER_MESSAGE, Object.fromEntries([...keys, 'unknown_key'].map((key) => [key, [`msg:${key}`]])))
+    }
+
+    async function openDialogAndSubmit(withApprover: boolean) {
+      await userEvent.click(await screen.findByRole('button', { name: '提出する' }))
+      const dialog = await screen.findByRole('dialog')
+      if (withApprover) {
+        await userEvent.click(within(dialog).getByRole('combobox'))
+        await userEvent.type(await screen.findByPlaceholderText('氏名またはメールアドレスで検索'), '花子')
+        await userEvent.click(await screen.findByRole('option', { name: '承認者花子(hanako@example.com)' }))
+      }
+      await userEvent.click(within(dialog).getByRole('button', { name: '提出する' }))
+    }
+
+    beforeEach(() => {
+      vi.spyOn(attendanceApi, 'fetchMonth').mockResolvedValue({
+        days: [],
+        month: notSubmittedMonth,
+        flex_settlement_summary: null,
+        monthly_calculation_totals: zeroMonthlyCalculationTotals,
+      })
+      vi.spyOn(usersApi, 'searchUsers').mockResolvedValue(paginatedApprover)
+    })
+
+    it('shows the approver error once under the approver field when approval is required', async () => {
+      vi.spyOn(attendanceApi, 'submitMonth').mockRejectedValue(unprocessable(['approver_user_id']))
+      renderPage()
+
+      await openDialogAndSubmit(true)
+
+      await screen.findByText(HEADING)
+      expect(screen.getAllByText('msg:approver_user_id')).toHaveLength(1)
+      expect(screen.getAllByText('msg:unknown_key')).toHaveLength(1)
+      expect(screen.queryByText(SERVER_MESSAGE)).not.toBeInTheDocument()
+    })
+
+    it('keeps the approver error in the summary when the approver field is not shown', async () => {
+      vi.spyOn(attendanceApi, 'submitMonth').mockRejectedValue(unprocessable(['approver_user_id']))
+      renderPage(yearMonth, false)
+
+      await openDialogAndSubmit(false)
+
+      await screen.findByText(HEADING)
+      expect(screen.getAllByText('msg:approver_user_id')).toHaveLength(1)
+      expect(screen.getAllByText('msg:unknown_key')).toHaveLength(1)
     })
   })
 })

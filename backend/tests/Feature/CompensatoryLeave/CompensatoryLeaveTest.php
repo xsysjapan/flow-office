@@ -307,7 +307,7 @@ class CompensatoryLeaveTest extends TestCase
         $workStyle = $this->makeWorkStyle();
         $this->makeWorkingDayShift($employee, $workStyle, '2026-09-10');
 
-        $requestResponse = $this->actingAs($employee)->postJson('/api/compensatory-leave/requests', [
+        $requestResponse = $this->actingAs($employee)->postJson('/api/compensatory-leave/requests/workflow', [
             'target_date' => '2026-09-10',
             'leave_type' => 'full',
             'approver_user_id' => $approver->id,
@@ -348,7 +348,7 @@ class CompensatoryLeaveTest extends TestCase
         $workStyle = $this->makeWorkStyle();
         $this->makeWorkingDayShift($employee, $workStyle, '2026-09-10');
 
-        $response = $this->actingAs($employee)->postJson('/api/compensatory-leave/requests', [
+        $response = $this->actingAs($employee)->postJson('/api/compensatory-leave/requests/workflow', [
             'target_date' => '2026-09-10',
             'leave_type' => 'full',
             'approver_user_id' => $approver->id,
@@ -402,7 +402,7 @@ class CompensatoryLeaveTest extends TestCase
         $this->makeWorkingDayShift($employee, $workStyle, '2026-08-20');
 
         // unit=dailyの設定ではhourlyは使用できない。
-        $this->actingAs($employee)->postJson('/api/compensatory-leave/requests', [
+        $this->actingAs($employee)->postJson('/api/compensatory-leave/requests/workflow', [
             'target_date' => '2026-08-20',
             'leave_type' => 'hourly',
             'hours' => 2,
@@ -493,7 +493,7 @@ class CompensatoryLeaveTest extends TestCase
         $workStyle = $this->makeWorkStyle();
         $this->makeWorkingDayShift($employee, $workStyle, '2026-09-10');
 
-        $requestId = $this->actingAs($employee)->postJson('/api/compensatory-leave/requests', [
+        $requestId = $this->actingAs($employee)->postJson('/api/compensatory-leave/requests/workflow', [
             'target_date' => '2026-09-10',
             'leave_type' => 'full',
             'approver_user_id' => $approver->id,
@@ -519,7 +519,7 @@ class CompensatoryLeaveTest extends TestCase
         $workStyle = $this->makeWorkStyle();
         $this->makeWorkingDayShift($employee, $workStyle, '2026-09-10');
 
-        $requestId = $this->actingAs($employee)->postJson('/api/compensatory-leave/requests', [
+        $requestId = $this->actingAs($employee)->postJson('/api/compensatory-leave/requests/workflow', [
             'target_date' => '2026-09-10',
             'leave_type' => 'full',
             'approver_user_id' => $approver->id,
@@ -552,7 +552,7 @@ class CompensatoryLeaveTest extends TestCase
         $workStyle = $this->makeWorkStyle();
         $this->makeWorkingDayShift($employee, $workStyle, '2026-09-10');
 
-        $requestId = $this->actingAs($employee)->postJson('/api/compensatory-leave/requests', [
+        $requestId = $this->actingAs($employee)->postJson('/api/compensatory-leave/requests/workflow', [
             'target_date' => '2026-09-10',
             'leave_type' => 'full',
             'approver_user_id' => $approver->id,
@@ -565,6 +565,8 @@ class CompensatoryLeaveTest extends TestCase
         $this->assertDatabaseHas('attendance_day_leaves', [
             'user_id' => $employee->id, 'work_date' => '2026-09-10', 'leave_kind' => 'compensatory', 'request_status' => 'approved',
         ]);
+
+        SystemSetting::current()->update(['compensatory_leave_requires_approval' => false]); // 承認不要の設定なら承認済みの休暇を直接取り消せる(承認が必要な設定は取消の申請から。LeaveCancellationRequestScenarioTest)
 
         $response = $this->actingAs($employee)->postJson("/api/compensatory-leave/requests/{$requestId}/cancel");
         $response->assertOk();
@@ -594,7 +596,7 @@ class CompensatoryLeaveTest extends TestCase
         $workStyle = $this->makeWorkStyle();
         $this->makeWorkingDayShift($employee, $workStyle, '2026-09-10');
 
-        $requestId = $this->actingAs($employee)->postJson('/api/compensatory-leave/requests', [
+        $requestId = $this->actingAs($employee)->postJson('/api/compensatory-leave/requests/workflow', [
             'target_date' => '2026-09-10',
             'leave_type' => 'am_half',
             'approver_user_id' => $approver->id,
@@ -604,6 +606,8 @@ class CompensatoryLeaveTest extends TestCase
 
         $day = AttendanceDay::query()->where('user_id', $employee->id)->whereDate('work_date', '2026-09-10')->first();
         $day->update(['actual_start_at' => '2026-09-10 13:00:00', 'actual_end_at' => '2026-09-10 18:00:00', 'status' => 'clocked_out']);
+
+        SystemSetting::current()->update(['compensatory_leave_requires_approval' => false]); // 承認不要の設定なら承認済みの休暇を直接取り消せる(承認が必要な設定は取消の申請から。LeaveCancellationRequestScenarioTest)
 
         $this->actingAs($employee)->postJson("/api/compensatory-leave/requests/{$requestId}/cancel")->assertOk();
 
@@ -622,7 +626,7 @@ class CompensatoryLeaveTest extends TestCase
         $workStyle = $this->makeWorkStyle();
         $this->makeWorkingDayShift($employee, $workStyle, '2026-09-10');
 
-        $requestId = $this->actingAs($employee)->postJson('/api/compensatory-leave/requests', [
+        $requestId = $this->actingAs($employee)->postJson('/api/compensatory-leave/requests/workflow', [
             'target_date' => '2026-09-10',
             'leave_type' => 'full',
             'approver_user_id' => $approver->id,
@@ -649,7 +653,7 @@ class CompensatoryLeaveTest extends TestCase
         $workStyle = $this->makeWorkStyle();
         $this->makeWorkingDayShift($employee, $workStyle, '2026-09-10');
 
-        $requestId = $this->actingAs($employee)->postJson('/api/compensatory-leave/requests', [
+        $requestId = $this->actingAs($employee)->postJson('/api/compensatory-leave/requests/workflow', [
             'target_date' => '2026-09-10',
             'leave_type' => 'full',
             'approver_user_id' => $approver->id,
@@ -692,7 +696,7 @@ class CompensatoryLeaveTest extends TestCase
         $workStyle = $this->makeWorkStyle();
         $this->makeWorkingDayShift($employee, $workStyle, '2026-09-10');
 
-        $requestId = $this->actingAs($employee)->postJson('/api/compensatory-leave/requests', [
+        $requestId = $this->actingAs($employee)->postJson('/api/compensatory-leave/requests/workflow', [
             'target_date' => '2026-09-10',
             'leave_type' => 'full',
             'approver_user_id' => $approver->id,

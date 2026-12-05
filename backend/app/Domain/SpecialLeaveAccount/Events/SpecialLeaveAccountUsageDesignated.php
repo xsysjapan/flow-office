@@ -10,14 +10,18 @@ use Spatie\EventSourcing\StoredEvents\ShouldBeStored;
  */
 class SpecialLeaveAccountUsageDesignated extends ShouldBeStored
 {
+    public readonly string $specialLeaveTypeId;
+
     public function __construct(
         public readonly string $usageId,
         public readonly string $requestId,
-        public readonly int $specialLeaveTypeId,
+        string|int $specialLeaveTypeId,
         public readonly string $usedOn,
         public readonly string $usageType,
         public readonly float $usedDays,
         public readonly ?int $usedMinutes,
         public readonly string $userId,
-    ) {}
+    ) {
+        $this->specialLeaveTypeId = (string) $specialLeaveTypeId;
+    }
 }

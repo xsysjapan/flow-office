@@ -1,5 +1,6 @@
+import { formatLeavePeriod, leaveDatesOf } from '../../utils/leaveDates'
 import { useEffect, useState } from 'react'
-import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { CalendarClock, ClipboardList, Receipt, Sunrise } from 'lucide-react'
 import type { WorkflowRequest, WorkflowRequestSubjectType } from '../../api/types'
 import { ApiError } from '../../api/client'
@@ -7,7 +8,7 @@ import { useAuth } from '../../auth/useAuth'
 import type { FetchMyWorkflowRequestsOptions } from '../../api/workflowRequests'
 import { Badge } from '../../components/Badge/Badge'
 import { BulkActionBar } from '../../components/BulkActionBar/BulkActionBar'
-import { BulkActionDialog, type BulkActionFailure, type BulkActionResult } from '../../components/BulkActionDialog/BulkActionDialog'
+import { BulkActionDialog, type BulkActionResult } from '../../components/BulkActionDialog/BulkActionDialog'
 import { Button } from '../../components/Button/Button'
 import { Card } from '../../components/Card/Card'
 import { ClickableTableRow } from '../../components/ClickableTableRow/ClickableTableRow'
@@ -15,6 +16,8 @@ import { EmptyState } from '../../components/EmptyState/EmptyState'
 import { ErrorMessage } from '../../components/ErrorMessage/ErrorMessage'
 import { FormField } from '../../components/FormField/FormField'
 import { LoadingState } from '../../components/LoadingState/LoadingState'
+import { ListFilterBar } from '../../components/ListFilterBar/ListFilterBar'
+import { filterWidth } from '../../components/ListFilterBar/filterWidth'
 import { Pagination } from '../../components/Pagination/Pagination'
 import { PermissionDenied } from '../../components/PermissionDenied/PermissionDenied'
 import { Checkbox } from '../../components/ui/checkbox'
@@ -22,8 +25,8 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from '../../componen
 import { Input } from '../../components/ui/input'
 import { NativeSelect } from '../../components/ui/native-select'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../components/ui/table'
-import { useForwardState } from '../../navigation/backState'
-import { useCancelWorkflowRequest, useMyWorkflowRequests } from '../../hooks/useWorkflowRequests'
+import { useForwardState, useSearchParamsKeepingBackState } from '../../navigation/backState'
+import { useBulkCancelWorkflowRequests, useMyWorkflowRequests } from '../../hooks/useWorkflowRequests'
 import {
   attendanceMonthStatusLabel,
   expenseClaimStatusLabel,
@@ -105,10 +108,13 @@ const SUBJECT_TYPE_LABELS: Record<Exclude<WorkflowRequestSubjectType, null>, str
   special_leave_request: '特別休暇',
   shift_swap_request: '振替休日',
   compensatory_leave_request: '代休',
+  paid_leave_cancellation: '有給休暇の取消の申請',
+  special_leave_cancellation: '特別休暇の取消の申請',
+  compensatory_leave_cancellation: '代休の取消の申請',
 }
 
 const SUBJECT_TYPE_FILTER_OPTIONS: Array<{ value: FetchMyWorkflowRequestsOptions['subjectType']; label: string }> = [
-  { value: 'all', label: 'すべての種別' },
+  { value: 'all', label: 'すべて' },
   { value: 'paid_leave_request', label: '有給' },
   { value: 'compensatory_leave_request', label: '代休' },
   { value: 'expense_claim', label: '経費精算' },
@@ -144,13 +150,22 @@ function subjectSubtitle(request: WorkflowRequest): string | null {
     return `${summary.total_amount.toLocaleString()}円`
   }
   if (request.subject_type === 'paid_leave_request' && 'leave_type_label' in summary) {
-    return [summary.target_date, summary.leave_type_label].filter(Boolean).join(' ') || null
+    return [formatLeavePeriod(leaveDatesOf(summary)), summary.leave_type_label].filter(Boolean).join(' ') || null
   }
   if (request.subject_type === 'compensatory_leave_request' && 'leave_type_label' in summary) {
-    return [summary.target_date, summary.leave_type_label].filter(Boolean).join(' ') || null
+    return [formatLeavePeriod(leaveDatesOf(summary)), summary.leave_type_label].filter(Boolean).join(' ') || null
+  }
+  if (
+    (request.subject_type === 'paid_leave_cancellation' || request.subject_type === 'compensatory_leave_cancellation') &&
+    'leave_type_label' in summary
+  ) {
+    return [formatLeavePeriod(leaveDatesOf(summary)), summary.leave_type_label].filter(Boolean).join(' ') || null
+  }
+  if (request.subject_type === 'special_leave_cancellation' && 'special_leave_type_name' in summary) {
+    return [formatLeavePeriod(leaveDatesOf(summary)), summary.special_leave_type_name].filter(Boolean).join(' ') || null
   }
   if (request.subject_type === 'special_leave_request' && 'special_leave_type_name' in summary) {
-    return [summary.target_date, summary.special_leave_type_name].filter(Boolean).join(' ') || null
+    return [formatLeavePeriod(leaveDatesOf(summary)), summary.special_leave_type_name].filter(Boolean).join(' ') || null
   }
   if (request.subject_type === 'shift_swap_request' && 'substitute_date' in summary) {
     return [summary.target_date, '→', summary.substitute_date].filter(Boolean).join(' ') || null
@@ -186,7 +201,7 @@ export function WorkflowRequestListPage() {
   const navigate = useNavigate()
   const forwardState = useForwardState()
   const { user } = useAuth()
-  const [searchParams, setSearchParams] = useSearchParams()
+  const [searchParams, setSearchParams] = useSearchParamsKeepingBackState()
 
   const status = (searchParams.get('status') as NonNullable<FetchMyWorkflowRequestsOptions['status']> | null) ?? DEFAULT_STATUS
   const subjectTypeParam = searchParams.get('subjectType')
@@ -199,8 +214,8 @@ export function WorkflowRequestListPage() {
   const pageParam = searchParams.get('page')
   const page = isValidPageParam(pageParam) ? Number(pageParam) : 1
 
-  const { data, isLoading, error } = useMyWorkflowRequests({ status, subjectType, page })
-  const cancelRequest = useCancelWorkflowRequest()
+  const { data, error } = useMyWorkflowRequests({ status, subjectType, page })
+  const bulkCancel = useBulkCancelWorkflowRequests()
 
   useEffect(() => {
     if (pageParam === null || isValidPageParam(pageParam)) return
@@ -220,11 +235,15 @@ export function WorkflowRequestListPage() {
   /** ダイアログを開いた時点の対象。実行中に一覧が再取得されても件数・表示名が変わらないようにする。 */
   const [bulkTargets, setBulkTargets] = useState<Array<{ id: string; title: string }>>([])
 
-  if (isLoading) return <LoadingState />
   if (error instanceof ApiError && error.status === 403) return <PermissionDenied />
-  if (error) return <ErrorMessage error={error} fallback="申請一覧の取得に失敗しました。" />
 
   const requests = data?.data ?? []
+  const isRowCancellable = (request: WorkflowRequest) =>
+    isWorkflowRequestCancellable(request.status) &&
+    (request.subject_type !== 'attendance_month' ||
+      (user?.effective_permissions?.includes('attendance.submission_revoke') ?? false))
+  // 取り消せる行が1つも無いとき(一般の社員の承認済み一覧など)は、空の選択列を出さない。
+  const showSelectionColumn = requests.some(isRowCancellable)
   const isFiltered = status !== DEFAULT_STATUS || subjectType !== DEFAULT_SUBJECT_TYPE
 
   /** 指定したキーだけをURLクエリパラメータへ反映する(他のキーはそのまま維持)。
@@ -285,98 +304,81 @@ export function WorkflowRequestListPage() {
   }
 
   /** 取消は元に戻せない操作(SKILL.md §2.12)のため、BulkActionDialogの確認を経由させる。
-   *  1件ずつの取消をPromise.allSettledで実行し、失敗した申請は内訳に出して選択に残す。 */
+   *  選んだ申請のIDを一括取消のAPIへ1回送る(全部か無しか)。1件でも取り消せないと422で何も取り消されず、
+   *  ダイアログが失敗の一覧を出して選択を残す。 */
   async function executeBulkCancel(): Promise<BulkActionResult> {
-    const reason = bulkReason.trim()
-    const results = await Promise.allSettled(bulkTargets.map((target) => cancelRequest.mutateAsync({ id: target.id, reason })))
-    const succeededIds: string[] = []
-    const failures: BulkActionFailure[] = []
-    results.forEach((result, index) => {
-      const target = bulkTargets[index]
-      if (result.status === 'fulfilled') {
-        succeededIds.push(target.id)
-      } else {
-        failures.push({
-          id: target.id,
-          label: target.title,
-          message: result.reason instanceof ApiError ? result.reason.message : '取り消せませんでした。',
-        })
-      }
-    })
-    return { succeededIds, failures }
+    const ids = bulkTargets.map((target) => target.id)
+    await bulkCancel.mutateAsync({ ids, reason: bulkReason.trim() })
+    return { succeededIds: ids, failures: [] }
   }
 
   return (
     <Card title="申請一覧" actions={<NewRequestDialog />}>
+      <ListFilterBar className="mb-4" isFiltered={isFiltered} onClear={clearFilters}>
+        <FormField label="状態" htmlFor="request-center-status" className={filterWidth.select}>
+          <NativeSelect
+            id="request-center-status"
+            value={status}
+            onChange={(event) =>
+              handleFilterChange({ status: event.target.value as NonNullable<FetchMyWorkflowRequestsOptions['status']> })
+            }
+          >
+            {STATUS_FILTER_OPTIONS.map((option) => (
+              <option key={option.value} value={option.value}>
+                {option.label}
+              </option>
+            ))}
+          </NativeSelect>
+        </FormField>
+        <FormField label="種別" htmlFor="request-center-subject-type" className={filterWidth.select}>
+          <NativeSelect
+            id="request-center-subject-type"
+            value={subjectType === null ? 'none' : (subjectType ?? 'all')}
+            onChange={(event) => handleFilterChange({ subjectType: event.target.value })}
+          >
+            {SUBJECT_TYPE_FILTER_OPTIONS.map((option) => (
+              <option key={option.value ?? 'none'} value={option.value === null ? 'none' : option.value}>
+                {option.label}
+              </option>
+            ))}
+          </NativeSelect>
+        </FormField>
+      </ListFilterBar>
       <BulkActionBar
         selectedCount={selectedIds.size}
         onClear={() => setSelectedIds(new Set())}
         actions={[{ key: 'cancel', label: 'まとめて取消', variant: 'danger', onClick: openBulkDialog }]}
       />
-      <div className="mb-4 flex flex-wrap items-end gap-4">
-        <div className="w-40">
-          <FormField label="状態" htmlFor="request-center-status">
-            <NativeSelect
-              id="request-center-status"
-              value={status}
-              onChange={(event) =>
-                handleFilterChange({ status: event.target.value as NonNullable<FetchMyWorkflowRequestsOptions['status']> })
-              }
-            >
-              {STATUS_FILTER_OPTIONS.map((option) => (
-                <option key={option.value} value={option.value}>
-                  {option.label}
-                </option>
-              ))}
-            </NativeSelect>
-          </FormField>
-        </div>
-        <div className="w-48">
-          <FormField label="種別" htmlFor="request-center-subject-type">
-            <NativeSelect
-              id="request-center-subject-type"
-              value={subjectType === null ? 'none' : (subjectType ?? 'all')}
-              onChange={(event) => handleFilterChange({ subjectType: event.target.value })}
-            >
-              {SUBJECT_TYPE_FILTER_OPTIONS.map((option) => (
-                <option key={option.value ?? 'none'} value={option.value === null ? 'none' : option.value}>
-                  {option.label}
-                </option>
-              ))}
-            </NativeSelect>
-          </FormField>
-        </div>
-        {isFiltered && (
-          <Button variant="secondary" onClick={clearFilters}>
-            フィルターをクリア
-          </Button>
-        )}
-      </div>
 
-      {requests.length === 0 ? (
+      {error ? (
+        <ErrorMessage error={error} fallback="申請一覧の取得に失敗しました。" />
+      ) : !data ? (
+        <LoadingState />
+      ) : requests.length === 0 ? (
         isFiltered ? (
           <EmptyState
             title="条件に一致する申請はありません。"
-            description="状態や種別の条件を変えると表示される場合があります。"
+            description="検索条件を変えると表示される場合があります。"
             action={
-              <Button variant="secondary" size="sm" onClick={clearFilters}>
-                フィルターをクリア
+              <Button variant="secondary" onClick={clearFilters}>
+                検索条件をクリア
               </Button>
             }
           />
         ) : (
           <EmptyState
             title="申請はまだありません。"
-            description="「新規申請」から有給・代休・経費精算・その他申請を行えます。"
+            description="「新規申請」から申請を作成できます。"
+            action={<NewRequestDialog />}
           />
         )
       ) : (
         <Table>
           <TableHeader>
             <TableRow>
-              <TableHead aria-hidden="true" />
+              {showSelectionColumn && <TableHead aria-hidden="true" />}
               <TableHead>種別</TableHead>
-              <TableHead>タイトル</TableHead>
+              <TableHead className="whitespace-normal min-w-48">タイトル</TableHead>
               <TableHead>状態</TableHead>
             </TableRow>
           </TableHeader>
@@ -384,10 +386,7 @@ export function WorkflowRequestListPage() {
             {requests.map((request) => {
               const { label, tone } = rowStatusMeta(request)
               const subtitle = subjectSubtitle(request)
-              const cancellable =
-                isWorkflowRequestCancellable(request.status) &&
-                (request.subject_type !== 'attendance_month' ||
-                  (user?.effective_permissions?.includes('attendance.submission_revoke') ?? false))
+              const cancellable = isRowCancellable(request)
               const selected = selectedIds.has(request.id)
               return (
                 <ClickableTableRow
@@ -396,19 +395,21 @@ export function WorkflowRequestListPage() {
                   onRowClick={() => navigate(`/requests/${request.id}`, { state: forwardState })}
                   rowLabel={`${request.title}の詳細を開く`}
                 >
-                  <TableCell onClick={(e) => e.stopPropagation()}>
-                    {cancellable && (
-                      <Checkbox
-                        checked={selected}
-                        onCheckedChange={() => toggleRow(request.id)}
-                        aria-label={`${request.title}を選択`}
-                      />
-                    )}
-                  </TableCell>
+                  {showSelectionColumn && (
+                    <TableCell onClick={(e) => e.stopPropagation()}>
+                      {cancellable && (
+                        <Checkbox
+                          checked={selected}
+                          onCheckedChange={() => toggleRow(request.id)}
+                          aria-label={`${request.title}を選択`}
+                        />
+                      )}
+                    </TableCell>
+                  )}
                   <TableCell>
                     <Badge tone="neutral">{requestTypeBadgeLabel(request)}</Badge>
                   </TableCell>
-                  <TableCell>
+                  <TableCell className="whitespace-normal min-w-48">
                     <Link
                       to={`/requests/${request.id}`}
                       state={forwardState}
@@ -429,7 +430,7 @@ export function WorkflowRequestListPage() {
         </Table>
       )}
 
-      {data && (
+      {data && !error && (
         <Pagination
           currentPage={data.meta.current_page}
           lastPage={data.meta.last_page}
@@ -447,6 +448,8 @@ export function WorkflowRequestListPage() {
         confirmLabel={`${bulkTargets.length}件を取り消す`}
         confirmDisabled={bulkReason.trim() === ''}
         resultTitle="取消の結果"
+        resultMode="allOrNothing"
+        itemLabels={Object.fromEntries(bulkTargets.map((target) => [target.id, target.title]))}
         onExecute={executeBulkCancel}
         onSucceeded={removeFromSelection}
         successMessage={(count) => `${count}件の申請を取り消しました`}

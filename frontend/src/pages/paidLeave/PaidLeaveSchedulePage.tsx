@@ -4,7 +4,7 @@ import { useSearchParamsKeepingBackState } from '../../navigation/backState'
 import { Alert, AlertDescription } from '../../components/ui/alert'
 import { Badge } from '../../components/Badge/Badge'
 import { BulkActionBar } from '../../components/BulkActionBar/BulkActionBar'
-import { BulkActionDialog, type BulkActionFailure, type BulkActionResult } from '../../components/BulkActionDialog/BulkActionDialog'
+import { BulkActionDialog, type BulkActionResult } from '../../components/BulkActionDialog/BulkActionDialog'
 import { Button } from '../../components/Button/Button'
 import { Card } from '../../components/Card/Card'
 import { ClickableTableRow } from '../../components/ClickableTableRow/ClickableTableRow'
@@ -12,11 +12,14 @@ import { DateRangePicker, type DateRangeValue } from '../../components/DateRange
 import { EmptyState } from '../../components/EmptyState/EmptyState'
 import { ErrorMessage } from '../../components/ErrorMessage/ErrorMessage'
 import { FormField } from '../../components/FormField/FormField'
+import { ListFilterBar } from '../../components/ListFilterBar/ListFilterBar'
+import { filterWidth } from '../../components/ListFilterBar/filterWidth'
+import { TextFilterInput } from '../../components/TextFilterInput/TextFilterInput'
+import { PageHeader } from '../../components/PageHeader/PageHeader'
 import { LoadingState } from '../../components/LoadingState/LoadingState'
 import { PaidLeaveScheduleAssessmentPanel } from '../../components/PaidLeaveScheduleAssessmentPanel/PaidLeaveScheduleAssessmentPanel'
 import { PaidLeaveScheduleAssessmentRunCard } from '../../components/PaidLeaveScheduleAssessmentRunCard/PaidLeaveScheduleAssessmentRunCard'
 import { Checkbox } from '../../components/ui/checkbox'
-import { Input } from '../../components/ui/input'
 import { NativeSelect } from '../../components/ui/native-select'
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from '../../components/ui/sheet'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../components/ui/table'
@@ -106,9 +109,10 @@ function pairPartnerOf(entry: PaidLeaveScheduleEntry, rows: PaidLeaveScheduleEnt
  */
 export function PaidLeaveSchedulePage() {
   const [searchParams, setSearchParams] = useSearchParamsKeepingBackState()
-  const filterParam = searchParams.get('filter')
+  // URLキーは状態=status・社員名=q(標準形)。backendのパラメータ名(filter・user_name)への変換は下のlistParamsで行う。
+  const filterParam = searchParams.get('status')
   const filter = parseFilter(filterParam)
-  const userName = searchParams.get('user_name') ?? ''
+  const userName = searchParams.get('q') ?? ''
   const scheduledOnFromParam = searchParams.get('scheduled_on_from')
   const scheduledOnToParam = searchParams.get('scheduled_on_to')
   // 不正な値は既定表示(未指定)として扱い、URLからもキーを消す
@@ -142,13 +146,7 @@ export function PaidLeaveSchedulePage() {
   const [bulkDialogOpen, setBulkDialogOpen] = useState(false)
   /** ダイアログを開いた時点の対象。実行中に一覧が再取得されても件数・内訳が変わらないようにする。 */
   const [bulkTargets, setBulkTargets] = useState<PaidLeaveScheduleEntry[]>([])
-  const [userNameDraft, setUserNameDraft] = useState(userName)
   const [isDetailDirty, setIsDetailDirty] = useState(false)
-
-  // 社員名の入力欄は確定(EnterまたはblurでURLへ反映)まで手元の値を持つ。URL側が変わったら同期する。
-  useEffect(() => {
-    setUserNameDraft(userName)
-  }, [userName])
 
   useUnsavedChangesGuard(isDetailDirty)
 
@@ -157,7 +155,7 @@ export function PaidLeaveSchedulePage() {
     setSearchParams(
       (prev) => {
         const next = new URLSearchParams(prev)
-        if (isInvalidFilter) next.delete('filter')
+        if (isInvalidFilter) next.delete('status')
         if (isInvalidFrom) next.delete('scheduled_on_from')
         if (isInvalidTo) next.delete('scheduled_on_to')
         return next
@@ -187,14 +185,12 @@ export function PaidLeaveSchedulePage() {
   }
 
   function handleFilterChange(next: PaidLeaveScheduleFilter) {
-    updateParams({ filter: next === DEFAULT_FILTER ? null : next })
+    updateParams({ status: next === DEFAULT_FILTER ? null : next })
     resetSelection()
   }
 
-  function commitUserName() {
-    const next = userNameDraft.trim()
-    if (next === userName) return
-    updateParams({ user_name: next || null })
+  function handleUserNameChange(next: string | null) {
+    updateParams({ q: next })
     resetSelection()
   }
 
@@ -204,8 +200,7 @@ export function PaidLeaveSchedulePage() {
   }
 
   function clearFilters() {
-    updateParams({ filter: null, user_name: null, scheduled_on_from: null, scheduled_on_to: null })
-    setUserNameDraft('')
+    updateParams({ status: null, q: null, scheduled_on_from: null, scheduled_on_to: null })
     resetSelection()
   }
 
@@ -239,6 +234,8 @@ export function PaidLeaveSchedulePage() {
   }
 
   const rows = entries ?? []
+  // 選択できる(判定が`Eligible`の)行が1つも無いときは、空の選択列を出さない。
+  const showSelectionColumn = rows.some((entry) => entry.status === 'Eligible')
   const selectedEntries = rows.filter((entry) => selectedIds.has(entry.id) && entry.status === 'Eligible')
 
   function openBulkDialog() {
@@ -254,35 +251,34 @@ export function PaidLeaveSchedulePage() {
     })
   }
 
-  /** 一括付与APIが返す1件ずつの結果を、一括操作ダイアログの結果型に詰める。 */
+  /** 選んだ行のIDを一括付与のAPIへ1回送る(全部か無しか)。1件でも付与できないと422で何も付与されず、
+   *  ダイアログが失敗の一覧を出して選択を残す。 */
   async function executeBulkGrant(): Promise<BulkActionResult> {
     const response = await bulkGrant.mutateAsync(bulkTargets.map((entry) => entry.id))
-    const succeededIds: string[] = []
-    const failures: BulkActionFailure[] = []
-    for (const target of bulkTargets) {
-      const result = response.results.find((r) => r.schedule_entry_id === target.id)
-      if (result?.success) {
-        succeededIds.push(target.id)
-      } else {
-        failures.push({
-          id: target.id,
-          label: `${target.user_name ?? target.user_id}(${target.scheduled_on ?? ''})`,
-          message: result?.message ?? '付与できませんでした。',
-        })
-      }
-    }
-    return { succeededIds, failures }
+    return { succeededIds: response.data.map((item) => item.schedule_entry_id), failures: [] }
   }
 
-  if (isLoading) return <LoadingState />
+  const top = (
+    <>
+      <BackLink className="mb-0" />
+      <PageHeader description="有給の付与予定日と付与候補日数を確認し、自動判定を実行できます。" />
+    </>
+  )
+  if (isLoading)
+    return (
+      <div className="flex flex-col gap-4">
+        {top}
+        <LoadingState />
+      </div>
+    )
 
   const dateRange: DateRangeValue | undefined =
     scheduledOnFrom || scheduledOnTo ? { from: scheduledOnFrom || undefined, to: scheduledOnTo || undefined } : undefined
 
   return (
     <div className="flex flex-col gap-4">
-      <BackLink className="mb-0" />
-      <Card title="付与予定">
+      {top}
+      <Card>
         <PaidLeaveScheduleAssessmentRunCard
           status={runStatus.data}
           statusError={runStatus.error}
@@ -308,47 +304,36 @@ export function PaidLeaveSchedulePage() {
           </Alert>
         )}
 
-        <div className="mb-4 flex flex-wrap items-end gap-4">
-          <div className="w-52">
-            <FormField label="状態" htmlFor="paid-leave-schedule-filter">
-              <NativeSelect
-                id="paid-leave-schedule-filter"
-                value={filter}
-                onChange={(event) => handleFilterChange(parseFilter(event.target.value))}
-              >
-                {FILTER_OPTIONS.map((option) => (
-                  <option key={option.value} value={option.value}>
-                    {option.label}
-                  </option>
-                ))}
-              </NativeSelect>
-            </FormField>
-          </div>
-          <div className="w-48">
-            <FormField label="社員名" htmlFor="paid-leave-schedule-user-name">
-              <Input
-                id="paid-leave-schedule-user-name"
-                value={userNameDraft}
-                placeholder="社員名で絞り込む"
-                onChange={(event) => setUserNameDraft(event.target.value)}
-                onBlur={commitUserName}
-                onKeyDown={(event) => {
-                  if (event.key === 'Enter') commitUserName()
-                }}
-              />
-            </FormField>
-          </div>
-          <div className="w-64">
-            <FormField label="付与予定日" htmlFor="paid-leave-schedule-date-range">
-              <DateRangePicker
-                id="paid-leave-schedule-date-range"
-                value={dateRange}
-                placeholder="期間を指定"
-                onChange={handleDateRangeChange}
-              />
-            </FormField>
-          </div>
-        </div>
+        <ListFilterBar className="mb-4" isFiltered={isFiltered} onClear={clearFilters}>
+          <FormField label="状態" htmlFor="paid-leave-schedule-filter" className={filterWidth.select}>
+            <NativeSelect
+              id="paid-leave-schedule-filter"
+              value={filter}
+              onChange={(event) => handleFilterChange(parseFilter(event.target.value))}
+            >
+              {FILTER_OPTIONS.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
+                </option>
+              ))}
+            </NativeSelect>
+          </FormField>
+          <TextFilterInput
+            label="社員名"
+            maxLength={200}
+            className={filterWidth.keyword}
+            value={userName || null}
+            onChange={handleUserNameChange}
+          />
+          <FormField label="付与予定日" htmlFor="paid-leave-schedule-date-range" className={filterWidth.dateRange}>
+            <DateRangePicker
+              id="paid-leave-schedule-date-range"
+              value={dateRange}
+              placeholder="期間を指定"
+              onChange={handleDateRangeChange}
+            />
+          </FormField>
+        </ListFilterBar>
 
         <BulkActionBar
           selectedCount={selectedEntries.length}
@@ -362,8 +347,9 @@ export function PaidLeaveSchedulePage() {
           isFiltered ? (
             <EmptyState
               title="条件に一致する付与予定はありません。"
+              description="検索条件を変えると表示される場合があります。"
               action={
-                <Button variant="secondary" size="sm" onClick={clearFilters}>
+                <Button variant="secondary" onClick={clearFilters}>
                   検索条件をクリア
                 </Button>
               }
@@ -378,7 +364,7 @@ export function PaidLeaveSchedulePage() {
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead aria-hidden="true" />
+                {showSelectionColumn && <TableHead aria-hidden="true" />}
                 <TableHead>社員</TableHead>
                 <TableHead>付与予定日</TableHead>
                 <TableHead>区分</TableHead>
@@ -400,15 +386,17 @@ export function PaidLeaveSchedulePage() {
                     onRowClick={() => openDetail(entry.id)}
                     rowLabel={`${entry.user_name ?? entry.user_id}の付与予定詳細を開く`}
                   >
-                    <TableCell onClick={(e) => e.stopPropagation()}>
-                      {selectable && (
-                        <Checkbox
-                          checked={selected}
-                          onCheckedChange={() => toggleRow(entry.id)}
-                          aria-label={`${entry.user_name ?? entry.user_id}を選択`}
-                        />
-                      )}
-                    </TableCell>
+                    {showSelectionColumn && (
+                      <TableCell onClick={(e) => e.stopPropagation()}>
+                        {selectable && (
+                          <Checkbox
+                            checked={selected}
+                            onCheckedChange={() => toggleRow(entry.id)}
+                            aria-label={`${entry.user_name ?? entry.user_id}を選択`}
+                          />
+                        )}
+                      </TableCell>
+                    )}
                     <TableCell className="font-medium text-foreground">{entry.user_name ?? entry.user_id}</TableCell>
                     <TableCell className="text-muted-foreground">{entry.scheduled_on}</TableCell>
                     <TableCell>
@@ -502,6 +490,10 @@ export function PaidLeaveSchedulePage() {
         description={BULK_GRANT_DESCRIPTION}
         confirmLabel={`${bulkTargets.length}件を付与する`}
         resultTitle="一括付与の結果"
+        resultMode="allOrNothing"
+        itemLabels={Object.fromEntries(
+          bulkTargets.map((target) => [target.id, `${target.user_name ?? target.user_id}(${target.scheduled_on ?? ''})`]),
+        )}
         onExecute={executeBulkGrant}
         onSucceeded={removeFromSelection}
         successMessage={(count) => `${count}件の有給を付与しました`}

@@ -11,7 +11,7 @@ use App\Domain\EventSourcing\Contracts\CommandHandler;
 
 /**
  * 休暇の承認を勤怠へ反映する。手順: (a) 締め判定(管理者の例外なし)、(b) 勤怠日が無ければ作成、
- * (c) 日次計算の記録。対象日は休暇ビューの行から読む。
+ * (c) 日次計算の記録。対象日はCommandの日(workDate)で、休暇ビューの(種類, 申請ID, 日)の行を引く。
  *
  * @implements CommandHandler<RecalculateAttendanceDayForLeave>
  */
@@ -27,9 +27,9 @@ class RecalculateAttendanceDayForLeaveHandler implements CommandHandler
     {
         assert($command instanceof RecalculateAttendanceDayForLeave);
 
-        $leave = $this->leaves->findByRequest($command->leaveKind, $command->leaveRequestId);
+        $leave = $this->leaves->findByRequest($command->leaveKind, $command->leaveRequestId, $command->workDate);
         if ($leave === null) {
-            throw new \LogicException("休暇ビューに休暇がありません: {$command->leaveKind}/{$command->leaveRequestId}");
+            throw new \LogicException("休暇ビューに休暇がありません: {$command->leaveKind}/{$command->leaveRequestId}/{$command->workDate}");
         }
 
         $userId = (string) $leave['user_id'];

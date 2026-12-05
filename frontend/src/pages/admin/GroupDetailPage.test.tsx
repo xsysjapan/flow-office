@@ -11,6 +11,7 @@ import * as accessControlApi from "../../api/accessControl";
 import type { AccessRole, RoleAssignment } from "../../api/accessControl";
 import { GroupDetailPage } from "./GroupDetailPage";
 import { notify } from "../../lib/notify";
+import { ApiError } from "../../api/client";
 
 vi.mock("../../lib/notify", () => ({ notify: { success: vi.fn() } }));
 
@@ -43,7 +44,7 @@ const groupType: GroupType = {
   is_system: true,
   membership_limit_type: "unlimited",
   max_memberships_per_user: null,
-  primary_membership_required: false,
+  requires_primary_membership: false,
   max_primary_memberships: 1,
 };
 
@@ -95,7 +96,8 @@ const availableUser: User = {
 
 function renderPage({
   roleAssignments = [] as RoleAssignment[],
-}: { roleAssignments?: RoleAssignment[] } = {}) {
+  path = "/admin/groups/group-1",
+}: { roleAssignments?: RoleAssignment[]; path?: string } = {}) {
   vi.spyOn(userManagementApi, "fetchManagedGroups").mockResolvedValue([
     parent,
     group,
@@ -118,7 +120,7 @@ function renderPage({
   });
   return render(
     <QueryClientProvider client={queryClient}>
-      <MemoryRouter initialEntries={["/admin/groups/group-1"]}>
+      <MemoryRouter initialEntries={[path]}>
         <Routes>
           <Route path="/admin/groups/:id" element={<GroupDetailPage />} />
         </Routes>
@@ -158,19 +160,19 @@ describe("GroupDetailPage", () => {
       </QueryClientProvider>,
     );
 
-    expect(await screen.findByText("グループを新規作成")).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "基本情報" })).toBeInTheDocument();
     await userEvent.selectOptions(screen.getByLabelText("グループ種別"), "1");
     await userEvent.type(screen.getByLabelText("名称"), "新規グループ");
     // 作成後にグループ一覧が再取得された際、新規グループ自身が含まれるようにする
     fetchGroupsSpy.mockResolvedValue([parent, group, newGroup]);
-    await userEvent.click(screen.getByRole("button", { name: "作成する" }));
+    await userEvent.click(screen.getByRole("button", { name: "作成" }));
 
     // 作成後は一覧ではなく作成されたグループ自身の詳細画面(このページ)へ遷移する
     // (更新時に同ページへ留まる挙動と揃える。SKILL.md §2.6)。
-    expect(await screen.findByText("新規グループの詳細")).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "新規グループ" })).toBeInTheDocument();
   });
 
-  it("assigns the selected initial role to the newly created group", async () => {
+  it("sends the selected initial role in the single create request", async () => {
     const newGroup: ManagedGroup = {
       ...parent,
       id: "group-new",
@@ -183,9 +185,9 @@ describe("GroupDetailPage", () => {
     vi.spyOn(userManagementApi, "fetchGroupTypes").mockResolvedValue([
       groupType,
     ]);
-    vi.spyOn(userManagementApi, "createGroup").mockResolvedValue({
-      id: "group-new",
-    });
+    const createGroupSpy = vi
+      .spyOn(userManagementApi, "createGroup")
+      .mockResolvedValue({ id: "group-new" });
     vi.spyOn(accessControlApi, "fetchAccessRoles").mockResolvedValue([role]);
     vi.spyOn(accessControlApi, "fetchRoleAssignments").mockResolvedValue([]);
     const createAssignmentSpy = vi
@@ -204,7 +206,7 @@ describe("GroupDetailPage", () => {
       </QueryClientProvider>,
     );
 
-    expect(await screen.findByText("グループを新規作成")).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "基本情報" })).toBeInTheDocument();
     await userEvent.selectOptions(screen.getByLabelText("グループ種別"), "1");
     await userEvent.type(screen.getByLabelText("名称"), "新規グループ");
     await userEvent.selectOptions(
@@ -216,26 +218,68 @@ describe("GroupDetailPage", () => {
       group,
       newGroup,
     ]);
-    await userEvent.click(screen.getByRole("button", { name: "作成する" }));
+    await userEvent.click(screen.getByRole("button", { name: "作成" }));
 
     await waitFor(() =>
-      expect(createAssignmentSpy).toHaveBeenCalledWith(
+      expect(createGroupSpy).toHaveBeenCalledWith(
         expect.objectContaining({
-          subject_type: "group",
-          subject_id: "group-new",
-          role_id: 3,
-          scope_type: "global",
+          name: "新規グループ",
+          initial_role_id: 3,
         }),
         expect.anything(),
       ),
     );
+    expect(createAssignmentSpy).not.toHaveBeenCalled();
+  });
+
+  it("shows a rejected initial role under its field and stays on the page", async () => {
+    vi.spyOn(userManagementApi, "fetchManagedGroups").mockResolvedValue([
+      parent,
+      group,
+    ]);
+    vi.spyOn(userManagementApi, "fetchGroupTypes").mockResolvedValue([
+      groupType,
+    ]);
+    vi.spyOn(userManagementApi, "createGroup").mockRejectedValue(
+      new ApiError(422, "入力内容を確認してください。", {
+        initial_role_id: ["有効なRoleを指定してください。"],
+      }),
+    );
+    vi.spyOn(accessControlApi, "fetchAccessRoles").mockResolvedValue([role]);
+    vi.spyOn(accessControlApi, "fetchRoleAssignments").mockResolvedValue([]);
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    render(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter initialEntries={["/admin/groups/new"]}>
+          <Routes>
+            <Route path="/admin/groups/:id" element={<GroupDetailPage />} />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+
+    expect(await screen.findByRole("heading", { name: "基本情報" })).toBeInTheDocument();
+    await userEvent.selectOptions(screen.getByLabelText("グループ種別"), "1");
+    await userEvent.type(screen.getByLabelText("名称"), "新規グループ");
+    await userEvent.selectOptions(
+      screen.getByLabelText("作成時に割り当てるRole(任意)"),
+      "3",
+    );
+    await userEvent.click(screen.getByRole("button", { name: "作成" }));
+
+    expect(
+      await screen.findByText("有効なRoleを指定してください。"),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "基本情報" })).toBeInTheDocument();
   });
 
   it("updates individual fields including the parent group", async () => {
     vi.spyOn(userManagementApi, "updateGroup").mockResolvedValue(undefined);
     renderPage();
 
-    expect(await screen.findByText("総務部の詳細")).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "総務部" })).toBeInTheDocument();
     expect(screen.queryByLabelText("コード")).not.toBeInTheDocument();
     expect(
       await screen.findByRole("link", { name: "グループに戻る" }),
@@ -247,7 +291,7 @@ describe("GroupDetailPage", () => {
       "group-parent",
     );
     await userEvent.selectOptions(screen.getByLabelText("状態"), "inactive");
-    await userEvent.click(screen.getByRole("button", { name: "変更を保存" }));
+    await userEvent.click(screen.getByRole("button", { name: "保存" }));
 
     await waitFor(() =>
       expect(userManagementApi.updateGroup).toHaveBeenCalledWith("group-1", {
@@ -274,7 +318,7 @@ describe("GroupDetailPage", () => {
           role_id: 3,
           scope_type: "global",
           scope_group_id: null,
-          include_descendants: false,
+          includes_descendants: false,
           starts_at: null,
           ends_at: null,
           status: "active",
@@ -310,6 +354,9 @@ describe("GroupDetailPage", () => {
       "href",
       "/admin/users/user-1",
     );
+    // 区分は表示名にし、内部コード(member)は出さない。
+    expect(screen.getByText(/yamada@example.com \/ 所属$/)).toBeInTheDocument();
+    expect(screen.queryByText(/member/)).not.toBeInTheDocument();
 
     await userEvent.click(screen.getByRole("button", { name: "所属を追加" }));
     await userEvent.selectOptions(
@@ -350,5 +397,69 @@ describe("GroupDetailPage", () => {
         expect.anything(),
       ),
     );
+  });
+
+  it("shows 422 field errors under each field of the update form exactly once", async () => {
+    vi.spyOn(userManagementApi, "updateGroup").mockRejectedValue(
+      new ApiError(422, "名称は必須です。", {
+        name: ["名称は必須です。"],
+        parent_group_id: ["親グループが正しくありません。"],
+        status: ["状態が正しくありません。"],
+        other: ["未知のエラーです。"],
+      }),
+    );
+    renderPage();
+    await screen.findByRole("heading", { name: "総務部" });
+    await userEvent.type(screen.getByLabelText("名称"), "2");
+    await userEvent.click(screen.getByRole("button", { name: "保存" }));
+
+    expect(await screen.findByText("名称は必須です。")).toBeInTheDocument();
+    expect(screen.getByText("親グループが正しくありません。")).toBeInTheDocument();
+    expect(screen.getByText("状態が正しくありません。")).toBeInTheDocument();
+    expect(screen.getByText("未知のエラーです。")).toBeInTheDocument();
+    expect(screen.getByText("入力内容を確認してください。")).toBeInTheDocument();
+  });
+
+  it("shows 422 field errors under each field of the create form exactly once", async () => {
+    vi.spyOn(userManagementApi, "createGroup").mockRejectedValue(
+      new ApiError(422, "グループ種別は必須です。", {
+        group_type_id: ["グループ種別は必須です。"],
+        name: ["名称は必須です。"],
+        parent_group_id: ["親グループが正しくありません。"],
+        other: ["未知のエラーです。"],
+      }),
+    );
+    renderPage({ path: "/admin/groups/new" });
+    await screen.findByRole("heading", { name: "基本情報" });
+    await userEvent.selectOptions(screen.getByLabelText("グループ種別"), "1");
+    await userEvent.type(screen.getByLabelText("名称"), "新規");
+    await userEvent.click(screen.getByRole("button", { name: "作成" }));
+
+    expect(await screen.findByText("グループ種別は必須です。")).toBeInTheDocument();
+    expect(screen.getByText("名称は必須です。")).toBeInTheDocument();
+    expect(screen.getByText("親グループが正しくありません。")).toBeInTheDocument();
+    expect(screen.getByText("未知のエラーです。")).toBeInTheDocument();
+    expect(screen.getByText("入力内容を確認してください。")).toBeInTheDocument();
+  });
+
+  it("shows 422 field errors of the membership dialog (add, immediate) exactly once", async () => {
+    vi.spyOn(userManagementApi, "applyMembershipChangeNow").mockRejectedValue(
+      new ApiError(422, "ユーザーが正しくありません。", {
+        user_id: ["ユーザーが正しくありません。"],
+        note: ["メモが長すぎます。"],
+        "items.0.is_primary": ["所属区分が正しくありません。"],
+        other: ["未知のエラーです。"],
+      }),
+    );
+    renderPage();
+    await userEvent.click(await screen.findByRole("button", { name: "所属を追加" }));
+    await userEvent.selectOptions(await screen.findByLabelText("対象ユーザー"), "user-2");
+    await userEvent.click(screen.getByRole("button", { name: "変更を実行" }));
+
+    expect(await screen.findByText("ユーザーが正しくありません。")).toBeInTheDocument();
+    expect(screen.getByText("メモが長すぎます。")).toBeInTheDocument();
+    expect(screen.getByText("所属区分が正しくありません。")).toBeInTheDocument();
+    expect(screen.getByText("未知のエラーです。")).toBeInTheDocument();
+    expect(screen.getByText("入力内容を確認してください。")).toBeInTheDocument();
   });
 });

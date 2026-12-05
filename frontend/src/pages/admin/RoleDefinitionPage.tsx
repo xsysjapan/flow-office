@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { Badge } from "../../components/Badge/Badge";
 import { Button } from "../../components/Button/Button";
@@ -6,7 +6,11 @@ import { Card } from "../../components/Card/Card";
 import { ClickableTableRow } from "../../components/ClickableTableRow/ClickableTableRow";
 import { EmptyState } from "../../components/EmptyState/EmptyState";
 import { ErrorMessage } from "../../components/ErrorMessage/ErrorMessage";
+import { FormActions } from "../../components/FormActions/FormActions";
 import { FormField } from "../../components/FormField/FormField";
+import { FormLayout } from "../../components/FormLayout/FormLayout";
+import { FormSection } from "../../components/FormSection/FormSection";
+import { PageHeader } from "../../components/PageHeader/PageHeader";
 import { LoadingState } from "../../components/LoadingState/LoadingState";
 import { notify } from "../../lib/notify";
 import { Checkbox } from "../../components/ui/checkbox";
@@ -30,8 +34,16 @@ import {
 } from "../../components/ui/table";
 import { RoleAssignmentSection } from "../../components/RoleAssignmentSection/RoleAssignmentSection";
 import * as access from "../../hooks/useAccessControl";
+import { useUnsavedChangesGuard } from "../../hooks/useUnsavedChangesGuard";
+import { fieldErrors } from "../../utils/fieldErrors";
+import { isRoleDefinitionDirty, type RoleDefinitionValues } from "./roleDefinitionDirty";
 import * as userManagement from "../../hooks/useUserManagement";
-import type { AccessRole, Feature, RoleAssignment } from "../../api/accessControl";
+import type {
+  AccessRole,
+  Feature,
+  RoleAssignment,
+  RoleDefinitionInput,
+} from "../../api/accessControl";
 import type { ManagedGroup } from "../../api/userManagement";
 
 /**
@@ -53,15 +65,17 @@ export function RoleDefinitionPage() {
 
   const createRole = access.useCreateRole();
   const cloneRole = access.useCloneRole();
-  const updateRole = access.useUpdateRole();
-  const updateRolePermissions = access.useUpdateRolePermissions();
-  const updateRoleFeatures = access.useUpdateRoleFeatures();
+  const updateRoleDefinition = access.useUpdateRoleDefinition();
   const createAssignment = access.useCreateRoleAssignment();
   const updateAssignment = access.useUpdateRoleAssignment();
   const removeAssignment = access.useRemoveRoleAssignment();
 
   const [createDialogOpen, setCreateDialogOpen] = useState(false);
   const [createMode, setCreateMode] = useState<"create" | "clone">("create");
+  const { of: createOf, rest: createRest } = fieldErrors(
+    createMode === "clone" ? cloneRole.error : createRole.error,
+    CREATE_ERROR_KEYS,
+  );
   const [roleForm, setRoleForm] = useState({
     code: "",
     name: "",
@@ -97,21 +111,28 @@ export function RoleDefinitionPage() {
   };
 
   const queries = [roles, permissions, features, assignments, groups];
-  if (queries.some((query) => query.isLoading)) return <LoadingState />;
+  const header = (
+    <PageHeader description="ロールを選択して、名称・状態・Permission・Feature構成・割当グループを編集します。" />
+  );
+  if (queries.some((query) => query.isLoading))
+    return (
+      <div className="space-y-6">
+        {header}
+        <LoadingState />
+      </div>
+    );
   const loadError = queries.find((query) => query.error)?.error;
   if (loadError)
     return (
-      <ErrorMessage error={loadError} fallback="ロール定義の取得に失敗しました。" />
+      <div className="space-y-6">
+        {header}
+        <ErrorMessage error={loadError} fallback="ロール定義の取得に失敗しました。" />
+      </div>
     );
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-lg font-semibold">ロール管理</h1>
-        <p className="text-sm text-muted-foreground">
-          ロールを選択して、名称・状態・Permission・Feature構成・割当グループを編集します。
-        </p>
-      </div>
+      {header}
 
       <Card
         title="ロール一覧"
@@ -119,7 +140,7 @@ export function RoleDefinitionPage() {
       >
         {(roles.data ?? []).length === 0 ? (
           <EmptyState
-            title="まだロールがありません。"
+            title="ロールはまだありません。"
             description="「新規作成」からロールを作成できます。"
             action={<Button onClick={openCreateDialog}>新規作成</Button>}
           />
@@ -127,7 +148,7 @@ export function RoleDefinitionPage() {
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>名称</TableHead>
+                <TableHead className="whitespace-normal min-w-48">名称</TableHead>
                 <TableHead>コード</TableHead>
                 <TableHead>状態</TableHead>
               </TableRow>
@@ -139,7 +160,7 @@ export function RoleDefinitionPage() {
                   onRowClick={() => selectRole(role)}
                   rowLabel={`${role.name}の詳細を開く`}
                 >
-                  <TableCell className="font-medium text-foreground">
+                  <TableCell className="whitespace-normal min-w-48 font-medium text-foreground">
                     {role.name}
                   </TableCell>
                   <TableCell>{role.code}</TableCell>
@@ -175,8 +196,8 @@ export function RoleDefinitionPage() {
                 : "新しいロールのコード・名称・説明を入力してください。"}
             </DialogDescription>
           </DialogHeader>
-          <div className="grid gap-3">
-            <FormField label="ロールコード" htmlFor="role-form-code">
+          <div>
+            <FormField label="ロールコード" htmlFor="role-form-code" required error={createOf("code")}>
               <Input
                 id="role-form-code"
                 value={roleForm.code}
@@ -185,7 +206,7 @@ export function RoleDefinitionPage() {
                 }
               />
             </FormField>
-            <FormField label="ロール名" htmlFor="role-form-name">
+            <FormField label="ロール名" htmlFor="role-form-name" required error={createOf("name")}>
               <Input
                 id="role-form-name"
                 value={roleForm.name}
@@ -194,7 +215,7 @@ export function RoleDefinitionPage() {
                 }
               />
             </FormField>
-            <FormField label="説明(任意)" htmlFor="role-form-description">
+            <FormField label="説明(任意)" htmlFor="role-form-description" error={createOf("description")}>
               <Input
                 id="role-form-description"
                 value={roleForm.description}
@@ -204,6 +225,12 @@ export function RoleDefinitionPage() {
               />
             </FormField>
           </div>
+          {(!roleForm.code || !roleForm.name) && (
+            <p className="text-xs text-muted-foreground">
+              ロールコードと名称を入力してください。
+            </p>
+          )}
+          {createRest != null && <ErrorMessage error={createRest} />}
           <DialogFooter>
             <Button
               variant="secondary"
@@ -211,51 +238,42 @@ export function RoleDefinitionPage() {
             >
               キャンセル
             </Button>
-            <div>
-              <Button
-                disabled={!roleForm.code || !roleForm.name}
-                isLoading={
-                  createMode === "clone"
-                    ? cloneRole.isPending
-                    : createRole.isPending
-                }
-                onClick={() => {
-                  const input = {
-                    code: roleForm.code,
-                    name: roleForm.name,
-                    description: roleForm.description || undefined,
-                  };
-                  if (createMode === "clone" && selectedRole) {
-                    cloneRole.mutate(
-                      { id: selectedRole.id, input },
-                      {
-                        onSuccess: () => {
-                          setCreateDialogOpen(false);
-                          notify.success("ロールを複製しました");
-                        },
-                      },
-                    );
-                  } else {
-                    createRole.mutate(input, {
+            <Button
+              disabled={!roleForm.code || !roleForm.name}
+              isLoading={
+                createMode === "clone"
+                  ? cloneRole.isPending
+                  : createRole.isPending
+              }
+              onClick={() => {
+                const input = {
+                  code: roleForm.code,
+                  name: roleForm.name,
+                  description: roleForm.description || undefined,
+                };
+                if (createMode === "clone" && selectedRole) {
+                  cloneRole.mutate(
+                    { id: selectedRole.id, input },
+                    {
                       onSuccess: () => {
                         setCreateDialogOpen(false);
-                        notify.success("ロールを作成しました");
+                        notify.success("ロールを複製しました");
                       },
-                    });
-                  }
-                }}
-              >
-                {createMode === "clone" ? "複製する" : "作成"}
-              </Button>
-              {(!roleForm.code || !roleForm.name) && (
-                <p className="mt-1.5 text-xs text-muted-foreground">
-                  ロールコードと名称を入力してください。
-                </p>
-              )}
-            </div>
+                    },
+                  );
+                } else {
+                  createRole.mutate(input, {
+                    onSuccess: () => {
+                      setCreateDialogOpen(false);
+                      notify.success("ロールを作成しました");
+                    },
+                  });
+                }
+              }}
+            >
+              {createMode === "clone" ? "複製する" : "作成"}
+            </Button>
           </DialogFooter>
-          {createRole.error && <ErrorMessage error={createRole.error} />}
-          {cloneRole.error && <ErrorMessage error={cloneRole.error} />}
         </DialogContent>
       </Dialog>
 
@@ -274,9 +292,7 @@ export function RoleDefinitionPage() {
                 assignment.status === "active",
             ) ?? []
           }
-          updateRole={updateRole}
-          updateRolePermissions={updateRolePermissions}
-          updateRoleFeatures={updateRoleFeatures}
+          updateRoleDefinition={updateRoleDefinition}
           createAssignment={createAssignment}
           updateAssignment={updateAssignment}
           removeAssignment={removeAssignment}
@@ -287,6 +303,47 @@ export function RoleDefinitionPage() {
   );
 }
 
+const CREATE_ERROR_KEYS = ["code", "name", "description"] as const;
+
+const DEFINITION_ERROR_KEYS = [
+  "name",
+  "description",
+  "status",
+  "permission_ids",
+  "permission_ids.*",
+  "feature_ids",
+  "feature_ids.*",
+] as const;
+
+const roleToValues = (role: AccessRole): RoleDefinitionValues => ({
+  name: role.name,
+  description: role.description ?? "",
+  status: role.status,
+  permissionIds: role.permissions.map((permission) => permission.id),
+  featureIds: role.features.map((feature) => feature.id),
+});
+
+const sameIds = (a: number[], b: number[]) =>
+  a.length === b.length && [...a].sort().join(",") === [...b].sort().join(",");
+
+/** 比べる元(読み込んだ値、保存後は送った値)と画面の値を比べ、変更した項目だけの本文を作る。 */
+function buildRoleDefinitionChanges(
+  base: RoleDefinitionValues,
+  basic: { name: string; description: string; status: string },
+  permissionIds: number[],
+  featureIds: number[],
+) {
+  const input: RoleDefinitionInput = {};
+  if (basic.name !== base.name) input.name = basic.name;
+  if (basic.description !== base.description)
+    input.description = basic.description || null;
+  if (basic.status !== base.status) input.status = basic.status;
+  if (!sameIds(permissionIds, base.permissionIds))
+    input.permission_ids = permissionIds;
+  if (!sameIds(featureIds, base.featureIds)) input.feature_ids = featureIds;
+  return { input, dirty: Object.keys(input).length > 0 };
+}
+
 function RoleDetail({
   role,
   permissions,
@@ -294,9 +351,7 @@ function RoleDetail({
   roles,
   groups,
   roleGroupAssignments,
-  updateRole,
-  updateRolePermissions,
-  updateRoleFeatures,
+  updateRoleDefinition,
   createAssignment,
   updateAssignment,
   removeAssignment,
@@ -313,9 +368,7 @@ function RoleDetail({
   roles: AccessRole[];
   groups: ManagedGroup[];
   roleGroupAssignments: RoleAssignment[];
-  updateRole: ReturnType<typeof access.useUpdateRole>;
-  updateRolePermissions: ReturnType<typeof access.useUpdateRolePermissions>;
-  updateRoleFeatures: ReturnType<typeof access.useUpdateRoleFeatures>;
+  updateRoleDefinition: ReturnType<typeof access.useUpdateRoleDefinition>;
   createAssignment: ReturnType<typeof access.useCreateRoleAssignment>;
   updateAssignment: ReturnType<typeof access.useUpdateRoleAssignment>;
   removeAssignment: ReturnType<typeof access.useRemoveRoleAssignment>;
@@ -334,7 +387,11 @@ function RoleDetail({
     role.features.map((feature) => feature.id),
   );
 
+  // 保存して留まる画面: 保存に成功したら比べる元を「送った値」にする(再取得を待たない)。
+  const [savedBase, setSavedBase] = useState<RoleDefinitionValues | null>(null);
+
   if (basicForm.id !== role.id) {
+    setSavedBase(null);
     setBasicForm({
       id: role.id,
       name: role.name,
@@ -344,6 +401,41 @@ function RoleDetail({
     setSelectedPermissions(role.permissions.map((permission) => permission.id));
     setSelectedFeatureIds(role.features.map((feature) => feature.id));
   }
+
+  const { reset: resetDefinitionError } = updateRoleDefinition;
+  useEffect(() => {
+    resetDefinitionError();
+  }, [role.id, resetDefinitionError]);
+
+  const base = savedBase ?? roleToValues(role);
+  const changes = buildRoleDefinitionChanges(
+    base,
+    basicForm,
+    selectedPermissions,
+    selectedFeatureIds,
+  );
+  const currentValues: RoleDefinitionValues = {
+    name: basicForm.name,
+    description: basicForm.description,
+    status: basicForm.status,
+    permissionIds: selectedPermissions,
+    featureIds: selectedFeatureIds,
+  };
+  const dirty = basicForm.id === role.id && isRoleDefinitionDirty(base, currentValues);
+  useUnsavedChangesGuard(dirty, {
+    // パスが変わる移動と、roleId が変わる移動(ロールの切り替え)を止める。
+    blockOn: (current, next) =>
+      current.pathname !== next.pathname ||
+      new URLSearchParams(current.search).get("roleId") !==
+        new URLSearchParams(next.search).get("roleId"),
+  });
+  const {
+    of: definitionOf,
+    ofAny: definitionOfAny,
+    rest: submitError,
+  } = fieldErrors(updateRoleDefinition.error, DEFINITION_ERROR_KEYS);
+  const permissionIdsError = definitionOfAny("permission_ids");
+  const featureIdsError = definitionOfAny("feature_ids");
 
   const permissionGroups = useMemo(
     () =>
@@ -376,10 +468,13 @@ function RoleDetail({
         </Button>
       }
     >
-      <div className="mb-6 rounded border p-3">
-        <h2 className="mb-3 font-medium">基本情報</h2>
-        <div className="grid gap-3 md:grid-cols-2">
-          <FormField label="ロール名" htmlFor="role-basic-name">
+      <FormLayout>
+        <FormSection title="基本情報">
+          <FormField
+            label="ロール名"
+            htmlFor="role-basic-name"
+            error={definitionOf("name")}
+          >
             <Input
               id="role-basic-name"
               value={basicForm.name}
@@ -388,7 +483,11 @@ function RoleDetail({
               }
             />
           </FormField>
-          <FormField label="説明" htmlFor="role-basic-description">
+          <FormField
+            label="説明"
+            htmlFor="role-basic-description"
+            error={definitionOf("description")}
+          >
             <Input
               id="role-basic-description"
               value={basicForm.description}
@@ -397,7 +496,16 @@ function RoleDetail({
               }
             />
           </FormField>
-          <FormField label="状態" htmlFor="role-basic-status">
+          <FormField
+            label="状態"
+            htmlFor="role-basic-status"
+            error={definitionOf("status")}
+            description={
+              role.is_system
+                ? "システム標準ロールのため状態は変更できません。"
+                : undefined
+            }
+          >
             <NativeSelect
               id="role-basic-status"
               disabled={role.is_system}
@@ -409,155 +517,119 @@ function RoleDetail({
               <option value="active">有効</option>
               <option value="inactive">廃止</option>
             </NativeSelect>
-            {Boolean(role.is_system) && (
-              <p className="mt-1.5 text-xs text-muted-foreground">
-                システム標準ロールのため状態は変更できません。
-              </p>
-            )}
           </FormField>
-        </div>
-        <Button
-          variant="secondary"
-          isLoading={updateRole.isPending}
-          disabled={!basicForm.name}
-          onClick={() =>
-            updateRole.mutate(
-              {
-                id: role.id,
-                input: {
-                  name: basicForm.name,
-                  description: basicForm.description || null,
-                  status: basicForm.status,
-                },
-              },
-              { onSuccess: () => notify.success("ロールの基本情報を保存しました") },
-            )
-          }
-        >
-          基本情報を保存
-        </Button>
-        {!basicForm.name && (
-          <p className="mt-1.5 text-xs text-muted-foreground">
-            ロール名を入力してください。
-          </p>
-        )}
-        {updateRole.error && <ErrorMessage error={updateRole.error} />}
-      </div>
+        </FormSection>
 
-      <div className="mb-6 rounded border p-3">
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-          <h2 className="font-medium">Permission</h2>
-          <Button
-            isLoading={updateRolePermissions.isPending}
-            onClick={() =>
-              updateRolePermissions.mutate(
-                {
-                  roleId: role.id,
-                  permissionIds: selectedPermissions,
-                },
-                { onSuccess: () => notify.success("Permissionを保存しました") },
-              )
-            }
-          >
-            Permissionを保存
-          </Button>
-        </div>
-        {updateRolePermissions.error && (
-          <ErrorMessage error={updateRolePermissions.error} />
-        )}
-        <div className="grid gap-3 md:grid-cols-3">
-          {permissionGroups.map(([resource, items]) => (
-            <fieldset className="rounded border p-3" key={resource}>
-              <legend className="px-1 text-sm font-medium">{resource}</legend>
-              {items.map((permission) => (
-                <label className="flex gap-2 text-sm" key={permission.id}>
-                  <Checkbox
-                    checked={selectedPermissions.includes(permission.id)}
-                    onCheckedChange={(checked) =>
-                      setSelectedPermissions((current) =>
-                        checked === true
-                          ? [...current, permission.id]
-                          : current.filter((id) => id !== permission.id),
-                      )
-                    }
-                  />
-                  <span>
-                    {permission.action}
-                    {permission.description && (
-                      <span className="block text-xs text-muted-foreground">
-                        {permission.description}
-                      </span>
-                    )}
-                  </span>
-                </label>
-              ))}
-            </fieldset>
-          ))}
-          {permissionGroups.length === 0 && (
-            <EmptyState title="Permissionはまだありません。" />
-          )}
-        </div>
-      </div>
-
-      <div className="rounded border p-3">
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-          <h2 className="font-medium">Feature構成</h2>
-          <Button
-            isLoading={updateRoleFeatures.isPending}
-            onClick={() =>
-              updateRoleFeatures.mutate(
-                {
-                  roleId: role.id,
-                  featureIds: selectedFeatureIds,
-                },
-                { onSuccess: () => notify.success("Feature構成を保存しました") },
-              )
-            }
-          >
-            Feature構成を保存
-          </Button>
-        </div>
-        {updateRoleFeatures.error && (
-          <ErrorMessage error={updateRoleFeatures.error} />
-        )}
-        {allFeatures.length === 0 ? (
-          <EmptyState title="Featureはまだありません。" />
-        ) : (
-          <div className="space-y-2">
-            {allFeatures.map((feature) => (
-              <div key={feature.id}>
-                <label className="flex items-center gap-2 text-sm">
-                  <Checkbox
-                    checked={selectedFeatureIds.includes(feature.id)}
-                    onCheckedChange={(checked) =>
-                      toggleFeature(feature.id, checked === true)
-                    }
-                  />
-                  <span className="font-medium">{feature.name}</span>
-                </label>
-                {(feature.children ?? []).length > 0 && (
-                  <div className="ml-6 mt-1 space-y-1">
-                    {feature.children?.map((child) => (
-                      <label
-                        className="flex items-center gap-2 text-sm"
-                        key={child.id}
-                      >
-                        <Checkbox
-                          checked={selectedFeatureIds.includes(child.id)}
-                          onCheckedChange={(checked) =>
-                            toggleFeature(child.id, checked === true)
-                          }
-                        />
-                        <span>{child.name}</span>
-                      </label>
-                    ))}
-                  </div>
-                )}
-              </div>
+        <FormSection title="Permission">
+          <div className="mb-4 grid gap-3">
+            {permissionGroups.map(([resource, items]) => (
+              <fieldset className="rounded-md border p-3" key={resource}>
+                <legend className="px-1 text-sm font-medium">{resource}</legend>
+                {items.map((permission) => (
+                  <label className="flex gap-2 text-sm" key={permission.id}>
+                    <Checkbox
+                      checked={selectedPermissions.includes(permission.id)}
+                      onCheckedChange={(checked) =>
+                        setSelectedPermissions((current) =>
+                          checked === true
+                            ? [...current, permission.id]
+                            : current.filter((id) => id !== permission.id),
+                        )
+                      }
+                    />
+                    <span>
+                      {permission.action}
+                      {permission.description && (
+                        <span className="block text-xs text-muted-foreground">
+                          {permission.description}
+                        </span>
+                      )}
+                    </span>
+                  </label>
+                ))}
+              </fieldset>
             ))}
+            {permissionGroups.length === 0 && (
+              <EmptyState title="Permissionはまだありません。" />
+            )}
           </div>
-        )}
-      </div>
+          {permissionIdsError.map((message) => (
+            <p className="mb-4 text-xs text-destructive" key={message}>
+              {message}
+            </p>
+          ))}
+        </FormSection>
+
+        <FormSection title="Feature構成">
+          {allFeatures.length === 0 ? (
+            <EmptyState title="Featureはまだありません。" />
+          ) : (
+            <div className="mb-4 space-y-2">
+              {allFeatures.map((feature) => (
+                <div key={feature.id}>
+                  <label className="flex items-center gap-2 text-sm">
+                    <Checkbox
+                      checked={selectedFeatureIds.includes(feature.id)}
+                      onCheckedChange={(checked) =>
+                        toggleFeature(feature.id, checked === true)
+                      }
+                    />
+                    <span className="font-medium">{feature.name}</span>
+                  </label>
+                  {(feature.children ?? []).length > 0 && (
+                    <div className="ml-6 mt-1 space-y-1">
+                      {feature.children?.map((child) => (
+                        <label
+                          className="flex items-center gap-2 text-sm"
+                          key={child.id}
+                        >
+                          <Checkbox
+                            checked={selectedFeatureIds.includes(child.id)}
+                            onCheckedChange={(checked) =>
+                              toggleFeature(child.id, checked === true)
+                            }
+                          />
+                          <span>{child.name}</span>
+                        </label>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+          {featureIdsError.map((message) => (
+            <p className="mb-4 text-xs text-destructive" key={message}>
+              {message}
+            </p>
+          ))}
+          {!basicForm.name && (
+            <p className="mb-2 text-xs text-muted-foreground">
+              ロール名を入力してください。
+            </p>
+          )}
+          {submitError != null && <ErrorMessage error={submitError} />}
+          <FormActions>
+            <Button
+              isLoading={updateRoleDefinition.isPending}
+              disabled={!dirty || !basicForm.name}
+              onClick={() =>
+                updateRoleDefinition.mutate(
+                  { roleId: role.id, input: changes.input },
+                  {
+                    onSuccess: () => {
+                      setSavedBase(currentValues);
+                      notify.success("ロールの定義を保存しました");
+                    },
+                  },
+                )
+              }
+            >
+              保存
+            </Button>
+          </FormActions>
+        </FormSection>
+      </FormLayout>
 
       <div className="mt-6">
         <RoleAssignmentSection

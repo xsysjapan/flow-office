@@ -1,17 +1,22 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import type { RequestLeaveCancellationInput } from '../api/types'
 import {
   adminCancelCompensatoryLeaveRequest,
   cancelCompensatoryLeaveRequest,
+  requestCompensatoryLeaveCancellation,
   createCompensatoryLeaveRequest,
+  createCompensatoryLeaveWorkflowRequest,
   fetchCompensatoryLeaveGrantsForUser,
   fetchCompensatoryLeaveHistoryForUser,
   fetchCompensatoryLeaveUsagesForUser,
   fetchMyCompensatoryLeaveGrants,
   fetchMyCompensatoryLeaveHistory,
   fetchMyCompensatoryLeaveRequests,
+  bulkGrantCompensatoryLeave,
   grantCompensatoryLeave,
   revokeCompensatoryLeaveGrant,
   type CreateCompensatoryLeaveRequestInput,
+  type BulkGrantCompensatoryLeaveInput,
   type GrantCompensatoryLeaveInput,
   type FetchMyCompensatoryLeaveRequestsParams,
 } from '../api/compensatoryLeave'
@@ -42,6 +47,18 @@ export function useGrantCompensatoryLeave() {
   })
 }
 
+/** 代休の手動付与の一括(全部か無しか)。付与一覧を無効化する。 */
+export function useBulkGrantCompensatoryLeave() {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: (input: BulkGrantCompensatoryLeaveInput) => bulkGrantCompensatoryLeave(input),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['compensatory-leave', 'grants'] })
+    },
+  })
+}
+
 export function useRevokeCompensatoryLeaveGrant() {
   const queryClient = useQueryClient()
 
@@ -66,11 +83,13 @@ function useInvalidateCompensatoryLeaveRequests() {
   }
 }
 
-export function useCreateCompensatoryLeaveRequest() {
+/** 申請の入口は設定で分かれる: 承認が必要ならワークフローの入口、不要なら直接の申請(設定と違う入口は422)。 */
+export function useCreateCompensatoryLeaveRequest(approvalRequired: boolean) {
   const invalidate = useInvalidateCompensatoryLeaveRequests()
 
   return useMutation({
-    mutationFn: (input: CreateCompensatoryLeaveRequestInput) => createCompensatoryLeaveRequest(input),
+    mutationFn: (input: CreateCompensatoryLeaveRequestInput) =>
+      approvalRequired ? createCompensatoryLeaveWorkflowRequest(input) : createCompensatoryLeaveRequest(input),
     onSuccess: () => invalidate(),
   })
 }
@@ -80,6 +99,16 @@ export function useCancelCompensatoryLeaveRequest() {
 
   return useMutation({
     mutationFn: (id: string) => cancelCompensatoryLeaveRequest(id),
+    onSuccess: () => invalidate(),
+  })
+}
+
+/** 承認が必要な設定の承認済みの休暇の取消の申請(承認者を指定)。 */
+export function useRequestCompensatoryLeaveCancellation() {
+  const invalidate = useInvalidateCompensatoryLeaveRequests()
+
+  return useMutation({
+    mutationFn: ({ id, ...input }: { id: string } & RequestLeaveCancellationInput) => requestCompensatoryLeaveCancellation(id, input),
     onSuccess: () => invalidate(),
   })
 }

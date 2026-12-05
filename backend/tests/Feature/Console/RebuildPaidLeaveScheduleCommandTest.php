@@ -3,7 +3,6 @@
 namespace Tests\Feature\Console;
 
 use App\Models\AdminCommandRun;
-use App\Models\PaidLeaveGrantPolicy;
 use App\Models\PaidLeaveGrantRule;
 use App\Models\PaidLeaveScheduleEntry;
 use App\Models\Role;
@@ -25,6 +24,7 @@ use Tests\TestCase;
  */
 class RebuildPaidLeaveScheduleCommandTest extends TestCase
 {
+    use \Tests\Support\CreatesPaidLeaveGrants;
     use RefreshDatabase;
 
     protected function setUp(): void
@@ -65,17 +65,21 @@ class RebuildPaidLeaveScheduleCommandTest extends TestCase
 
     private function seedNormalPolicy(): void
     {
-        foreach ([6 => 10, 18 => 11, 30 => 12, 42 => 14, 54 => 16, 66 => 18] as $months => $days) {
-            PaidLeaveGrantPolicy::query()->create([
-                'version' => 'v1', 'continuous_service_months' => $months, 'grant_days' => $days,
-                'effective_from' => '2020-01-01', 'is_active' => true,
-            ]);
-        }
+        $this->publishPaidLeaveGrantPolicy(array_map(
+            fn (int $months, int $days) => ['continuous_service_months' => $months, 'grant_days' => $days],
+            [6, 18, 30, 42, 54, 66],
+            [10, 11, 12, 14, 16, 18],
+        ));
     }
 
     private function createAnniversaryRuleFor(WorkStyle $workStyle): PaidLeaveGrantRule
     {
-        $rule = PaidLeaveGrantRule::query()->create([
+        $steps = [];
+        foreach ([6 => 10, 18 => 11, 30 => 12, 42 => 14, 54 => 16, 66 => 18] as $months => $days) {
+            $steps[] = ['continuous_service_months' => $months, 'grant_days' => $days];
+        }
+
+        return $this->createPaidLeaveGrantRuleModel([
             'name' => '通常勤務(周年)',
             'work_style_id' => $workStyle->id,
             'min_attendance_rate' => 80,
@@ -83,13 +87,7 @@ class RebuildPaidLeaveScheduleCommandTest extends TestCase
             'grant_cycle_months' => 12,
             'grant_cycle_type' => PaidLeaveGrantRule::CYCLE_TYPE_ANNIVERSARY,
             'is_active' => true,
-        ]);
-
-        foreach ([6 => 10, 18 => 11, 30 => 12, 42 => 14, 54 => 16, 66 => 18] as $months => $days) {
-            $rule->steps()->create(['continuous_service_months' => $months, 'grant_days' => $days]);
-        }
-
-        return $rule;
+        ], $steps);
     }
 
     public function test_it_rebuilds_schedule_for_employees_matching_specified_rule(): void
@@ -473,10 +471,10 @@ class RebuildPaidLeaveScheduleCommandTest extends TestCase
 
     public function test_it_can_be_executed_via_admin_command_controller(): void
     {
-        Queue::fake();
         $this->seedNormalPolicy();
         $workStyle = $this->createNormalWorkStyle();
         $this->createAnniversaryRuleFor($workStyle);
+        Queue::fake();
 
         $admin = User::factory()->create();
         $this->assignRole($admin, Role::query()->firstOrCreate(['code' => Role::ADMIN], ['name' => 'Admin']));

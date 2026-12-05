@@ -1,11 +1,11 @@
-import { type FormEvent, useEffect, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useForwardState, useSearchParamsKeepingBackState } from '../../navigation/backState'
 import { ApiError } from '../../api/client'
 import { useAuth } from '../../auth/useAuth'
 import { Badge } from '../../components/Badge/Badge'
 import { BulkActionBar } from '../../components/BulkActionBar/BulkActionBar'
-import { BulkActionDialog, type BulkActionFailure, type BulkActionResult } from '../../components/BulkActionDialog/BulkActionDialog'
+import { BulkActionDialog, type BulkActionResult } from '../../components/BulkActionDialog/BulkActionDialog'
 import { Button } from '../../components/Button/Button'
 import { Card } from '../../components/Card/Card'
 import { ClickableTableRow } from '../../components/ClickableTableRow/ClickableTableRow'
@@ -15,21 +15,23 @@ import { LoadingState } from '../../components/LoadingState/LoadingState'
 import { Pagination } from '../../components/Pagination/Pagination'
 import { PermissionDenied } from '../../components/PermissionDenied/PermissionDenied'
 import { FormField } from '../../components/FormField/FormField'
+import { ListFilterBar } from '../../components/ListFilterBar/ListFilterBar'
+import { filterWidth } from '../../components/ListFilterBar/filterWidth'
+import { ListQueueTabs } from '../../components/ListQueueTabs/ListQueueTabs'
+import { TextFilterInput } from '../../components/TextFilterInput/TextFilterInput'
 import { Checkbox } from '../../components/ui/checkbox'
-import { Input } from '../../components/ui/input'
 import { NativeSelect } from '../../components/ui/native-select'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../components/ui/table'
-import { Tabs, TabsList, TabsTrigger } from '../../components/ui/tabs'
 import { UserPicker } from '../../components/UserPicker/UserPicker'
 import type { BackOfficeTask, BackOfficeTaskAssigneeScope, BackOfficeTaskStatusFilter } from '../../api/types'
 import {
-  useAssignBackOfficeTask,
+  useBulkAssignBackOfficeTasks,
   useBackOfficeTasks,
   useBulkCompleteBackOfficeTasks,
 } from '../../hooks/useBackOfficeTasks'
 import { BACKOFFICE_TASK_STATUSES } from '../../utils/backOfficeTaskStatuses'
 import { isOneOf, isValidPageParam } from '../../utils/searchParamValidators'
-import { backOfficeTaskStatusLabel } from '../../utils/statusLabels'
+import { backOfficeTaskStatusLabel, backOfficeTaskTypeLabel } from '../../utils/statusLabels'
 
 interface BackOfficeTaskTableProps {
   tasks: BackOfficeTask[]
@@ -63,7 +65,7 @@ function BackOfficeTaskTable({ tasks, selectedIds, onToggleRow, onToggleAll, isR
               />
             </TableHead>
           )}
-          <TableHead>タイトル</TableHead>
+          <TableHead className="whitespace-normal min-w-48">タイトル</TableHead>
           <TableHead>種別</TableHead>
           <TableHead>担当者</TableHead>
           <TableHead>期限</TableHead>
@@ -92,7 +94,7 @@ function BackOfficeTaskTable({ tasks, selectedIds, onToggleRow, onToggleAll, isR
                   />
                 </TableCell>
               )}
-              <TableCell>
+              <TableCell className="whitespace-normal min-w-48">
                 <Link
                   to={`/backoffice-tasks/${task.id}`}
                   state={forwardState}
@@ -102,7 +104,7 @@ function BackOfficeTaskTable({ tasks, selectedIds, onToggleRow, onToggleAll, isR
                   {task.title}
                 </Link>
               </TableCell>
-              <TableCell className="text-muted-foreground">{task.task_type}</TableCell>
+              <TableCell className="text-muted-foreground">{backOfficeTaskTypeLabel(task.task_type)}</TableCell>
               <TableCell className="text-muted-foreground">{task.assignee?.name ?? '-'}</TableCell>
               <TableCell className="text-muted-foreground">{task.due_on ? `期限: ${task.due_on}` : '-'}</TableCell>
               <TableCell>
@@ -168,9 +170,6 @@ export function BackOfficeTaskListPage() {
   const page = pageParam !== null && isValidPageParam(pageParam) ? Number(pageParam) : 1
   const isFiltered = search !== '' || status !== DEFAULT_STATUS
 
-  const [searchInput, setSearchInput] = useState(search)
-  useEffect(() => setSearchInput(search), [search])
-
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
   /** 一括操作ダイアログを開いた時点の選択(実行中・結果表示中に選択が変わっても件数がぶれないようにする) */
   const [dialogTasks, setDialogTasks] = useState<BackOfficeTask[]>([])
@@ -179,7 +178,7 @@ export function BackOfficeTaskListPage() {
   const [bulkAssignee, setBulkAssignee] = useState<{ id: string; name: string } | undefined>(undefined)
 
   const tasksQuery = useBackOfficeTasks({ search: search || undefined, assignee, status, page })
-  const assignTask = useAssignBackOfficeTask()
+  const bulkAssign = useBulkAssignBackOfficeTasks()
   const bulkComplete = useBulkCompleteBackOfficeTasks()
 
   // 不正なassignee・status・pageは既定扱いにし、URLからもそのキーを消す(不正なときだけ動かしループさせない)
@@ -198,15 +197,12 @@ export function BackOfficeTaskListPage() {
   }, [isInvalidAssignee, isInvalidStatus, isInvalidPage, setSearchParams])
 
   const result = tasksQuery.data
-  if (tasksQuery.error) {
-    if (tasksQuery.error instanceof ApiError && tasksQuery.error.status === 403) return <PermissionDenied />
-    return <ErrorMessage error={tasksQuery.error} fallback="タスクの取得に失敗しました。" />
-  }
-  // 初回読み込みのみ画面全体をLoadingにする(条件切替中はplaceholderDataで前の結果を残す)
-  if (!result) return <LoadingState />
+  if (tasksQuery.error instanceof ApiError && tasksQuery.error.status === 403) return <PermissionDenied />
 
-  const tasks = result.data
-  const counts = result.meta.assignee_counts
+  // 初回(データ無し)のみ表の場所をLoadingにする。条件切替中はplaceholderDataで前の結果を残し、
+  // 取得エラー時もタブ・フィルターバーは残す(不正な条件を直せるように)
+  const tasks = result?.data ?? []
+  const counts = result?.meta.assignee_counts
   const selectedCount = selectedIds.size
   const selectedTasks = tasks.filter((task) => selectedIds.has(task.id))
 
@@ -218,6 +214,7 @@ export function BackOfficeTaskListPage() {
   /** 担当者を変更するダイアログの対象。変更先がすでに担当者の行は「変更不要」として実行対象から外す。 */
   const assignTargets = dialogTasks.filter((task) => task.assignee?.id !== bulkAssignee?.id || !bulkAssignee)
   const unchangedCount = bulkAssignee ? dialogTasks.length - assignTargets.length : 0
+  const taskLabels = Object.fromEntries(dialogTasks.map((task) => [task.id, task.title]))
   const unassignedCount = dialogTasks.filter((task) => !task.assignee).length
   const assignedCount = dialogTasks.length - unassignedCount
 
@@ -272,15 +269,13 @@ export function BackOfficeTaskListPage() {
     clearSelection()
   }
 
-  function submitSearch(event: FormEvent) {
-    event.preventDefault()
-    updateParams({ q: searchInput.trim() || null, page: null })
+  function changeSearch(next: string | null) {
+    updateParams({ q: next, page: null })
     clearSelection()
   }
 
   /** 検索語とステータスを既定に戻す。担当者タブは維持する。 */
   function clearConditions() {
-    setSearchInput('')
     updateParams({ q: null, status: null, page: null })
     clearSelection()
   }
@@ -306,24 +301,10 @@ export function BackOfficeTaskListPage() {
 
   async function executeBulkAssign(): Promise<BulkActionResult> {
     if (!bulkAssignee) return { succeededIds: [], failures: [] }
-    const results = await Promise.allSettled(
-      assignTargets.map((task) => assignTask.mutateAsync({ id: task.id, assignedUserId: bulkAssignee.id })),
-    )
-    const succeededIds: string[] = []
-    const failures: BulkActionFailure[] = []
-    results.forEach((result, index) => {
-      const task = assignTargets[index]
-      if (result.status === 'fulfilled') {
-        succeededIds.push(task.id)
-      } else {
-        failures.push({
-          id: task.id,
-          label: task.title,
-          message: result.reason instanceof ApiError ? result.reason.message : '担当者を変更できませんでした。',
-        })
-      }
-    })
-    return { succeededIds, failures }
+    // 担当者の一括変更のAPIへ1回送る(全部か無しか)。1件でも変更できないと422で何も変更されず、失敗の一覧が出る
+    const ids = assignTargets.map((task) => task.id)
+    await bulkAssign.mutateAsync({ taskIds: ids, assignedUserId: bulkAssignee.id })
+    return { succeededIds: ids, failures: [] }
   }
 
   async function executeBulkComplete(): Promise<BulkActionResult> {
@@ -337,109 +318,99 @@ export function BackOfficeTaskListPage() {
 
   return (
     <div className="flex flex-col gap-6">
-      <Card title="タスク検索">
-        <form className="flex flex-col gap-2 sm:flex-row" onSubmit={submitSearch}>
-          <Input
-            value={searchInput}
-            onChange={(event) => setSearchInput(event.target.value)}
-            aria-label="タスクを検索"
-            placeholder="タイトル・種別・担当部署・担当者名で検索"
-          />
-          <NativeSelect
-            aria-label="ステータス"
-            className="sm:w-44"
-            value={status}
-            onChange={(event) => {
-              const next = event.target.value
-              if (isOneOf(next, STATUS_FILTERS)) changeStatus(next)
+      <Card title="タスク一覧">
+        <div className="flex flex-col gap-4">
+          <ListQueueTabs
+            aria-label="タスクの担当者区分"
+            tabs={ASSIGNEE_TABS.map((tab) => ({
+              value: tab.scope,
+              label: tab.label,
+              count: counts?.[tab.scope],
+            }))}
+            value={assignee}
+            onChange={(value) => {
+              if (isOneOf(value, ASSIGNEE_SCOPES)) changeAssignee(value)
             }}
-          >
-            {STATUS_FILTERS.map((option) => (
-              <option key={option} value={option}>
-                {statusFilterLabel(option)}
-              </option>
-            ))}
-          </NativeSelect>
-          <Button type="submit">検索</Button>
-          {isFiltered && (
-            <Button type="button" variant="secondary" onClick={clearConditions}>
-              クリア
-            </Button>
-          )}
-        </form>
-      </Card>
+          />
 
-      <Tabs
-        value={assignee}
-        onValueChange={(value) => {
-          if (isOneOf(value, ASSIGNEE_SCOPES)) changeAssignee(value)
-        }}
-      >
-        <div className="max-w-full overflow-x-auto">
-          <TabsList>
-            {ASSIGNEE_TABS.map((tab) => {
-              const count = counts[tab.scope]
-              return (
-                <TabsTrigger
-                  key={tab.scope}
-                  value={tab.scope}
-                  aria-label={`${tab.label}(${count}件)`}
-                >
-                  {tab.label} {count}
-                </TabsTrigger>
-              )
-            })}
-          </TabsList>
-        </div>
-      </Tabs>
-
-      <Card>
-        <BulkActionBar
-          selectedCount={selectedCount}
-          onClear={clearSelection}
-          actions={[
-            { key: 'assign', label: '担当者を変更', onClick: openAssignDialog },
-            {
-              key: 'complete',
-              label: '完了にする',
-              onClick: openCompleteDialog,
-              disabled: completeReason !== undefined,
-              disabledReason: completeReason,
-            },
-          ]}
-        />
-
-        {tasks.length === 0 ? (
-          isFiltered ? (
-            <EmptyState
-              title="条件に一致するタスクがありません。"
-              description="検索条件を変えると表示される場合があります。"
-              action={
-                <Button variant="secondary" size="sm" onClick={clearConditions}>
-                  検索条件をクリア
-                </Button>
-              }
+          <ListFilterBar isFiltered={isFiltered} onClear={clearConditions}>
+            <TextFilterInput
+              label="キーワード"
+              placeholder="タイトル・種別・担当部署・担当者名"
+              maxLength={100}
+              className={filterWidth.keyword}
+              value={search || null}
+              onChange={changeSearch}
             />
+            <FormField label="ステータス" htmlFor="task-status-filter" className={filterWidth.select}>
+              <NativeSelect
+                id="task-status-filter"
+                value={status}
+                onChange={(event) => {
+                  const next = event.target.value
+                  if (isOneOf(next, STATUS_FILTERS)) changeStatus(next)
+                }}
+              >
+                {STATUS_FILTERS.map((option) => (
+                  <option key={option} value={option}>
+                    {statusFilterLabel(option)}
+                  </option>
+                ))}
+              </NativeSelect>
+            </FormField>
+          </ListFilterBar>
+
+          <BulkActionBar
+            selectedCount={selectedCount}
+            onClear={clearSelection}
+            actions={[
+              { key: 'assign', label: '担当者を変更', onClick: openAssignDialog },
+              {
+                key: 'complete',
+                label: '完了にする',
+                onClick: openCompleteDialog,
+                disabled: completeReason !== undefined,
+                disabledReason: completeReason,
+              },
+            ]}
+          />
+
+          {tasksQuery.error && !result ? (
+            <ErrorMessage error={tasksQuery.error} fallback="タスクの取得に失敗しました。" />
+          ) : !result ? (
+            <LoadingState />
+          ) : tasks.length === 0 ? (
+            isFiltered ? (
+              <EmptyState
+                title="条件に一致するタスクがありません。"
+                description="検索条件を変えると表示される場合があります。"
+                action={
+                  <Button variant="secondary" onClick={clearConditions}>
+                    検索条件をクリア
+                  </Button>
+                }
+              />
+            ) : (
+              <EmptyState title={currentTab.emptyTitle} />
+            )
           ) : (
-            <EmptyState title={currentTab.emptyTitle} />
-          )
-        ) : (
-          <>
-            <BackOfficeTaskTable
-              tasks={tasks}
-              selectedIds={selectedIds}
-              onToggleRow={toggleRow}
-              onToggleAll={toggleAll}
-              isRowSelectable={isSelectableTask}
-            />
-            <Pagination
-              currentPage={result.meta.current_page}
-              lastPage={result.meta.last_page}
-              total={result.meta.total}
-              onPageChange={changePage}
-            />
-          </>
-        )}
+            <>
+              <BackOfficeTaskTable
+                tasks={tasks}
+                selectedIds={selectedIds}
+                onToggleRow={toggleRow}
+                onToggleAll={toggleAll}
+                isRowSelectable={isSelectableTask}
+              />
+              <Pagination
+                currentPage={result.meta.current_page}
+                lastPage={result.meta.last_page}
+                total={result.meta.total}
+                onPageChange={changePage}
+              />
+            </>
+          )}
+        </div>
       </Card>
 
       <BulkActionDialog
@@ -453,6 +424,8 @@ export function BackOfficeTaskListPage() {
         confirmLabel={`${assignTargets.length}件の担当者を変更`}
         confirmDisabled={!bulkAssignee || assignTargets.length === 0}
         resultTitle="担当者の変更結果"
+        resultMode="allOrNothing"
+        itemLabels={taskLabels}
         onExecute={executeBulkAssign}
         onSucceeded={removeFromSelection}
         successMessage={(count) => `${count}件のタスクの担当者を${bulkAssignee?.name ?? ''}さんに変更しました`}
@@ -472,9 +445,11 @@ export function BackOfficeTaskListPage() {
         onOpenChange={setCompleteDialogOpen}
         title={`選択した${dialogTasks.length}件を完了にしますか?`}
         summary={`選択した${dialogTasks.length}件`}
-        description="完了すると担当者を変更できなくなります。申請種別の遷移ルールで完了にできないタスクが含まれていると、全件とも完了になりません。"
+        description="完了すると担当者を変更できなくなります。申請種別の遷移ルールで完了にできないタスクが含まれていると、何も完了になりません。"
         confirmLabel={`${dialogTasks.length}件を完了にする`}
         resultTitle="完了の結果"
+        resultMode="allOrNothing"
+        itemLabels={taskLabels}
         onExecute={executeBulkComplete}
         onSucceeded={removeFromSelection}
         successMessage={(count) => `${count}件のタスクを完了にしました`}

@@ -3,10 +3,10 @@
 namespace Tests\Feature\SpecialLeave;
 
 use App\Models\Role;
-use App\Models\SpecialLeaveType;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
+use Tests\Support\CreatesSpecialLeaveTypes;
 
 /**
  * 特別休暇種別マスタ・残数管理の土台。有給休暇と異なり法定の時効がないため、
@@ -14,6 +14,8 @@ use Tests\TestCase;
  */
 class SpecialLeaveTest extends TestCase
 {
+    use CreatesSpecialLeaveTypes;
+
     use RefreshDatabase;
 
     private function actingAsHr(): User
@@ -49,7 +51,7 @@ class SpecialLeaveTest extends TestCase
     public function test_hr_staff_can_deactivate_a_special_leave_type(): void
     {
         $hr = $this->actingAsHr();
-        $type = SpecialLeaveType::query()->create(['name' => '誕生日休暇', 'is_active' => true]);
+        $type = $this->createSpecialLeaveType(['name' => '誕生日休暇', 'is_active' => true]);
 
         $response = $this->actingAs($hr)->putJson("/api/special-leave/types/{$type->id}", [
             'name' => '誕生日休暇',
@@ -64,7 +66,7 @@ class SpecialLeaveTest extends TestCase
     {
         $hr = $this->actingAsHr();
         $employee = User::factory()->create();
-        $type = SpecialLeaveType::query()->create(['name' => '誕生日休暇', 'is_active' => true]);
+        $type = $this->createSpecialLeaveType(['name' => '誕生日休暇', 'is_active' => true]);
 
         $response = $this->actingAs($hr)->postJson('/api/special-leave/grants', [
             'user_id' => $employee->id,
@@ -84,7 +86,7 @@ class SpecialLeaveTest extends TestCase
     {
         $hr = $this->actingAsHr();
         $employee = User::factory()->create();
-        $type = SpecialLeaveType::query()->create(['name' => 'リフレッシュ休暇', 'is_active' => true]);
+        $type = $this->createSpecialLeaveType(['name' => 'リフレッシュ休暇', 'is_active' => true]);
 
         $response = $this->actingAs($hr)->postJson('/api/special-leave/grants', [
             'user_id' => $employee->id,
@@ -106,7 +108,7 @@ class SpecialLeaveTest extends TestCase
     {
         $employee = User::factory()->create();
         $other = User::factory()->create();
-        $type = SpecialLeaveType::query()->create(['name' => '誕生日休暇', 'is_active' => true]);
+        $type = $this->createSpecialLeaveType(['name' => '誕生日休暇', 'is_active' => true]);
 
         $this->actingAs($employee)->postJson('/api/special-leave/grants', [
             'user_id' => $other->id,

@@ -3,6 +3,7 @@ import { useAuth } from '../../auth/useAuth'
 import { useGenerateAttendancePattern } from '../../hooks/useAttendance'
 import { notify } from '../../lib/notify'
 import { attendancePatternResultMessage } from '../../utils/attendancePatternResultMessage'
+import { fieldErrors } from '../../utils/fieldErrors'
 import { browserOffsetString } from '../../utils/offsetDateTime'
 import type { StatusMeta } from '../../utils/statusLabels'
 import { datesInMonth, isoWeekdayOf } from '../../utils/weekDates'
@@ -16,7 +17,7 @@ import {
   type SimplePatternState,
 } from '../SimplePatternFields/SimplePatternFields'
 import { Checkbox } from '../ui/checkbox'
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '../ui/dialog'
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '../ui/dialog'
 import { Input } from '../ui/input'
 import { NativeSelect } from '../ui/native-select'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../ui/tabs'
@@ -103,6 +104,15 @@ export function MonthlyAttendanceBulkEntryModal({
   const from = dates[0]
   const to = dates[dates.length - 1]
 
+  // 日にちごとの時刻は「日にちごとに設定」タブでだけ描く。送信本文のキーは添字ではなく日付
+  // (`day_overrides.{YYYY-MM-DD}.{項目}`)なので、描く日付のキーを fields に並べる。
+  const DAY_OVERRIDE_KEYS = ['start_time', 'end_time', 'break_start_time', 'break_end_time'] as const
+  const dayOverrideFields =
+    activeTab === 'detailed' ? dates.flatMap((date) => DAY_OVERRIDE_KEYS.map((key) => `day_overrides.${date}.${key}`)) : []
+  const patternErrors = fieldErrors(generatePattern.error, ['utc_offset', 'reason', 'overwrite_mode', ...dayOverrideFields])
+  const dayOverrideErrors = (date: string) =>
+    DAY_OVERRIDE_KEYS.flatMap((key) => patternErrors.of(`day_overrides.${date}.${key}`) ?? [])
+
   const handleOpenChange = (next: boolean) => {
     if (!isControlled) setUncontrolledOpen(next)
     onOpenChange?.(next)
@@ -180,11 +190,10 @@ export function MonthlyAttendanceBulkEntryModal({
           <DialogDescription>出退勤・休憩時刻を指定して一括で確定する。</DialogDescription>
         </DialogHeader>
 
+        <div>
         <p className="text-sm text-muted-foreground">適用期間: {from} 〜 {to}</p>
 
-        {generatePattern.error && <ErrorMessage error={generatePattern.error} />}
-
-        <FormField label="タイムゾーンオフセット" htmlFor="monthly-attendance-offset" required>
+        <FormField label="タイムゾーンオフセット" htmlFor="monthly-attendance-offset" required error={patternErrors.of('utc_offset')}>
           <Input
             id="monthly-attendance-offset"
             value={offset}
@@ -204,9 +213,6 @@ export function MonthlyAttendanceBulkEntryModal({
               state={simplePatternState}
               onChange={(patch) => setSimplePatternState((prev) => ({ ...prev, ...patch }))}
             />
-            <p className="mt-3 text-xs text-muted-foreground">
-              内容を確認のうえ確定するため、「次へ(日にちごとの内容を確認)」を押すと「日にちごとに設定」タブに展開されます。ここではまだ確定されません。
-            </p>
           </TabsContent>
           <TabsContent value="detailed">
             <div className="grid grid-cols-1 gap-2">
@@ -289,6 +295,11 @@ export function MonthlyAttendanceBulkEntryModal({
                         />
                       </div>
                     </div>
+                    {dayOverrideErrors(date).map((message) => (
+                      <p key={message} className="text-xs text-destructive md:order-last md:basis-full">
+                        {message}
+                      </p>
+                    ))}
                   </div>
                 )
               })}
@@ -296,7 +307,7 @@ export function MonthlyAttendanceBulkEntryModal({
           </TabsContent>
         </Tabs>
 
-        <FormField label="確定理由(任意)" htmlFor="monthly-attendance-reason">
+        <FormField label="確定理由(任意)" htmlFor="monthly-attendance-reason" error={patternErrors.of('reason')}>
           <Input
             id="monthly-attendance-reason"
             value={reason}
@@ -305,7 +316,12 @@ export function MonthlyAttendanceBulkEntryModal({
           />
         </FormField>
 
-        <FormField label="既存の実績がある日の扱い" htmlFor="monthly-attendance-overwrite-mode">
+        <FormField
+          label="既存の実績がある日の扱い"
+          htmlFor="monthly-attendance-overwrite-mode"
+          error={patternErrors.of('overwrite_mode')}
+          description="締め済み・承認済みの月に属する日はどちらを選んでも変更されない。"
+        >
           <NativeSelect
             id="monthly-attendance-overwrite-mode"
             value={overwriteMode}
@@ -314,22 +330,35 @@ export function MonthlyAttendanceBulkEntryModal({
             <option value="skip_existing">既存の実績がある日はスキップする(安全)</option>
             <option value="overwrite_existing">既存の実績がある日も上書きする</option>
           </NativeSelect>
-          <p className="mt-1 text-xs text-muted-foreground">締め済み・承認済みの月に属する日はどちらを選んでも変更されない。</p>
         </FormField>
 
-        {activeTab === 'simple' ? (
-          <Button disabled={!from || !to} onClick={handleExpandToDetailed}>
-            次へ(日にちごとの内容を確認)
-          </Button>
-        ) : (
-          <Button
-            isLoading={generatePattern.isPending}
-            disabled={!user || !from || !to}
-            onClick={handleGenerate}
-          >
-            確定する
-          </Button>
+        {activeTab === 'simple' && (
+          <p className="text-xs text-muted-foreground">
+            内容を確認のうえ確定するため、「次へ(日にちごとの内容を確認)」を押すと「日にちごとに設定」タブに展開されます。ここではまだ確定されません。
+          </p>
         )}
+        </div>
+
+        {generatePattern.error && <ErrorMessage error={patternErrors.rest} />}
+
+        <DialogFooter>
+          <Button variant="secondary" onClick={() => handleOpenChange(false)}>
+            キャンセル
+          </Button>
+          {activeTab === 'simple' ? (
+            <Button disabled={!from || !to} onClick={handleExpandToDetailed}>
+              次へ(日にちごとの内容を確認)
+            </Button>
+          ) : (
+            <Button
+              isLoading={generatePattern.isPending}
+              disabled={!user || !from || !to}
+              onClick={handleGenerate}
+            >
+              確定する
+            </Button>
+          )}
+        </DialogFooter>
       </DialogContent>
     </Dialog>
   )

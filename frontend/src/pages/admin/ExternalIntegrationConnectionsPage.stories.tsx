@@ -11,7 +11,7 @@ const connections: ExternalIntegrationConnection[] = [
     name: 'freee本社経理',
     auth_type: 'oauth2',
     status: 'connected',
-    enabled: true,
+    publishing_enabled: true,
     external_office_id: '12345',
     custom_settings: null,
     has_client_id: true,
@@ -30,7 +30,7 @@ const connections: ExternalIntegrationConnection[] = [
     name: 'マネーフォワード大阪支店',
     auth_type: 'api_key',
     status: 'unconfigured',
-    enabled: false,
+    publishing_enabled: false,
     external_office_id: null,
     custom_settings: { tax_category: '10' },
     has_client_id: false,
@@ -52,7 +52,7 @@ function withSeeded() {
   return function Decorator() {
     return (
       <QueryClientProvider client={queryClient}>
-        <MemoryRouter>
+        <MemoryRouter initialEntries={['/admin/external-integration-connections']}>
           <ExternalIntegrationConnectionsPage />
         </MemoryRouter>
       </QueryClientProvider>
@@ -78,7 +78,7 @@ export const Empty: Story = {
     queryClient.setQueryData(['external-integration-connections'], { data: [] })
     return (
       <QueryClientProvider client={queryClient}>
-        <MemoryRouter>
+        <MemoryRouter initialEntries={['/admin/external-integration-connections']}>
           <ExternalIntegrationConnectionsPage />
         </MemoryRouter>
       </QueryClientProvider>

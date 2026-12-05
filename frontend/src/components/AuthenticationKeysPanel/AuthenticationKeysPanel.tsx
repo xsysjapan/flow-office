@@ -11,6 +11,7 @@ import { Button } from '../Button/Button'
 import { ConfirmActionDialog } from '../ConfirmActionDialog/ConfirmActionDialog'
 import { EmptyState } from '../EmptyState/EmptyState'
 import { ErrorMessage } from '../ErrorMessage/ErrorMessage'
+import { fieldErrors } from '../../utils/fieldErrors'
 import { FormField } from '../FormField/FormField'
 import { LoadingState } from '../LoadingState/LoadingState'
 import { Input } from '../ui/input'
@@ -83,6 +84,11 @@ export function AuthenticationKeysPanel({ userId }: AuthenticationKeysPanelProps
   if (error) return <ErrorMessage error={error} fallback="認証キーの取得に失敗しました。" />
 
   const list = keys ?? []
+  // 入力欄は発行フォームを開いているときだけ描かれる。
+  const { of, rest } = fieldErrors(
+    issueKey.error,
+    isFormOpen ? (['key_type', 'display_name', 'raw_key_value'] as const) : ([] as const),
+  )
 
   return (
     <div>
@@ -93,12 +99,12 @@ export function AuthenticationKeysPanel({ userId }: AuthenticationKeysPanelProps
         </Button>
       </div>
 
-      {issueKey.error && <ErrorMessage error={issueKey.error} />}
+      {rest != null && <ErrorMessage error={rest} />}
 
       {isFormOpen && (
         <div className="mb-4 rounded-md border border-border p-4">
           <div className="grid gap-3 sm:grid-cols-2">
-            <FormField label="種別" htmlFor="auth-key-form-type" required>
+            <FormField label="種別" htmlFor="auth-key-form-type" required error={of('key_type')}>
               <NativeSelect
                 id="auth-key-form-type"
                 value={keyType}
@@ -111,7 +117,7 @@ export function AuthenticationKeysPanel({ userId }: AuthenticationKeysPanelProps
                 ))}
               </NativeSelect>
             </FormField>
-            <FormField label="表示名" htmlFor="auth-key-form-name" required>
+            <FormField label="表示名" htmlFor="auth-key-form-name" required error={of('display_name')}>
               <Input
                 id="auth-key-form-name"
                 value={displayName}
@@ -120,7 +126,12 @@ export function AuthenticationKeysPanel({ userId }: AuthenticationKeysPanelProps
               />
             </FormField>
           </div>
-          <FormField label="読み取った値(カードUID・外部認証端末IDなど)" htmlFor="auth-key-form-raw-value" required>
+          <FormField
+            label="読み取った値(カードUID・外部認証端末IDなど)"
+            htmlFor="auth-key-form-raw-value"
+            required
+            error={of('raw_key_value')}
+          >
             <Input
               id="auth-key-form-raw-value"
               value={rawKeyValue}
@@ -147,7 +158,7 @@ export function AuthenticationKeysPanel({ userId }: AuthenticationKeysPanelProps
         <Table>
           <TableHeader>
             <TableRow>
-              <TableHead>表示名</TableHead>
+              <TableHead className="whitespace-normal min-w-48">表示名</TableHead>
               <TableHead>種別</TableHead>
               <TableHead>状態</TableHead>
               <TableHead>登録日</TableHead>
@@ -157,7 +168,7 @@ export function AuthenticationKeysPanel({ userId }: AuthenticationKeysPanelProps
           <TableBody>
             {list.map((key) => (
               <TableRow key={key.id}>
-                <TableCell className="font-medium text-foreground">{key.display_name}</TableCell>
+                <TableCell className="whitespace-normal min-w-48 font-medium text-foreground">{key.display_name}</TableCell>
                 <TableCell className="text-muted-foreground">{KEY_TYPE_LABELS[key.key_type]}</TableCell>
                 <TableCell>
                   <Badge tone={KEY_STATUS_TONE[key.status]}>{KEY_STATUS_LABELS[key.status]}</Badge>

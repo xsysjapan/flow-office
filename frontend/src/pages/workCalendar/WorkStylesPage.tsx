@@ -6,7 +6,11 @@ import { Card } from '../../components/Card/Card'
 import { EmptyState } from '../../components/EmptyState/EmptyState'
 import { ErrorMessage } from '../../components/ErrorMessage/ErrorMessage'
 import { notify } from '../../lib/notify'
+import { FormActions } from '../../components/FormActions/FormActions'
 import { FormField } from '../../components/FormField/FormField'
+import { FormLayout } from '../../components/FormLayout/FormLayout'
+import { FormRow } from '../../components/FormRow/FormRow'
+import { PageHeader } from '../../components/PageHeader/PageHeader'
 import { LoadingState } from '../../components/LoadingState/LoadingState'
 import { Pagination } from '../../components/Pagination/Pagination'
 import { TimePicker } from '../../components/TimePicker/TimePicker'
@@ -21,11 +25,14 @@ import {
   useAssignUserWorkStyleForMonth,
   useUserWorkStyleMonthlyAssignments,
 } from '../../hooks/useUserWorkStyleMonthlyAssignments'
+import { useUnsavedChangesGuard } from '../../hooks/useUnsavedChangesGuard'
+import { isWorkStyleOnboardingDirty, type WorkStyleOnboardingValues } from './workStyleOnboardingDirty'
 import { useGenerateShiftAssignments } from '../../hooks/useEmployeeShiftAssignments'
 import { useUser } from '../../hooks/useUsers'
 import { useCreateDefaultWorkStyle, useSetDefaultWorkStyle, useWorkStyles } from '../../hooks/useWorkStyles'
 import type { WorkStyle } from '../../api/types'
 import { isValidPageParam } from '../../utils/searchParamValidators'
+import { fieldErrors } from '../../utils/fieldErrors'
 
 /** "YYYY-MM" から、その月の1日と末日(YYYY-MM-DD)を返す。 */
 function monthBoundaries(yearMonth: string): { from: string; to: string } {
@@ -55,14 +62,31 @@ function WorkStyleOnboardingCard() {
   const [endTime, setEndTime] = useState(STANDARD_WORK_STYLE_DEFAULTS.default_end_time)
   const [breakMinutes, setBreakMinutes] = useState(String(STANDARD_WORK_STYLE_DEFAULTS.default_break_minutes))
 
+  // 保存に成功したら比べる元を「送った値」にする(再取得を待つ間に変更ありと誤判定しない)。
+  const [baseValues, setBaseValues] = useState<WorkStyleOnboardingValues>({
+    name: STANDARD_WORK_STYLE_DEFAULTS.name,
+    startTime: STANDARD_WORK_STYLE_DEFAULTS.default_start_time,
+    endTime: STANDARD_WORK_STYLE_DEFAULTS.default_end_time,
+    breakMinutes: String(STANDARD_WORK_STYLE_DEFAULTS.default_break_minutes),
+  })
+  const currentValues: WorkStyleOnboardingValues = { name, startTime, endTime, breakMinutes }
+  const { confirmDiscard } = useUnsavedChangesGuard(isEditing && isWorkStyleOnboardingDirty(baseValues, currentValues))
+
   const hasDefault = (workStyles ?? []).some((style) => style.is_default)
   if (hasDefault) return null
+
+  // 内容を変更するときだけ入力欄を描く。「この設定で始める」(入力なし)のエラーは今のまま出す。
+  const { of, rest } = fieldErrors(
+    isEditing ? createDefault.error : null,
+    ['name', 'default_break_minutes', 'default_start_time', 'default_end_time'] as const,
+  )
 
   const handleStart = () => {
     createDefault.mutate({}, { onSuccess: () => notify.success('一般的な勤務設定を作成しました') })
   }
 
   const handleSaveEdited = () => {
+    const sentValues = currentValues
     createDefault.mutate(
       {
         name,
@@ -70,14 +94,18 @@ function WorkStyleOnboardingCard() {
         default_end_time: endTime,
         default_break_minutes: Number(breakMinutes),
       },
-      { onSuccess: () => notify.success('一般的な勤務設定を作成しました') },
+      {
+        onSuccess: () => {
+          setBaseValues(sentValues)
+          notify.success('一般的な勤務設定を作成しました')
+        },
+      },
     )
   }
 
   return (
     <Card title="一般的な勤務設定を用意しました">
-      {createDefault.error && <ErrorMessage error={createDefault.error} />}
-
+      <FormLayout>
       {!isEditing ? (
         <>
           <ul className="mb-4 text-sm text-foreground">
@@ -90,23 +118,29 @@ function WorkStyleOnboardingCard() {
             <li>土日祝休み</li>
           </ul>
 
-          <div className="flex flex-wrap gap-3">
-            <Button isLoading={createDefault.isPending} onClick={handleStart}>
-              この設定で始める
-            </Button>
+          {createDefault.error && <ErrorMessage error={createDefault.error} />}
+          <FormActions>
             <Button variant="secondary" onClick={() => setIsEditing(true)}>
               内容を変更する
             </Button>
-          </div>
+            <Button isLoading={createDefault.isPending} onClick={handleStart}>
+              この設定で始める
+            </Button>
+          </FormActions>
         </>
       ) : (
         <>
-          <div className="mb-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <FormField label="名称" htmlFor="onboarding-work-style-name" required>
+          <div>
+            <FormField label="名称" htmlFor="onboarding-work-style-name" required error={of('name')}>
               <Input id="onboarding-work-style-name" value={name} onChange={(e) => setName(e.target.value)} />
             </FormField>
 
-            <FormField label="休憩(分)" htmlFor="onboarding-work-style-break-minutes" required>
+            <FormField
+              label="休憩(分)"
+              htmlFor="onboarding-work-style-break-minutes"
+              required
+              error={of('default_break_minutes')}
+            >
               <Input
                 id="onboarding-work-style-break-minutes"
                 type="number"
@@ -116,25 +150,34 @@ function WorkStyleOnboardingCard() {
               />
             </FormField>
 
-            <FormField label="始業時刻" htmlFor="onboarding-work-style-start-time" required>
-              <TimePicker id="onboarding-work-style-start-time" value={startTime} onChange={(time) => setStartTime(time ?? '')} />
-            </FormField>
+            <FormRow>
+              <FormField label="始業時刻" htmlFor="onboarding-work-style-start-time" required error={of('default_start_time')}>
+                <TimePicker id="onboarding-work-style-start-time" value={startTime} onChange={(time) => setStartTime(time ?? '')} />
+              </FormField>
 
-            <FormField label="終業時刻" htmlFor="onboarding-work-style-end-time" required>
-              <TimePicker id="onboarding-work-style-end-time" value={endTime} onChange={(time) => setEndTime(time ?? '')} />
-            </FormField>
+              <FormField label="終業時刻" htmlFor="onboarding-work-style-end-time" required error={of('default_end_time')}>
+                <TimePicker id="onboarding-work-style-end-time" value={endTime} onChange={(time) => setEndTime(time ?? '')} />
+              </FormField>
+            </FormRow>
           </div>
 
-          <div className="flex flex-wrap gap-3">
-            <Button isLoading={createDefault.isPending} onClick={handleSaveEdited}>
-              保存して開始する
-            </Button>
-            <Button variant="secondary" onClick={() => setIsEditing(false)}>
+          {rest != null && <ErrorMessage error={rest} />}
+          <FormActions>
+            <Button
+              variant="secondary"
+              onClick={async () => {
+                if (await confirmDiscard()) setIsEditing(false)
+              }}
+            >
               キャンセル
             </Button>
-          </div>
+            <Button isLoading={createDefault.isPending} onClick={handleSaveEdited}>
+              保存して開始
+            </Button>
+          </FormActions>
         </>
       )}
+      </FormLayout>
     </Card>
   )
 }
@@ -199,7 +242,7 @@ function WorkStyleListCard() {
 
   return (
     <Card
-      title="勤務形態"
+      title="勤務形態の一覧"
       actions={
         <Button onClick={() => setIsCreateOpen(true)}>新規作成</Button>
       }
@@ -212,14 +255,15 @@ function WorkStyleListCard() {
       ) : list.length === 0 ? (
         <EmptyState
           title="勤務形態はまだありません。"
-          action={<Button size="sm" onClick={() => setIsCreateOpen(true)}>勤務形態を作成</Button>}
+          description="「新規作成」から勤務形態を作成できます。"
+          action={<Button onClick={() => setIsCreateOpen(true)}>新規作成</Button>}
         />
       ) : (
         <>
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>名称</TableHead>
+                <TableHead className="whitespace-normal min-w-48">名称</TableHead>
                 <TableHead>コード</TableHead>
                 <TableHead>労働時間制</TableHead>
                 <TableHead>所定労働時間</TableHead>
@@ -231,7 +275,7 @@ function WorkStyleListCard() {
             <TableBody>
               {pageItems.map((style) => (
                 <TableRow key={style.id}>
-                  <TableCell className="font-medium text-foreground">{style.name}</TableCell>
+                  <TableCell className="whitespace-normal min-w-48 font-medium text-foreground">{style.name}</TableCell>
                   <TableCell className="text-muted-foreground">{style.code}</TableCell>
                   <TableCell className="text-muted-foreground">{workTimeSystemLabel(style.work_time_system)}</TableCell>
                   <TableCell className="text-muted-foreground">{style.prescribed_daily_minutes}分/日</TableCell>
@@ -322,26 +366,40 @@ function MonthlyWorkStyleAssignmentCard() {
   const assignForMonth = useAssignUserWorkStyleForMonth()
   const generateShifts = useGenerateShiftAssignments()
 
+  const monthlyFields = ['user_id', 'work_style_id', 'year_month', 'from', 'to'] as const
+  const assignErrors = fieldErrors(assignForMonth.error, monthlyFields)
+  // 項目の下には割当のエラーだけを出す。生成のエラーは保存のボタンの位置に、前置きの文とともに出す。
+  const errorOf = (key: (typeof monthlyFields)[number]) => assignErrors.of(key)
+
   const currentAssignment = history?.find((assignment) => assignment.year_month === yearMonth)
   const selectedWorkStyle = workStyles?.find((style) => style.id === workStyleId)
 
+  // 生成の結果(エラー)は次の操作で消す。生成中は始めたばかりの結果を捨てないため呼ばない。
+  const resetGenerateResult = () => {
+    if (!generateShifts.isPending) generateShifts.reset()
+  }
+
   const handleUserChange = (userId: string | undefined) => {
+    resetGenerateResult()
     setTargetUserId(userId)
     setIsConfirming(false)
   }
 
   const handleYearMonthChange = (value: string) => {
+    resetGenerateResult()
     setYearMonth(value)
     setIsConfirming(false)
   }
 
   const handleWorkStyleChange = (value: string) => {
+    resetGenerateResult()
     setWorkStyleId(value)
     setIsConfirming(false)
   }
 
   const handleSave = () => {
     if (!targetUserId || !yearMonth || !workStyleId) return
+    resetGenerateResult()
     assignForMonth.mutate(
       { user_id: targetUserId, year_month: yearMonth, work_style_id: workStyleId },
       {
@@ -367,15 +425,18 @@ function MonthlyWorkStyleAssignmentCard() {
       <p className="mb-4 text-sm text-muted-foreground">
         働き方が設定されていない月は、システムのデフォルト働き方にフォールバックする。
       </p>
-      {assignForMonth.error && <ErrorMessage error={assignForMonth.error} />}
-      {generateShifts.error && <ErrorMessage error={generateShifts.error} />}
-
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-        <FormField label="働き方の対象社員" htmlFor="monthly-work-style-user" required>
+      <FormLayout>
+      <div>
+        <FormField label="働き方の対象社員" htmlFor="monthly-work-style-user" required error={errorOf('user_id')}>
           <UserPicker id="monthly-work-style-user" value={targetUserId} onChange={handleUserChange} />
         </FormField>
 
-        <FormField label="対象年月" htmlFor="monthly-work-style-year-month" required>
+        <FormField
+          label="対象年月"
+          htmlFor="monthly-work-style-year-month"
+          required
+          error={errorOf('year_month') ?? errorOf('from') ?? errorOf('to')}
+        >
           <YearMonthPicker
             id="monthly-work-style-year-month"
             value={yearMonth || undefined}
@@ -383,7 +444,7 @@ function MonthlyWorkStyleAssignmentCard() {
           />
         </FormField>
 
-        <FormField label="働き方" htmlFor="monthly-work-style-select" required>
+        <FormField label="働き方" htmlFor="monthly-work-style-select" required error={errorOf('work_style_id')}>
           <NativeSelect
             id="monthly-work-style-select"
             value={workStyleId}
@@ -399,11 +460,24 @@ function MonthlyWorkStyleAssignmentCard() {
         </FormField>
       </div>
 
+      {generateShifts.isPending && (
+        <p className="mb-4 text-sm text-muted-foreground">勤務予定を生成しています。</p>
+      )}
+      {generateShifts.error != null && (
+        <div className="mb-4">
+          <p className="mb-2 text-sm text-destructive">働き方は保存しましたが、勤務予定の自動生成に失敗しました。</p>
+          <ErrorMessage error={generateShifts.error} />
+        </div>
+      )}
+
       {!isConfirming ? (
-        <Button disabled={!targetUserId || !yearMonth || !workStyleId} onClick={() => setIsConfirming(true)}>
-          変更内容を確認する
-        </Button>
+        <FormActions>
+          <Button disabled={!targetUserId || !yearMonth || !workStyleId} onClick={() => setIsConfirming(true)}>
+            変更内容を確認する
+          </Button>
+        </FormActions>
       ) : (
+        <>
         <div className="mb-4 rounded-md border border-border p-4 text-sm">
           <p className="mb-3 font-semibold text-foreground">変更内容の確認</p>
 
@@ -439,16 +513,19 @@ function MonthlyWorkStyleAssignmentCard() {
             この働き方をもとに{yearMonth}の勤務予定を自動生成する(既存の勤務予定は上書きされます)
           </label>
 
-          <div className="flex flex-wrap gap-3">
-            <Button isLoading={assignForMonth.isPending || generateShifts.isPending} onClick={handleSave}>
-              この内容で保存する
-            </Button>
-            <Button variant="secondary" onClick={() => setIsConfirming(false)}>
-              キャンセル
-            </Button>
-          </div>
         </div>
+        {assignErrors.rest != null && <ErrorMessage error={assignErrors.rest} />}
+        <FormActions>
+          <Button variant="secondary" onClick={() => setIsConfirming(false)}>
+            キャンセル
+          </Button>
+          <Button isLoading={assignForMonth.isPending || generateShifts.isPending} onClick={handleSave}>
+            この内容で保存
+          </Button>
+        </FormActions>
+        </>
       )}
+      </FormLayout>
 
       {targetUserId !== undefined && (
         <div className="mt-5 border-t border-border pt-4">
@@ -480,6 +557,7 @@ function MonthlyWorkStyleAssignmentCard() {
 export function WorkStylesPage() {
   return (
     <div className="flex flex-col gap-6">
+      <PageHeader description="勤務形態(所定労働時間・労働時間制)を管理し、ユーザーの月ごとの働き方を割り当てます。" />
       <WorkStyleOnboardingCard />
       <WorkStyleListCard />
       <MonthlyWorkStyleAssignmentCard />

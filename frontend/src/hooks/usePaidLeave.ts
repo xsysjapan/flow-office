@@ -2,12 +2,15 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tansta
 import { useEffect, useRef } from 'react'
 import {
   adminCancelPaidLeaveRequest,
+  bulkGrantPaidLeave,
   bulkGrantPaidLeaveScheduleEntries,
   cancelPaidLeaveRequest,
+  requestPaidLeaveCancellation,
   createPaidLeaveGrantPolicyVersion,
   createPaidLeaveGrantRule,
   createPaidLeaveProportionalGrantPolicyVersion,
   createPaidLeaveRequest,
+  createPaidLeaveWorkflowRequest,
   deletePaidLeaveGrantRule,
   editPaidLeaveScheduleEntry,
   fetchMyPaidLeaveGrants,
@@ -32,12 +35,13 @@ import {
   type CreatePaidLeaveGrantRuleInput,
   type CreatePaidLeaveRequestInput,
   type EditPaidLeaveScheduleEntryInput,
+  type BulkGrantPaidLeaveInput,
   type GrantPaidLeaveInput,
   type OverridePaidLeaveScheduleAssessmentInput,
   type PaidLeaveScheduleEntriesParams,
   type FetchMyPaidLeaveRequestsParams,
 } from '../api/paidLeave'
-import type { PaidLeaveGrantPolicyStep, PaidLeaveProportionalGrantPolicyStep, PaidLeaveScheduleAssessmentRun } from '../api/types'
+import type { PaidLeaveGrantPolicyStep, PaidLeaveProportionalGrantPolicyStep, PaidLeaveScheduleAssessmentRun, RequestLeaveCancellationInput } from '../api/types'
 
 /** 実行中の自動判定の状態を取り直す間隔(ms)。実行中のときだけポーリングする。 */
 export const SCHEDULE_ASSESSMENT_RUN_POLL_INTERVAL_MS = 5000
@@ -77,7 +81,7 @@ export function usePaidLeaveGrantRules() {
 }
 
 /** 付与ルールの対象社員一覧(対象社員セクション用)。展開時にのみ取得すればよいので `enabled` で制御する。 */
-export function usePaidLeaveGrantRuleTargetUsers(ruleId: number, enabled = true) {
+export function usePaidLeaveGrantRuleTargetUsers(ruleId: string, enabled = true) {
   return useQuery({
     queryKey: ['paid-leave', 'grant-rules', ruleId, 'target-users'],
     queryFn: () => fetchPaidLeaveGrantRuleTargetUsers(ruleId),
@@ -101,7 +105,7 @@ export function useUpdatePaidLeaveGrantRule() {
   const queryClient = useQueryClient()
 
   return useMutation({
-    mutationFn: ({ id, input }: { id: number; input: CreatePaidLeaveGrantRuleInput }) => updatePaidLeaveGrantRule(id, input),
+    mutationFn: ({ id, input }: { id: string; input: CreatePaidLeaveGrantRuleInput }) => updatePaidLeaveGrantRule(id, input),
     onSuccess: (_data, { id }) => {
       void queryClient.invalidateQueries({ queryKey: RULES_KEY })
       void queryClient.invalidateQueries({ queryKey: ['paid-leave', 'grant-rules', id, 'target-users'] })
@@ -114,7 +118,7 @@ export function useDeletePaidLeaveGrantRule() {
   const queryClient = useQueryClient()
 
   return useMutation({
-    mutationFn: (id: number) => deletePaidLeaveGrantRule(id),
+    mutationFn: (id: string) => deletePaidLeaveGrantRule(id),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: RULES_KEY })
     },
@@ -165,6 +169,18 @@ export function useGrantPaidLeave() {
   })
 }
 
+/** 有給の手動付与の一括(全部か無しか)。対象の利用者(グループは展開後)の付与一覧を無効化する。 */
+export function useBulkGrantPaidLeave() {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: (input: BulkGrantPaidLeaveInput) => bulkGrantPaidLeave(input),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['paid-leave', 'grants'] })
+    },
+  })
+}
+
 export function useChangePaidLeaveGrantedDays() {
   const queryClient = useQueryClient()
 
@@ -195,11 +211,13 @@ export function useMyPaidLeaveRequests(params: FetchMyPaidLeaveRequestsParams = 
   return useQuery({ queryKey: [...MY_REQUESTS_KEY, params], queryFn: () => fetchMyPaidLeaveRequests(params) })
 }
 
-export function useCreatePaidLeaveRequest() {
+/** 申請の入口は設定で分かれる: 承認が必要ならワークフローの入口、不要なら直接の申請(設定と違う入口は422)。 */
+export function useCreatePaidLeaveRequest(approvalRequired: boolean) {
   const queryClient = useQueryClient()
 
   return useMutation({
-    mutationFn: (input: CreatePaidLeaveRequestInput) => createPaidLeaveRequest(input),
+    mutationFn: (input: CreatePaidLeaveRequestInput) =>
+      approvalRequired ? createPaidLeaveWorkflowRequest(input) : createPaidLeaveRequest(input),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: MY_REQUESTS_KEY })
     },
@@ -220,6 +238,16 @@ export function useCancelPaidLeaveRequest() {
 
   return useMutation({
     mutationFn: (id: string) => cancelPaidLeaveRequest(id),
+    onSuccess: () => invalidate(),
+  })
+}
+
+/** 承認が必要な設定の承認済みの休暇の取消の申請(承認者を指定)。 */
+export function useRequestPaidLeaveCancellation() {
+  const invalidate = useInvalidatePaidLeaveRequests()
+
+  return useMutation({
+    mutationFn: ({ id, ...input }: { id: string } & RequestLeaveCancellationInput) => requestPaidLeaveCancellation(id, input),
     onSuccess: () => invalidate(),
   })
 }

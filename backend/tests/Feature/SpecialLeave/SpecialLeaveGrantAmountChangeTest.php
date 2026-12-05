@@ -13,12 +13,15 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Tests\TestCase;
+use Tests\Support\CreatesSpecialLeaveTypes;
 
 /**
  * 管理者による特別休暇付与の付与日数の変更(PUT /special-leave/grants/{grant}/granted-days)。
  */
 class SpecialLeaveGrantAmountChangeTest extends TestCase
 {
+    use CreatesSpecialLeaveTypes;
+
     use RefreshDatabase;
 
     private function hr(): User
@@ -31,7 +34,7 @@ class SpecialLeaveGrantAmountChangeTest extends TestCase
 
     private function grantFor(User $hr, User $employee): string
     {
-        $type = SpecialLeaveType::query()->create(['name' => '慶弔休暇', 'is_active' => true, 'requires_grant' => true]);
+        $type = $this->createSpecialLeaveType(['name' => '慶弔休暇', 'is_active' => true, 'requires_grant' => true]);
 
         return $this->actingAs($hr)->postJson('/api/special-leave/grants', [
             'user_id' => $employee->id,
@@ -49,7 +52,7 @@ class SpecialLeaveGrantAmountChangeTest extends TestCase
         $bus->dispatch(new DesignateSpecialLeaveUsage(
             userId: (string) $employee->id,
             requestId: $requestId,
-            specialLeaveTypeId: (int) SpecialLeaveType::query()->value('id'),
+            specialLeaveTypeId: (string) SpecialLeaveType::query()->value('id'),
             usedOn: $date,
             usageType: 'full',
             usedDays: $days,

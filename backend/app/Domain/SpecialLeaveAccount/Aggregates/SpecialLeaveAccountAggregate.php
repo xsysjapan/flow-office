@@ -24,11 +24,11 @@ use Spatie\EventSourcing\AggregateRoots\AggregateRoot;
  * - grants: grantId => [specialLeaveTypeId, grantedOn, expiresOn, grantedDays, revoked, allocations(usageId => days)]
  * - usages: usageId => [requestId, specialLeaveTypeId, usedOn, usageType, usedDays, usedMinutes,
  *           status(designated|confirmed|cancelled), allocations(grantId => days), unallocatedDays(float)]
- * - requestIndex: requestId => 最後に作成されたusageId(再申請で新しい消化記録に差し替わる)
+ * - requestIndex: requestId => 日(Y-m-d) => 最後に作成されたusageId(期間・複数日の申請は日ごとに消化記録を持つ)
  *
  * 不変条件:
  * 1. 付与の残数(grantedDays - 充当合計)は0未満にならない(充当は残数の範囲内のみ)。
- * 2. 同じ申請の有効な消化記録は1件だけ(取消後の再申請は新しいusageIdで作成可能)。
+ * 2. 同じ申請・同じ日の有効な消化記録は1件だけ。
  * 3. 確定は1回だけ・取消済みは確定不可、取消は1回だけ。取消で充当を全て解除する。
  * 4. 消化済み(充当合計>0)の付与は取り消せない。
  * 5. 残数が不足しても承認はブロックしない(ユーザー決定)。充当できた分だけ充当し、残りは
@@ -42,30 +42,14 @@ class SpecialLeaveAccountAggregate extends AggregateRoot
 
     private const STATUS_CANCELLED = 'cancelled';
 
-    /** @var array<string, array{specialLeaveTypeId: int, grantedOn: string, expiresOn: ?string, grantedDays: float, revoked: bool, allocations: array<string, float>}> */
+    /** @var array<string, array{specialLeaveTypeId: string, grantedOn: string, expiresOn: ?string, grantedDays: float, revoked: bool, allocations: array<string, float>}> */
     private array $grants = [];
 
-    /** @var array<string, array{requestId: string, specialLeaveTypeId: int, usedOn: string, usageType: string, usedDays: float, usedMinutes: ?int, status: string, allocations: array<string, float>, unallocatedDays: float}> */
+    /** @var array<string, array{requestId: string, specialLeaveTypeId: string, usedOn: string, usageType: string, usedDays: float, usedMinutes: ?int, status: string, allocations: array<string, float>, unallocatedDays: float}> */
     private array $usages = [];
 
-    /** @var array<string, string> */
+    /** @var array<string, array<string, string>> */
     private array $requestIndex = [];
-
-    /**
-     * 同じ申請IDに対して、これまでに消化記録を指定した回数(取消済みを含む)を返す。
-     * 再提出の回数に当たり、消化記録のusageIdの採番(LeaveUsageId)に使う(論点18 2.1)。
-     */
-    public function designationCountForRequest(string $requestId): int
-    {
-        $count = 0;
-        foreach ($this->usages as $usage) {
-            if ($usage['requestId'] === $requestId) {
-                $count++;
-            }
-        }
-
-        return $count;
-    }
 
     /**
      * 利用者IDから特別休暇口座の集約IDを決定的に派生させる。
@@ -76,13 +60,19 @@ class SpecialLeaveAccountAggregate extends AggregateRoot
         return UserManagementStreamId::for('special_leave_account', $userId);
     }
 
+    /** 指定の付与IDの付与が既に記録されているか(手動付与の再送を冪等にするため)。 */
+    public function hasGrant(string $grantId): bool
+    {
+        return isset($this->grants[$grantId]);
+    }
+
     /**
      * 付与を登録する。旧来の特別休暇付与と同じく、日数・日付の妥当性は
      * 検証しない(現行にもルールが無いため。報告の確認事項を参照)。
      */
     public function registerGrant(
         string $grantId,
-        int $specialLeaveTypeId,
+        string $specialLeaveTypeId,
         string $grantedOn,
         ?string $expiresOn,
         float $grantedDays,
@@ -176,7 +166,7 @@ class SpecialLeaveAccountAggregate extends AggregateRoot
     public function designateUsage(
         string $usageId,
         string $requestId,
-        int $specialLeaveTypeId,
+        string $specialLeaveTypeId,
         string $usedOn,
         string $usageType,
         float $usedDays,
@@ -187,10 +177,10 @@ class SpecialLeaveAccountAggregate extends AggregateRoot
             throw new DomainRuleException("Usage [{$usageId}] は既に存在します。");
         }
 
-        $currentUsageId = $this->requestIndex[$requestId] ?? null;
+        $currentUsageId = $this->usageIdForRequestDate($requestId, $usedOn);
 
         if ($currentUsageId !== null && $this->activeUsage($currentUsageId)) {
-            throw new DomainRuleException("申請 [{$requestId}] の消化記録は既に存在します。");
+            throw new DomainRuleException("申請 [{$requestId}] の{$usedOn}の消化記録は既に存在します。");
         }
 
         $this->recordThat(new SpecialLeaveAccountUsageDesignated(
@@ -281,19 +271,32 @@ class SpecialLeaveAccountAggregate extends AggregateRoot
     }
 
     /**
-     * 申請に対応する最後の消化記録のusageIdを返す(取消済みも含む)。無ければnull。
+     * 申請の日ごとの(最後に作成された)usageIdの一覧を日の昇順で返す(取消済みも含む)。無ければ空。
+     *
+     * @return list<string>
      */
-    public function usageIdForRequest(string $requestId): ?string
+    public function usageIdsForRequest(string $requestId): array
     {
-        return $this->requestIndex[$requestId] ?? null;
+        $byDate = $this->requestIndex[$requestId] ?? [];
+        ksort($byDate);
+
+        return array_values($byDate);
     }
 
     /**
-     * 申請に有効な消化記録(申請中・確定)があるか。Reactor経由の二重作成を防ぐ冪等判定に使う。
+     * 申請の指定の日に最後に作成されたusageIdを返す(取消済みも含む)。無ければnull。
      */
-    public function hasActiveUsageForRequest(string $requestId): bool
+    public function usageIdForRequestDate(string $requestId, string $date): ?string
     {
-        $usageId = $this->requestIndex[$requestId] ?? null;
+        return $this->requestIndex[$requestId][substr($date, 0, 10)] ?? null;
+    }
+
+    /**
+     * 申請の指定の日に有効な消化記録(申請中・確定)があるか。Reactor経由の二重作成を防ぐ冪等判定に使う。
+     */
+    public function hasActiveUsageForRequestDate(string $requestId, string $date): bool
+    {
+        $usageId = $this->usageIdForRequestDate($requestId, $date);
 
         return $usageId !== null && $this->activeUsage($usageId);
     }
@@ -323,7 +326,7 @@ class SpecialLeaveAccountAggregate extends AggregateRoot
      * 指定日時点で利用可能な付与(取消済みを除き、失効していない)の残数の合計。
      * 失効日当日は利用可能。充当計画と同じ判定を使う。
      */
-    public function remaining(int $specialLeaveTypeId, string $today): float
+    public function remaining(string $specialLeaveTypeId, string $today): float
     {
         $total = 0.0;
 
@@ -378,7 +381,7 @@ class SpecialLeaveAccountAggregate extends AggregateRoot
             'unallocatedDays' => 0.0,
         ];
 
-        $this->requestIndex[$event->requestId] = $event->usageId;
+        $this->requestIndex[$event->requestId][substr($event->usedOn, 0, 10)] = $event->usageId;
     }
 
     protected function applySpecialLeaveAccountUsageConfirmed(SpecialLeaveAccountUsageConfirmed $event): void
@@ -434,7 +437,7 @@ class SpecialLeaveAccountAggregate extends AggregateRoot
      *
      * @return array<int, array{grantId: string, expiresOn: ?string, grantedDays: float, allocatedTotal: float, revoked: bool}>
      */
-    private function grantsSnapshot(int $specialLeaveTypeId): array
+    private function grantsSnapshot(string $specialLeaveTypeId): array
     {
         $snapshot = [];
 

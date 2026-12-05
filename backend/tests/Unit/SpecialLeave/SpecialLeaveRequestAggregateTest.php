@@ -7,14 +7,13 @@ use App\Domain\SpecialLeave\Aggregates\SpecialLeaveRequestAggregate;
 use App\Domain\SpecialLeave\Events\SpecialLeaveRequestApproved;
 use App\Domain\SpecialLeave\Events\SpecialLeaveRequestCancelled;
 use App\Domain\SpecialLeave\Events\SpecialLeaveRequested;
-use App\Domain\SpecialLeave\Events\SpecialLeaveRequestResubmitted;
 use App\Domain\SpecialLeave\Events\SpecialLeaveRequestReturned;
 use App\Domain\SpecialLeave\Events\SpecialLeaveRequestShared;
 use Tests\TestCase;
 
 /**
  * 特別休暇申請の集約(申請状態だけを扱う)の状態遷移の単体テスト。Projection(Eloquent)は使わない。
- * 遷移: submitted → approved / returned / cancelled、returned → submitted(再提出) / cancelled、approved → cancelled。
+ * 遷移: submitted → approved / returned / cancelled、approved → cancelled。returnedは終わり。
  */
 class SpecialLeaveRequestAggregateTest extends TestCase
 {
@@ -31,7 +30,7 @@ class SpecialLeaveRequestAggregateTest extends TestCase
         return $aggregate->request(
             userId: self::USER,
             specialLeaveTypeId: self::TYPE,
-            targetDate: '2026-10-10',
+            dates: ['2026-10-10'],
             leaveType: 'full',
             hours: null,
             requestedDays: 1.0,
@@ -46,6 +45,7 @@ class SpecialLeaveRequestAggregateTest extends TestCase
             userId: self::USER,
             specialLeaveTypeId: self::TYPE,
             targetDate: '2026-10-10',
+            dates: ['2026-10-10'],
             leaveType: 'full',
             hours: null,
             requestedDays: 1.0,
@@ -124,46 +124,19 @@ class SpecialLeaveRequestAggregateTest extends TestCase
         });
     }
 
-    public function test_return_then_resubmit_records_the_same_content(): void
+    public function test_aggregate_has_no_resubmit_operation(): void
     {
-        SpecialLeaveRequestAggregate::fake(self::REQUEST)
-            ->when(function (SpecialLeaveRequestAggregate $aggregate) {
-                $this->requested($aggregate)->returnRequest(self::APPROVER, '日程を確認')->resubmit(self::USER);
-            })
-            ->assertRecorded([
-                $this->requestedEvent(),
-                new SpecialLeaveRequestReturned(
-                    returnedByUserId: self::APPROVER,
-                    comment: '日程を確認',
-                    userId: self::USER,
-                    specialLeaveTypeId: self::TYPE,
-                    targetDate: '2026-10-10',
-                    leaveType: 'full',
-                    hours: null,
-                    requestedDays: 1.0,
-                ),
-                new SpecialLeaveRequestResubmitted(
-                    resubmittedByUserId: self::USER,
-                    userId: self::USER,
-                    specialLeaveTypeId: self::TYPE,
-                    targetDate: '2026-10-10',
-                    leaveType: 'full',
-                    hours: null,
-                    requestedDays: 1.0,
-                    approverUserId: self::APPROVER,
-                    reason: '理由',
-                    requestGroupId: null,
-                ),
-            ]);
+        // 差戻しは終わり。再申請は新しい申請(旧イベントのResubmittedはapplyだけ残る)。
+        $this->assertFalse(method_exists(SpecialLeaveRequestAggregate::class, 'resubmit'));
     }
 
-    public function test_resubmit_is_rejected_when_not_returned(): void
+    public function test_cancel_is_rejected_after_returned(): void
     {
         $this->expectException(DomainRuleException::class);
 
-        SpecialLeaveRequestAggregate::fake(self::REQUEST)->when(
-            fn (SpecialLeaveRequestAggregate $aggregate) => $this->requested($aggregate)->resubmit(self::USER),
-        );
+        SpecialLeaveRequestAggregate::fake(self::REQUEST)->when(function (SpecialLeaveRequestAggregate $aggregate) {
+            $this->requested($aggregate)->returnRequest(self::APPROVER, '差戻し')->cancel(self::USER);
+        });
     }
 
     public function test_return_is_rejected_when_already_returned(): void
@@ -175,7 +148,7 @@ class SpecialLeaveRequestAggregateTest extends TestCase
         });
     }
 
-    public function test_cancel_is_allowed_from_submitted_returned_and_approved(): void
+    public function test_cancel_is_allowed_from_submitted_and_approved(): void
     {
         SpecialLeaveRequestAggregate::fake(self::REQUEST)
             ->when(function (SpecialLeaveRequestAggregate $aggregate) {
@@ -195,10 +168,7 @@ class SpecialLeaveRequestAggregateTest extends TestCase
                 ),
             ]);
 
-        // 差戻し中・承認済みからも取り消せる(状態の確認のみ。例外が出ないこと)。
-        SpecialLeaveRequestAggregate::fake(self::REQUEST)->when(function (SpecialLeaveRequestAggregate $aggregate) {
-            $this->requested($aggregate)->returnRequest(self::APPROVER, '差戻し')->cancel(self::USER);
-        });
+        // 承認済みからも取り消せる(状態の確認のみ。例外が出ないこと)。
         SpecialLeaveRequestAggregate::fake(self::REQUEST)->when(function (SpecialLeaveRequestAggregate $aggregate) {
             $this->requested($aggregate)->approve(self::APPROVER, requiresGrant: false)->cancel(self::USER);
         });

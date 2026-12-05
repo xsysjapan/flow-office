@@ -10,6 +10,8 @@ import { EmptyState } from "../EmptyState/EmptyState";
 import { ErrorMessage } from "../ErrorMessage/ErrorMessage";
 import { notify } from "../../lib/notify";
 import { FormField } from "../FormField/FormField";
+import { FormRow } from "../FormRow/FormRow";
+import { fieldErrors } from "../../utils/fieldErrors";
 import { Checkbox } from "../ui/checkbox";
 import {
   Dialog,
@@ -45,11 +47,19 @@ function toDateTimeLocal(value: string | null): string {
   return local.toISOString().slice(0, 16);
 }
 
+type AssignmentErrorKey =
+  | "subject_id"
+  | "role_id"
+  | "scope_type"
+  | "scope_group_id"
+  | "starts_at"
+  | "ends_at";
+
 interface AssignmentFormState {
   targetId: string;
   scope_type: "" | RoleAssignment["scope_type"];
   scope_group_id: string;
-  include_descendants: boolean;
+  includes_descendants: boolean;
   starts_at: string;
   ends_at: string;
 }
@@ -58,7 +68,7 @@ const emptyForm: AssignmentFormState = {
   targetId: "",
   scope_type: "",
   scope_group_id: "",
-  include_descendants: false,
+  includes_descendants: false,
   starts_at: "",
   ends_at: "",
 };
@@ -143,7 +153,7 @@ export function RoleAssignmentSection({
           : String(assignment.role_id),
       scope_type: assignment.scope_type,
       scope_group_id: assignment.scope_group_id ?? "",
-      include_descendants: assignment.include_descendants,
+      includes_descendants: assignment.includes_descendants,
       starts_at: toDateTimeLocal(assignment.starts_at),
       ends_at: toDateTimeLocal(assignment.ends_at),
     });
@@ -151,6 +161,16 @@ export function RoleAssignmentSection({
   };
 
   const targetLabel = mode === "pick-group" ? "対象グループ" : "Role";
+
+  // 描かれる項目と同じ条件でキーを組み立てる(対象は新規のときだけ、対象範囲グループは範囲がグループのときだけ)。
+  const errorKeys: AssignmentErrorKey[] = ["scope_type", "starts_at", "ends_at"];
+  if (!editingId) errorKeys.push(mode === "pick-group" ? "subject_id" : "role_id");
+  if (form.scope_type === "group") errorKeys.push("scope_group_id");
+  const { of, rest } = fieldErrors(
+    editingId ? updateAssignment.error : createAssignment.error,
+    errorKeys,
+  );
+  const targetError = of(mode === "pick-group" ? "subject_id" : "role_id");
 
   return (
     <Card
@@ -172,7 +192,8 @@ export function RoleAssignmentSection({
                 : "このグループに割り当てるRoleと対象範囲、有効期間を指定してください。"}
             </DialogDescription>
           </DialogHeader>
-          <FormField label={targetLabel} htmlFor="role-assignment-target">
+          <div>
+          <FormField label={targetLabel} htmlFor="role-assignment-target" error={targetError}>
             <NativeSelect
               id="role-assignment-target"
               disabled={Boolean(editingId)}
@@ -200,7 +221,7 @@ export function RoleAssignmentSection({
                   ))}
             </NativeSelect>
           </FormField>
-          <FormField label="対象範囲" htmlFor="role-assignment-scope">
+          <FormField label="対象範囲" htmlFor="role-assignment-scope" error={of("scope_type")}>
             <NativeSelect
               id="role-assignment-scope"
               value={form.scope_type}
@@ -221,7 +242,11 @@ export function RoleAssignmentSection({
             </NativeSelect>
           </FormField>
           {form.scope_type === "group" && (
-            <FormField label="対象範囲グループ" htmlFor="role-assignment-scope-group">
+            <FormField
+              label="対象範囲グループ"
+              htmlFor="role-assignment-scope-group"
+              error={of("scope_group_id")}
+            >
               <NativeSelect
                 id="role-assignment-scope-group"
                 value={form.scope_group_id}
@@ -241,32 +266,33 @@ export function RoleAssignmentSection({
           <label className="mb-4 flex items-center gap-2 text-sm">
             <Checkbox
               disabled={form.scope_type !== "group"}
-              checked={form.include_descendants}
+              checked={form.includes_descendants}
               onCheckedChange={(checked) =>
-                setForm({ ...form, include_descendants: checked === true })
+                setForm({ ...form, includes_descendants: checked === true })
               }
             />
             配下を含む
           </label>
-          <FormField label="有効開始日時" htmlFor="role-assignment-starts-at">
-            <DateTimePicker
-              id="role-assignment-starts-at"
-              aria-label="Role有効開始日時"
-              value={form.starts_at}
-              onChange={(value) => setForm({ ...form, starts_at: value ?? "" })}
-            />
-          </FormField>
-          <FormField label="有効終了日時" htmlFor="role-assignment-ends-at">
-            <DateTimePicker
-              id="role-assignment-ends-at"
-              aria-label="Role有効終了日時"
-              value={form.ends_at}
-              onChange={(value) => setForm({ ...form, ends_at: value ?? "" })}
-            />
-          </FormField>
-          {(createAssignment.error || updateAssignment.error) && (
-            <ErrorMessage error={createAssignment.error ?? updateAssignment.error} />
-          )}
+          <FormRow>
+            <FormField label="有効開始日時" htmlFor="role-assignment-starts-at" error={of("starts_at")}>
+              <DateTimePicker
+                id="role-assignment-starts-at"
+                aria-label="Role有効開始日時"
+                value={form.starts_at}
+                onChange={(value) => setForm({ ...form, starts_at: value ?? "" })}
+              />
+            </FormField>
+            <FormField label="有効終了日時" htmlFor="role-assignment-ends-at" error={of("ends_at")}>
+              <DateTimePicker
+                id="role-assignment-ends-at"
+                aria-label="Role有効終了日時"
+                value={form.ends_at}
+                onChange={(value) => setForm({ ...form, ends_at: value ?? "" })}
+              />
+            </FormField>
+          </FormRow>
+          </div>
+          {rest != null && <ErrorMessage error={rest} />}
           <DialogFooter>
             <Button variant="secondary" onClick={closeDialog}>
               キャンセル
@@ -288,7 +314,7 @@ export function RoleAssignmentSection({
                   >,
                   scope_group_id:
                     form.scope_type === "group" ? form.scope_group_id : null,
-                  include_descendants: form.include_descendants,
+                  includes_descendants: form.includes_descendants,
                   starts_at: form.starts_at
                     ? new Date(form.starts_at).toISOString()
                     : null,
@@ -361,7 +387,7 @@ export function RoleAssignmentSection({
                 <TableCell>
                   {scopeLabel(assignment.scope_type)}
                   {assignment.scope_type === "group" &&
-                    assignment.include_descendants &&
+                    assignment.includes_descendants &&
                     "(配下を含む)"}
                 </TableCell>
                 <TableCell className="text-xs text-muted-foreground">

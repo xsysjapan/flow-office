@@ -35,7 +35,7 @@ class PaidLeaveUsageIdempotencyTest extends TestCase
         $this->bus()->dispatch(new GrantPaidLeave($user->id, '2025-07-01', '2027-06-30', 10.0, null));
     }
 
-    private function designate(User $user, string $paidLeaveRequestId, bool $viaReactor = false, float $usedDays = 1.0): string
+    private function designate(User $user, string $paidLeaveRequestId, bool $viaReactor = false, float $usedDays = 1.0, string $usedOn = '2026-08-10'): string
     {
         // 現行のProjectorは paid_leave_requests 行を作るため、承認者(NOT NULL・users外部キー)に実在する利用者を渡す。
         $approver = User::factory()->create();
@@ -44,7 +44,7 @@ class PaidLeaveUsageIdempotencyTest extends TestCase
             userId: $user->id,
             workflowRequestId: null,
             attendanceDayId: null,
-            usedOn: '2026-08-10',
+            usedOn: $usedOn,
             usedDays: $usedDays,
             usageType: 'full',
             paidLeaveRequestId: $paidLeaveRequestId,
@@ -94,30 +94,21 @@ class PaidLeaveUsageIdempotencyTest extends TestCase
 
         $this->assertSame($firstUsageId, $secondUsageId);
         $this->assertSame($countAfterFirst, $this->eventCount($user));
-        $this->assertSame($firstUsageId, $this->aggregate($user)->usageIdForRequest($requestId));
+        $this->assertSame($firstUsageId, $this->aggregate($user)->usageIdForRequestDate($requestId, '2026-08-10'));
     }
 
-    public function test_designate_via_reactor_creates_a_new_usage_after_the_previous_one_was_cancelled(): void
+    public function test_designate_via_reactor_for_another_day_of_the_same_request_creates_a_separate_usage(): void
     {
         $user = User::factory()->create();
         $this->grantFor($user);
         $requestId = (string) Str::uuid();
 
-        $firstUsageId = $this->designate($user, $requestId, viaReactor: true);
-        $this->bus()->dispatch(new CancelPaidLeaveUsage(
-            userId: $user->id,
-            usageId: $firstUsageId,
-            cancelledByUserId: $user->id,
-            reason: '差戻し',
-            viaReactor: true,
-        ));
+        $first = $this->designate($user, $requestId, viaReactor: true);
+        $second = $this->designate($user, $requestId, viaReactor: true, usedOn: '2026-08-11');
 
-        $resubmittedUsageId = $this->designate($user, $requestId, viaReactor: true);
-
-        $this->assertNotSame($firstUsageId, $resubmittedUsageId);
-        $this->assertSame('cancelled', $this->aggregate($user)->usageStatus($firstUsageId));
-        $this->assertSame('designated', $this->aggregate($user)->usageStatus($resubmittedUsageId));
-        $this->assertSame($resubmittedUsageId, $this->aggregate($user)->usageIdForRequest($requestId));
+        $this->assertNotSame($first, $second);
+        $this->assertSame([$first, $second], $this->aggregate($user)->usageIdsForRequest($requestId));
+        $this->assertSame('designated', $this->aggregate($user)->usageStatus($second));
     }
 
     // ---- Confirm ----

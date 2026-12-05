@@ -33,10 +33,10 @@ class ApplyLeaveToAttendanceDayHandler implements CommandHandler
     {
         assert($command instanceof ApplyLeaveToAttendanceDay);
 
-        $leave = $this->leaves->findByRequest($command->leaveKind, $command->leaveRequestId);
+        $leave = $this->leaves->findByRequest($command->leaveKind, $command->leaveRequestId, $command->workDate);
         if ($leave === null) {
             // 休暇ビューは休暇申請のイベントと同じ連鎖でProjectorが作るため、ここで無いのは不整合のみ。
-            throw new \LogicException("休暇ビューに休暇がありません: {$command->leaveKind}/{$command->leaveRequestId}");
+            throw new \LogicException("休暇ビューに休暇がありません: {$command->leaveKind}/{$command->leaveRequestId}/{$command->workDate}");
         }
 
         $userId = (string) $leave['user_id'];
@@ -48,6 +48,7 @@ class ApplyLeaveToAttendanceDayHandler implements CommandHandler
             $leave['minutes'] === null ? null : (int) $leave['minutes'],
             $this->recorder->isScheduledWorkingDay($userId, $workDate),
             $this->recorder->prescribedMinutes($userId, $workDate),
+            $workDate,
         );
         if ($notApplicable !== null) {
             throw new DomainRuleException($notApplicable);

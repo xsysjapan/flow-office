@@ -14,7 +14,7 @@ import { pickDate, pickUser } from './support/ui'
 test('有給残数画面が表示できる', async ({ page }) => {
   await loginAs(page, SCENARIO_USERS.punchEmployee)
   await page.goto('/paid-leave')
-  await expect(page.getByRole('heading', { name: '自分の有給', exact: true })).toBeVisible()
+  await expect(page.getByRole('heading', { name: '有給', exact: true })).toBeVisible()
 })
 
 /**
@@ -73,7 +73,7 @@ async function submitPaidLeaveRequest(
       await pickDate(page, '対象日', targetDate, { exact: true })
       await page.getByLabel('取得単位').selectOption({ label: options.leaveTypeLabel }, { timeout: 30000 })
       await pickUser(page, '承認者', options.approverName, options.approverEmail, { timeout: 30000 })
-      await page.getByRole('button', { name: '申請する' }).click({ timeout: 30000 })
+      await page.getByRole('button', { name: '申請する', exact: true }).click({ timeout: 30000 })
 
       const submittedRow = page.locator('li', { hasText: targetDate }).getByRole('status', { name: '申請中' })
       const formError = page.getByRole('alert')

@@ -6,6 +6,7 @@ use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 /**
  * 特別休暇申請(PaidLeaveRequestと同じ形)。承認とバックオフィス処理を別ステータス系列
@@ -13,7 +14,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * (承認時に attendance_days / special_leave_grants への反映が必要なため)。主キーはUUID
  * (HasUuids)。理由はPaidLeaveRequestと同じ。
  */
-#[Fillable(['id', 'request_group_id', 'user_id', 'special_leave_type_id', 'approver_user_id', 'status', 'leave_type', 'target_date', 'hours', 'requested_days', 'reason', 'submitted_at', 'approved_at', 'returned_at', 'cancelled_at'])]
+#[Fillable(['id', 'request_group_id', 'user_id', 'special_leave_type_id', 'approver_user_id', 'status', 'leave_type', 'target_date', 'hours', 'requested_days', 'reason', 'submitted_at', 'approved_at', 'returned_at', 'cancelled_at', 'cancellation_workflow_request_id', 'cancellation_status'])]
 class SpecialLeaveRequest extends Model
 {
     use HasUuids;
@@ -57,5 +58,15 @@ class SpecialLeaveRequest extends Model
     public function specialLeaveType(): BelongsTo
     {
         return $this->belongsTo(SpecialLeaveType::class);
+    }
+
+    /**
+     * 申請の日(期間・複数日の申請は日ごとに1行。日の昇順)。
+     *
+     * @return HasMany<SpecialLeaveRequestDay, $this>
+     */
+    public function days(): HasMany
+    {
+        return $this->hasMany(SpecialLeaveRequestDay::class, 'request_id')->orderBy('work_date');
     }
 }

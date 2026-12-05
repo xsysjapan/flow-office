@@ -56,12 +56,13 @@ class PaidLeaveAccountAggregate extends AggregateRoot
     private int $confirmSequence = 0;
 
     /**
-     * 有給申請ID→最後に指定されたusageId(取消済みを含む)。`PaidLeaveUsageDesignated`の
-     * `paidLeaveRequestId`から構築する。
+     * 有給申請ID→日(Y-m-d)→最後に指定されたusageId(取消済みを含む)。`PaidLeaveUsageDesignated`の
+     * `paidLeaveRequestId`・`usedOn`から構築する(期間・複数日の申請は日ごとに消化記録を持つ。旧ストリームも
+     * 同じ形で復元できる)。
      *
-     * @var array<string, string>
+     * @var array<string, array<string, string>>
      */
-    private array $usageIdByPaidLeaveRequestId = [];
+    private array $usageIdsByPaidLeaveRequestDate = [];
 
     /** 集約が対象とする社員(forUserで束縛する。イベントの社員IDに使う)。 */
     private ?string $userId = null;
@@ -92,6 +93,12 @@ class PaidLeaveAccountAggregate extends AggregateRoot
         }
 
         return $this->userId;
+    }
+
+    /** 指定の付与IDの付与が既に記録されているか(手動付与の再送を冪等にするため)。 */
+    public function hasGrant(string $grantId): bool
+    {
+        return isset($this->grants[$grantId]);
     }
 
     public function grant(
@@ -413,11 +420,34 @@ class PaidLeaveAccountAggregate extends AggregateRoot
     }
 
     /**
-     * 有給申請IDに対して最後に指定されたusageIdを返す(取消済みのusageも含む)。未指定ならnull。
+     * 有給申請の日ごとの(最後に指定された)usageIdの一覧を日の昇順で返す(取消済みのusageも含む)。未指定なら空。
+     *
+     * @return list<string>
      */
-    public function usageIdForRequest(string $paidLeaveRequestId): ?string
+    public function usageIdsForRequest(string $paidLeaveRequestId): array
     {
-        return $this->usageIdByPaidLeaveRequestId[$paidLeaveRequestId] ?? null;
+        $byDate = $this->usageIdsByPaidLeaveRequestDate[$paidLeaveRequestId] ?? [];
+        ksort($byDate);
+
+        return array_values($byDate);
+    }
+
+    /**
+     * 有給申請の指定の日に最後に指定されたusageIdを返す(取消済みも含む)。未指定ならnull。
+     */
+    public function usageIdForRequestDate(string $paidLeaveRequestId, string $date): ?string
+    {
+        return $this->usageIdsByPaidLeaveRequestDate[$paidLeaveRequestId][substr($date, 0, 10)] ?? null;
+    }
+
+    /**
+     * 有給申請の指定の日に、取消されていない消化記録があるか(Reactor経由の二重作成を防ぐ冪等判定)。
+     */
+    public function hasActiveUsageForRequestDate(string $paidLeaveRequestId, string $date): bool
+    {
+        $usageId = $this->usageIdForRequestDate($paidLeaveRequestId, $date);
+
+        return $usageId !== null && $this->usageStatus($usageId) !== 'cancelled';
     }
 
     /**
@@ -438,22 +468,6 @@ class PaidLeaveAccountAggregate extends AggregateRoot
         }
 
         return $usage['confirmed'] ? 'confirmed' : 'designated';
-    }
-
-    /**
-     * 同じ有給申請IDに対して、これまでに消化記録を指定した回数(取消済みを含む)を返す。
-     * 再提出の回数に当たり、消化記録のusageIdの採番(LeaveUsageId)に使う(論点18 2.1)。
-     */
-    public function designationCountForRequest(string $paidLeaveRequestId): int
-    {
-        $count = 0;
-        foreach ($this->usages as $usage) {
-            if ($usage['paidLeaveRequestId'] === $paidLeaveRequestId) {
-                $count++;
-            }
-        }
-
-        return $count;
     }
 
     /**
@@ -651,7 +665,7 @@ class PaidLeaveAccountAggregate extends AggregateRoot
         ];
 
         if ($event->paidLeaveRequestId !== null) {
-            $this->usageIdByPaidLeaveRequestId[$event->paidLeaveRequestId] = $event->usageId;
+            $this->usageIdsByPaidLeaveRequestDate[$event->paidLeaveRequestId][substr($event->usedOn, 0, 10)] = $event->usageId;
         }
     }
 

@@ -27,12 +27,14 @@ class WarnStaleDevicesHandler implements CommandHandler
     {
         assert($command instanceof WarnStaleDevices);
 
+        // 疎通確認の行が無い(一度も通信なし)か、最終通信が基準より前の端末。最終通信は device_heartbeats を見る。
         $staleDevices = Device::query()
             ->where('status', DeviceStatus::ACTIVE)
             ->where(function ($query) use ($command) {
-                $query->whereNull('last_seen_at')
-                    ->orWhere('last_seen_at', '<', now()->subHours($command->staleAfterHours));
+                $query->whereDoesntHave('heartbeat', fn ($heartbeat) => $heartbeat->whereNotNull('last_seen_at'))
+                    ->orWhereHas('heartbeat', fn ($heartbeat) => $heartbeat->where('last_seen_at', '<', now()->subHours($command->staleAfterHours)));
             })
+            ->with('heartbeat')
             ->get();
 
         if ($staleDevices->isEmpty()) {

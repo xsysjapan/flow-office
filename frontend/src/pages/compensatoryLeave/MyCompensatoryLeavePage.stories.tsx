@@ -1,5 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { AuthContext, type AuthContextValue } from '../../auth/AuthContext'
 import type { Meta, StoryObj } from '@storybook/react-vite'
+import { fn } from 'storybook/test'
 import { MemoryRouter } from 'react-router-dom'
 import type { CompensatoryLeaveGrant, CompensatoryLeaveRequest, Paginated, User } from '../../api/types'
 import { MyCompensatoryLeavePage } from './MyCompensatoryLeavePage'
@@ -48,6 +50,7 @@ const requests: CompensatoryLeaveRequest[] = [
     status: 'submitted',
     leave_type: 'full',
     target_date: '2026-08-10',
+    dates: ['2026-08-10'],
     hours: null,
     requested_days: 1,
     requested_minutes: null,
@@ -64,6 +67,7 @@ const requests: CompensatoryLeaveRequest[] = [
     status: 'approved',
     leave_type: 'hourly',
     target_date: '2026-07-25',
+    dates: ['2026-07-25'],
     hours: 2,
     requested_days: 0.25,
     requested_minutes: 120,
@@ -82,6 +86,23 @@ const emptyUsers: Paginated<User> = {
   links: { next: null, prev: null },
 }
 
+const authValue: AuthContextValue = {
+  user: {
+    id: '11111111-1111-1111-1111-111111111111',
+    name: '本人太郎',
+    email: 'taro@example.com',
+    department: null,
+    job_title: null,
+    employment_status: 'active',
+    last_login_at: null,
+  },
+  status: 'authenticated',
+  login: fn(),
+  completeLogin: fn(),
+  applySession: fn(),
+  logout: fn(),
+}
+
 function withSeeded(grantData: CompensatoryLeaveGrant[], requestData: CompensatoryLeaveRequest[]) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } })
   queryClient.setQueryData(['compensatory-leave', 'grants', 'mine'], grantData)
@@ -91,9 +112,11 @@ function withSeeded(grantData: CompensatoryLeaveGrant[], requestData: Compensato
   return function Decorator() {
     return (
       <QueryClientProvider client={queryClient}>
-        <MemoryRouter>
-          <MyCompensatoryLeavePage />
-        </MemoryRouter>
+        <AuthContext.Provider value={authValue}>
+          <MemoryRouter>
+            <MyCompensatoryLeavePage />
+          </MemoryRouter>
+        </AuthContext.Provider>
       </QueryClientProvider>
     )
   }

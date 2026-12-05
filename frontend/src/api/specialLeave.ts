@@ -6,9 +6,12 @@ import type {
   SpecialLeaveGrantRule,
   SpecialLeaveGrantRuleTargetUser,
   SpecialLeaveRequest,
+  RequestLeaveCancellationInput,
   SpecialLeaveType,
   SpecialLeaveUsage,
   StoredEvent,
+  ManualBulkGrantResponse,
+  ManualGrantTargetInput,
 } from './types'
 
 export function fetchSpecialLeaveTypes(): Promise<SpecialLeaveType[]> {
@@ -32,7 +35,7 @@ export interface UpdateSpecialLeaveTypeInput {
   requires_grant?: boolean
 }
 
-export function updateSpecialLeaveType(id: number, input: UpdateSpecialLeaveTypeInput): Promise<SpecialLeaveType> {
+export function updateSpecialLeaveType(id: string, input: UpdateSpecialLeaveTypeInput): Promise<SpecialLeaveType> {
   return apiFetch(`/special-leave/types/${id}`, { method: 'PUT', body: input })
 }
 
@@ -49,7 +52,7 @@ export function fetchSpecialLeaveGrantRules(): Promise<SpecialLeaveGrantRule[]> 
 }
 
 export interface CreateSpecialLeaveGrantRuleInput {
-  special_leave_type_id: number
+  special_leave_type_id: string
   name: string
   work_style_id?: string
   min_attendance_rate?: number
@@ -65,13 +68,13 @@ export function createSpecialLeaveGrantRule(input: CreateSpecialLeaveGrantRuleIn
 }
 
 /** ルールの対象条件(雇用形態/勤務体系)にマッチする社員の軽量一覧を取得する(対象社員セクション用)。 */
-export function fetchSpecialLeaveGrantRuleTargetUsers(ruleId: number): Promise<SpecialLeaveGrantRuleTargetUser[]> {
+export function fetchSpecialLeaveGrantRuleTargetUsers(ruleId: string): Promise<SpecialLeaveGrantRuleTargetUser[]> {
   return apiFetch(`/special-leave/grant-rules/${ruleId}/target-users`)
 }
 
 export interface GrantSpecialLeaveInput {
   user_id: string
-  special_leave_type_id: number
+  special_leave_type_id: string
   granted_on: string
   /** 未指定の場合は失効しない付与になる。 */
   expires_on?: string
@@ -81,6 +84,22 @@ export interface GrantSpecialLeaveInput {
 
 export function grantSpecialLeave(input: GrantSpecialLeaveInput): Promise<SpecialLeaveGrant> {
   return apiFetch('/special-leave/grants', { method: 'POST', body: input })
+}
+
+export type BulkGrantSpecialLeaveInput = ManualGrantTargetInput & {
+  /** 再送を二重付与にしない識別子(UUID)。付与IDはこの値と利用者IDから決まる。 */
+  request_id: string
+  special_leave_type_id: string
+  granted_on: string
+  /** 未指定の場合は失効しない付与になる。 */
+  expires_on?: string
+  granted_days: number
+  grant_reason?: string
+}
+
+/** 特別休暇の手動付与の一括(全部か無しか)。1人でも付与できないと422(`bulk_operation_rejected`)で何も付与しない。 */
+export function bulkGrantSpecialLeave(input: BulkGrantSpecialLeaveInput): Promise<ManualBulkGrantResponse> {
+  return apiFetch('/special-leave/grants/bulk', { method: 'POST', body: input })
 }
 
 /** 使用日数が0の付与のみ取消可能(422で拒否される場合がある)。 */
@@ -105,25 +124,35 @@ export function fetchMySpecialLeaveRequests(params: FetchMySpecialLeaveRequestsP
 }
 
 export interface CreateSpecialLeaveRequestInput {
-  special_leave_type_id: number
-  target_date: string
+  special_leave_type_id: string
+  /** 申請する日(Y-m-d、1日以上、昇順)。2日以上は取得単位が全休だけで、1回の送信が1つの申請になる。 */
+  dates: string[]
   leave_type: PaidLeaveType
   hours?: number
   /** system_settings.special_leave_requires_approval が false の場合は省略可(承認不要)。 */
   approver_user_id?: string
   reason?: string
-  /** 複数日をまとめて申請する場合、同一の申請操作内で生成した同じ値を全日分に渡す
-   *  (承認者は対応するworkflow_requestのいずれか1件を承認するだけで、この値を共有する
-   *  他の申請もまとめて承認できるようになる)。単日申請では省略する。 */
-  request_group_id?: string
+  /** 「申請し直す」の元の(差戻しされた)申請のワークフローID(承認が必要な設定の申請だけが使う)。 */
+  resubmission_of?: string
 }
 
+/** 承認不要の設定(special_leave_requires_approval=false)の直接の申請。承認が必要な設定では422になる。 */
 export function createSpecialLeaveRequest(input: CreateSpecialLeaveRequestInput): Promise<SpecialLeaveRequest> {
   return apiFetch('/special-leave/requests', { method: 'POST', body: input })
 }
 
+/** 承認が必要な設定(special_leave_requires_approval=true)の申請(承認者を指定してワークフローを作る)。承認不要の設定では422になる。 */
+export function createSpecialLeaveWorkflowRequest(input: CreateSpecialLeaveRequestInput): Promise<SpecialLeaveRequest> {
+  return apiFetch('/special-leave/requests/workflow', { method: 'POST', body: input })
+}
+
 export function cancelSpecialLeaveRequest(id: string): Promise<SpecialLeaveRequest> {
   return apiFetch(`/special-leave/requests/${id}/cancel`, { method: 'POST' })
+}
+
+/** 承認が必要な設定の承認済みの休暇の取消の申請(承認者を指定)。承認不要の設定・取消の申請中・締められた日を含む休暇は422。応答は元の休暇の申請(cancellation付き)。 */
+export function requestSpecialLeaveCancellation(id: string, input: RequestLeaveCancellationInput): Promise<SpecialLeaveRequest> {
+  return apiFetch(`/special-leave/requests/${id}/cancellation-requests`, { method: 'POST', body: input })
 }
 
 /** 管理者・人事担当者が対象社員の特別休暇消化記録(usage)一覧を取得する(使用日の新しい順)。 */

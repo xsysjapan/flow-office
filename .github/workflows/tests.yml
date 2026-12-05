@@ -39,7 +39,8 @@ jobs:
         run: php artisan key:generate
 
       - name: Execute tests
-        run: php artisan test
+        # ParaTest で並列実行する。各プロセスは別々の SQLite メモリ DB を使う(phpunit.xml の :memory:)。
+        run: php artisan test --parallel --processes=$(nproc)
 
   # 通常のtestsジョブはsqliteで実行するため、MySQL固有のDDL制約(識別子長64文字上限など)は
   # ここでは検知できず、本番(XSERVER/MySQL)のmigrate --forceで初めて失敗することがあった

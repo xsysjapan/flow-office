@@ -24,7 +24,6 @@ class AttendanceSpecialLeaveShortage extends Model
     protected function casts(): array
     {
         return [
-            'special_leave_type_id' => 'integer',
             'used_days' => 'decimal:1',
             'used_minutes' => 'integer',
             'unallocated_days' => 'decimal:1',

@@ -88,7 +88,9 @@ class HolidayCalendarSourceProjector extends Projector
             $holidayEvent->fill(['date' => $change['date'], 'name' => $change['name'], 'synced_at' => $syncedAt])->save();
         }
 
-        $eventKey = $event->storedEventId() ?? ($sourceId.'#'.$event->aggregateRootVersion());
+        // 行のidの鍵に stored_events.id(番号)は使わない。番号の振り直し(リリース移行)の前後で行IDが変わると
+        // 作り直しで表が変わってしまうため、集約の版(番号の振り直しで変わらない)を使う。
+        $eventKey = $sourceId.'#'.$event->aggregateRootVersion();
         $occurrences = [];
         foreach ($event->dayChanges as $dayChange) {
             $day = $this->findDay($dayChange);
@@ -202,12 +204,12 @@ class HolidayCalendarSourceProjector extends Projector
     }
 
     /**
-     * 祝日iCalendarソースを削除する。holiday_calendar_eventsはholiday_calendar_source_idへの
-     * 外部キーにcascadeOnDeleteが設定されているため、この行を削除するだけで自動的に
-     * 削除される。
+     * 祝日iCalendarソースを削除する。子(holiday_calendar_events)→親の順に明示的に消す
+     * (ReadModelの作り直しの間は外部キーの検査が切れてcascadeOnDeleteが働かないため、外部キーに頼らない)。
      */
     public function onHolidayCalendarSourceDeleted(HolidayCalendarSourceDeleted $event): void
     {
+        HolidayCalendarEvent::query()->where('holiday_calendar_source_id', $event->aggregateRootUuid())->delete();
         HolidayCalendarSource::query()->whereKey($event->aggregateRootUuid())->delete();
     }
 }

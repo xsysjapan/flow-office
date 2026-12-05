@@ -9,14 +9,15 @@
 ## User
 
 - `user.logged_in`
-- `user.synced_from_ms365` (payloadの`externalTenantId`: 記録時のシステム設定のEntra テナントID。null可。
-  旧イベントには無く、Projectorは再生時の設定値を読む。論点19 決定9)
+- `user.created_manually` (管理者による手動作成。`attributes.timezone`に、記録時に解決したタイムゾーン(作成時の既定値)を入れる)
+- `user.synced_from_ms365` (payloadの`externalTenantId`: 記録時のシステム設定のEntra テナントID。null可。`timezone`: 記録時に解決したタイムゾーン
+  (新規作成にならない場合も入れる。Projectorは行を作るときだけ使う)。論点19 決定9)
 - `user.onboarded_as_admin` (初回オンボーディング(UC-000)での管理者作成。payloadの
   `auth_method`が`sso`(実際のEntra IDログイン結果で作成、ExternalIdentityリンク済み)か
   `local`(ローカルパスワードで作成)かを区別する。`externalTenantId`は`sso`のときの記録時のEntra テナントID。
-  null可。旧イベントには無く、Projectorは再生時の設定値を読む。論点19 決定9)
+  null可。`timezone`は記録時に解決したタイムゾーン。論点19 決定9)
 - `user.created_from_sso_login` (UC-001 Microsoft SSOログインで、既存ユーザーに一致しない初回ログインの社員ユーザー作成。
-  payloadの`externalTenantId`は記録時のEntra テナントID。null可。旧イベントには無く、Projectorは再生時の設定値を読む。論点19 決定9)
+  payloadの`externalTenantId`は記録時のEntra テナントID。null可。`timezone`は記録時に解決したタイムゾーン。論点19 決定9)
 - `user.hire_date_set` (UC-P002 有給を自動付与する: 継続勤務期間の基準日を設定する)
 - `user.paid_leave_auto_grant_enabled_set` (有給の自動付与をユーザーごとに有効/無効化する。
   docs/changesets/20260904-paid-leave-auto-grant-per-user-toggle/spec.md参照)
@@ -24,12 +25,17 @@
   同上)
 - `user.termination_date_set` (退社日を設定または解除する)
 - `user.sso_account_linked` (UC-004 ローカルパスワードユーザーが任意のタイミングで
-  Microsoft 365アカウントを紐づける。payloadの`externalTenantId`は記録時のEntra テナントID。null可。
-  旧イベントには無く、Projectorは再生時の設定値を読む。論点19 決定9)
+  Microsoft 365アカウントを紐づける。payloadの`externalTenantId`は記録時のEntra テナントID。null可。論点19 決定9)
+- 利用者の作成系の5種類(`user.created_manually`・`user.onboarded_as_admin`・`user.created_from_sso_login`・`user.synced_from_ms365`・
+  `external_hr.import_applied`(`is_new`が true の行の`rows[i].timezone`))は、記録時に解決したタイムゾーンをイベントに持つ。Projectorは
+  システム設定を読まず、行を作るときにタイムゾーンが無ければ例外にする(未補正のイベント)。`externalTenantId`は、イベントの値をそのまま使い
+  (null なら null)、再生時の設定値には切り替えない。旧イベントのキーは運用コマンド`events:migrate-release`で補う
+  (変更セット`20261124-user-projection-settings-at-replay`)。補うまで、ReadModelの作り直しは拒否される。
 - `external_identity.linked`
 - `external_identity.unlinked`
 - `user.field_authority_changed`
 - `group.created` / `group.updated` / `group.inactivated`
+  (`group.created`のpayloadの最後に任意項目`initialRoleId`(int|null、既定null。旧形式は欠落時null)を持つ。AccessControl文脈のReactorが、あれば全社・配下を含まない・期間なしの`role_assignment.created`を記録させる。Projectorは割当を作らない)
 - `group_type.created` / `group_type.updated` / `group_type.inactivated`
   (`group_type.created`のpayloadに`isSystem`(bool、既定false。旧形式は欠落時false)を持ち、`group_types.is_system`へ反映する)
 - `membership.added` / `membership.removed` / `membership.primary_changed`
@@ -41,11 +47,11 @@
 - `role.created` / `role.updated` / `role.inactivated`
   (`role.created`のpayloadに`isSystem`(bool、既定false。旧形式は欠落時false)を持ち、`roles.is_system`へ反映する)
 - `role.permissions_changed`
-- `role.features_changed`(Role→Feature自動適用のFeatureマスタ変更。保存後にそのRoleを保持する
-  全グループへ`GroupFeatureSyncService`が`group_feature_assignments`を差分同期する)
+- `role.features_changed`(Role→Feature自動適用のFeatureマスタ変更。AccessControl文脈のReactorがこのイベントを受け、そのRoleを保持する
+  全グループへ`SyncGroupFeatures`を発行し、`feature.assigned_to_group`・`feature.removed_from_group`を差分だけ記録する)
 - `role_assignment.created` / `role_assignment.updated` / `role_assignment.removed`
-  (`subject_type='group'`の場合、保存後に`GroupFeatureSyncService`が対象グループの
-  `group_feature_assignments`を差分同期する)
+  (`subject_type='group'`の場合、AccessControl文脈のReactorが対象グループへ`SyncGroupFeatures`を発行し、
+  Feature割当を差分同期する。更新・削除のイベントには付与先が無いので、割当の行から引く)
 - 注記: 上記のうち`group.created`・`group.updated`・`group_type.created`・`group_type.updated`・`role.created`・
   `role.updated`・`role.permissions_changed`・`role.features_changed`・`role_assignment.created`・
   `feature.assigned_to_group`・`feature.removed_from_group`・`membership.added`・`external_identity.linked`・
@@ -60,7 +66,14 @@
 
 ## Workflow (汎用申請)
 
-- `workflow_request.drafted`
+- `workflow_request.drafted` (任意項目`resubmissionOf`: 「申請し直す」で作った新しい申請の元(差戻しされたワークフローID)。
+  既定null。差戻しは最終の結果で同じワークフローは提出し直せないため、再申請は新しいワークフローになる。
+  過去の「差戻し→同じワークフローで`workflow_request.submitted`」の並びは旧イベントとして読み続ける。10章 UC-W004)
+  任意項目`backofficeTaskSettings`(既定null): 申請種別マスタを持つ申請の、バックオフィスの設定の**申請時点**の値
+  (keys: `requiresTask`・`taskType`・`assignedDepartment`・`requestTypeName`・`allowedStatusTransitions`)。起票の入口
+  (`DraftWorkflowRequestHandler`)がマスタの値を入れる。承認でタスクを作る・遷移を判定するときは、この値(表`backoffice_workflow_task_settings`)を使う(11章)。
+  旧いイベントには無い。`events:migrate-release`で、移行の時点のマスタの値を足す(docs/27 3.13)。
+  履歴の表示(`workflow_request_history_entries`)は起票者と時刻だけを使うため、この項目で変わらない。
 - `workflow_request.submitted`
 - `workflow_request.approved`
 - `workflow_request.returned`
@@ -108,13 +121,17 @@
 - `holiday_calendar_source.disabled` (祝日iCalendarソースの無効化)
 - `calendar_bulk_operation.applied` (複数従業員予定の一括操作の確定適用。
   `operation_type`〔`calendar_apply`/`rotation_generate`/`bulk_edit`〕を含む)
-- `calendar_bulk_operation.reverted` (一括操作の取消。除外件数を含む)
+- `calendar_bulk_operation.reverted` (一括操作の取消。除外件数を含む。
+  `revertedTargetIds`・`excludedTargetIds`は、決定的ID〔操作ID+適用イベントの`targets`内の
+  0始まりの位置のUUIDv5。`CalendarBulkOperationProjector::TARGET_ID_NAMESPACE`〕を指し、
+  ReadModelを作り直しても変わらない。過去分は補正コマンド
+  `events:migrate-release`で書き換えた。変更セット`20261123-rebuild-drift-fixes`)
 - `work_style.created`
 - `work_style.default_changed` (会社のデフォルト働き方の切り替え。既存デフォルトの解除も
   同一イベントの`previous_default_work_style_id`に記録する。初回オンボーディングで
   「通常勤務」を作成した際にも`previous_default_work_style_id=null`で発生する)
 - `work_style.updated` (勤務形態の設定内容の変更。初回オンボーディングで作成された
-  標準の勤務形態(system_generated=true)も対象。code・is_default・system_generatedは
+  標準の勤務形態(is_system_generated=true)も対象。code・is_default・is_system_generatedは
   このイベントでは変更しない)
 - `employee_calendar_entry.assigned` (UC-C003のカレンダー基準一括生成、UC-C004のシフトパターン
   日別割当、UC-C008のローテーションからの一括生成のいずれからも発生する)
@@ -154,7 +171,7 @@
   してしまった場合等の例外的対応で、usage_start_date/hire_dateによる除外条件とは別の
   汎用的な除外リストとして持つ)
 - `attendance_punch.recorded` (payloadに`deviceId`/`authenticationKeyId`/`actorUserId`/
-  `integrationId`/`offline`/`idempotencyKey`/`requestId`を追加。docs/23〜docs/25の端末・
+  `integrationId`/`isOffline`/`idempotencyKey`/`requestId`を追加。docs/23〜docs/25の端末・
   認証キー・アプリ連携経由の打刻に対応するための追記であり、イベント種別自体は増やさない。
   これらのフィールドを持たない過去のイベントはnull相当として扱う)
 - `attendance_punch.corrected` (UC-A013 打刻ログを訂正する)
@@ -207,6 +224,9 @@
 - `device.settings_updated` (設置場所・自動反映する勤務形態区分など端末設定の変更)
 - `device_admin_session.started` (UC-D006: 管理者ICカードをかざす、またはブートストラップ
   経路により端末が管理者モードになった)
+  ブートストラップ経路で認証キーを同時に登録するときは、任意の項目`registered_key_type`・`registered_key_display_name`・
+  `registered_key_hash`(ハッシュのみ。生の値は入れない)と、`authentication_key_id`(入口が作る認証キーのID)を持つ。
+  認証キーの文脈のReactorがこれを受けて`authentication_key.issued`を同じIDで記録する(冪等。旧イベントは項目なし)。
 - `device_admin_session.ended` (UC-D006: 管理者モードの明示的な終了、または新しいセッション
   による置き換え)
 
@@ -242,7 +262,7 @@
 
 年次有給休暇は2026年9月の`PaidLeaveAccountAggregate`への再設計(cutover、
 docs/changesets/20260906-paid-leave-domain-redesign/spec.md)で、旧`paid_leave.*`イベント群は廃止された。
-2026-10-11の`stored_events`の作り直し(変更セット論点18。`leave:rebuild-event-store`)で、旧イベント列は
+2026-10-11の`stored_events`の作り直し(変更セット論点18。コマンドは本番で実行済みのため削除済み)で、旧イベント列は
 新しいイベント構成(`paid_leave_request.*`・`paid_leave_account.*`)へ変換済みであり、`paid_leave.*`は現在の
 `stored_events`に記録されない。旧イベント(`paid_leave.rule_created`・`granted`・`requested`・`usage_designated`・
 `request_approved`・`used`・`grant_revoked`等)は削除した。
@@ -307,8 +327,11 @@ docs/changesets/20260906-paid-leave-domain-redesign/spec.md)で、旧`paid_leave
 承認・差戻し・取消は`userId`を持つ(旧イベントに無い項目は作り直しで補完する)。
 
 - `paid_leave_request.requested` → `PaidLeaveRequestLifecycleRequested`
-  (userId, targetDate, leaveType, hours, requestedDays, approverUserId, reason, requestGroupId,
-  workflowRequestId)。申請の作成(申請中)。
+  (userId, leaveType, hours, requestedDays, approverUserId, reason, requestGroupId,
+  workflowRequestId, targetDate, dates)。申請の作成(申請中)。日は`dates`(昇順。期間・複数日の申請)。
+  旧イベントは`dates`が無く`targetDate`(1日)だけで、どちらも既定値付きで持ち`days()`が日の一覧を返す
+  (旧イベントは[targetDate]。購読側は`days()`だけを使う。`stored_events`は書き換えない)。
+  `special_leave.requested`・`compensatory_leave.requested`も同じ(変更セット`20261128-period-leave-request`)。
 - `paid_leave_request.shared` → `PaidLeaveRequestLifecycleShared`(workflowRequestId)。
   申請・承認文脈のReactor(`SubmitWorkflowRequestOnPaidLeaveRequestSharedReactor`)がワークフローを提出する。
 - `paid_leave_request.approved` → `PaidLeaveRequestLifecycleApproved`(approvedByUserId, userId)。
@@ -319,6 +342,14 @@ docs/changesets/20260906-paid-leave-domain-redesign/spec.md)で、旧`paid_leave
   workflowRequestId)。差戻しからの再提出(内容は変えない。残数側は新しい消化記録を作る)。
 - `paid_leave_request.cancelled` → `PaidLeaveRequestLifecycleCancelled`(cancelledByUserId, reason, userId)。
   申請中・差戻し・承認済みからの取消。承認済みの取消でも承認(ワークフロー)は取り消さない(設計原則13)。
+- `paid_leave_request.cancellation_requested` → `PaidLeaveRequestLifecycleCancellationRequested`(userId, workflowRequestId, approverUserId, reason)。
+  承認済みの休暇の取消の申請の開始(変更セット`20261128-leave-cancellation-request`)。workflowRequestIdは取消の申請のワークフロー
+  (subject_type=`paid_leave_cancellation`、subject_idは元の休暇の申請ID)。休暇の状態は変わらない。申請中は2つ目を出せない。
+  `special_leave.cancellation_requested`・`compensatory_leave.cancellation_requested`も同じ。
+- `paid_leave_request.cancellation_ended` → `PaidLeaveRequestLifecycleCancellationEnded`(userId, workflowRequestId, outcome, endedByUserId)。
+  取消の申請の終わり。outcomeは`approved`(承認。続けて`cancelled`を理由「取消の申請の承認による取消」で記録する)・`returned`(差戻し)・
+  `cancelled`(取下げ・休暇の取消に伴う自動の取下げ)。`returned`・`cancelled`では休暇は承認済みのまま。
+  `special_leave.cancellation_ended`・`compensatory_leave.cancellation_ended`も同じ。
 - (`paid_leave_request.migrated`は削除。本変更前の申請は作り直しで`paid_leave_request.*`の状態機械のイベントに変換済み)
 
 ## SpecialLeaveAccount(特別休暇の利用者単位の口座集約、`App\Domain\SpecialLeaveAccount\Events\`)
@@ -369,6 +400,22 @@ AggregateIdは特別休暇の口座と同じく種類ごとの派生IDを使う�
 - `compensatory_leave_account.usage_cancelled` → `CompensatoryLeaveAccountUsageCancelled`
   (userId, usageId, releasedAllocations, reason)。差戻し・取消で消化記録を取り消す。
 - (`compensatory_leave_account.migrated`は削除。既存の付与・消化は作り直しで`compensatory_leave_account.*`に変換済み)
+
+## 経費・振替休日・勤怠の申請との連携(購読関係、原則15)
+
+変更セット`20261129-workflow-link-tables`(2026-11-29)。経費精算・振替休日・月次勤怠の申請は、ワークフローのイベント
+(`workflow_request.drafted/submitted/approved/returned/cancelled`)を各文脈の対応表(docs/16)経由で受ける。
+承認・差戻し・取消のイベントは業務側のIDを持たないため、Reactorは対応表でワークフローIDから業務のIDを引く。
+
+- 起票 → 業務: `workflow_request.drafted`の`ExpenseClaimSubmitOnWorkflowRequestDraftedReactor`・
+  `ShiftSwapRequestOnWorkflowRequestDraftedReactor`・`AttendanceMonthLockOnWorkflowRequestDraftedReactor`は、
+  イベントのpayload(subjectId・申請者・承認者・タイトル・form_data)から業務のCommandを発行する(対応表は使わない)。
+- 承認・差戻し・取消 → 業務: `ExpenseClaimApprovalOn…`・`ExpenseClaimReturnOn…`・`CancelExpenseClaimOn…`、
+  `ShiftSwapApprovalOn…`・`ShiftSwapReturnOn…`・`CancelShiftSwapRequestOn…`、`AttendanceMonthApprovalOn…`・
+  `AttendanceMonthReturnOn…`・`AttendanceMonthCancelOn…`、確定取消依頼の`AttendanceMonthRevertOnConfirmationRevertRequestApprovedReactor`は、
+  自文脈の対応表に行が無ければ何もしない(別の業務の申請)。
+- 業務 → 申請: 経費・振替休日・月次勤怠の提出・取消の業務側のイベントを、`SubmitWorkflowRequestOn…`・`CancelWorkflowRequestOn…`の
+  Workflow側Reactorが受ける(従来どおり。`viaReactor`で往復しない)。
 
 ## 休暇まわりの連携(購読関係、原則15)
 
@@ -442,6 +489,20 @@ docs/changesets/20260906-paid-leave-schedule-assessment/spec.md参照)。
   (userId, scheduleEntryId, reason)。エントリが不要になった場合の取消(再計算での削除・
   管理者操作の両方から発行されうる)。
 
+### 有給の付与ルール・法定の付与表(変更セット 20261128-grant-rules-events。`App\Domain\PaidLeaveSchedule\Events\`)
+
+- `paid_leave_grant_rule.created` → `PaidLeaveGrantRuleCreated`(ruleId・name・workStyleId・minAttendanceRate・firstGrantAfterMonths・
+  grantCycleMonths・grantCycleType・isActive・steps)。1ルール=1集約(集約IDはルールのUUID)。段(steps)は全件を持つ
+  (要素は grant_category・continuous_service_months・grant_days)。既定値(80・6・12・年度はじめ一斉付与・有効)はHandlerが決める。
+- `paid_leave_grant_rule.updated` → `PaidLeaveGrantRuleUpdated`(created と同じ項目の全件。送られなかった項目は現在の値で補う)。
+- `paid_leave_grant_rule.deleted` → `PaidLeaveGrantRuleDeleted`(ruleId)。無効なルールだけ削除できる。
+  Projectorが`paid_leave_grant_rules`・`paid_leave_grant_rule_steps`を作る(作成日時はイベントの発生時刻)。
+- `paid_leave_grant_policy.version_published` → `PaidLeaveGrantPolicyVersionPublished`(version・effectiveFrom(null可)・isActive・rows)。
+  法定の通常付与表の版。集約IDは固定のUUID5(`paid-leave-grant-policy`)。版は`v<最大+1>`で集約が採番する。
+- `paid_leave_proportional_grant_policy.version_published` → `PaidLeaveProportionalGrantPolicyVersionPublished`(同じ項目。rowsは
+  weekly_scheduled_days_category を持つ)。集約IDは固定のUUID5(`paid-leave-proportional-grant-policy`)。
+- 上の4種類のイベントは、`ReapplyPaidLeaveSchedulePolicyOnGrantChangedReactor`が`ReapplyPaidLeaveSchedulePolicyJob`を`afterCommit()`で発行する(作り直しでは発行しない)。
+
 ## SpecialLeave
 
 申請の状態(申請・差戻し・再申請・承認・取消・提出)は`special_leave.*`が持つ。付与・消化(残数)は
@@ -454,6 +515,7 @@ docs/changesets/20260906-paid-leave-schedule-assessment/spec.md参照)。
 - `special_leave.request_approved`
 - `special_leave.request_returned`
 - `special_leave.request_cancelled`
+- `special_leave.cancellation_requested`・`special_leave.cancellation_ended` (承認済みの取消の申請の開始・終わり。`paid_leave_request.cancellation_*`と同じ)
 
 旧イベント(`special_leave.granted`・`usage_designated`・`used`・`usage_reversed`・`grant_revoked`)は削除した。
 作り直しで`special_leave_account.*`へ変換済みであり、現在の`stored_events`には記録されない。
@@ -461,6 +523,24 @@ docs/changesets/20260906-paid-leave-schedule-assessment/spec.md参照)。
 作り直し後の`requested`・`resubmitted`は`userId`・`targetDate`・`specialLeaveTypeId`・`leaveType`・`hours`・`requestedDays`・
 `approverUserId`・`reason`・`requestGroupId`を持ち、承認・差戻し・取消は`userId`・`targetDate`・`specialLeaveTypeId`・`leaveType`・
 `hours`・`requestedDays`を持つ(旧イベントに無い項目は作り直しで補完する)。
+
+### 特別休暇の種別(1種別=1集約。集約IDは種別のUUID。`App\Domain\SpecialLeave\Events\`)
+
+- `special_leave_type.created` → `SpecialLeaveTypeCreated`(name・isActive・requiresGrant)。種別のIDはHandlerがUUIDv4で発番して集約IDにする。
+  既定値(有効・事前付与が必要)はHandlerが決めてイベントに全項目を書く。Projectorが`special_leave_types`を作る(created_at・updated_atはイベントの発生時刻)。
+- `special_leave_type.updated` → `SpecialLeaveTypeUpdated`(name・isActive・requiresGrant の全項目。省略された項目は集約の現在値を書く。差分にしない)。
+  Projectorが`special_leave_types`を更新する(行が無ければ何もしない)。更新の履歴は残る。
+- 種別IDを持つイベント(`special_leave.requested`・`special_leave.request_*`・`special_leave_grant_rule.created`・
+  `special_leave_account.grant_registered`・`special_leave_account.usage_designated`)の種別IDは文字列(UUID)。
+  種別の移行(`events:migrate-release`)より前の旧イベントは整数のまま残るが、読み取り時に文字列へ直す(`string|int`を受けて`(string)`に正規化する)。
+  移行で`stored_events`のpayloadを書き換えるため、移行の後は全て文字列になる。
+
+### 特別休暇の付与ルール(1ルール=1集約。集約IDはルールのUUID。`App\Domain\SpecialLeave\Events\`)
+
+- `special_leave_grant_rule.created` → `SpecialLeaveGrantRuleCreated`(specialLeaveTypeId・name・workStyleId・minAttendanceRate・
+  firstGrantAfterMonths・grantCycleMonths・expiresAfterMonths・isActive・steps(continuous_service_months・grant_days の全件)・
+  actorUserId(システムが作る場合はnull))。既定値(80・0・12・失効なし・有効)はHandlerが決めてイベントに書く。
+  Projectorが`special_leave_grant_rules`・`special_leave_grant_rule_steps`を作る。更新・削除のイベントは無い。
 
 ## CompensatoryLeave
 
@@ -475,6 +555,7 @@ docs/changesets/20260906-paid-leave-schedule-assessment/spec.md参照)。
 - `compensatory_leave.request_approved`
 - `compensatory_leave.request_returned`
 - `compensatory_leave.request_cancelled`
+- `compensatory_leave.cancellation_requested`・`compensatory_leave.cancellation_ended` (承認済みの取消の申請の開始・終わり。`paid_leave_request.cancellation_*`と同じ)
 
 旧イベント(`compensatory_leave.grant_synced`・`grant_removed`・`grant_confirmed`・`grant_cancelled`・
 `usage_designated`・`used`・`usage_reversed`・`manually_granted`)は削除した。作り直しで`compensatory_leave_account.*`へ
@@ -485,7 +566,10 @@ docs/changesets/20260906-paid-leave-schedule-assessment/spec.md参照)。
 
 ## Attachment / Notification / Export (横断)
 
-- `attachment.uploaded`
+- `attachment.uploaded`(経費の明細の追加に添付が付くときは、`expense_claim.item_added`の`attachments`(添付の参照の一覧。
+  `attachmentId`・`storedPath`・`fileName`・`mimeType`・`fileSize`・`uploadedByUserId`)を添付の文脈のReactor
+  `UploadAttachmentsOnExpenseItemAddedReactor`が受け、`attachmentId`を指定して記録する。`item_added`の`attachments`は
+  任意の項目(最後。旧イベントは空)。同じ添付のIDが既にあれば何もしない)
 - `attachment.downloaded` (UC-F002: 閲覧ログを監査ログに残す)
 - `notification.queued` (payloadに`recipientUserId`/`notificationType`/`subjectType`/
   `subjectId`/`title`/`summary`/`detailUrl`を持つ。docs/13-usecases-notification.md)
@@ -544,7 +628,7 @@ docs/changesets/20260906-paid-leave-schedule-assessment/spec.md参照)。
 Projectionを再生成する対象ではない。
 
 - `asset_number_rule.configured` (`assetNumberRuleId`/`category`(nullable。`null`は
-  デフォルトルール)/`prefix`/`digitCount`/`enabled`/`isDefault`/`actorUserId`)
+  デフォルトルール)/`prefix`/`digitCount`/`isActive`/`isDefault`/`actorUserId`)
 - `asset_number.issued` (`assetNumberRuleId`/`category`/`issuedNumber`/`assetNo`/
   `actorUserId`。カテゴリ一致ルールまたはデフォルトルールいずれから採番したかは
   `assetNumberRuleId`から判別する)
@@ -570,13 +654,6 @@ StoredEventを復元するための履歴互換イベントである。旧機構
 
 ### 日次計算5区分への履歴補正
 
-カットオーバー時は、先にDB全体をバックアップしてから
-管理メニューの「運用コマンド」で「勤怠計算イベント履歴補正」を `apply` 無効で実行して
-対象件数を確認し、次に `apply` を有効にして一度だけ実行する（CLIでは
-`php artisan attendance:normalize-calculation-events`、続けて
-`php artisan attendance:normalize-calculation-events --apply`）。対象の
-`attendance_day.calculated`、`work_style.created`、`work_style.updated`を専用バックアップテーブルへ
-複製してから、5区分と作業日境界のメタデータを既存イベントへ追記する。バックアップテーブルが
-既に存在する場合は再実行を拒否する。完了後は同画面から「勤怠計算Projection再構築」、
-「月次勤怠スナップショット再計算」の順に実行する。DBマイグレーション自体はCI/CDで先に完了させ、
-これらのコマンドを処理するキューワーカーが稼働していることを確認する。
+本番で実施済み(コマンド`attendance:normalize-calculation-events`・「勤怠5区分データ移行」(`attendance:migrate-work-classifications`)は削除済み。
+変更セット`remove-finished-migration-commands`)。対象は`attendance_day.calculated`・`work_style.created`・`work_style.updated`で、
+5区分と作業日境界のメタデータを既存イベントへ追記した。再実行は不要。開発・ステージングの古いDBは`migrate:fresh --seed`で作り直す。

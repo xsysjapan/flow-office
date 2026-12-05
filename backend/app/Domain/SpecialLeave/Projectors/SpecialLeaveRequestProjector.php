@@ -4,11 +4,15 @@ namespace App\Domain\SpecialLeave\Projectors;
 
 use App\Domain\SpecialLeave\Events\SpecialLeaveRequestApproved;
 use App\Domain\SpecialLeave\Events\SpecialLeaveRequestCancelled;
+use App\Domain\SpecialLeave\Events\SpecialLeaveRequestCancellationEnded;
+use App\Domain\SpecialLeave\Events\SpecialLeaveRequestCancellationRequested;
 use App\Domain\SpecialLeave\Events\SpecialLeaveRequested;
 use App\Domain\SpecialLeave\Events\SpecialLeaveRequestResubmitted;
 use App\Domain\SpecialLeave\Events\SpecialLeaveRequestReturned;
 use App\Models\SpecialLeaveRequest;
+use App\Models\SpecialLeaveRequestDay;
 use App\Models\SpecialLeaveRequestStatus;
+use App\Domain\Leave\Support\LeaveCancellationRequestStatus;
 use Spatie\EventSourcing\EventHandlers\Projectors\Projector;
 
 /**
@@ -27,7 +31,7 @@ class SpecialLeaveRequestProjector extends Projector
                 'approver_user_id' => $event->approverUserId,
                 'status' => SpecialLeaveRequestStatus::SUBMITTED,
                 'leave_type' => $event->leaveType,
-                'target_date' => $event->targetDate,
+                'target_date' => $event->days()[0] ?? null,
                 'hours' => $event->hours,
                 'requested_days' => $event->requestedDays,
                 'reason' => $event->reason,
@@ -35,6 +39,8 @@ class SpecialLeaveRequestProjector extends Projector
                 'submitted_at' => $event->createdAt(),
             ],
         );
+
+        $this->replaceDays($event->aggregateRootUuid(), $event->days());
     }
 
     public function onSpecialLeaveRequestApproved(SpecialLeaveRequestApproved $event): void
@@ -67,5 +73,40 @@ class SpecialLeaveRequestProjector extends Projector
             'status' => SpecialLeaveRequestStatus::CANCELLED,
             'cancelled_at' => $event->createdAt(),
         ]);
+    }
+
+    /**
+     * 取消の申請(承認済みの休暇の取消。段階③c)の開始: 最新の取消の申請のワークフローIDと状態(submitted)を持つ。
+     * 休暇の申請の状態(status)は変えない。
+     */
+    public function onSpecialLeaveRequestCancellationRequested(SpecialLeaveRequestCancellationRequested $event): void
+    {
+        SpecialLeaveRequest::query()->whereKey($event->aggregateRootUuid())->update([
+            'cancellation_workflow_request_id' => $event->workflowRequestId,
+            'cancellation_status' => LeaveCancellationRequestStatus::SUBMITTED,
+        ]);
+    }
+
+    /** 取消の申請の終わり: 状態を approved / returned / cancelled にする(ワークフローIDは最新のまま残す)。 */
+    public function onSpecialLeaveRequestCancellationEnded(SpecialLeaveRequestCancellationEnded $event): void
+    {
+        SpecialLeaveRequest::query()->whereKey($event->aggregateRootUuid())->update([
+            'cancellation_workflow_request_id' => $event->workflowRequestId,
+            'cancellation_status' => $event->outcome,
+        ]);
+    }
+
+    /**
+     * 申請の日の子テーブルを、イベントの日の一覧に置き換える(同じイベントを再適用しても同じ状態)。
+     *
+     * @param  list<string>  $dates
+     */
+    private function replaceDays(string $requestId, array $dates): void
+    {
+        SpecialLeaveRequestDay::query()->where('request_id', $requestId)->delete();
+
+        foreach ($dates as $date) {
+            SpecialLeaveRequestDay::query()->create(['request_id' => $requestId, 'work_date' => $date]);
+        }
     }
 }

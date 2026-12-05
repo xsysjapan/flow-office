@@ -4,8 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Domain\AccessControl\Services\EffectiveAccessResolver;
 use App\Domain\Attendance\Commands\AdjustAttendanceDailyCalculation;
-use App\Domain\Attendance\Commands\AllocateAttendanceWeeklyOvertime;
-use App\Domain\Attendance\Commands\ApproveAttendanceMonth;
+use App\Domain\Attendance\Commands\AllocateWeeklyOvertime;
 use App\Domain\Attendance\Commands\ClockIn;
 use App\Domain\Attendance\Commands\ClockOut;
 use App\Domain\Attendance\Commands\CloseAttendanceMonth;
@@ -15,7 +14,6 @@ use App\Domain\Attendance\Commands\EditAttendanceDay;
 use App\Domain\Attendance\Commands\EndBreak;
 use App\Domain\Attendance\Commands\GeneratePatternAttendanceDays;
 use App\Domain\Attendance\Commands\ReopenClosedAttendanceMonth;
-use App\Domain\Attendance\Commands\ReturnAttendanceMonth;
 use App\Domain\Attendance\Commands\RevertApprovedAttendanceMonth;
 use App\Domain\Attendance\Commands\StartBreak;
 use App\Domain\Attendance\Services\AttendanceApproverAccess;
@@ -53,7 +51,6 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 use Illuminate\Support\Carbon;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use OpenApi\Attributes as OA;
 
@@ -232,9 +229,12 @@ class AttendanceController extends Controller
             '他の社員の週次勤怠を閲覧する権限がありません。',
         );
 
-        return response()->json(array_merge(
-            $calculator->calculateWeek($targetUserId, $start->toDateString(), $end->toDateString()),
-            $prescribedScheduleTotalsCalculator->calculate($targetUserId, $start->toDateString(), $end->toDateString()),
+        return response()->json($this->weekOvertimePayload(
+            $calculator,
+            $prescribedScheduleTotalsCalculator,
+            $targetUserId,
+            $start->toDateString(),
+            $end->toDateString(),
         ));
     }
 
@@ -243,10 +243,11 @@ class AttendanceController extends Controller
         string $weekStartDate,
         CommandBus $commandBus,
         WeeklyOvertimeCalculator $calculator,
+        PrescribedScheduleTotalsCalculator $prescribedScheduleTotalsCalculator,
     ): JsonResponse {
         $data = $request->validate([
             'allocations' => ['required', 'array'],
-            'allocations.*.attendance_day_id' => ['required', 'uuid', 'exists:attendance_days,id'],
+            'allocations.*.attendance_day_id' => ['required', 'uuid', 'exists:attendance_days,id', 'distinct'],
             'allocations.*.prescribed_minutes' => ['required', 'integer', 'min:0'],
             'allocations.*.non_prescribed_minutes' => ['required', 'integer', 'min:0'],
             'allocations.*.late_night_prescribed_minutes' => ['required', 'integer', 'min:0'],
@@ -255,26 +256,37 @@ class AttendanceController extends Controller
         $start = Carbon::parse($weekStartDate)->startOfDay();
         $end = $start->copy()->addDays(6);
 
-        DB::transaction(function () use ($data, $commandBus, $weekStartDate, $request, $calculator, $start, $end): void {
-            foreach ($data['allocations'] as $allocation) {
-                $commandBus->dispatch(new AllocateAttendanceWeeklyOvertime(
-                    attendanceDayId: $allocation['attendance_day_id'],
-                    weekStartDate: $weekStartDate,
-                    prescribedMinutes: $allocation['prescribed_minutes'],
-                    nonPrescribedMinutes: $allocation['non_prescribed_minutes'],
-                    lateNightPrescribedMinutes: $allocation['late_night_prescribed_minutes'],
-                    lateNightNonPrescribedMinutes: $allocation['late_night_non_prescribed_minutes'],
-                    allocatedByUserId: $request->user()->id,
-                ));
-            }
+        $commandBus->dispatch(new AllocateWeeklyOvertime(
+            weekStartDate: $weekStartDate,
+            allocations: array_values($data['allocations']),
+            allocatedByUserId: $request->user()->id,
+        ));
 
-            $week = $calculator->calculateWeek($request->user()->id, $start->toDateString(), $end->toDateString());
-            if ($week['allocated_weekly_statutory_excess_overtime_minutes'] > $week['weekly_statutory_excess_overtime_minutes']) {
-                throw new DomainRuleException('振分時間の合計が週40時間超の時間を超えています。');
-            }
-        });
+        return response()->json($this->weekOvertimePayload(
+            $calculator,
+            $prescribedScheduleTotalsCalculator,
+            $request->user()->id,
+            $start->toDateString(),
+            $end->toDateString(),
+        ));
+    }
 
-        return response()->json($calculator->calculateWeek($request->user()->id, $start->toDateString(), $end->toDateString()));
+    /**
+     * 週の残業(GETと振分の応答で共通)。週の集計に、所定労働日数・所定労働時間を加える。
+     *
+     * @return array<string, mixed>
+     */
+    private function weekOvertimePayload(
+        WeeklyOvertimeCalculator $calculator,
+        PrescribedScheduleTotalsCalculator $prescribedScheduleTotalsCalculator,
+        string $userId,
+        string $startDate,
+        string $endDate,
+    ): array {
+        return array_merge(
+            $calculator->calculateWeek($userId, $startDate, $endDate),
+            $prescribedScheduleTotalsCalculator->calculate($userId, $startDate, $endDate),
+        );
     }
 
     /**
@@ -743,7 +755,7 @@ class AttendanceController extends Controller
     }
 
     /**
-     * @return list<array{special_leave_request_id: string, special_leave_type_id: int|null, special_leave_type_name: string|null, used_on: string|null, requested_days: float, used_minutes: int|null, message: string}>
+     * @return list<array{special_leave_request_id: string, special_leave_type_id: string|null, special_leave_type_name: string|null, used_on: string|null, requested_days: float, used_minutes: int|null, message: string}>
      */
     private function specialLeaveBalanceWarnings(string $userId, string $yearMonth): array
     {
@@ -786,7 +798,7 @@ class AttendanceController extends Controller
         summary: '月次勤怠を提出する',
         tags: ['勤怠'],
         parameters: [new OA\Parameter(name: 'yearMonth', in: 'path', required: true, schema: new OA\Schema(type: 'string'))],
-        requestBody: new OA\RequestBody(required: true, content: new OA\JsonContent(required: ['approver_user_id'], properties: [new OA\Property(property: 'approver_user_id', type: 'string', format: 'uuid')])),
+        requestBody: new OA\RequestBody(required: true, content: new OA\JsonContent(required: ['approver_user_id'], properties: [new OA\Property(property: 'approver_user_id', type: 'string', format: 'uuid'), new OA\Property(property: 'resubmission_of', type: 'string', format: 'uuid', nullable: true, description: '「申請し直す」の元の(差戻しされた)申請のワークフローID')])),
         responses: [new OA\Response(response: 200, description: 'Successful response'), new OA\Response(response: 401, description: 'Unauthenticated')],
     )]
     public function submitMonth(
@@ -803,6 +815,7 @@ class AttendanceController extends Controller
 
         $data = $request->validate([
             'approver_user_id' => [$requiresApproval ? 'required' : 'nullable', 'string', 'exists:users,id'],
+            'resubmission_of' => ['nullable', 'string', 'exists:workflow_requests,id'],
         ]);
 
         // AttendanceMonthAggregate::submit()のapproverUserIdは非null必須のため、指定が無い場合は
@@ -827,6 +840,7 @@ class AttendanceController extends Controller
             approverUserId: $approverUserId,
             subjectType: 'attendance_month',
             subjectId: $attendanceMonthId,
+            resubmissionOf: $data['resubmission_of'] ?? null,
         ));
 
         $month = AttendanceMonth::query()->with('approver')->findOrFail($attendanceMonthId);
@@ -873,13 +887,10 @@ class AttendanceController extends Controller
     {
         $workflowRequest = $this->submittedWorkflowRequestFor($attendanceMonth);
 
-        if ($workflowRequest !== null) {
-            $commandBus->dispatch(new ApproveWorkflowRequest($workflowRequest->id, $request->user()->id));
-        } else {
-            // 提出経路の変更前に提出された月次勤怠(対応するworkflow_requestが無い行)は、
-            // 承認できなくならないよう従来通り直接承認する。
-            $commandBus->dispatch(new ApproveAttendanceMonth($attendanceMonth->id, $request->user()->id));
+        if ($workflowRequest === null) {
+            throw new DomainRuleException('この月の申請が見つかりません。');
         }
+        $commandBus->dispatch(new ApproveWorkflowRequest($workflowRequest->id, $request->user()->id));
 
         return new AttendanceMonthResource($attendanceMonth->refresh()->load('approver'));
     }
@@ -899,19 +910,17 @@ class AttendanceController extends Controller
 
         $workflowRequest = $this->submittedWorkflowRequestFor($attendanceMonth);
 
-        if ($workflowRequest !== null) {
-            $commandBus->dispatch(new ReturnWorkflowRequest($workflowRequest->id, $request->user()->id, $data['comment']));
-        } else {
-            $commandBus->dispatch(new ReturnAttendanceMonth($attendanceMonth->id, $request->user()->id, $data['comment']));
+        if ($workflowRequest === null) {
+            throw new DomainRuleException('この月の申請が見つかりません。');
         }
+        $commandBus->dispatch(new ReturnWorkflowRequest($workflowRequest->id, $request->user()->id, $data['comment']));
 
         return new AttendanceMonthResource($attendanceMonth->refresh()->load('approver'));
     }
 
     /**
      * 月次勤怠に紐づく提出済みのworkflow_request(申請本体)を取得する。提出経路が
-     * DraftWorkflowRequest起点になっているため通常は必ず存在するが、変更前に提出された
-     * 行のために null を返せるようにしている。
+     * DraftWorkflowRequest起点になっているため必ず存在する。無ければnullを返し、呼び出し側が422にする。
      */
     private function submittedWorkflowRequestFor(AttendanceMonth $attendanceMonth): ?WorkflowRequest
     {

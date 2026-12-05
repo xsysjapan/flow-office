@@ -15,6 +15,11 @@ use Illuminate\Database\Eloquent\Model;
 #[Fillable(['name', 'is_active', 'requires_grant'])]
 class SpecialLeaveType extends Model
 {
+    /** 種別のIDは集約のUUID(Handlerが発番し、Projectorがイベントの集約IDを書く)。 */
+    public $incrementing = false;
+
+    protected $keyType = 'string';
+
     protected function casts(): array
     {
         return [

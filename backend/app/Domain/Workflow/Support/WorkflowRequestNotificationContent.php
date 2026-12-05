@@ -30,6 +30,13 @@ final class WorkflowRequestNotificationContent
 
     public const COMPENSATORY_LEAVE_REQUEST = 'compensatory_leave_request';
 
+    /** 承認済みの休暇の取消の申請(subject_idは元の休暇の申請ID。段階③c)。 */
+    public const PAID_LEAVE_CANCELLATION = 'paid_leave_cancellation';
+
+    public const SPECIAL_LEAVE_CANCELLATION = 'special_leave_cancellation';
+
+    public const COMPENSATORY_LEAVE_CANCELLATION = 'compensatory_leave_cancellation';
+
     private function __construct(
         public readonly string $title,
         public readonly string $summary,
@@ -67,6 +74,21 @@ final class WorkflowRequestNotificationContent
             self::COMPENSATORY_LEAVE_REQUEST => new self(
                 title: '代休申請の承認依頼',
                 summary: '代休申請が提出されました。',
+                detailUrl: FrontendUrl::path("/approvals?requestId={$workflowRequest->id}"),
+            ),
+            self::PAID_LEAVE_CANCELLATION => new self(
+                title: '有給休暇の取消の承認依頼',
+                summary: '有給休暇の取消が申請されました。',
+                detailUrl: FrontendUrl::path("/approvals?requestId={$workflowRequest->id}"),
+            ),
+            self::SPECIAL_LEAVE_CANCELLATION => new self(
+                title: '特別休暇の取消の承認依頼',
+                summary: '特別休暇の取消が申請されました。',
+                detailUrl: FrontendUrl::path("/approvals?requestId={$workflowRequest->id}"),
+            ),
+            self::COMPENSATORY_LEAVE_CANCELLATION => new self(
+                title: '代休の取消の承認依頼',
+                summary: '代休の取消が申請されました。',
                 detailUrl: FrontendUrl::path("/approvals?requestId={$workflowRequest->id}"),
             ),
             default => new self(
@@ -110,6 +132,21 @@ final class WorkflowRequestNotificationContent
                 summary: '代休申請が承認されました。',
                 detailUrl: FrontendUrl::path('/compensatory-leave/requests'),
             ),
+            self::PAID_LEAVE_CANCELLATION => new self(
+                title: '有給休暇の取消が承認されました',
+                summary: '有給休暇の取消の申請が承認され、休暇が取り消されました。',
+                detailUrl: FrontendUrl::path('/paid-leave/requests'),
+            ),
+            self::SPECIAL_LEAVE_CANCELLATION => new self(
+                title: '特別休暇の取消が承認されました',
+                summary: '特別休暇の取消の申請が承認され、休暇が取り消されました。',
+                detailUrl: FrontendUrl::path('/special-leave/requests'),
+            ),
+            self::COMPENSATORY_LEAVE_CANCELLATION => new self(
+                title: '代休の取消が承認されました',
+                summary: '代休の取消の申請が承認され、休暇が取り消されました。',
+                detailUrl: FrontendUrl::path('/compensatory-leave/requests'),
+            ),
             default => new self(
                 title: '承認完了',
                 summary: "「{$workflowRequest->title}」が承認されました。",
@@ -150,6 +187,21 @@ final class WorkflowRequestNotificationContent
                 title: '代休申請が差戻されました',
                 summary: "代休申請が差し戻されました: {$comment}",
                 detailUrl: FrontendUrl::path('/compensatory-leave'),
+            ),
+            self::PAID_LEAVE_CANCELLATION => new self(
+                title: '有給休暇の取消の申請が差戻されました',
+                summary: "有給休暇の取消の申請が差し戻されました(休暇はそのままです): {$comment}",
+                detailUrl: FrontendUrl::path('/paid-leave/requests'),
+            ),
+            self::SPECIAL_LEAVE_CANCELLATION => new self(
+                title: '特別休暇の取消の申請が差戻されました',
+                summary: "特別休暇の取消の申請が差し戻されました(休暇はそのままです): {$comment}",
+                detailUrl: FrontendUrl::path('/special-leave/requests'),
+            ),
+            self::COMPENSATORY_LEAVE_CANCELLATION => new self(
+                title: '代休の取消の申請が差戻されました',
+                summary: "代休の取消の申請が差し戻されました(休暇はそのままです): {$comment}",
+                detailUrl: FrontendUrl::path('/compensatory-leave/requests'),
             ),
             default => new self(
                 title: '差戻し',

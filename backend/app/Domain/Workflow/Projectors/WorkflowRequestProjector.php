@@ -31,6 +31,7 @@ class WorkflowRequestProjector extends Projector
                 'form_data' => $event->formData,
                 'subject_type' => $event->subjectType,
                 'subject_id' => $event->subjectId,
+                'resubmission_of' => $event->resubmissionOf,
             ],
         );
     }

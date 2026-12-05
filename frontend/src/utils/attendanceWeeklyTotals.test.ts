@@ -8,7 +8,7 @@ function leave(overrides: Partial<AttendanceDayLeave>): AttendanceDayLeave {
     unit: 'full',
     hours: null,
     minutes: null,
-    special_leave_type_id: 1,
+    special_leave_type_id: '0196a5c4-1111-7000-8000-000000000001',
     request_id: 'request-1',
     workflow_request_id: null,
     request_status: 'approved',
@@ -41,11 +41,11 @@ describe('specialLeaveTypeBreakdown', () => {
         day('2026-08-11', [leave({ unit: 'am_half' })]),
         day('2026-08-12', [leave({ unit: 'pm_half' })]),
       ],
-      new Map([[1, '慶弔休暇']]),
+      new Map([['0196a5c4-1111-7000-8000-000000000001', '慶弔休暇']]),
     )
 
     expect(result).toEqual([
-      { special_leave_type_id: '1', special_leave_type_name: '慶弔休暇', days: 2, minutes: 0 },
+      { special_leave_type_id: '0196a5c4-1111-7000-8000-000000000001', special_leave_type_name: '慶弔休暇', days: 2, minutes: 0 },
     ])
   })
 
@@ -55,11 +55,11 @@ describe('specialLeaveTypeBreakdown', () => {
         day('2026-08-10', [leave({ unit: 'hourly', hours: 1.5, minutes: 90 })]),
         day('2026-08-11', [leave({ unit: 'hourly', hours: 0.5, minutes: 30 })]),
       ],
-      new Map([[1, '慶弔休暇']]),
+      new Map([['0196a5c4-1111-7000-8000-000000000001', '慶弔休暇']]),
     )
 
     expect(result).toEqual([
-      { special_leave_type_id: '1', special_leave_type_name: '慶弔休暇', days: 0, minutes: 120 },
+      { special_leave_type_id: '0196a5c4-1111-7000-8000-000000000001', special_leave_type_name: '慶弔休暇', days: 0, minutes: 120 },
     ])
   })
 
@@ -67,28 +67,28 @@ describe('specialLeaveTypeBreakdown', () => {
     const result = specialLeaveTypeBreakdown(
       [
         day('2026-08-10', [
-          leave({ special_leave_type_id: 1, unit: 'full' }),
-          leave({ special_leave_type_id: 2, unit: 'full' }),
+          leave({ special_leave_type_id: '0196a5c4-1111-7000-8000-000000000001', unit: 'full' }),
+          leave({ special_leave_type_id: '0196a5c4-2222-7000-8000-000000000002', unit: 'full' }),
           leave({ leave_kind: 'paid', special_leave_type_id: null, unit: 'full' }),
           leave({ leave_kind: 'compensatory', special_leave_type_id: null, unit: 'full' }),
         ]),
       ],
       new Map([
-        [1, '慶弔休暇'],
-        [2, '忌引'],
+        ['0196a5c4-1111-7000-8000-000000000001', '慶弔休暇'],
+        ['0196a5c4-2222-7000-8000-000000000002', '忌引'],
       ]),
     )
 
     expect(result.map((item) => [item.special_leave_type_id, item.special_leave_type_name, item.days])).toEqual([
-      ['1', '慶弔休暇', 1],
-      ['2', '忌引', 1],
+      ['0196a5c4-1111-7000-8000-000000000001', '慶弔休暇', 1],
+      ['0196a5c4-2222-7000-8000-000000000002', '忌引', 1],
     ])
   })
 
   it('falls back to 種別#ID when the type name is unknown', () => {
-    const result = specialLeaveTypeBreakdown([day('2026-08-10', [leave({ special_leave_type_id: 7, unit: 'full' })])])
+    const result = specialLeaveTypeBreakdown([day('2026-08-10', [leave({ special_leave_type_id: '0196a5c4-7777-7000-8000-000000000007', unit: 'full' })])])
 
-    expect(result[0].special_leave_type_name).toBe('種別#7')
+    expect(result[0].special_leave_type_name).toBe('種別#0196a5c4-7777-7000-8000-000000000007')
   })
 })
 
@@ -96,11 +96,11 @@ describe('weeklyAttendanceTotals', () => {
   it('passes the type names through to the special leave breakdown', () => {
     const result = weeklyAttendanceTotals(
       [day('2026-08-10', [leave({ unit: 'full' })])],
-      new Map([[1, '慶弔休暇']]),
+      new Map([['0196a5c4-1111-7000-8000-000000000001', '慶弔休暇']]),
     )
 
     expect(result.specialLeaveBreakdown).toEqual([
-      { special_leave_type_id: '1', special_leave_type_name: '慶弔休暇', days: 1, minutes: 0 },
+      { special_leave_type_id: '0196a5c4-1111-7000-8000-000000000001', special_leave_type_name: '慶弔休暇', days: 1, minutes: 0 },
     ])
   })
 })

@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
-import type { WorkflowRequest } from '../../api/types'
+import type { WorkflowRequest, WorkflowRequestPaidLeaveRequestSubject } from '../../api/types'
 import { WorkflowRequestSubjectDetail } from './WorkflowRequestSubjectDetail'
 
 const applicant = {
@@ -30,6 +30,7 @@ const baseRequest: WorkflowRequest = {
     user_id: 'applicant-1',
     status: 'submitted',
     target_date: '2026-08-10',
+    dates: ['2026-08-10'],
     leave_type: 'full',
     leave_type_label: '全休',
     hours: null,
@@ -97,4 +98,19 @@ export const ExpenseClaim: Story = {
 
 export const NoSubject: Story = {
   args: { request: { ...baseRequest, subject_type: null, subject: undefined } },
+}
+
+export const PaidLeaveCancellation: Story = {
+  args: {
+    request: {
+      ...baseRequest,
+      title: '有給休暇の取消の申請',
+      subject_type: 'paid_leave_cancellation',
+      subject: {
+        ...(baseRequest.subject as WorkflowRequestPaidLeaveRequestSubject),
+        type: 'paid_leave_cancellation',
+        status: 'approved',
+      },
+    },
+  },
 }

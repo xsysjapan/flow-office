@@ -25,7 +25,7 @@ trait SpecialLeaveTestHelpers
         app(CommandBus::class)->dispatch(new RegisterSpecialLeaveGrant(
             userId: (string) $attributes['user_id'],
             grantId: $grantId,
-            specialLeaveTypeId: (int) $attributes['special_leave_type_id'],
+            specialLeaveTypeId: (string) $attributes['special_leave_type_id'],
             grantedOn: (string) $attributes['granted_on'],
             expiresOn: $attributes['expires_on'] ?? null,
             grantedDays: (float) $attributes['granted_days'],

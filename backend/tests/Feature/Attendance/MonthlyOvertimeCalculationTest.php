@@ -7,12 +7,12 @@ use App\Models\AttendanceDay;
 use App\Models\AttendanceDayStatus;
 use App\Models\CompanyCalendar;
 use App\Models\EmployeeCalendarEntry;
-use App\Models\SpecialLeaveType;
 use App\Models\User;
 use App\Models\WorkStyle;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\Feature\SpecialLeave\SpecialLeaveTestHelpers;
 use Tests\TestCase;
+use Tests\Support\CreatesSpecialLeaveTypes;
 
 /**
  * 月60時間超残業(労基法37条)判定。日次勤怠取得(AttendanceDayResource.monthly_overtime)の
@@ -21,6 +21,8 @@ use Tests\TestCase;
  */
 class MonthlyOvertimeCalculationTest extends TestCase
 {
+    use CreatesSpecialLeaveTypes;
+
     use RefreshDatabase;
     use SpecialLeaveTestHelpers;
 
@@ -284,8 +286,8 @@ class MonthlyOvertimeCalculationTest extends TestCase
         $employee = User::factory()->create();
         $approver = User::factory()->create();
 
-        $birthdayType = SpecialLeaveType::query()->create(['name' => '誕生日休暇', 'is_active' => true]);
-        $refreshType = SpecialLeaveType::query()->create(['name' => 'リフレッシュ休暇', 'is_active' => true]);
+        $birthdayType = $this->createSpecialLeaveType(['name' => '誕生日休暇', 'is_active' => true]);
+        $refreshType = $this->createSpecialLeaveType(['name' => 'リフレッシュ休暇', 'is_active' => true]);
 
         $this->grantSpecialLeave([
             'user_id' => $employee->id, 'special_leave_type_id' => $birthdayType->id,
@@ -303,7 +305,7 @@ class MonthlyOvertimeCalculationTest extends TestCase
             'planned_start_at' => '2026-06-03 09:00:00', 'planned_end_at' => '2026-06-03 18:00:00',
             'planned_break_minutes' => 60,
         ]);
-        $birthdayRequestId = $this->actingAs($employee)->postJson('/api/special-leave/requests', [
+        $birthdayRequestId = $this->actingAs($employee)->postJson('/api/special-leave/requests/workflow', [
             'special_leave_type_id' => $birthdayType->id,
             'target_date' => '2026-06-03',
             'leave_type' => 'full',
@@ -319,7 +321,7 @@ class MonthlyOvertimeCalculationTest extends TestCase
             'planned_start_at' => '2026-06-04 09:00:00', 'planned_end_at' => '2026-06-04 18:00:00',
             'planned_break_minutes' => 60,
         ]);
-        $refreshRequestId = $this->actingAs($employee)->postJson('/api/special-leave/requests', [
+        $refreshRequestId = $this->actingAs($employee)->postJson('/api/special-leave/requests/workflow', [
             'special_leave_type_id' => $refreshType->id,
             'target_date' => '2026-06-04',
             'leave_type' => 'hourly',
@@ -331,6 +333,9 @@ class MonthlyOvertimeCalculationTest extends TestCase
         $response = $this->actingAs($employee)->getJson('/api/attendance/months/2026-06')->assertOk();
         $breakdown = collect($response->json('special_leave_breakdown'))->keyBy('special_leave_type_name');
 
+        // 内訳の種別IDは文字列(UUID)で、種別の表の値と一致する(配列のキーの整数化で別の種別にならないこと)。
+        $this->assertSame((string) $birthdayType->id, $breakdown['誕生日休暇']['special_leave_type_id']);
+        $this->assertSame((string) $refreshType->id, $breakdown['リフレッシュ休暇']['special_leave_type_id']);
         $this->assertEquals(1.0, $breakdown['誕生日休暇']['days']);
         $this->assertEquals(0, $breakdown['誕生日休暇']['minutes']);
         $this->assertEquals(0.0, $breakdown['リフレッシュ休暇']['days']);
@@ -353,7 +358,7 @@ class MonthlyOvertimeCalculationTest extends TestCase
         $employee = User::factory()->create();
         $approver = User::factory()->create();
 
-        $summerType = SpecialLeaveType::query()->create([
+        $summerType = $this->createSpecialLeaveType([
             'name' => '夏季休暇',
             'is_active' => true,
             'requires_grant' => true,
@@ -366,7 +371,7 @@ class MonthlyOvertimeCalculationTest extends TestCase
             'planned_break_minutes' => 60,
         ]);
 
-        $requestId = $this->actingAs($employee)->postJson('/api/special-leave/requests', [
+        $requestId = $this->actingAs($employee)->postJson('/api/special-leave/requests/workflow', [
             'special_leave_type_id' => $summerType->id,
             'target_date' => '2026-08-10',
             'leave_type' => 'full',

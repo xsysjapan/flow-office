@@ -15,8 +15,10 @@ use App\Domain\Device\Commands\UpdateDeviceRoles;
 use App\Domain\Device\Commands\UpdateDeviceSettings;
 use App\Domain\EventSourcing\CommandBus;
 use App\Http\Controllers\Controller;
+use App\Http\Resources\DeviceForDeviceAppResource;
 use App\Http\Resources\DeviceResource;
 use App\Models\Device;
+use App\Models\DeviceHeartbeat;
 use App\Models\DeviceOwnerType;
 use App\Models\DeviceRoleType;
 use App\Models\DeviceScopeType;
@@ -44,17 +46,19 @@ class DeviceController extends Controller
         tags: ['端末管理'],
         parameters: [
             new OA\Parameter(name: 'owner_type', in: 'query', required: false, schema: new OA\Schema(type: 'string')),
-            new OA\Parameter(name: 'with_trashed', in: 'query', required: false, description: '削除済みの端末も含めて取得する', schema: new OA\Schema(type: 'boolean')),
+            new OA\Parameter(name: 'with_trashed', in: 'query', required: false, description: '削除済みの端末も含めて取得する(1=はい、0=いいえ)', schema: new OA\Schema(type: 'integer', enum: [0, 1])),
             new OA\Parameter(name: 'page', in: 'query', required: false, schema: new OA\Schema(type: 'integer')),
         ],
         responses: [new OA\Response(response: 200, description: 'Successful response')],
     )]
     public function index(Request $request): AnonymousResourceCollection
     {
+        $validated = $request->validate(['with_trashed' => ['sometimes', 'boolean']]);
+
         $devices = Device::query()
-            ->when($request->boolean('with_trashed'), fn ($q) => $q->withTrashed())
+            ->when((bool) ($validated['with_trashed'] ?? false), fn ($q) => $q->withTrashed())
             ->when($request->query('owner_type'), fn ($q, $ownerType) => $q->where('owner_type', $ownerType))
-            ->with(['roles', 'scopes'])
+            ->with(['roles', 'scopes', 'heartbeat'])
             ->orderByDesc('created_at')
             ->paginate(20);
 
@@ -64,7 +68,7 @@ class DeviceController extends Controller
     #[OA\Get(path: '/devices/{device}', operationId: 'devices.show', summary: '端末詳細を取得する(管理者)', tags: ['端末管理'], responses: [new OA\Response(response: 200, description: 'Successful response')])]
     public function show(Device $device): DeviceResource
     {
-        return new DeviceResource($device->load(['roles', 'scopes']));
+        return new DeviceResource($device->load(['roles', 'scopes', 'heartbeat']));
     }
 
     #[OA\Post(path: '/devices', operationId: 'devices.store', summary: '共有端末を登録する(UC-D001)', tags: ['端末管理'], responses: [new OA\Response(response: 201, description: 'Created')])]
@@ -83,9 +87,9 @@ class DeviceController extends Controller
             defaultWorkLocationType: $data['default_work_location_type'] ?? null,
             timezone: $data['timezone'] ?? null,
             allowedPunchTypes: $data['allowed_punch_types'] ?? null,
-            allowOffline: $data['allow_offline'] ?? true,
-            requireLocation: $data['require_location'] ?? false,
-            autoDetectPunchType: $data['auto_detect_punch_type'] ?? false,
+            allowsOffline: $data['allows_offline'] ?? true,
+            requiresLocation: $data['requires_location'] ?? false,
+            punchTypeAutoDetectionEnabled: $data['punch_type_auto_detection_enabled'] ?? false,
             registeredByUserId: $request->user()->id,
         ));
 
@@ -111,9 +115,9 @@ class DeviceController extends Controller
             defaultWorkLocationType: null,
             timezone: null,
             allowedPunchTypes: null,
-            allowOffline: true,
-            requireLocation: false,
-            autoDetectPunchType: true,
+            allowsOffline: true,
+            requiresLocation: false,
+            punchTypeAutoDetectionEnabled: true,
             registeredByUserId: $request->user()->id,
         ));
 
@@ -129,7 +133,7 @@ class DeviceController extends Controller
         $devices = Device::query()
             ->where('owner_type', DeviceOwnerType::PERSONAL)
             ->where('owner_user_id', $request->user()->id)
-            ->with(['roles', 'scopes'])
+            ->with(['roles', 'scopes', 'heartbeat'])
             ->orderByDesc('created_at')
             ->get();
 
@@ -177,7 +181,7 @@ class DeviceController extends Controller
         $base = rtrim("$base/".config('app.api_prefix', ''), '/');
 
         return response()->json([
-            'device' => new DeviceResource($result['device']),
+            'device' => new DeviceForDeviceAppResource($result['device']),
             'token' => $result['plainTextToken'],
             // ペアリング完了後、端末アプリが以後のAPIコール(heartbeat・打刻等)に使う
             // ベースURL。claim_urlと同じくAPP_URL・APP_API_PREFIXを踏まえて確定させる。
@@ -198,9 +202,13 @@ class DeviceController extends Controller
             'default_work_location_type' => ['nullable', Rule::in(WorkLocationType::values())],
             'timezone' => ['nullable', 'string'],
             'allowed_punch_types' => ['nullable', 'array'],
-            'allow_offline' => ['nullable', 'boolean'],
-            'require_location' => ['nullable', 'boolean'],
-            'auto_detect_punch_type' => ['nullable', 'boolean'],
+            'allows_offline' => ['nullable', 'boolean'],
+            'requires_location' => ['nullable', 'boolean'],
+            'punch_type_auto_detection_enabled' => ['nullable', 'boolean'],
+            // 旧名は受け付けない(変更セット 20261123-boolean-column-naming 論点10)。
+            'allow_offline' => ['prohibited'],
+            'require_location' => ['prohibited'],
+            'auto_detect_punch_type' => ['prohibited'],
         ]);
 
         $device = $commandBus->dispatch(new UpdateDeviceSettings(
@@ -211,9 +219,9 @@ class DeviceController extends Controller
             defaultWorkLocationType: $data['default_work_location_type'] ?? null,
             timezone: $data['timezone'] ?? null,
             allowedPunchTypes: $data['allowed_punch_types'] ?? null,
-            allowOffline: $data['allow_offline'] ?? true,
-            requireLocation: $data['require_location'] ?? false,
-            autoDetectPunchType: $data['auto_detect_punch_type'] ?? false,
+            allowsOffline: $data['allows_offline'] ?? true,
+            requiresLocation: $data['requires_location'] ?? false,
+            punchTypeAutoDetectionEnabled: $data['punch_type_auto_detection_enabled'] ?? false,
             updatedByUserId: $request->user()->id,
         ));
 
@@ -325,24 +333,26 @@ class DeviceController extends Controller
     }
 
     /**
-     * 端末アプリからの疎通確認。last_seen_at/app_versionを更新するだけの高頻度な
-     * 運用テレメトリのため、Command/EventStoreを経由しない(docs/23-usecases-devices.md参照)。
+     * 端末アプリからの疎通確認。last_seen_at/app_versionを`device_heartbeats`に書くだけの高頻度な
+     * 運用テレメトリのため、Command/EventStoreを経由しない(docs/23-usecases-devices.md参照。
+     * ReadModelの`devices`には書かない。作り直しで消えないよう分けている)。
      */
     #[OA\Post(path: '/devices/heartbeat', operationId: 'devices.heartbeat', summary: '端末の疎通確認を記録する', tags: ['端末管理'], responses: [new OA\Response(response: 200, description: 'Successful response')])]
-    public function heartbeat(Request $request): DeviceResource
+    public function heartbeat(Request $request): DeviceForDeviceAppResource
     {
         $device = $request->user();
         abort_unless($device instanceof Device, 401);
 
         $data = $request->validate(['app_version' => ['nullable', 'string']]);
 
-        $device->last_seen_at = now();
+        $heartbeat = DeviceHeartbeat::query()->firstOrNew(['device_id' => $device->id]);
+        $heartbeat->last_seen_at = now();
         if (isset($data['app_version'])) {
-            $device->app_version = $data['app_version'];
+            $heartbeat->app_version = $data['app_version'];
         }
-        $device->save();
+        $heartbeat->save();
 
-        return new DeviceResource($device);
+        return new DeviceForDeviceAppResource($device);
     }
 
     /**
@@ -360,9 +370,13 @@ class DeviceController extends Controller
             'default_work_location_type' => ['nullable', Rule::in(WorkLocationType::values())],
             'timezone' => ['nullable', 'string'],
             'allowed_punch_types' => ['nullable', 'array'],
-            'allow_offline' => ['nullable', 'boolean'],
-            'require_location' => ['nullable', 'boolean'],
-            'auto_detect_punch_type' => ['nullable', 'boolean'],
+            'allows_offline' => ['nullable', 'boolean'],
+            'requires_location' => ['nullable', 'boolean'],
+            'punch_type_auto_detection_enabled' => ['nullable', 'boolean'],
+            // 旧名は受け付けない(変更セット 20261123-boolean-column-naming 論点10)。
+            'allow_offline' => ['prohibited'],
+            'require_location' => ['prohibited'],
+            'auto_detect_punch_type' => ['prohibited'],
         ]);
     }
 

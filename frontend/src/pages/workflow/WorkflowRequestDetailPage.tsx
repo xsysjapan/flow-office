@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { Link, useNavigate, useParams } from 'react-router-dom'
 import { ApiError } from '../../api/client'
 import { useAuth } from '../../auth/useAuth'
 import { AttachmentPanel } from '../../components/AttachmentPanel/AttachmentPanel'
@@ -18,15 +18,18 @@ import { WorkflowRequestSubjectDetail } from '../../components/WorkflowRequestSu
 import { useForwardState } from '../../navigation/backState'
 import { useAsset } from '../../hooks/useAsset'
 import { notify } from '../../lib/notify'
+import { fieldErrors } from '../../utils/fieldErrors'
 import {
   useApproveWorkflowRequest,
   useCancelWorkflowRequest,
   useRejectWorkflowRequest,
+  useResubmitDraftWorkflowRequest,
   useReturnWorkflowRequest,
   useSubmitWorkflowRequest,
   useWorkflowRequest,
   useWorkflowRequestHistory,
 } from '../../hooks/useWorkflowRequests'
+import { resubmissionPath } from '../../utils/resubmission'
 import { workflowRequestHistoryActionLabel, workflowRequestStatusLabel } from '../../utils/statusLabels'
 
 function formatDateTime(value: string): string {
@@ -68,7 +71,9 @@ export function WorkflowRequestDetailPage() {
   const { user } = useAuth()
   const { data: request, isLoading, error } = useWorkflowRequest(requestId)
 
+  const navigate = useNavigate()
   const submitRequest = useSubmitWorkflowRequest()
+  const resubmitDraft = useResubmitDraftWorkflowRequest()
   const approveRequest = useApproveWorkflowRequest()
   const returnRequest = useReturnWorkflowRequest()
   const cancelRequest = useCancelWorkflowRequest()
@@ -79,8 +84,10 @@ export function WorkflowRequestDetailPage() {
   const [comment, setComment] = useState('')
   const [reason, setReason] = useState('')
   const [cancelError, setCancelError] = useState<Error | null>(null)
+  const [cancelReasonError, setCancelReasonError] = useState<string | null>(null)
   const [rejectReason, setRejectReason] = useState('')
   const [rejectError, setRejectError] = useState<Error | null>(null)
+  const [rejectReasonError, setRejectReasonError] = useState<string | null>(null)
   const [approveOpen, setApproveOpen] = useState(false)
 
   if (isLoading) return <LoadingState />
@@ -90,6 +97,11 @@ export function WorkflowRequestDetailPage() {
   }
   if (!request) return null
 
+  const submitErrors = fieldErrors(submitRequest.error, [])
+  const resubmitErrors = fieldErrors(resubmitDraft.error, [])
+  const cancelErrors = fieldErrors(cancelError, ['reason'])
+  const returnErrors = fieldErrors(returnRequest.error, ['comment'])
+  const rejectErrors = fieldErrors(rejectError, ['reason'])
   const { label, tone } = workflowRequestStatusLabel(request.status)
   const isApplicant = user?.id === request.applicant?.id
   const isApprover = user?.id === request.approver?.id
@@ -109,11 +121,12 @@ export function WorkflowRequestDetailPage() {
    *  経由させる。理由未入力の場合はダイアログを開いたまま留める。 */
   async function handleCancel() {
     if (!reason) {
-      const emptyReasonError = new Error('取消理由を入力してください。')
-      setCancelError(emptyReasonError)
-      throw emptyReasonError
+      setCancelError(null)
+      setCancelReasonError('取消理由を入力してください。')
+      throw new Error('取消理由を入力してください。')
     }
     setCancelError(null)
+    setCancelReasonError(null)
     try {
       await cancelRequest.mutateAsync({ id: requestId, reason })
       setReason('')
@@ -138,6 +151,31 @@ export function WorkflowRequestDetailPage() {
           <dt className="font-medium text-muted-foreground">承認者</dt>
           <dd className="text-foreground">{request.approver?.name ?? '未指定'}</dd>
         </dl>
+
+        {request.resubmission_returned && (
+          <div className="rounded-md border border-warning/40 bg-warning/10 p-3 text-sm text-foreground">
+            <p className="font-medium">前回の差戻しの理由</p>
+            <p>{request.resubmission_returned.comment ?? '(コメントなし)'}</p>
+            <p className="text-xs text-muted-foreground">
+              {request.resubmission_returned.returned_by?.name ?? '承認者'}
+              {request.resubmission_returned.returned_at ? `・${formatDateTime(request.resubmission_returned.returned_at)}` : ''}
+              {request.resubmission_of && (
+                <>
+                  {' '}
+                  <Link to={`/requests/${request.resubmission_of}`} className="text-primary hover:underline">
+                    前回の申請を開く
+                  </Link>
+                </>
+              )}
+            </p>
+          </div>
+        )}
+
+        {request.status === 'returned' && (
+          <div className="rounded-md border border-warning/40 bg-warning/10 p-3 text-sm text-foreground">
+            差し戻された申請は、提出も取消もできません。「申請し直す」から新しい申請を作成してください。
+          </div>
+        )}
 
         {request.status === 'rejected' && request.rejection_reason && (
           <div className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-foreground">
@@ -207,7 +245,33 @@ export function WorkflowRequestDetailPage() {
             (入力内容・履歴)を確認した直後に選べる位置に置く方がFittsの法則的にも妥当なため、
             Detail Page下部への直置きを維持する。 */}
         <div className="flex flex-wrap items-center gap-3">
-          {isApplicant && (request.status === 'draft' || request.status === 'returned') && (
+          {isApplicant && request.status === 'returned' && (
+            <div className="flex flex-col gap-2">
+              <Button
+                isLoading={resubmitDraft.isPending}
+                onClick={() => {
+                  // 業務の画面を持つ種類は、元の内容を入れてその画面を開く。汎用の申請種別・備品の貸出は、
+                  // 元の内容(フォームの値・添付)を複製した新しい下書きを作って開く。
+                  const path = resubmissionPath(request)
+                  if (path !== null) {
+                    void navigate(path)
+                    return
+                  }
+                  resubmitDraft.mutate(requestId, {
+                    onSuccess: (draft) => {
+                      notify.success('申請し直すための下書きを作成しました')
+                      void navigate(`/requests/${draft.id}`)
+                    },
+                  })
+                }}
+              >
+                申請し直す
+              </Button>
+              {resubmitErrors.rest != null && <ErrorMessage error={resubmitErrors.rest} />}
+            </div>
+          )}
+
+          {isApplicant && request.status === 'draft' && (
             <div className="flex flex-col gap-2">
               <Button
                 isLoading={submitRequest.isPending}
@@ -217,11 +281,11 @@ export function WorkflowRequestDetailPage() {
               >
                 提出する
               </Button>
-              {submitRequest.error && <ErrorMessage error={submitRequest.error} />}
+              {submitErrors.rest != null && <ErrorMessage error={submitErrors.rest} />}
             </div>
           )}
 
-          {isApplicant && canCancel && ['draft', 'submitted', 'returned'].includes(request.status) && (
+          {isApplicant && canCancel && ['draft', 'submitted'].includes(request.status) && (
             <ConfirmActionDialog
               triggerLabel="取消"
               triggerVariant="danger"
@@ -229,13 +293,16 @@ export function WorkflowRequestDetailPage() {
               description="この操作は元に戻せません。申請は取消状態になります。"
               confirmLabel="取り消す"
               isPending={cancelRequest.isPending}
-              error={cancelError}
+              error={cancelErrors.rest}
               onConfirm={handleCancel}
               onOpenChange={(open) => {
-                if (open) setCancelError(null)
+                if (open) {
+                  setCancelError(null)
+                  setCancelReasonError(null)
+                }
               }}
             >
-              <FormField label="取消理由" htmlFor="cancel-reason" required>
+              <FormField label="取消理由" htmlFor="cancel-reason" required error={cancelReasonError ?? cancelErrors.of('reason')}>
                 <Input id="cancel-reason" placeholder="取消理由" value={reason} onChange={(e) => setReason(e.target.value)} />
               </FormField>
             </ConfirmActionDialog>
@@ -278,8 +345,9 @@ export function WorkflowRequestDetailPage() {
                     差戻す
                   </Button>
                 </div>
+                {returnErrors.of('comment') && <p className="text-xs text-destructive">{returnErrors.of('comment')}</p>}
                 {!comment && <p className="text-xs text-muted-foreground">差戻しコメントを入力してください。</p>}
-                {returnRequest.error && <ErrorMessage error={returnRequest.error} />}
+                {returnErrors.rest != null && <ErrorMessage error={returnErrors.rest} />}
               </div>
               {canReject && (
                 <ConfirmActionDialog
@@ -289,14 +357,15 @@ export function WorkflowRequestDetailPage() {
                   description="この操作は元に戻せません。申請者は編集・再提出できなくなります。"
                   confirmLabel="却下する"
                   isPending={rejectRequest.isPending}
-                  error={rejectError}
+                  error={rejectErrors.rest}
                   onConfirm={async () => {
                     if (!rejectReason) {
-                      const emptyReasonError = new Error('却下理由を入力してください。')
-                      setRejectError(emptyReasonError)
-                      throw emptyReasonError
+                      setRejectError(null)
+                      setRejectReasonError('却下理由を入力してください。')
+                      throw new Error('却下理由を入力してください。')
                     }
                     setRejectError(null)
+                    setRejectReasonError(null)
                     try {
                       await rejectRequest.mutateAsync({ id: requestId, reason: rejectReason })
                       setRejectReason('')
@@ -307,10 +376,13 @@ export function WorkflowRequestDetailPage() {
                     }
                   }}
                   onOpenChange={(open) => {
-                    if (open) setRejectError(null)
+                    if (open) {
+                      setRejectError(null)
+                      setRejectReasonError(null)
+                    }
                   }}
                 >
-                  <FormField label="却下理由" htmlFor="reject-reason" required>
+                  <FormField label="却下理由" htmlFor="reject-reason" required error={rejectReasonError ?? rejectErrors.of('reason')}>
                     <Input
                       id="reject-reason"
                       placeholder="却下理由"

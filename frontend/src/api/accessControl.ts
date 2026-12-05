@@ -39,7 +39,7 @@ export interface RoleAssignment {
   role_id: number;
   scope_type: "global" | "group" | "self" | "approval_task";
   scope_group_id: string | null;
-  include_descendants: boolean;
+  includes_descendants: boolean;
   starts_at: string | null;
   ends_at: string | null;
   status: string;
@@ -95,7 +95,7 @@ export const updateRoleAssignment = (
       RoleAssignment,
       | "scope_type"
       | "scope_group_id"
-      | "include_descendants"
+      | "includes_descendants"
       | "starts_at"
       | "ends_at"
     >
@@ -120,4 +120,21 @@ export const updateRoleFeatures = (
   apiFetch(`/admin/access-control/roles/${roleId}/features`, {
     method: "PUT",
     body: { feature_ids: featureIds },
+  });
+
+/** ロール定義のまとめて保存(`PUT .../roles/{role}/definition`)。変更した項目のキーだけを送る。 */
+export interface RoleDefinitionInput {
+  name?: string;
+  description?: string | null;
+  status?: string;
+  permission_ids?: number[];
+  feature_ids?: number[];
+}
+export const updateRoleDefinition = (
+  roleId: number,
+  input: RoleDefinitionInput,
+): Promise<AccessRole> =>
+  apiFetch(`/admin/access-control/roles/${roleId}/definition`, {
+    method: "PUT",
+    body: input,
   });

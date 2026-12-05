@@ -5,7 +5,9 @@ import { useBackTarget } from '../../navigation/backState'
 import { Button } from '../../components/Button/Button'
 import { Card } from '../../components/Card/Card'
 import { ErrorMessage } from '../../components/ErrorMessage/ErrorMessage'
+import { FormActions } from '../../components/FormActions/FormActions'
 import { FormField } from '../../components/FormField/FormField'
+import { FormLayout } from '../../components/FormLayout/FormLayout'
 import { LoadingState } from '../../components/LoadingState/LoadingState'
 import { notify } from '../../lib/notify'
 import { Checkbox } from '../../components/ui/checkbox'
@@ -25,6 +27,13 @@ import {
   useExpenseEntryPreset,
   useUpdateExpenseEntryPreset,
 } from '../../hooks/useExpenseEntryPresets'
+import { useUnsavedChangesGuard } from '../../hooks/useUnsavedChangesGuard'
+import { fieldErrors } from '../../utils/fieldErrors'
+import {
+  EXPENSE_ENTRY_PRESET_INITIAL,
+  isExpenseEntryPresetDirty,
+  type ExpenseEntryPresetFormValues,
+} from './expenseEntryPresetDirty'
 import { paymentBearerLabel } from '../../utils/statusLabels'
 import {
   buildExpenseItemDescription,
@@ -64,10 +73,12 @@ function newDefinitionRow(): DefinitionRow {
  * 入力(表形式)用にdescriptionも同じ整形ルールで自動生成して一緒に保存する。
  */
 export function ExpenseEntryPresetEditPage() {
+  const { id } = useParams<{ id: string }>()
   return (
     <>
       <BackLink />
-      <ExpenseEntryPresetEditContent />
+      {/* パスの変数(プリセットID・new)が変わったら入力を作り直す。 */}
+      <ExpenseEntryPresetEditContent key={id ?? 'new'} />
     </>
   )
 }
@@ -105,13 +116,51 @@ function ExpenseEntryPresetEditContent() {
     setIsActive(existing.is_active)
   }, [existing])
 
+  const base: ExpenseEntryPresetFormValues | null = isCreate
+    ? EXPENSE_ENTRY_PRESET_INITIAL
+    : existing
+      ? {
+          visibility: existing.visibility,
+          name: existing.name,
+          description: existing.description ?? '',
+          presetType: existing.preset_type,
+          items:
+            existing.definition.length > 0
+              ? (existing.definition as unknown as Array<Record<string, unknown>>)
+              : EXPENSE_ENTRY_PRESET_INITIAL.items,
+          isActive: existing.is_active,
+        }
+      : null
+  const isDirty = base
+    ? isExpenseEntryPresetDirty(base, {
+        visibility,
+        name,
+        description,
+        presetType,
+        items: items as unknown as Array<Record<string, unknown>>,
+        isActive,
+      })
+    : false
+  const { navigateAfterSave } = useUnsavedChangesGuard(isDirty)
+
   if (!isCreate && isLoading) return <LoadingState />
   if (!isCreate && loadError) return <ErrorMessage error={loadError} fallback="プリセットの取得に失敗しました。" />
   if (isCategoriesLoading) return <LoadingState />
   if (categoriesError) return <ErrorMessage error={categoriesError} fallback="経費区分の取得に失敗しました。" />
 
   const isBusy = createPreset.isPending || updatePreset.isPending
-  const error = createPreset.error ?? updatePreset.error
+  // 項目の下に出す422のキー。明細の行は、選んだ経費区分の入力補助欄(描く項目)と同じ条件で組み立てる。
+  const { of, ofRow, rest } = fieldErrors(createPreset.error ?? updatePreset.error, [
+    'name',
+    'visibility',
+    'description',
+    'preset_type',
+    ...items.flatMap((row, index) => {
+      const category = categories?.find((c) => c.id === row.category_id)
+      const fieldSet = category ? fieldSetForCategory(category) : undefined
+      return presetRowFieldKeys(fieldSet).map((key) => `definition.${index}.${key}`)
+    }),
+  ])
 
   const addItemRow = () => setItems((rows) => [...rows, newDefinitionRow()])
   const removeItemRow = (rowId: number) => setItems((rows) => rows.filter((row) => row.rowId !== rowId))
@@ -167,27 +216,20 @@ function ExpenseEntryPresetEditContent() {
 
     // 保存後は一覧へ戻る(遷移先が戻り先と同じ画面なので、絞り込み付きの戻り先とその遷移元を引き継ぐ)。
     if (backTarget && backTarget.to.split(/[?#]/)[0] === '/expenses/presets') {
-      navigate(backTarget.to, { state: backTarget.state })
+      navigateAfterSave(backTarget.to, { state: backTarget.state })
     } else {
-      navigate('/expenses/presets')
+      navigateAfterSave('/expenses/presets')
     }
   }
 
   return (
-    <Card
-      title={isCreate ? 'プリセットの新規作成' : 'プリセットの編集'}
-      actions={
-        <Button variant="secondary" onClick={() => navigate(backTarget?.to ?? '/expenses/presets', { state: backTarget?.state, replace: true })}>
-          キャンセル
-        </Button>
-      }
-    >
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        <FormField label="名称" htmlFor="preset-name" required>
+    <Card title={isCreate ? 'プリセットを作成' : 'プリセットを編集'}>
+      <FormLayout>
+        <FormField label="名称" htmlFor="preset-name" required error={of('name')}>
           <Input id="preset-name" value={name} onChange={(e) => setName(e.target.value)} />
         </FormField>
 
-        <FormField label="公開範囲" htmlFor="preset-visibility" required>
+        <FormField label="公開範囲" htmlFor="preset-visibility" required error={of('visibility')}>
           <NativeSelect
             id="preset-visibility"
             value={visibility}
@@ -200,25 +242,25 @@ function ExpenseEntryPresetEditContent() {
             ))}
           </NativeSelect>
         </FormField>
-      </div>
 
-      <FormField label="説明(任意)" htmlFor="preset-description">
-        <Textarea id="preset-description" value={description} onChange={(e) => setDescription(e.target.value)} />
-      </FormField>
+        <FormField label="説明(任意)" htmlFor="preset-description" error={of('description')}>
+          <Textarea id="preset-description" value={description} onChange={(e) => setDescription(e.target.value)} />
+        </FormField>
 
-      <FormField label="種類" htmlFor="preset-type" required>
-        <NativeSelect
-          id="preset-type"
-          value={presetType}
-          onChange={(e) => setPresetType(e.target.value as ExpenseEntryPresetType)}
-        >
-          {presetTypeOptions.map((option) => (
-            <option key={option.value} value={option.value}>
-              {option.label}
-            </option>
-          ))}
-        </NativeSelect>
-      </FormField>
+        <FormField label="種類" htmlFor="preset-type" required error={of('preset_type')}>
+          <NativeSelect
+            id="preset-type"
+            value={presetType}
+            onChange={(e) => setPresetType(e.target.value as ExpenseEntryPresetType)}
+          >
+            {presetTypeOptions.map((option) => (
+              <option key={option.value} value={option.value}>
+                {option.label}
+              </option>
+            ))}
+          </NativeSelect>
+        </FormField>
+      </FormLayout>
 
       <div className="mb-4 flex flex-col gap-2">
         <div className="flex items-center justify-between">
@@ -238,34 +280,47 @@ function ExpenseEntryPresetEditContent() {
             index={index}
             categories={categories ?? []}
             canRemove={items.length > 1}
+            errorOf={(key) => ofRow('definition', index, key)}
             onChange={(patch) => updateItemRow(row.rowId, patch)}
             onRemove={() => removeItemRow(row.rowId)}
           />
         ))}
       </div>
 
-      <label className="mb-4 flex items-center gap-2 text-sm font-medium text-foreground">
-        <Checkbox id="preset-is-active" checked={isActive} onCheckedChange={(checked) => setIsActive(checked === true)} />
-        有効
-      </label>
+      <FormLayout>
+        <label className="mb-4 flex items-center gap-2 text-sm font-medium text-foreground">
+          <Checkbox id="preset-is-active" checked={isActive} onCheckedChange={(checked) => setIsActive(checked === true)} />
+          有効
+        </label>
 
-      <div className="mt-5 flex flex-col gap-1">
-        <div>
-          <Button isLoading={isBusy} disabled={!canSave} onClick={() => void handleSave()}>
-            {isCreate ? '作成する' : '保存する'}
-          </Button>
-        </div>
-        {error && <ErrorMessage error={error} />}
         {!canSave && (
-          <p className="text-xs text-muted-foreground">
+          <p className="mb-2 text-xs text-muted-foreground">
             {name.trim() === ''
               ? '名称を入力してください。'
               : '各明細の経費区分を選択してください。'}
           </p>
         )}
-      </div>
+        {rest != null && <ErrorMessage error={rest} />}
+        <FormActions>
+          <Button variant="secondary" onClick={() => navigate(backTarget?.to ?? '/expenses/presets', { state: backTarget?.state, replace: true })}>
+            キャンセル
+          </Button>
+          <Button isLoading={isBusy} disabled={!canSave} onClick={() => void handleSave().catch(() => undefined)}>
+            {isCreate ? '作成' : '保存'}
+          </Button>
+        </FormActions>
+      </FormLayout>
     </Card>
   )
+}
+
+/** 明細の行に描く入力のキー(`definition.{i}.{key}`の`key`)。`PresetDefinitionRowFields`の描き分けと同じ条件。 */
+function presetRowFieldKeys(fieldSet: ReturnType<typeof fieldSetForCategory> | undefined): string[] {
+  const keys = ['category_id', 'amount', 'payment_bearer']
+  if (fieldSet === 'transport') keys.push('departure', 'destination')
+  if (fieldSet && fieldSet !== 'transport') keys.push('payee', 'content')
+  if (fieldSet === 'meal') keys.push('participants', 'participant_count')
+  return keys
 }
 
 /** 明細1件分の初期値入力欄。選んだ経費区分のfieldSetに応じて、実際の入力画面と同じ
@@ -275,6 +330,7 @@ function PresetDefinitionRowFields({
   index,
   categories,
   canRemove,
+  errorOf,
   onChange,
   onRemove,
 }: {
@@ -282,6 +338,7 @@ function PresetDefinitionRowFields({
   index: number
   categories: ExpenseCategory[]
   canRemove: boolean
+  errorOf: (key: string) => string | undefined
   onChange: (patch: Partial<ExpenseEntryPresetDefinitionItem>) => void
   onRemove: () => void
 }) {
@@ -290,9 +347,9 @@ function PresetDefinitionRowFields({
   const label = `${index + 1}番目の明細`
 
   return (
-    <div className="flex flex-col gap-3 rounded-md border border-border p-3">
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-        <FormField label="経費区分" htmlFor={`preset-item-${row.rowId}-category`} required>
+    <div className="@container flex flex-col gap-3 rounded-md border border-border p-3">
+      <div className="grid grid-cols-1 items-end gap-x-3 @2xl:grid-cols-3">
+        <FormField label="経費区分" htmlFor={`preset-item-${row.rowId}-category`} required error={errorOf('category_id')}>
           <NativeSelect
             id={`preset-item-${row.rowId}-category`}
             aria-label={`${label}の経費区分`}
@@ -310,7 +367,7 @@ function PresetDefinitionRowFields({
           </NativeSelect>
         </FormField>
 
-        <FormField label="金額(初期値・任意)" htmlFor={`preset-item-${row.rowId}-amount`}>
+        <FormField label="金額(初期値・任意)" htmlFor={`preset-item-${row.rowId}-amount`} error={errorOf('amount')}>
           <Input
             id={`preset-item-${row.rowId}-amount`}
             aria-label={`${label}の金額の初期値`}
@@ -321,7 +378,7 @@ function PresetDefinitionRowFields({
           />
         </FormField>
 
-        <FormField label="支払方法(初期値・任意)" htmlFor={`preset-item-${row.rowId}-payment-bearer`}>
+        <FormField label="支払方法(初期値・任意)" htmlFor={`preset-item-${row.rowId}-payment-bearer`} error={errorOf('payment_bearer')}>
           <NativeSelect
             id={`preset-item-${row.rowId}-payment-bearer`}
             aria-label={`${label}の支払方法の初期値`}
@@ -339,8 +396,8 @@ function PresetDefinitionRowFields({
       </div>
 
       {fieldSet === 'transport' && (
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <FormField label="出発地(初期値・任意)" htmlFor={`preset-item-${row.rowId}-departure`}>
+        <>
+          <FormField label="出発地(初期値・任意)" htmlFor={`preset-item-${row.rowId}-departure`} error={errorOf('departure')}>
             <Input
               id={`preset-item-${row.rowId}-departure`}
               aria-label={`${label}の出発地の初期値`}
@@ -348,7 +405,7 @@ function PresetDefinitionRowFields({
               onChange={(e) => onChange({ departure: e.target.value })}
             />
           </FormField>
-          <FormField label="到着地(初期値・任意)" htmlFor={`preset-item-${row.rowId}-destination`}>
+          <FormField label="到着地(初期値・任意)" htmlFor={`preset-item-${row.rowId}-destination`} error={errorOf('destination')}>
             <Input
               id={`preset-item-${row.rowId}-destination`}
               aria-label={`${label}の到着地の初期値`}
@@ -356,14 +413,15 @@ function PresetDefinitionRowFields({
               onChange={(e) => onChange({ destination: e.target.value })}
             />
           </FormField>
-        </div>
+        </>
       )}
 
       {fieldSet && fieldSet !== 'transport' && (
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <>
           <FormField
             label={fieldSet === 'lodging' ? '宿泊先名(初期値・任意)' : '取引先(初期値・任意)'}
             htmlFor={`preset-item-${row.rowId}-payee`}
+            error={errorOf('payee')}
           >
             <Input
               id={`preset-item-${row.rowId}-payee`}
@@ -372,7 +430,7 @@ function PresetDefinitionRowFields({
               onChange={(e) => onChange({ payee: e.target.value })}
             />
           </FormField>
-          <FormField label="内容(初期値・任意)" htmlFor={`preset-item-${row.rowId}-content`}>
+          <FormField label="内容(初期値・任意)" htmlFor={`preset-item-${row.rowId}-content`} error={errorOf('content')}>
             <Input
               id={`preset-item-${row.rowId}-content`}
               aria-label={`${label}の内容の初期値`}
@@ -380,12 +438,12 @@ function PresetDefinitionRowFields({
               onChange={(e) => onChange({ content: e.target.value })}
             />
           </FormField>
-        </div>
+        </>
       )}
 
       {fieldSet === 'meal' && (
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <FormField label="参加者氏名(初期値・任意)" htmlFor={`preset-item-${row.rowId}-participants`}>
+        <>
+          <FormField label="参加者氏名(初期値・任意)" htmlFor={`preset-item-${row.rowId}-participants`} error={errorOf('participants')}>
             <Input
               id={`preset-item-${row.rowId}-participants`}
               aria-label={`${label}の参加者氏名の初期値`}
@@ -393,7 +451,7 @@ function PresetDefinitionRowFields({
               onChange={(e) => onChange({ participants: e.target.value })}
             />
           </FormField>
-          <FormField label="参加人数(初期値・任意)" htmlFor={`preset-item-${row.rowId}-participant-count`}>
+          <FormField label="参加人数(初期値・任意)" htmlFor={`preset-item-${row.rowId}-participant-count`} error={errorOf('participant_count')}>
             <Input
               id={`preset-item-${row.rowId}-participant-count`}
               aria-label={`${label}の参加人数の初期値`}
@@ -403,7 +461,7 @@ function PresetDefinitionRowFields({
               onChange={(e) => onChange({ participant_count: e.target.value ? Number(e.target.value) : null })}
             />
           </FormField>
-        </div>
+        </>
       )}
 
       <div>

@@ -17,6 +17,7 @@ use App\Domain\UserManagement\Commands\SetUserHireDate;
 use App\Domain\UserManagement\Services\StandardGroupMembershipRecorder;
 use App\Models\CompanyCalendar;
 use App\Models\EmploymentCategory;
+use App\Domain\PaidLeaveSchedule\Commands\CreatePaidLeaveGrantRule;
 use App\Models\PaidLeaveGrant;
 use App\Models\PaidLeaveGrantRule;
 use App\Models\Role;
@@ -33,9 +34,8 @@ use Ramsey\Uuid\Uuid;
  *
  * 前提: DatabaseSeeder (roles / request_types / admin@example.com) が実行済みであること。
  * 何度実行しても壊れないよう、既存データの有無を確認してから作成する(CQRS+ESの対象と
- * なるドメイン(CompanyCalendar/WorkStyle/User/EmployeeCalendarEntry/PaidLeaveGrant)は
- * 必ずCommand経由でstored_eventsに記録し、マスタ相当のテーブル(EmploymentCategory/
- * PaidLeaveGrantRule)のみfirstOrCreateで直接投入する)。
+ * なるドメイン(CompanyCalendar/WorkStyle/User/EmployeeCalendarEntry/PaidLeaveGrant/PaidLeaveGrantRule)は
+ * 必ずCommand経由でstored_eventsに記録し、マスタ相当のテーブル(EmploymentCategory等)のみfirstOrCreateで直接投入する)。
  *
  * 実行: cd backend && php artisan db:seed --class=ScenarioSeeder
  *
@@ -210,29 +210,28 @@ class ScenarioSeeder extends Seeder
 
     private function seedPaidLeaveGrantRule(): PaidLeaveGrantRule
     {
-        $rule = PaidLeaveGrantRule::query()->firstOrCreate(
-            ['name' => '一般社員 標準付与ルール(シナリオテスト用)'],
-            [
-                'min_attendance_rate' => 80,
-                'first_grant_after_months' => 6,
-                'grant_cycle_months' => 12,
-                // 付与方式の初期値は年度はじめの一斉付与になったので、シナリオ(入社日基準)は明示する。
-                'grant_cycle_type' => PaidLeaveGrantRule::CYCLE_TYPE_ANNIVERSARY,
-                'is_active' => true,
-            ]
-        );
+        $name = '一般社員 標準付与ルール(シナリオテスト用)';
 
-        if ($rule->steps()->count() === 0) {
-            foreach ([
-                ['continuous_service_months' => 6, 'grant_days' => 10],
-                ['continuous_service_months' => 18, 'grant_days' => 11],
-                ['continuous_service_months' => 30, 'grant_days' => 12],
-            ] as $step) {
-                $rule->steps()->create($step);
-            }
+        // 付与方式は入社日基準(周年)にする(付与方式の初期値は年度はじめの一斉付与なので明示する)。
+        // 作成はCreatePaidLeaveGrantRuleのCommandで行い、既にあれば作らない(変更セット 20261128-grant-rules-events 論点3)。
+        if (! PaidLeaveGrantRule::query()->where('name', $name)->exists()) {
+            app(CommandBus::class)->dispatch(new CreatePaidLeaveGrantRule(
+                name: $name,
+                workStyleId: null,
+                minAttendanceRate: 80,
+                firstGrantAfterMonths: 6,
+                grantCycleMonths: 12,
+                grantCycleType: PaidLeaveGrantRule::CYCLE_TYPE_ANNIVERSARY,
+                isActive: true,
+                steps: [
+                    ['continuous_service_months' => 6, 'grant_days' => 10],
+                    ['continuous_service_months' => 18, 'grant_days' => 11],
+                    ['continuous_service_months' => 30, 'grant_days' => 12],
+                ],
+            ));
         }
 
-        return $rule;
+        return PaidLeaveGrantRule::query()->with('steps')->where('name', $name)->firstOrFail();
     }
 
     /**
@@ -314,6 +313,7 @@ class ScenarioSeeder extends Seeder
                     department: $definition['department'],
                     jobTitle: $definition['job_title'],
                     employmentStatus: 'active',
+                    timezone: \App\Models\SystemSetting::current()->default_timezone,
                 )
                 ->persist();
 

@@ -24,9 +24,9 @@ const devices: Device[] = [
     default_work_location_type: 'office',
     timezone: null,
     allowed_punch_types: null,
-    allow_offline: true,
-    require_location: false,
-    auto_detect_punch_type: false,
+    allows_offline: true,
+    requires_location: false,
+    punch_type_auto_detection_enabled: false,
     app_version: '1.2.0',
     last_seen_at: '2026-07-18T00:00:00+09:00',
     paired_at: '2026-07-01T00:00:00+09:00',
@@ -48,9 +48,9 @@ const devices: Device[] = [
     default_work_location_type: null,
     timezone: null,
     allowed_punch_types: null,
-    allow_offline: true,
-    require_location: false,
-    auto_detect_punch_type: false,
+    allows_offline: true,
+    requires_location: false,
+    punch_type_auto_detection_enabled: false,
     app_version: null,
     last_seen_at: null,
     paired_at: null,
@@ -67,7 +67,7 @@ function LocationProbe() {
   return <div data-testid="location-search">{location.search}</div>
 }
 
-function renderPage(initialEntry = '/') {
+function renderPage(initialEntry = '/admin/devices') {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   vi.spyOn(devicesApi, 'fetchDevices').mockResolvedValue({
     data: devices,
@@ -144,7 +144,8 @@ describe('DeviceListPage', () => {
     renderPage()
 
     await screen.findByText('本社1階受付')
-    await user.click(screen.getByRole('button', { name: '新規登録' }))
+    await user.click(within(screen.getByRole('region', { name: '端末管理' })).getByRole('button', { name: '新規作成' }))
+    expect(within(screen.getByRole('region', { name: '端末管理' })).getByRole('button', { name: '閉じる' })).toBeInTheDocument()
     await user.type(screen.getByLabelText('名称'), '名古屋支店入口')
     await user.click(screen.getByRole('button', { name: '登録する' }))
 
@@ -154,6 +155,52 @@ describe('DeviceListPage', () => {
     await vi.waitFor(() => {
       expect(notify.success).toHaveBeenCalledWith('名古屋支店入口を登録しました')
     })
+  })
+
+  it('shows 422 field errors of the registration form under each field exactly once', async () => {
+    const user = userEvent.setup()
+    const registerSpy = vi.spyOn(devicesApi, 'registerDevice').mockRejectedValueOnce(
+      new ApiError(422, '名称エラー。', {
+        name: ['名称エラー。'],
+        device_type: ['端末種別エラー。'],
+        location_name: ['設置場所エラー。'],
+        default_work_location_type: ['勤務形態区分エラー。'],
+        role_types: ['役割エラー。'],
+        'role_types.0': ['役割の値エラー。'],
+        timezone: ['未知のエラー。'],
+      }),
+    )
+    renderPage()
+
+    await screen.findByText('本社1階受付')
+    await user.click(within(screen.getByRole('region', { name: '端末管理' })).getByRole('button', { name: '新規作成' }))
+    await user.type(screen.getByLabelText('名称'), '名古屋支店入口')
+    await user.click(screen.getByRole('button', { name: '登録する' }))
+
+    for (const message of ['名称エラー。', '端末種別エラー。', '設置場所エラー。', '勤務形態区分エラー。', '役割エラー。', '役割の値エラー。', '未知のエラー。']) {
+      expect(await screen.findByText(message)).toBeInTheDocument()
+    }
+    expect(screen.getByText('入力内容を確認してください。')).toBeInTheDocument()
+    registerSpy.mockRestore()
+  })
+
+  it('shows the 422 revoke reason error under the reason input and the rest in the dialog', async () => {
+    const user = userEvent.setup()
+    const revokeSpy = vi.spyOn(devicesApi, 'revokeDevice').mockRejectedValueOnce(
+      new ApiError(422, '失効理由エラー。', { reason: ['失効理由エラー。'], other: ['未知のエラー。'] }),
+    )
+    renderPage()
+
+    await screen.findByText('本社1階受付')
+    await user.click(screen.getByRole('button', { name: '本社1階受付の操作' }))
+    await user.click(await screen.findByRole('menuitem', { name: '失効させる' }))
+    const dialog = await screen.findByRole('dialog')
+    await user.click(within(dialog).getByRole('button', { name: '失効させる' }))
+
+    expect(await within(dialog).findByText('失効理由エラー。')).toBeInTheDocument()
+    expect(within(dialog).getByText('未知のエラー。')).toBeInTheDocument()
+    expect(within(dialog).getByText('入力内容を確認してください。')).toBeInTheDocument()
+    revokeSpy.mockRestore()
   })
 
   it('confirms before revoking from the row menu and shows a toast after revoking', async () => {
@@ -190,7 +237,7 @@ describe('DeviceListPage', () => {
     const deleteSpy = vi.spyOn(devicesApi, 'deleteDevice').mockResolvedValue(undefined)
     render(
       <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-        <MemoryRouter>
+        <MemoryRouter initialEntries={['/admin/devices']}>
           <DeviceListPage />
         </MemoryRouter>
       </QueryClientProvider>,
@@ -234,36 +281,34 @@ describe('DeviceListPage', () => {
     })
     render(
       <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-        <MemoryRouter>
+        <MemoryRouter initialEntries={['/admin/devices']}>
           <DeviceListPage />
         </MemoryRouter>
       </QueryClientProvider>,
     )
 
-    expect(await screen.findByText('登録済みの共有端末はまだありません。')).toBeInTheDocument()
+    expect(await screen.findByText('共有端末はまだありません。')).toBeInTheDocument()
+    expect(screen.getByText('「新規作成」から共有端末を作成できます。')).toBeInTheDocument()
+    expect(screen.getAllByRole('button', { name: '新規作成' })).toHaveLength(2)
     fetchSpy.mockRestore()
   })
 
-  it('toggles the with_trashed query param when showing deleted devices', async () => {
+  it('toggles with_trashed via the 削除済みの端末も表示 checkbox, updates the URL (dropping page) and clears it', async () => {
     const user = userEvent.setup()
-    const fetchSpy = vi.spyOn(devicesApi, 'fetchDevices').mockResolvedValue({
-      data: devices,
-      meta: { current_page: 1, last_page: 1, total: devices.length },
-      links: { next: null, prev: null },
-    })
-    render(
-      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-        <MemoryRouter>
-          <DeviceListPage />
-        </MemoryRouter>
-      </QueryClientProvider>,
-    )
+    renderPage('/admin/devices?page=2')
 
     await screen.findByText('本社1階受付')
-    await user.click(screen.getByRole('button', { name: '削除済みを表示' }))
+    expect(screen.queryByRole('button', { name: '検索条件をクリア' })).not.toBeInTheDocument()
+    await user.click(screen.getByLabelText('削除済みの端末も表示'))
 
-    expect(fetchSpy).toHaveBeenLastCalledWith({ ownerType: 'organization_shared', page: 1, withTrashed: true })
-    fetchSpy.mockRestore()
+    await waitFor(() => expect(screen.getByTestId('location-search')).toHaveTextContent(/^\?show_deleted=1$/))
+    expect(devicesApi.fetchDevices).toHaveBeenLastCalledWith({ ownerType: 'organization_shared', page: 1, withTrashed: true })
+    expect(screen.getByLabelText('削除済みの端末も表示')).toBeChecked()
+
+    await user.click(screen.getByRole('button', { name: '検索条件をクリア' }))
+    await waitFor(() => expect(screen.getByTestId('location-search')).toBeEmptyDOMElement())
+    expect(screen.getByLabelText('削除済みの端末も表示')).not.toBeChecked()
+    expect(devicesApi.fetchDevices).toHaveBeenLastCalledWith({ ownerType: 'organization_shared', page: 1, withTrashed: false })
   })
 
   it('writes deviceId to the URL when the panel opens and removes it when closed', async () => {
@@ -283,7 +328,7 @@ describe('DeviceListPage', () => {
 
   it('opens the panel from ?deviceId even when the device is not on the current page', async () => {
     const fetchSpy = vi.spyOn(devicesApi, 'fetchDevice').mockResolvedValue({ ...devices[0], id: 'device-9', name: '別ページの端末' })
-    renderPage('/?deviceId=device-9')
+    renderPage('/admin/devices?deviceId=device-9')
 
     expect(await screen.findByRole('heading', { name: '別ページの端末' })).toBeInTheDocument()
     expect(fetchSpy).toHaveBeenCalledWith('device-9')
@@ -292,14 +337,14 @@ describe('DeviceListPage', () => {
 
   it('removes deviceId from the URL when the device is not found (404)', async () => {
     vi.spyOn(devicesApi, 'fetchDevice').mockRejectedValue(new ApiError(404, 'not found'))
-    renderPage('/?deviceId=missing')
+    renderPage('/admin/devices?deviceId=missing')
 
     await screen.findByText('本社1階受付')
     await waitFor(() => expect(screen.getByTestId('location-search')).toBeEmptyDOMElement())
   })
 
   it('drops an invalid page from the URL and shows the first page', async () => {
-    renderPage('/?page=abc&show_deleted=1')
+    renderPage('/admin/devices?page=abc&show_deleted=1')
 
     await screen.findByText('本社1階受付')
     await waitFor(() => expect(screen.getByTestId('location-search')).toHaveTextContent(/^\?show_deleted=1$/))

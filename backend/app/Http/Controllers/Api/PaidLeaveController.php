@@ -3,16 +3,24 @@
 namespace App\Http\Controllers\Api;
 
 use App\Domain\EventSourcing\CommandBus;
+use App\Domain\Leave\Support\LeaveRequestDates;
 use App\Domain\EventSourcing\Exceptions\DomainRuleException;
+use App\Domain\EventSourcing\ManualGrantId;
 use App\Domain\Leave\Support\LeaveHistoryQuery;
 use App\Domain\LeaveRequestLink\LeaveRequestWorkflowLinks;
-use App\Domain\PaidLeave\Commands\ApprovePaidLeaveRequest as ApprovePaidLeaveRequestCommand;
 use App\Domain\PaidLeave\Commands\CancelPaidLeaveRequest;
 use App\Domain\PaidLeave\Commands\RequestPaidLeave;
+use App\Domain\PaidLeaveSchedule\Commands\CreatePaidLeaveGrantRule;
+use App\Domain\PaidLeaveSchedule\Commands\DeletePaidLeaveGrantRule;
+use App\Domain\PaidLeaveSchedule\Commands\PublishPaidLeaveGrantPolicyVersion;
+use App\Domain\PaidLeaveSchedule\Commands\PublishProportionalGrantPolicyVersion;
+use App\Domain\PaidLeaveSchedule\Commands\UpdatePaidLeaveGrantRule;
 use App\Domain\PaidLeaveAccount\Aggregates\PaidLeaveAccountAggregate;
 use App\Domain\PaidLeaveAccount\Commands\ChangePaidLeaveGrantAmount;
 use App\Domain\PaidLeaveAccount\Commands\GrantPaidLeave;
+use App\Domain\PaidLeaveAccount\Commands\GrantPaidLeaveToUsers;
 use App\Domain\PaidLeaveAccount\Commands\RevokePaidLeaveGrant;
+use App\Domain\UserManagement\Services\GroupMemberExpander;
 use App\Domain\Workflow\Commands\ApproveWorkflowRequest;
 use App\Domain\Workflow\Commands\DraftWorkflowRequest;
 use App\Domain\Workflow\Commands\ReturnWorkflowRequest;
@@ -24,7 +32,6 @@ use App\Http\Resources\PaidLeaveGrantRuleTargetUserResource;
 use App\Http\Resources\PaidLeaveRequestResource;
 use App\Http\Resources\PaidLeaveUsageResource;
 use App\Http\Resources\StoredEventResource;
-use App\Jobs\ReapplyPaidLeaveSchedulePolicyJob;
 use App\Models\EmployeeCalendarEntry;
 use App\Models\LeaveRequestWorkflowLink;
 use App\Models\PaidLeaveGrant;
@@ -37,18 +44,13 @@ use App\Models\PaidLeaveRequest;
 use App\Models\PaidLeaveRequestStatus;
 use App\Models\PaidLeaveType;
 use App\Models\PaidLeaveUsage;
-use App\Models\SystemSetting;
 use App\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
-use Illuminate\Support\Arr;
 use Illuminate\Support\Carbon;
-use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
-use Illuminate\Validation\ValidationException;
 use OpenApi\Attributes as OA;
 
 /**
@@ -80,7 +82,7 @@ class PaidLeaveController extends Controller
         requestBody: new OA\RequestBody(required: true, content: new OA\JsonContent(required: ['name'], properties: [new OA\Property(property: 'name', type: 'string'), new OA\Property(property: 'work_style_id', type: 'string', format: 'uuid', nullable: true), new OA\Property(property: 'min_attendance_rate', type: 'integer'), new OA\Property(property: 'first_grant_after_months', type: 'integer'), new OA\Property(property: 'grant_cycle_months', type: 'integer'), new OA\Property(property: 'grant_cycle_type', type: 'string', enum: ['mass_grant_month', 'anniversary'], description: '付与方式。省略時(作成)は年度はじめに一斉付与(mass_grant_month)'), new OA\Property(property: 'is_active', type: 'boolean'), new OA\Property(property: 'steps', type: 'array', description: '付与日数の表。grant_category(normal/proportional_4〜1。省略時normal)ごとに継続勤務月数→付与日数', items: new OA\Items(type: 'object'))])),
         responses: [new OA\Response(response: 201, description: 'Created'), new OA\Response(response: 401, description: 'Unauthenticated'), new OA\Response(response: 422, description: 'Validation error')],
     )]
-    public function storeRule(Request $request): JsonResponse
+    public function storeRule(Request $request, CommandBus $commandBus): JsonResponse
     {
         $data = $request->validate([
             'name' => ['required', 'string', 'max:100'],
@@ -96,22 +98,21 @@ class PaidLeaveController extends Controller
             'steps.*.grant_days' => ['required', 'integer', 'min:0'],
         ]);
 
-        $data['steps'] = $this->normalizeSteps($data['steps'] ?? []);
+        // 作成・既定値・段の検査(重複・法定の最低日数・同じ勤務形態の有効なルールの重複)はCommandHandlerが行う。
+        $ruleId = $commandBus->dispatch(new CreatePaidLeaveGrantRule(
+            name: $data['name'],
+            workStyleId: $data['work_style_id'] ?? null,
+            minAttendanceRate: $data['min_attendance_rate'] ?? null,
+            firstGrantAfterMonths: $data['first_grant_after_months'] ?? null,
+            grantCycleMonths: $data['grant_cycle_months'] ?? null,
+            grantCycleType: $data['grant_cycle_type'] ?? null,
+            isActive: $data['is_active'] ?? null,
+            steps: $data['steps'] ?? [],
+        ));
 
-        // 付与方式の初期値は「年度はじめに一斉付与」(一斉付与日は既定の会社カレンダーの年度開始日)。
-        $data['grant_cycle_type'] = $data['grant_cycle_type'] ?? PaidLeaveGrantRule::CYCLE_TYPE_MASS_GRANT_MONTH;
+        $rule = PaidLeaveGrantRule::query()->with('steps')->findOrFail($ruleId);
 
-        $this->validateStepsAgainstStatutoryMinimum($data['steps']);
-
-        $rule = PaidLeaveGrantRule::query()->create(Arr::except($data, ['steps']));
-
-        foreach ($data['steps'] as $step) {
-            $rule->steps()->create($step);
-        }
-
-        ReapplyPaidLeaveSchedulePolicyJob::dispatch("付与ルール「{$rule->name}」の作成");
-
-        return (new PaidLeaveGrantRuleResource($rule->load('steps')))->response()->setStatusCode(201);
+        return (new PaidLeaveGrantRuleResource($rule))->response()->setStatusCode(201);
     }
 
     /**
@@ -128,7 +129,7 @@ class PaidLeaveController extends Controller
         requestBody: new OA\RequestBody(required: true, content: new OA\JsonContent(required: ['name'], properties: [new OA\Property(property: 'name', type: 'string'), new OA\Property(property: 'work_style_id', type: 'string', format: 'uuid', nullable: true), new OA\Property(property: 'min_attendance_rate', type: 'integer'), new OA\Property(property: 'first_grant_after_months', type: 'integer'), new OA\Property(property: 'grant_cycle_months', type: 'integer'), new OA\Property(property: 'grant_cycle_type', type: 'string', enum: ['mass_grant_month', 'anniversary'], description: '付与方式。省略時(作成)は年度はじめに一斉付与(mass_grant_month)'), new OA\Property(property: 'is_active', type: 'boolean'), new OA\Property(property: 'steps', type: 'array', description: '付与日数の表。grant_category(normal/proportional_4〜1。省略時normal)ごとに継続勤務月数→付与日数', items: new OA\Items(type: 'object'))])),
         responses: [new OA\Response(response: 200, description: 'Successful response'), new OA\Response(response: 401, description: 'Unauthenticated'), new OA\Response(response: 403, description: 'Forbidden'), new OA\Response(response: 422, description: 'Validation error')],
     )]
-    public function updateRule(Request $request, PaidLeaveGrantRule $rule): JsonResponse
+    public function updateRule(Request $request, PaidLeaveGrantRule $rule, CommandBus $commandBus): JsonResponse
     {
         $data = $request->validate([
             'name' => ['required', 'string', 'max:100'],
@@ -144,23 +145,23 @@ class PaidLeaveController extends Controller
             'steps.*.grant_days' => ['required', 'integer', 'min:0'],
         ]);
 
-        $data['steps'] = $this->normalizeSteps($data['steps'] ?? []);
+        // 送られなかった項目は現在の値を保つ(workStyleIdGivenで勤務形態の送信の有無を伝える)。段は全置換。
+        $commandBus->dispatch(new UpdatePaidLeaveGrantRule(
+            ruleId: $rule->id,
+            name: $data['name'],
+            workStyleIdGiven: $request->has('work_style_id'),
+            workStyleId: $data['work_style_id'] ?? null,
+            minAttendanceRate: $data['min_attendance_rate'] ?? null,
+            firstGrantAfterMonths: $data['first_grant_after_months'] ?? null,
+            grantCycleMonths: $data['grant_cycle_months'] ?? null,
+            grantCycleType: $data['grant_cycle_type'] ?? null,
+            isActive: $data['is_active'] ?? null,
+            steps: $data['steps'] ?? [],
+        ));
 
-        // grant_cycle_typeはリクエストに含まれている場合のみ更新する(未送信時は既存値を保持するpartial update)。
-        $this->validateStepsAgainstStatutoryMinimum($data['steps']);
+        $updated = PaidLeaveGrantRule::query()->with('steps')->findOrFail($rule->id);
 
-        $rule->update(Arr::except($data, ['steps']));
-
-        // stepsは全置換とする(1つ1つの継続勤務月数ステップに独立したIDを持たせて
-        // 部分更新するUIは想定しておらず、ルール編集フォーム全体を都度送信する前提のため)。
-        $rule->steps()->delete();
-        foreach ($data['steps'] as $step) {
-            $rule->steps()->create($step);
-        }
-
-        ReapplyPaidLeaveSchedulePolicyJob::dispatch("付与ルール「{$rule->name}」の編集");
-
-        return response()->json((new PaidLeaveGrantRuleResource($rule->load('steps')))->toArray($request));
+        return response()->json((new PaidLeaveGrantRuleResource($updated))->toArray($request));
     }
 
     /**
@@ -180,14 +181,10 @@ class PaidLeaveController extends Controller
         parameters: [new OA\Parameter(name: 'rule', in: 'path', required: true, schema: new OA\Schema(type: 'string', format: 'uuid'))],
         responses: [new OA\Response(response: 204, description: 'Successful response'), new OA\Response(response: 401, description: 'Unauthenticated'), new OA\Response(response: 403, description: 'Forbidden'), new OA\Response(response: 422, description: 'Validation error')],
     )]
-    public function destroyRule(PaidLeaveGrantRule $rule): JsonResponse
+    public function destroyRule(PaidLeaveGrantRule $rule, CommandBus $commandBus): JsonResponse
     {
-        if ($rule->is_active) {
-            throw new DomainRuleException('有効な付与ルールは削除できません。先に無効化してください。');
-        }
-
-        $rule->steps()->delete();
-        $rule->delete();
+        // 有効なルールの削除は集約が拒否する(DomainRuleException・422)。
+        $commandBus->dispatch(new DeletePaidLeaveGrantRule(ruleId: $rule->id));
 
         return response()->json(null, 204);
     }
@@ -234,29 +231,6 @@ class PaidLeaveController extends Controller
     }
 
     /**
-     * `version`列(文字列)の次バージョンを採番する。既存versionが`v<数値>`形式であれば
-     * その最大値+1を、そうでなければ現在のversion数+1を採用する(spec.md Feature 5。
-     * `latestVersion()`同様、単純な数値インクリメント列を持たないためここで解決する)。
-     */
-    private function nextGrantPolicyVersion(string $modelClass): string
-    {
-        $versions = $modelClass::query()->distinct()->pluck('version');
-
-        $maxNumber = 0;
-        foreach ($versions as $version) {
-            if (preg_match('/^v(\d+)$/', (string) $version, $matches) === 1) {
-                $maxNumber = max($maxNumber, (int) $matches[1]);
-            }
-        }
-
-        if ($maxNumber > 0) {
-            return 'v'.($maxNumber + 1);
-        }
-
-        return 'v'.($versions->count() + 1);
-    }
-
-    /**
      * 法定通常付与表(`paid_leave_grant_policies`)の新バージョンを作成する
      * (docs/changesets/20260914-port-to-pr112/spec.md Feature 5)。法務判断が必要な値
      * (CLAUDE.md原則8)のため、既存versionは一切変更せず新versionとして追記する。
@@ -269,7 +243,7 @@ class PaidLeaveController extends Controller
         requestBody: new OA\RequestBody(required: true, content: new OA\JsonContent(required: ['rows'], properties: [new OA\Property(property: 'rows', type: 'array', items: new OA\Items(type: 'object'))])),
         responses: [new OA\Response(response: 201, description: 'Created'), new OA\Response(response: 401, description: 'Unauthenticated'), new OA\Response(response: 403, description: 'Forbidden'), new OA\Response(response: 422, description: 'Validation error')],
     )]
-    public function storeGrantPolicy(Request $request): JsonResponse
+    public function storeGrantPolicy(Request $request, CommandBus $commandBus): JsonResponse
     {
         $data = $request->validate([
             'rows' => ['required', 'array', 'min:1'],
@@ -277,30 +251,11 @@ class PaidLeaveController extends Controller
             'rows.*.grant_days' => ['required', 'numeric', 'min:0'],
         ]);
 
-        $months = array_map(fn (array $row) => $row['continuous_service_months'], $data['rows']);
-        if (count($months) !== count(array_unique($months))) {
-            throw ValidationException::withMessages([
-                'rows' => ['continuous_service_monthsは重複できません。'],
-            ]);
-        }
-
-        $version = DB::transaction(function () use ($data) {
-            $version = $this->nextGrantPolicyVersion(PaidLeaveGrantPolicy::class);
-
-            foreach ($data['rows'] as $row) {
-                PaidLeaveGrantPolicy::query()->create([
-                    'version' => $version,
-                    'continuous_service_months' => $row['continuous_service_months'],
-                    'grant_days' => $row['grant_days'],
-                    'effective_from' => now()->toDateString(),
-                    'is_active' => true,
-                ]);
-            }
-
-            return $version;
-        });
-
-        ReapplyPaidLeaveSchedulePolicyJob::dispatch("法定通常付与表({$version})の作成");
+        // 版の採番・重複の検査は集約が行う(Command → イベント → Projectorで表を作る)。
+        $version = $commandBus->dispatch(new PublishPaidLeaveGrantPolicyVersion(rows: array_values(array_map(
+            fn (array $row) => ['continuous_service_months' => (int) $row['continuous_service_months'], 'grant_days' => (float) $row['grant_days']],
+            $data['rows'],
+        ))));
 
         $rows = PaidLeaveGrantPolicy::query()
             ->where('version', $version)
@@ -323,7 +278,7 @@ class PaidLeaveController extends Controller
         requestBody: new OA\RequestBody(required: true, content: new OA\JsonContent(required: ['rows'], properties: [new OA\Property(property: 'rows', type: 'array', items: new OA\Items(type: 'object'))])),
         responses: [new OA\Response(response: 201, description: 'Created'), new OA\Response(response: 401, description: 'Unauthenticated'), new OA\Response(response: 403, description: 'Forbidden'), new OA\Response(response: 422, description: 'Validation error')],
     )]
-    public function storeProportionalGrantPolicy(Request $request): JsonResponse
+    public function storeProportionalGrantPolicy(Request $request, CommandBus $commandBus): JsonResponse
     {
         $data = $request->validate([
             'rows' => ['required', 'array', 'min:1'],
@@ -332,34 +287,15 @@ class PaidLeaveController extends Controller
             'rows.*.grant_days' => ['required', 'numeric', 'min:0'],
         ]);
 
-        $keys = array_map(
-            fn (array $row) => $row['weekly_scheduled_days_category'].'-'.$row['continuous_service_months'],
+        // 版の採番・重複の検査は集約が行う(Command → イベント → Projectorで表を作る)。
+        $version = $commandBus->dispatch(new PublishProportionalGrantPolicyVersion(rows: array_values(array_map(
+            fn (array $row) => [
+                'weekly_scheduled_days_category' => (string) $row['weekly_scheduled_days_category'],
+                'continuous_service_months' => (int) $row['continuous_service_months'],
+                'grant_days' => (float) $row['grant_days'],
+            ],
             $data['rows'],
-        );
-        if (count($keys) !== count(array_unique($keys))) {
-            throw ValidationException::withMessages([
-                'rows' => ['weekly_scheduled_days_categoryとcontinuous_service_monthsの組み合わせは重複できません。'],
-            ]);
-        }
-
-        $version = DB::transaction(function () use ($data) {
-            $version = $this->nextGrantPolicyVersion(PaidLeaveProportionalGrantPolicy::class);
-
-            foreach ($data['rows'] as $row) {
-                PaidLeaveProportionalGrantPolicy::query()->create([
-                    'version' => $version,
-                    'weekly_scheduled_days_category' => $row['weekly_scheduled_days_category'],
-                    'continuous_service_months' => $row['continuous_service_months'],
-                    'grant_days' => $row['grant_days'],
-                    'effective_from' => now()->toDateString(),
-                    'is_active' => true,
-                ]);
-            }
-
-            return $version;
-        });
-
-        ReapplyPaidLeaveSchedulePolicyJob::dispatch("法定比例付与表({$version})の作成");
+        ))));
 
         $rows = PaidLeaveProportionalGrantPolicy::query()
             ->where('version', $version)
@@ -466,7 +402,7 @@ class PaidLeaveController extends Controller
         operationId: 'paidLeave.grants.store',
         summary: '有給を手動付与する',
         tags: ['有給休暇'],
-        requestBody: new OA\RequestBody(required: true, content: new OA\JsonContent(required: ['user_id', 'granted_on', 'expires_on', 'granted_days'], properties: [new OA\Property(property: 'user_id', type: 'string', format: 'uuid'), new OA\Property(property: 'granted_on', type: 'string', format: 'date'), new OA\Property(property: 'expires_on', type: 'string', format: 'date'), new OA\Property(property: 'granted_days', type: 'number'), new OA\Property(property: 'grant_reason', type: 'string', nullable: true)])),
+        requestBody: new OA\RequestBody(required: true, content: new OA\JsonContent(required: ['user_id', 'granted_on', 'expires_on', 'granted_days'], properties: [new OA\Property(property: 'user_id', type: 'string', format: 'uuid'), new OA\Property(property: 'granted_on', type: 'string', format: 'date'), new OA\Property(property: 'expires_on', type: 'string', format: 'date'), new OA\Property(property: 'granted_days', type: 'number'), new OA\Property(property: 'grant_reason', type: 'string', nullable: true), new OA\Property(property: 'request_id', type: 'string', format: 'uuid', nullable: true, description: '再送を二重付与にしないための識別子(付与IDを request_id と user_id から決める)')])),
         responses: [new OA\Response(response: 201, description: 'Created'), new OA\Response(response: 401, description: 'Unauthenticated'), new OA\Response(response: 422, description: 'Validation error')],
     )]
     public function grant(Request $request, CommandBus $commandBus): JsonResponse
@@ -477,7 +413,11 @@ class PaidLeaveController extends Controller
             'expires_on' => ['required', 'date', 'after:granted_on'],
             'granted_days' => ['required', 'numeric', 'min:0.5'],
             'grant_reason' => ['nullable', 'string'],
+            'request_id' => ['nullable', 'uuid'],
         ]);
+
+        // request_idがあれば付与IDを request_id と利用者IDから決め、同じ request_id の再送は何もせず成功にする。
+        $requestId = $data['request_id'] ?? null;
 
         $grantId = $commandBus->dispatch(new GrantPaidLeave(
             userId: $data['user_id'],
@@ -485,11 +425,56 @@ class PaidLeaveController extends Controller
             expiresOn: $data['expires_on'],
             grantedDays: (float) $data['granted_days'],
             grantReason: $data['grant_reason'] ?? null,
+            grantId: $requestId !== null ? ManualGrantId::for('paid_leave', $requestId, $data['user_id']) : null,
+            idempotent: $requestId !== null,
         ));
 
         $grant = PaidLeaveGrant::query()->findOrFail($grantId);
 
         return (new PaidLeaveGrantResource($grant))->response()->setStatusCode(201);
+    }
+
+    /**
+     * 有給を複数の利用者へ手動付与する(1つのCommand。全部か無しか: 1人でも付与できなければ何も記録せず、
+     * 422(code: bulk_operation_rejected)で失敗した利用者と理由を返す)。対象は`user_ids`か`group_id`(実行した時点の
+     * 直接の所属のメンバー。退職者を除く。`group.view`を要する)。同じ`request_id`の再送は二重にならず成功する。
+     */
+    #[OA\Post(
+        path: '/paid-leave/grants/bulk',
+        operationId: 'paidLeave.grants.bulkStore',
+        summary: '有給を複数の利用者へ手動付与する(全部か無しか)',
+        tags: ['有給休暇'],
+        requestBody: new OA\RequestBody(required: true, content: new OA\JsonContent(required: ['request_id', 'granted_on', 'expires_on', 'granted_days'], properties: [new OA\Property(property: 'request_id', type: 'string', format: 'uuid'), new OA\Property(property: 'user_ids', type: 'array', items: new OA\Items(type: 'string', format: 'uuid')), new OA\Property(property: 'group_id', type: 'string', format: 'uuid'), new OA\Property(property: 'granted_on', type: 'string', format: 'date'), new OA\Property(property: 'expires_on', type: 'string', format: 'date'), new OA\Property(property: 'granted_days', type: 'number'), new OA\Property(property: 'grant_reason', type: 'string', nullable: true)])),
+        responses: [new OA\Response(response: 200, description: 'Successful response(全員に付与)'), new OA\Response(response: 401, description: 'Unauthenticated'), new OA\Response(response: 403, description: 'Forbidden'), new OA\Response(response: 422, description: 'Validation error/付与できない利用者がいる(何も記録しない。code: bulk_operation_rejected)')],
+    )]
+    public function bulkGrant(Request $request, CommandBus $commandBus, GroupMemberExpander $groupMembers): JsonResponse
+    {
+        $data = $request->validate([
+            'request_id' => ['required', 'uuid'],
+            'user_ids' => ['required_without:group_id', 'prohibits:group_id', 'array', 'min:1', 'max:500'],
+            'user_ids.*' => ['string', 'distinct', 'exists:users,id'],
+            'group_id' => ['required_without:user_ids', 'string', 'exists:groups,id'],
+            'granted_on' => ['required', 'date'],
+            'expires_on' => ['required', 'date', 'after:granted_on'],
+            'granted_days' => ['required', 'numeric', 'min:0.5'],
+            'grant_reason' => ['nullable', 'string'],
+        ]);
+
+        $labels = $groupMembers->resolveTargets($request->user(), $data['group_id'] ?? null, $data['user_ids'] ?? null, 500);
+
+        $commandBus->dispatch(new GrantPaidLeaveToUsers(
+            requestId: $data['request_id'],
+            userIds: array_keys($labels),
+            grantedOn: $data['granted_on'],
+            expiresOn: $data['expires_on'],
+            grantedDays: (float) $data['granted_days'],
+            grantReason: $data['grant_reason'] ?? null,
+            userLabels: $labels,
+        ));
+
+        return response()->json([
+            'data' => array_map(fn (string $userId) => ['user_id' => $userId, 'user_name' => $labels[$userId]], array_keys($labels)),
+        ]);
     }
 
     /**
@@ -551,110 +536,121 @@ class PaidLeaveController extends Controller
     }
 
     /**
-     * UC-P003: 有給を申請する。
+     * UC-P003: 有給を申請する(承認不要の申請)。`Request{X}`を1つdispatchするだけで、承認の要否は読まない。
+     * 承認が必要な設定ではHandlerが422で拒否する(承認が必要な申請は POST /paid-leave/requests/workflow)。
+     * 承認不要の設定では、Handlerが申請と承認(承認者なし)を記録して消化まで確定させる。
      */
     #[OA\Post(
         path: '/paid-leave/requests',
         operationId: 'paidLeave.requests.store',
-        summary: '有給を申請する',
+        summary: '有給を申請する(承認不要の設定)',
+        description: '承認不要の設定(公開設定のpaid_leave_requires_approval=false)のときに使う。承認が必要な設定では422(承認が必要です)になるため、POST /paid-leave/requests/workflow を使う。',
         tags: ['有給休暇'],
-        requestBody: new OA\RequestBody(required: true, content: new OA\JsonContent(required: ['target_date', 'leave_type', 'approver_user_id'], properties: [new OA\Property(property: 'target_date', type: 'string', format: 'date'), new OA\Property(property: 'leave_type', type: 'string'), new OA\Property(property: 'hours', type: 'number', nullable: true), new OA\Property(property: 'approver_user_id', type: 'string', format: 'uuid'), new OA\Property(property: 'reason', type: 'string', nullable: true), new OA\Property(property: 'request_group_id', type: 'string', format: 'uuid', nullable: true, description: '期間指定でまとめて申請した複数日分を束ねるID(単日申請では省略)')])),
+        requestBody: new OA\RequestBody(required: true, content: new OA\JsonContent(required: ['leave_type'], properties: [new OA\Property(property: 'dates', type: 'array', items: new OA\Items(type: 'string', format: 'date'), description: '申請する日(Y-m-d、1日以上。2日以上は全日のみ。勤務予定日でない日・重複した日は422。1つでも拒否されると全体が申請されない)'), new OA\Property(property: 'target_date', type: 'string', format: 'date', description: '互換用(1日)。datesがあればdatesを使う'), new OA\Property(property: 'leave_type', type: 'string'), new OA\Property(property: 'hours', type: 'number', nullable: true), new OA\Property(property: 'approver_user_id', type: 'string', format: 'uuid', nullable: true), new OA\Property(property: 'reason', type: 'string', nullable: true), new OA\Property(property: 'request_group_id', type: 'string', format: 'uuid', nullable: true, description: '無視される(互換のために受け付ける。期間・複数日はdatesで1つの申請にする)')])),
         responses: [new OA\Response(response: 201, description: 'Created'), new OA\Response(response: 401, description: 'Unauthenticated'), new OA\Response(response: 422, description: 'Validation error')],
     )]
     public function storeRequest(Request $request, CommandBus $commandBus, LeaveRequestWorkflowLinks $links): JsonResponse
     {
-        // system_settings.paid_leave_requires_approval=falseの場合、承認ワークフローを
-        // 経由せずその場で申請→承認不要のまま(消化)まで完結させる(ルートCLAUDE.md
-        // 「AIは勤怠ルールを決定しない」とは無関係の、承認要否そのものをマスタ化した設定)。
-        $requiresApproval = SystemSetting::current()->paid_leave_requires_approval;
+        $data = $this->validateStoreRequest($request, approverRequired: false);
 
-        $data = $request->validate([
-            'target_date' => ['required', 'date'],
-            'leave_type' => ['required', Rule::in(PaidLeaveType::values())],
-            'hours' => ['nullable', 'numeric', 'min:0.5'],
-            'approver_user_id' => [$requiresApproval ? 'required' : 'nullable', 'string', 'exists:users,id'],
-            'reason' => ['nullable', 'string'],
-            // 期間指定でまとめて申請した複数日分(1日1リクエスト)を束ねるID。frontend側が
-            // 同一の申請操作内で生成した同じ値を全日分に渡す(単日申請では省略)。
-            'request_group_id' => ['nullable', 'string', 'uuid'],
-        ]);
-
-        if ($requiresApproval) {
-            // UC-P003: 有給申請はworkflow_requestの下書き作成を起点にする。PaidLeaveRequest集約への
-            // RequestPaidLeaveはPaidLeaveRequestOnWorkflowRequestReactorが発行する
-            // (ルートCLAUDE.md「操作経路と業務ロジックを分離する」)。
-            // PaidLeaveRequestのIDはここで採番してsubjectIdとして渡す。Handler側から
-            // workflow_requests.subject_idを直接書き換えるとProjectionの再生成で失われるため
-            // (ルートCLAUDE.md「Projectionは再生成可能な派生データ」)。
-            $requestId = (string) Str::uuid();
-
-            $commandBus->dispatch(new DraftWorkflowRequest(
-                requestTypeCode: null,
-                applicantUserId: $request->user()->id,
-                title: $data['target_date'].' の有給申請',
-                formData: [
-                    'target_date' => $data['target_date'],
-                    'leave_type' => $data['leave_type'],
-                    'hours' => $data['hours'] ?? null,
-                    'reason' => $data['reason'] ?? null,
-                    'request_group_id' => $data['request_group_id'] ?? null,
-                ],
-                approverUserId: $data['approver_user_id'],
-                subjectType: WorkflowRequestNotificationContent::PAID_LEAVE_REQUEST,
-                subjectId: $requestId,
-            ));
-
-            $paidLeaveRequest = PaidLeaveRequest::query()->findOrFail($requestId);
-            $links->attachWorkflowRequestIds(LeaveRequestWorkflowLink::KIND_PAID, [$paidLeaveRequest]);
-
-            return (new PaidLeaveRequestResource($paidLeaveRequest->load('user', 'approver')))->response()->setStatusCode(201);
-        }
-
-        // 承認不要設定: workflow_requestを作らず、RequestPaidLeave→ApprovePaidLeaveRequest
-        // (approvedByUserId: null)を同一トランザクションで発行し、その場で消化まで確定させる。
-        // RequestPaidLeaveAggregate::request()のapproverUserIdは非null必須のため、
-        // 指定が無い場合は申請者自身のIDをプレースホルダとして使う(このパスの申請は
-        // 即座にapprovedになるため、requests/to-approve一覧(status=submittedのみ表示)には
-        // そもそも現れず、実質的な承認者としては使われない)。
-        $requestId = (string) Str::uuid();
-        $approverUserId = $data['approver_user_id'] ?? $request->user()->id;
-
-        // 2つのコマンド発行(CommandBus::dispatchはそれぞれ独自のDBトランザクションで包む)を
-        // 外側のトランザクションでまとめ、後段の残数不足等でApprovePaidLeaveRequestが例外を
-        // 投げた場合でも、先に作成したPaidLeaveRequest行(submitted状態)が残らないようにする。
-        $paidLeaveRequest = DB::transaction(function () use ($commandBus, $data, $requestId, $approverUserId, $request) {
-            $commandBus->dispatch(new RequestPaidLeave(
-                userId: $request->user()->id,
-                targetDate: $data['target_date'],
-                leaveType: $data['leave_type'],
-                hours: $data['hours'] ?? null,
-                approverUserId: $approverUserId,
-                reason: $data['reason'] ?? null,
-                workflowRequestId: null,
-                requestId: $requestId,
-                requestGroupId: $data['request_group_id'] ?? null,
-            ));
-
-            return $commandBus->dispatch(new ApprovePaidLeaveRequestCommand(
-                paidLeaveRequestId: $requestId,
-                approvedByUserId: null,
-            ));
-        });
+        $paidLeaveRequest = $commandBus->dispatch(new RequestPaidLeave(
+            userId: $request->user()->id,
+            dates: LeaveRequestDates::fromInput($data),
+            leaveType: $data['leave_type'],
+            hours: $data['hours'] ?? null,
+            approverUserId: $data['approver_user_id'] ?? null,
+            reason: $data['reason'] ?? null,
+            workflowRequestId: null,
+            requestId: (string) Str::uuid(),
+        ));
 
         $links->attachWorkflowRequestIds(LeaveRequestWorkflowLink::KIND_PAID, [$paidLeaveRequest]);
 
         return (new PaidLeaveRequestResource($paidLeaveRequest->load('user', 'approver')))->response()->setStatusCode(201);
     }
 
+    /**
+     * UC-P003: 有給を申請する(承認が必要な申請)。`DraftWorkflowRequest`を1つdispatchするだけで、承認の要否は読まない。
+     * 承認不要の設定ではワークフローの下書きのHandlerが422で拒否する(POST /paid-leave/requests を使う)。
+     */
+    #[OA\Post(
+        path: '/paid-leave/requests/workflow',
+        operationId: 'paidLeave.requests.storeWorkflow',
+        summary: '有給を申請する(承認が必要な設定。承認者を指定してワークフローを作る)',
+        description: '承認が必要な設定(公開設定のpaid_leave_requires_approval=true)のときに使う。承認不要の設定では422(承認が不要です)になるため、POST /paid-leave/requests を使う。',
+        tags: ['有給休暇'],
+        requestBody: new OA\RequestBody(required: true, content: new OA\JsonContent(required: ['leave_type', 'approver_user_id'], properties: [new OA\Property(property: 'dates', type: 'array', items: new OA\Items(type: 'string', format: 'date'), description: '申請する日(Y-m-d、1日以上。2日以上は全日のみ。勤務予定日でない日・重複した日は422。1つでも拒否されると全体が申請されない)'), new OA\Property(property: 'target_date', type: 'string', format: 'date', description: '互換用(1日)。datesがあればdatesを使う'), new OA\Property(property: 'leave_type', type: 'string'), new OA\Property(property: 'hours', type: 'number', nullable: true), new OA\Property(property: 'approver_user_id', type: 'string', format: 'uuid'), new OA\Property(property: 'reason', type: 'string', nullable: true), new OA\Property(property: 'request_group_id', type: 'string', format: 'uuid', nullable: true, description: '無視される(互換のために受け付ける。期間・複数日はdatesで1つの申請にする)'), new OA\Property(property: 'resubmission_of', type: 'string', format: 'uuid', nullable: true, description: '「申請し直す」の元の(差戻しされた)申請のワークフローID')])),
+        responses: [new OA\Response(response: 201, description: 'Created'), new OA\Response(response: 401, description: 'Unauthenticated'), new OA\Response(response: 422, description: 'Validation error')],
+    )]
+    public function storeWorkflowRequest(Request $request, CommandBus $commandBus, LeaveRequestWorkflowLinks $links): JsonResponse
+    {
+        $data = $this->validateStoreRequest($request, approverRequired: true);
+
+        // UC-P003: 有給申請はworkflow_requestの下書き作成を起点にする。PaidLeaveRequest集約への
+        // RequestPaidLeaveはPaidLeaveRequestOnWorkflowRequestReactorが発行する
+        // (ルートCLAUDE.md「操作経路と業務ロジックを分離する」)。
+        // PaidLeaveRequestのIDはここで採番してsubjectIdとして渡す。Handler側から
+        // workflow_requests.subject_idを直接書き換えるとProjectionの再生成で失われるため
+        // (ルートCLAUDE.md「Projectionは再生成可能な派生データ」)。
+        $requestId = (string) Str::uuid();
+        $dates = LeaveRequestDates::fromInput($data);
+        sort($dates);
+
+        $commandBus->dispatch(new DraftWorkflowRequest(
+            requestTypeCode: null,
+            applicantUserId: $request->user()->id,
+            title: LeaveRequestDates::label($dates).' の有給申請',
+            formData: [
+                'dates' => $dates,
+                'target_date' => $dates[0],
+                'leave_type' => $data['leave_type'],
+                'hours' => $data['hours'] ?? null,
+                'reason' => $data['reason'] ?? null,
+            ],
+            approverUserId: $data['approver_user_id'],
+            subjectType: WorkflowRequestNotificationContent::PAID_LEAVE_REQUEST,
+            subjectId: $requestId,
+            resubmissionOf: $data['resubmission_of'] ?? null,
+        ));
+
+        $paidLeaveRequest = PaidLeaveRequest::query()->findOrFail($requestId);
+        $links->attachWorkflowRequestIds(LeaveRequestWorkflowLink::KIND_PAID, [$paidLeaveRequest]);
+
+        return (new PaidLeaveRequestResource($paidLeaveRequest->load('user', 'approver')))->response()->setStatusCode(201);
+    }
+
+    /**
+     * 有給申請の入力の検証(形式のみ)。承認者の指定は、承認が必要な入口でだけ必須にする(承認の要否は読まない)。
+     *
+     * @return array<string, mixed>
+     */
+    private function validateStoreRequest(Request $request, bool $approverRequired): array
+    {
+        return $request->validate([
+            // 申請する日(1日以上)。互換のため`target_date`(1日)も受け、datesが無ければ[target_date]として扱う。
+            'dates' => ['required_without:target_date', 'array', 'min:1'],
+            'dates.*' => ['required', 'date_format:Y-m-d'],
+            'target_date' => ['required_without:dates', 'date'],
+            'leave_type' => ['required', Rule::in(PaidLeaveType::values())],
+            'hours' => ['nullable', 'numeric', 'min:0.5'],
+            'approver_user_id' => [$approverRequired ? 'required' : 'nullable', 'string', 'exists:users,id'],
+            'reason' => ['nullable', 'string'],
+            // 無視する(互換のために受け付ける)。期間・複数日はdatesで1つの申請にし、兄弟の申請は作らない。
+            'request_group_id' => ['nullable', 'string', 'uuid'],
+            // 「申請し直す」の元(差戻しされたワークフローID)。承認が必要な入口(ワークフローを作る経路)だけが使う。
+            'resubmission_of' => ['nullable', 'string', 'exists:workflow_requests,id'],
+        ]);
+    }
+
     #[OA\Get(
         path: '/paid-leave/requests/mine',
         operationId: 'paidLeave.requests.mine',
         summary: '自分の有給申請一覧を取得する(対象日の降順・20件ずつ)',
-        description: '本人の有給申請を対象日(target_date)の降順、同じ日はidの降順で20件ずつ返す。応答は{ data, links, meta }のページング形式。target_dateを指定するとその日の申請だけを返す。',
+        description: '本人の有給申請を対象日(target_date。日の一覧の最初の日)の降順、同じ日はidの降順で20件ずつ返す。応答は{ data, links, meta }のページング形式。target_dateを指定するとその日を含む申請だけを返す。',
         tags: ['有給休暇'],
         parameters: [
             new OA\Parameter(name: 'page', in: 'query', required: false, description: 'ページ番号(1以上、既定1)', schema: new OA\Schema(type: 'integer', minimum: 1)),
-            new OA\Parameter(name: 'target_date', in: 'query', required: false, description: '対象日(Y-m-d)。指定するとその日の申請だけを返す', schema: new OA\Schema(type: 'string', format: 'date')),
+            new OA\Parameter(name: 'target_date', in: 'query', required: false, description: '対象日(Y-m-d)。指定するとその日を含む申請だけを返す', schema: new OA\Schema(type: 'string', format: 'date')),
         ],
         responses: [new OA\Response(response: 200, description: 'Successful response'), new OA\Response(response: 401, description: 'Unauthenticated')],
     )]
@@ -666,9 +662,9 @@ class PaidLeaveController extends Controller
         ]);
 
         $requests = PaidLeaveRequest::query()
-            ->with('user', 'approver')
+            ->with('user', 'approver', 'days')
             ->where('user_id', $request->user()->id)
-            ->when(isset($data['target_date']), fn ($query) => $query->whereDate('target_date', $data['target_date']))
+            ->when(isset($data['target_date']), fn ($query) => $query->whereHas('days', fn ($days) => $days->whereDate('work_date', $data['target_date'])))
             ->orderByDesc('target_date')
             ->orderByDesc('id')
             ->paginate(20);
@@ -687,7 +683,7 @@ class PaidLeaveController extends Controller
     public function requestsToApprove(Request $request, LeaveRequestWorkflowLinks $links): AnonymousResourceCollection
     {
         $requests = PaidLeaveRequest::query()
-            ->with('user', 'approver')
+            ->with('user', 'approver', 'days')
             ->where('approver_user_id', $request->user()->id)
             ->where('status', PaidLeaveRequestStatus::SUBMITTED)
             ->orderBy('target_date')
@@ -777,6 +773,54 @@ class PaidLeaveController extends Controller
     }
 
     /**
+     * 承認済みの有給の取消を申請する(承認が必要な設定)。`DraftWorkflowRequest`を1つdispatchするだけで、承認の要否は読まない
+     * (取消の申請のワークフローの下書きを有給の文脈のReactorが受けて取消の申請を開始し、提出する)。
+     * 承認不要の設定では下書きのHandlerが422で拒否する(直接の取消 POST /paid-leave/requests/{id}/cancel を使う)。
+     * 承認済みでない・他人の・取消の申請中・締められた日を含む有給申請は422。
+     */
+    #[OA\Post(
+        path: '/paid-leave/requests/{paidLeaveRequest}/cancellation-requests',
+        operationId: 'paidLeave.requests.cancellationRequests.store',
+        summary: '承認済みの有給の取消を申請する(承認が必要な設定。承認者を指定する)',
+        description: '承認が必要な設定のときに使う。承認不要の設定では422(承認が不要な休暇は直接取り消せます)になるため、POST /paid-leave/requests/{id}/cancel を使う。取消は申請の単位(期間全体)。承認で有給が取り消され、差戻し・取下げ(POST /workflow-requests/{id}/cancel)では承認済みのまま。応答の cancellation に取消の申請のワークフローIDと状態を含む。',
+        tags: ['有給休暇'],
+        parameters: [new OA\Parameter(name: 'paidLeaveRequest', in: 'path', required: true, schema: new OA\Schema(type: 'string', format: 'uuid'))],
+        requestBody: new OA\RequestBody(required: true, content: new OA\JsonContent(required: ['approver_user_id'], properties: [new OA\Property(property: 'approver_user_id', type: 'string', format: 'uuid'), new OA\Property(property: 'reason', type: 'string', nullable: true)])),
+        responses: [new OA\Response(response: 201, description: 'Created'), new OA\Response(response: 401, description: 'Unauthenticated'), new OA\Response(response: 422, description: 'Validation error')],
+    )]
+    public function storeCancellationRequest(Request $request, PaidLeaveRequest $paidLeaveRequest, CommandBus $commandBus, LeaveRequestWorkflowLinks $links): JsonResponse
+    {
+        $data = $request->validate([
+            'approver_user_id' => ['required', 'string', 'exists:users,id'],
+            'reason' => ['nullable', 'string'],
+        ]);
+
+        // 取消の申請は取消の申請のワークフロー(subject_type=paid_leave_cancellation。subject_idは元の有給申請のID)の下書きを起点にする。
+        // 有給申請の集約への取消の申請の開始は有給の文脈のReactorが発行する(原則9・15・17)。
+        $dates = $paidLeaveRequest->days->map(fn ($day): string => substr((string) $day->work_date, 0, 10))->values()->all();
+
+        $commandBus->dispatch(new DraftWorkflowRequest(
+            requestTypeCode: null,
+            applicantUserId: $request->user()->id,
+            title: LeaveRequestDates::label($dates).' の有給の取消',
+            formData: [
+                'dates' => $dates,
+                'leave_type' => $paidLeaveRequest->leave_type,
+                'requested_days' => (float) $paidLeaveRequest->requested_days,
+                'reason' => $data['reason'] ?? null,
+            ],
+            approverUserId: $data['approver_user_id'],
+            subjectType: WorkflowRequestNotificationContent::PAID_LEAVE_CANCELLATION,
+            subjectId: $paidLeaveRequest->id,
+        ));
+
+        $paidLeaveRequest = $paidLeaveRequest->refresh()->load('user', 'approver');
+        $links->attachWorkflowRequestIds(LeaveRequestWorkflowLink::KIND_PAID, [$paidLeaveRequest]);
+
+        return (new PaidLeaveRequestResource($paidLeaveRequest))->response()->setStatusCode(201);
+    }
+
+    /**
      * 管理者が対象社員の有給申請を取り消す(自分の申請のみ取消可能な`cancelRequest`とは別に、
      * 管理者は他者の承認済み申請も取り消せる。実際に取消操作をしたのは管理者自身のため、
      * cancelledByUserIdは申請者本人ではなく操作者(管理者)のIDを渡す)。
@@ -808,7 +852,8 @@ class PaidLeaveController extends Controller
     #[OA\Get(
         path: '/paid-leave/usages/user/{userId}',
         operationId: 'paidLeave.usages.forUser',
-        summary: '社員の有給消化明細を取得する',
+        summary: '社員の有給消化明細を取得する(申請中を含む・取消済みを除く)',
+        description: 'used_onの新しい順。申請中(未承認)の明細も含め、関連する申請の現在の状態を request_status(例: submitted・approved)で返す。取り消した明細(is_cancelled=true)は返さない。',
         tags: ['有給休暇'],
         parameters: [new OA\Parameter(name: 'userId', in: 'path', required: true, schema: new OA\Schema(type: 'string', format: 'uuid'))],
         responses: [new OA\Response(response: 200, description: 'Successful response'), new OA\Response(response: 401, description: 'Unauthenticated')],
@@ -818,7 +863,7 @@ class PaidLeaveController extends Controller
         $usages = PaidLeaveUsage::query()
             ->with('request')
             ->where('user_id', $userId)
-            ->where('cancelled', false)
+            ->where('is_cancelled', false)
             ->orderByDesc('used_on')
             ->get();
 
@@ -894,96 +939,4 @@ class PaidLeaveController extends Controller
         return StoredEventResource::collection($events);
     }
 
-    /**
-     * stepsの`grant_category`を補い(省略時は`normal`)、同じ区分・継続勤務月数の重複を422にする。
-     *
-     * @param  array<int, array<string, mixed>>  $steps
-     * @return array<int, array{grant_category: string, continuous_service_months: int, grant_days: int}>
-     */
-    private function normalizeSteps(array $steps): array
-    {
-        $normalized = [];
-        $seen = [];
-
-        // validate()の返す配列はキーの順序が入力どおりとは限らないので、行の順に並べてから見る。
-        ksort($steps);
-
-        foreach ($steps as $index => $step) {
-            $category = $step['grant_category'] ?? PaidLeaveGrantRuleStep::CATEGORY_NORMAL;
-            $months = (int) $step['continuous_service_months'];
-            $key = $category.'|'.$months;
-
-            if (isset($seen[$key])) {
-                throw ValidationException::withMessages([
-                    "steps.{$index}.continuous_service_months" => ['同じ区分の付与日数の表に、継続勤務月数が重複しています。'],
-                ]);
-            }
-
-            $seen[$key] = true;
-            $normalized[] = [
-                'grant_category' => $category,
-                'continuous_service_months' => $months,
-                'grant_days' => (int) $step['grant_days'],
-            ];
-        }
-
-        return $normalized;
     }
-
-    /**
-     * spec.md 論点5/16: `paid_leave_grant_rules`のstepsが、対応する法定Policyの最低日数を
-     * 下回る場合はField Errorとして拒否する(上回る内容は無制限に許可する)。
-     * 法定との照合は、行の`grant_category`に対応する法定表で行う(normal=通常付与表、
-     * proportional_N=比例付与表の週N日。docs/changesets/20261021-paid-leave-fiscal-mass-grant-and-auto-assessment/spec.md 論点2)。
-     *
-     * @param  array<int, array{grant_category: string, continuous_service_months: int, grant_days: int|float}>  $steps
-     */
-    private function validateStepsAgainstStatutoryMinimum(array $steps): void
-    {
-        $errors = [];
-
-        foreach ($steps as $index => $step) {
-            $minimum = $this->statutoryMinimumGrantDays($step['grant_category'], (int) $step['continuous_service_months']);
-
-            if ($minimum !== null && (float) $step['grant_days'] < $minimum) {
-                $errors["steps.{$index}.grant_days"] = ["{$this->grantCategoryLabel($step['grant_category'])}の継続勤務{$step['continuous_service_months']}か月時点の法定最低付与日数({$minimum}日)を下回っています。"];
-            }
-        }
-
-        if ($errors !== []) {
-            $validator = Validator::make([], []);
-            foreach ($errors as $field => $messages) {
-                foreach ($messages as $message) {
-                    $validator->errors()->add($field, $message);
-                }
-            }
-            throw new ValidationException($validator);
-        }
-    }
-
-    private function grantCategoryLabel(string $grantCategory): string
-    {
-        return $grantCategory === PaidLeaveGrantRuleStep::CATEGORY_NORMAL
-            ? '通常'
-            : '週'.substr($grantCategory, strlen('proportional_')).'日';
-    }
-
-    /**
-     * 区分・継続勤務月数に対する法定最低付与日数(最新有効versionの法定表)。表に該当が無ければnull。
-     */
-    private function statutoryMinimumGrantDays(string $grantCategory, int $continuousServiceMonths): ?float
-    {
-        if ($grantCategory === PaidLeaveGrantRuleStep::CATEGORY_NORMAL) {
-            return PaidLeaveGrantPolicy::grantDaysFor(
-                $continuousServiceMonths,
-                PaidLeaveGrantPolicy::latestVersion() ?? 'v1',
-            );
-        }
-
-        return PaidLeaveProportionalGrantPolicy::grantDaysFor(
-            substr($grantCategory, strlen('proportional_')),
-            $continuousServiceMonths,
-            PaidLeaveProportionalGrantPolicy::latestVersion() ?? 'v1',
-        );
-    }
-}

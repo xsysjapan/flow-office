@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes, useLocation, useSearchParams } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as attachmentsApi from '../../api/attachments'
+import { ApiError } from '../../api/client'
 import * as attendanceApi from '../../api/attendance'
 import * as expenseCategoriesApi from '../../api/expenseCategories'
 import * as expenseClaimsApi from '../../api/expenseClaims'
@@ -527,7 +528,7 @@ describe('ExpenseClaimNewPage', () => {
     expect(screen.getByLabelText('金額')).toHaveValue(420)
   })
 
-  it('defers creating items via addExpenseItemsBulk until 明細を保存する is clicked, and reuses the claim created at the title step (batch category)', async () => {
+  it('defers creating items via addExpenseItemsBulk until 明細を保存 is clicked, and reuses the claim created at the title step (batch category)', async () => {
     const createClaim = vi.spyOn(expenseClaimsApi, 'createExpenseClaim').mockResolvedValue(draftClaim())
     vi.spyOn(expenseClaimsApi, 'fetchExpenseClaim').mockResolvedValue(draftClaim())
     const addItemsBulk = vi.spyOn(expenseClaimsApi, 'addExpenseItemsBulk').mockResolvedValue([])
@@ -543,15 +544,67 @@ describe('ExpenseClaimNewPage', () => {
     await pickDate(userEvent.setup(), '1行目の日付', '2026-07-04')
     await userEvent.type(screen.getByLabelText('1行目の金額'), '420')
 
-    await userEvent.click(screen.getByRole('button', { name: /明細を保存する/ }))
+    await userEvent.click(screen.getByRole('button', { name: /^明細を保存\(\d+件\)/ }))
 
     await waitFor(() =>
       expect(addItemsBulk).toHaveBeenCalledWith('claim-1', [
         expect.objectContaining({ usage_date: '2026-07-04', amount: 420, category_id: 1 }),
-      ]),
+      ], [[]]),
     )
     // タイトル確定時に作成した下書きをそのまま使い、明細保存のたびに再作成しない。
     expect(createClaim).toHaveBeenCalledTimes(1)
+  })
+
+  it('shows the bulk save 422 (items.1.amount) under that row, not in the summary message', async () => {
+    vi.spyOn(expenseClaimsApi, 'createExpenseClaim').mockResolvedValue(draftClaim())
+    vi.spyOn(expenseClaimsApi, 'fetchExpenseClaim').mockResolvedValue(draftClaim())
+    vi.spyOn(expenseClaimsApi, 'updateExpenseClaimTitle').mockResolvedValue(draftClaim())
+    vi.spyOn(expenseClaimsApi, 'addExpenseItemsBulk').mockRejectedValue(
+      new ApiError(422, '入力内容を確認してください。', { 'items.1.amount': ['金額のエラー'] }),
+    )
+
+    renderPage()
+    await selectBulkEntryMode()
+    await userEvent.click(await screen.findByRole('button', { name: '交通費' }))
+
+    await userEvent.click(await screen.findByRole('button', { name: '行を追加' }))
+    await userEvent.click(screen.getByRole('button', { name: '行を追加' }))
+    await pickDate(userEvent.setup(), '1行目の日付', '2026-07-04')
+    await pickDate(userEvent.setup(), '2行目の日付', '2026-07-05')
+    await userEvent.type(screen.getByLabelText('1行目の金額'), '420')
+    await userEvent.type(screen.getByLabelText('2行目の金額'), '300')
+
+    await userEvent.click(screen.getByRole('button', { name: /^明細を保存\(\d+件\)/ }))
+
+    expect(await screen.findByText('2行目: 金額のエラー')).toBeInTheDocument()
+    expect(screen.queryByText('金額のエラー')).not.toBeInTheDocument()
+    expect(screen.queryByRole('listitem')).not.toBeInTheDocument()
+  })
+
+  it('shows the bulk save 422 for a receipt (files.1.0) under that row and keeps the input', async () => {
+    vi.spyOn(expenseClaimsApi, 'createExpenseClaim').mockResolvedValue(draftClaim())
+    vi.spyOn(expenseClaimsApi, 'fetchExpenseClaim').mockResolvedValue(draftClaim())
+    vi.spyOn(expenseClaimsApi, 'updateExpenseClaimTitle').mockResolvedValue(draftClaim())
+    vi.spyOn(expenseClaimsApi, 'addExpenseItemsBulk').mockRejectedValue(
+      new ApiError(422, '入力内容を確認してください。', { 'files.1.0': ['ファイルのエラー'] }),
+    )
+
+    renderPage()
+    await selectBulkEntryMode()
+    await userEvent.click(await screen.findByRole('button', { name: '交通費' }))
+
+    await userEvent.click(await screen.findByRole('button', { name: '行を追加' }))
+    await userEvent.click(screen.getByRole('button', { name: '行を追加' }))
+    await pickDate(userEvent.setup(), '1行目の日付', '2026-07-04')
+    await pickDate(userEvent.setup(), '2行目の日付', '2026-07-05')
+    await userEvent.type(screen.getByLabelText('1行目の金額'), '420')
+    await userEvent.type(screen.getByLabelText('2行目の金額'), '300')
+    await userEvent.upload(screen.getByLabelText('2行目の領収書'), new File(['x'], 'bad.exe'))
+
+    await userEvent.click(screen.getByRole('button', { name: /^明細を保存\(\d+件\)/ }))
+
+    expect(await screen.findByText('2行目: ファイルのエラー')).toBeInTheDocument()
+    expect(screen.getByLabelText('2行目の金額')).toHaveValue(300)
   })
 
   it('shows the single-item form for a single-entry category without creating a draft claim yet', async () => {
@@ -603,13 +656,13 @@ describe('ExpenseClaimNewPage', () => {
         usage_date: '2026-07-10',
         amount: 12000,
         description: 'ホテルABC',
-      })),
+      }), []),
     )
 
     expect(await screen.findByLabelText('宿泊先名')).toHaveValue('')
   })
 
-  it('uploads a receipt selected on the single-item form right after the item is created', async () => {
+  it('sends a receipt selected on the single-item form together with the item in one request', async () => {
     vi.spyOn(expenseClaimsApi, 'createExpenseClaim').mockResolvedValue(draftClaim())
     vi.spyOn(expenseClaimsApi, 'fetchExpenseClaim').mockResolvedValue(draftClaim())
     vi.spyOn(expenseClaimsApi, 'updateExpenseClaimTitle').mockResolvedValue(draftClaim())
@@ -625,14 +678,7 @@ describe('ExpenseClaimNewPage', () => {
       fact_reference_id: null,
       commuting_deduction_amount: null,
     })
-    const uploadAttachment = vi.spyOn(attachmentsApi, 'uploadAttachment').mockResolvedValue({
-      id: 'attachment-1',
-      file_name: 'receipt.png',
-      file_size: 5,
-      mime_type: 'image/png',
-      uploaded_by: 'applicant-1',
-      created_at: '2026-07-10T00:00:00Z',
-    })
+    const uploadAttachment = vi.spyOn(attachmentsApi, 'uploadAttachment')
 
     renderPage()
     await selectIndividualEntryMode()
@@ -647,13 +693,14 @@ describe('ExpenseClaimNewPage', () => {
     await userEvent.upload(screen.getByLabelText('領収書(任意)'), file)
     await userEvent.click(screen.getByRole('button', { name: '明細を保存して続けて入力する' }))
 
-    await waitFor(() => expect(expenseClaimsApi.addExpenseItem).toHaveBeenCalled())
     await waitFor(() =>
-      expect(uploadAttachment).toHaveBeenCalledWith('expense_item', 'item-1', file),
+      expect(expenseClaimsApi.addExpenseItem).toHaveBeenCalledWith('claim-1', expect.objectContaining({ amount: 12000 }), [file]),
     )
+    // 添付は別のAPIでは送らない(明細と1回で送る)。
+    expect(uploadAttachment).not.toHaveBeenCalled()
   })
 
-  it('uploads receipts selected per row on the batch table right after the items are created, matching them by row order', async () => {
+  it('sends receipts selected per row on the batch table together with the items in one request, matched by row order', async () => {
     vi.spyOn(expenseClaimsApi, 'createExpenseClaim').mockResolvedValue(draftClaim())
     vi.spyOn(expenseClaimsApi, 'fetchExpenseClaim').mockResolvedValue(draftClaim())
     vi.spyOn(expenseClaimsApi, 'updateExpenseClaimTitle').mockResolvedValue(draftClaim())
@@ -683,14 +730,7 @@ describe('ExpenseClaimNewPage', () => {
         commuting_deduction_amount: null,
       },
     ])
-    const uploadAttachment = vi.spyOn(attachmentsApi, 'uploadAttachment').mockResolvedValue({
-      id: 'attachment-1',
-      file_name: 'receipt.png',
-      file_size: 5,
-      mime_type: 'image/png',
-      uploaded_by: 'applicant-1',
-      created_at: '2026-07-10T00:00:00Z',
-    })
+    const uploadAttachment = vi.spyOn(attachmentsApi, 'uploadAttachment')
 
     renderPage()
     await selectBulkEntryMode()
@@ -708,11 +748,12 @@ describe('ExpenseClaimNewPage', () => {
     await userEvent.type(screen.getByLabelText('2行目の金額'), '800')
     // 2行目は領収書を選択しない(全行に必須ではないことの確認を兼ねる)。
 
-    await userEvent.click(screen.getByRole('button', { name: /明細を保存する/ }))
+    await userEvent.click(screen.getByRole('button', { name: /^明細を保存\(\d+件\)/ }))
 
-    await waitFor(() => expect(expenseClaimsApi.addExpenseItemsBulk).toHaveBeenCalled())
-    await waitFor(() => expect(uploadAttachment).toHaveBeenCalledWith('expense_item', 'item-1', file1))
-    expect(uploadAttachment).toHaveBeenCalledTimes(1)
+    await waitFor(() =>
+      expect(expenseClaimsApi.addExpenseItemsBulk).toHaveBeenCalledWith('claim-1', expect.any(Array), [[file1], []]),
+    )
+    expect(uploadAttachment).not.toHaveBeenCalled()
   })
 
   it('skips the category selection step when a ?category= shortcut param matches an active category', async () => {
@@ -1115,6 +1156,265 @@ describe('ExpenseClaimNewPage', () => {
 
       expect(updateItem).not.toHaveBeenCalled()
       expect(notify.success).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('下書きを作った後の読み込み(入力の保持)', () => {
+    const unprocessable = new ApiError(422, '最初のエラーの文', { amount: ['金額のエラー'] })
+
+    it('keeps the route inputs of the batch table when the first save fails and the draft is being loaded', async () => {
+      vi.spyOn(expenseClaimsApi, 'createExpenseClaim').mockResolvedValue(draftClaim())
+      vi.spyOn(expenseClaimsApi, 'fetchExpenseClaim').mockReturnValue(new Promise(() => undefined))
+      vi.spyOn(expenseClaimsApi, 'addExpenseItemsBulk').mockRejectedValue(new ApiError(500, '最初のエラーの文'))
+
+      // 表形式はまとめて登録(下書きはタイトルの手順で作られる)から入る。下書きの読み込みは終わらない。
+      vi.spyOn(expenseClaimsApi, 'updateExpenseClaimTitle').mockResolvedValue(draftClaim())
+      renderPage()
+      await selectBulkEntryMode()
+      await userEvent.click(await screen.findByRole('button', { name: '交通費' }))
+      await userEvent.click(await screen.findByRole('button', { name: '行を追加' }))
+      await pickDate(userEvent.setup(), '1行目の日付', '2026-07-04')
+      await userEvent.type(screen.getByLabelText('1行目の金額'), '420')
+      await userEvent.type(screen.getByLabelText('1行目の出発地'), '自宅')
+      await userEvent.type(screen.getByLabelText('1行目の到着地'), '会社')
+      await userEvent.click(screen.getByRole('button', { name: /^明細を保存\(\d+件\)/ }))
+
+      expect(await screen.findByText('最初のエラーの文')).toBeInTheDocument()
+      expect(screen.getByLabelText('1行目の出発地')).toHaveValue('自宅')
+      expect(screen.getByLabelText('1行目の到着地')).toHaveValue('会社')
+      expect(screen.getByLabelText('1行目の金額')).toHaveValue(420)
+      expect(screen.getByRole('status')).toBeInTheDocument()
+    })
+
+    it('keeps the input and shows the fetch error at the saved items place when the draft fetch fails', async () => {
+      vi.spyOn(expenseClaimsApi, 'createExpenseClaim').mockResolvedValue(draftClaim())
+      vi.spyOn(expenseClaimsApi, 'fetchExpenseClaim').mockRejectedValue(new ApiError(500, '取得エラーの文'))
+      vi.spyOn(expenseClaimsApi, 'addExpenseItem').mockRejectedValue(unprocessable)
+
+      renderPage([transportCategory, lodgingCategory], '/expenses/new?category=lodging')
+      await screen.findByLabelText('利用日')
+      await pickDate(userEvent.setup(), '利用日', '2026-07-10')
+      await userEvent.type(screen.getByLabelText('金額'), '12000')
+      await userEvent.type(screen.getByLabelText('宿泊先名'), 'ホテルABC')
+      await userEvent.click(screen.getByRole('button', { name: '明細を保存して続けて入力する' }))
+
+      expect(await screen.findByText('取得エラーの文')).toBeInTheDocument()
+      expect(screen.getByLabelText('宿泊先名')).toHaveValue('ホテルABC')
+      expect(screen.getByLabelText('金額')).toHaveValue(12000)
+    })
+
+    it('replaces the whole page with the error when opening an existing draft fails to load', async () => {
+      vi.spyOn(expenseClaimsApi, 'fetchExpenseClaim').mockRejectedValue(new ApiError(500, '取得エラーの文'))
+
+      renderPage([transportCategory, lodgingCategory], '/expenses/claim-1/edit')
+
+      expect(await screen.findByText('取得エラーの文')).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: '宿泊費' })).not.toBeInTheDocument()
+    })
+
+    it('keeps the bulk title step with its error and without a back button when the claim is created but the title fails', async () => {
+      const createClaim = vi.spyOn(expenseClaimsApi, 'createExpenseClaim').mockResolvedValue(draftClaim())
+      vi.spyOn(expenseClaimsApi, 'fetchExpenseClaim').mockReturnValue(new Promise(() => undefined))
+      const updateTitle = vi
+        .spyOn(expenseClaimsApi, 'updateExpenseClaimTitle')
+        .mockRejectedValueOnce(new ApiError(422, '最初のエラーの文', { title: ['タイトルのエラー'] }))
+        .mockResolvedValue(draftClaim())
+
+      renderPage()
+      await userEvent.click(await screen.findByRole('button', { name: 'まとめて登録する' }))
+      await userEvent.type(await screen.findByLabelText('タイトル'), '出張精算')
+      await userEvent.click(screen.getByRole('button', { name: '次へ' }))
+
+      expect(await screen.findByText('タイトルのエラー')).toBeInTheDocument()
+      expect(screen.getByLabelText('タイトル')).toHaveValue('出張精算')
+      expect(screen.queryByRole('button', { name: '登録方法の選択に戻る' })).not.toBeInTheDocument()
+
+      // その場で再送信でき、下書きは作り直さない。成功すると区分の選択へ進む。
+      await userEvent.click(screen.getByRole('button', { name: '次へ' }))
+      await waitFor(() => expect(updateTitle).toHaveBeenCalledTimes(2))
+      expect(createClaim).toHaveBeenCalledTimes(1)
+      expect(await screen.findByRole('button', { name: '交通費' })).toBeInTheDocument()
+    })
+
+    it('ignores a failure of the suggested title after saving the first item', async () => {
+      vi.spyOn(expenseClaimsApi, 'createExpenseClaim').mockResolvedValue(draftClaim())
+      vi.spyOn(expenseClaimsApi, 'fetchExpenseClaim').mockResolvedValue(draftClaim())
+      vi.spyOn(expenseClaimsApi, 'updateExpenseClaimTitle').mockRejectedValue(new ApiError(500, 'タイトルの失敗'))
+      vi.spyOn(expenseClaimsApi, 'addExpenseItem').mockResolvedValue({
+        id: 'item-1',
+        category_id: 2,
+        usage_date: '2026-07-10',
+        description: 'ホテルABC',
+        amount: 12000,
+        project_id: null,
+        evidence_type: 'receipt_required',
+        fact_reference_type: null,
+        fact_reference_id: null,
+        commuting_deduction_amount: null,
+      })
+      const unhandled = vi.fn()
+      process.on('unhandledRejection', unhandled)
+
+      renderPage([transportCategory, lodgingCategory], '/expenses/new?mode=individual&category=lodging')
+      await screen.findByLabelText('利用日')
+      await pickDate(userEvent.setup(), '利用日', '2026-07-10')
+      await userEvent.type(screen.getByLabelText('金額'), '12000')
+      await userEvent.type(screen.getByLabelText('宿泊先名'), 'ホテルABC')
+      await userEvent.click(screen.getByRole('button', { name: '明細を保存して続けて入力する' }))
+
+      await waitFor(() => expect(notify.success).toHaveBeenCalledWith('明細を保存しました'))
+      await new Promise((resolve) => setTimeout(resolve, 20))
+      process.off('unhandledRejection', unhandled)
+      expect(unhandled).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('422の項目エラー', () => {
+    const savedItem = {
+      id: 'item-1',
+      category_id: 1,
+      usage_date: '2026-07-10',
+      description: '客先訪問',
+      amount: 1000,
+      project_id: null,
+      evidence_type: 'fact_reference_available' as const,
+      fact_reference_type: null,
+      fact_reference_id: null,
+      commuting_deduction_amount: 200,
+    }
+
+    function expectEachOnce(errors: Record<string, string[]>) {
+      for (const messages of Object.values(errors)) {
+        expect(screen.getAllByText(messages[0])).toHaveLength(1)
+      }
+      expect(screen.getAllByText('入力内容を確認してください。')).toHaveLength(1)
+      expect(screen.queryByText('最初のエラーの文')).not.toBeInTheDocument()
+    }
+
+    it('shows the title error under the title field in the まとめて経費登録 title step', async () => {
+      const errors = { title: ['タイトルのエラー'], unknown_key: ['未知のキーのエラー'] }
+      vi.spyOn(expenseClaimsApi, 'createExpenseClaim').mockRejectedValue(new ApiError(422, '最初のエラーの文', errors))
+
+      renderPage()
+      await userEvent.click(await screen.findByRole('button', { name: 'まとめて登録する' }))
+      await userEvent.type(await screen.findByLabelText('タイトル'), 'タイトル')
+      await userEvent.click(screen.getByRole('button', { name: '次へ' }))
+
+      expect(await screen.findByText('入力内容を確認してください。')).toBeInTheDocument()
+      expectEachOnce(errors)
+    })
+
+    it('shows the single-item form errors under their fields', async () => {
+      const errors = {
+        usage_date: ['利用日のエラー'],
+        amount: ['金額のエラー'],
+        payment_bearer: ['支払方法のエラー'],
+        unknown_key: ['未知のキーのエラー'],
+      }
+      vi.spyOn(expenseClaimsApi, 'createExpenseClaim').mockResolvedValue(draftClaim())
+      vi.spyOn(expenseClaimsApi, 'updateExpenseClaimTitle').mockResolvedValue(draftClaim())
+      vi.spyOn(expenseClaimsApi, 'addExpenseItem').mockRejectedValue(new ApiError(422, '最初のエラーの文', errors))
+
+      // 下書きの無い状態の初回の保存。作成の後の読み込みを遅らせ、読み込み中の間も入力が残ることを確かめる。
+      vi.spyOn(expenseClaimsApi, 'fetchExpenseClaim').mockReturnValue(new Promise(() => undefined))
+      renderPage([transportCategory, lodgingCategory], '/expenses/new?mode=individual')
+      await userEvent.click(await screen.findByRole('button', { name: '宿泊費' }))
+      await screen.findByLabelText('利用日')
+      await pickDate(userEvent.setup(), '利用日', '2026-07-10')
+      await userEvent.type(screen.getByLabelText('金額'), '12000')
+      await userEvent.type(screen.getByLabelText('宿泊先名'), 'ホテルABC')
+      await userEvent.click(screen.getByRole('button', { name: '明細を保存して続けて入力する' }))
+
+      expect(await screen.findByText('入力内容を確認してください。')).toBeInTheDocument()
+      expectEachOnce(errors)
+      // 422のときは入力を残す(消さない)。取得中は保存済みの明細の場所だけが読み込み中になる。
+      expect(screen.getByLabelText('宿泊先名')).toHaveValue('ホテルABC')
+      expect(screen.getByRole('status')).toBeInTheDocument()
+      // 離脱警告も効く(入力が残っているので、タブを閉じる・リロードの警告が有効)。
+      const beforeUnload = new Event('beforeunload', { cancelable: true })
+      window.dispatchEvent(beforeUnload)
+      expect(beforeUnload.defaultPrevented).toBe(true)
+    })
+
+    it('shows the receipt file error under the receipt field of the single-item form', async () => {
+      const errors = { 'files.0': ['ファイルのエラー'], unknown_key: ['未知のキーのエラー'] }
+      vi.spyOn(expenseClaimsApi, 'createExpenseClaim').mockResolvedValue(draftClaim())
+      vi.spyOn(expenseClaimsApi, 'fetchExpenseClaim').mockResolvedValue(draftClaim())
+      vi.spyOn(expenseClaimsApi, 'updateExpenseClaimTitle').mockResolvedValue(draftClaim())
+      vi.spyOn(expenseClaimsApi, 'addExpenseItem').mockRejectedValue(new ApiError(422, '最初のエラーの文', errors))
+
+      renderPage()
+      await selectIndividualEntryMode()
+      await userEvent.click(await screen.findByRole('button', { name: '宿泊費' }))
+      await screen.findByLabelText('利用日')
+      await pickDate(userEvent.setup(), '利用日', '2026-07-10')
+      await userEvent.type(screen.getByLabelText('金額'), '12000')
+      await userEvent.type(screen.getByLabelText('宿泊先名'), 'ホテルABC')
+      await userEvent.upload(screen.getByLabelText('領収書(任意)'), new File(['dummy'], 'receipt.png', { type: 'image/png' }))
+      await userEvent.click(screen.getByRole('button', { name: '明細を保存して続けて入力する' }))
+
+      expect(await screen.findByText('入力内容を確認してください。')).toBeInTheDocument()
+      expectEachOnce(errors)
+    })
+
+    it('shows the claim title error under the title field of the saved items section', async () => {
+      const errors = { title: ['申請タイトルのエラー'], unknown_key: ['未知のキーのエラー'] }
+      vi.spyOn(expenseClaimsApi, 'fetchExpenseClaim').mockResolvedValue(draftClaim({ items: [savedItem] }))
+      vi.spyOn(expenseClaimsApi, 'updateExpenseClaimTitle').mockRejectedValue(new ApiError(422, '最初のエラーの文', errors))
+
+      renderPage([transportCategory, lodgingCategory], '/expenses/claim-1/edit')
+      await userEvent.type(await screen.findByLabelText('申請タイトル'), '大阪出張分')
+      await userEvent.click(screen.getByRole('button', { name: '保存' }))
+
+      expect(await screen.findByText('入力内容を確認してください。')).toBeInTheDocument()
+      expectEachOnce(errors)
+    })
+
+    it('shows the commuting deduction error under the item row', async () => {
+      const errors = { commuting_deduction_amount: ['控除額のエラー'], unknown_key: ['未知のキーのエラー'] }
+      vi.spyOn(expenseClaimsApi, 'fetchExpenseClaim').mockResolvedValue(draftClaim({ items: [savedItem] }))
+      vi.spyOn(expenseClaimsApi, 'updateExpenseItem').mockRejectedValue(new ApiError(422, '最初のエラーの文', errors))
+
+      renderPage([transportCategory, lodgingCategory], '/expenses/claim-1/edit')
+      const input = await screen.findByLabelText('2026-07-10の定期区間控除額')
+      await userEvent.clear(input)
+      await userEvent.type(input, '250{Enter}')
+
+      expect(await screen.findByText('入力内容を確認してください。')).toBeInTheDocument()
+      expectEachOnce(errors)
+    })
+
+    it('shows the approver error under the approver field when approval is required', async () => {
+      const errors = { approver_user_id: ['承認者のエラー'], unknown_key: ['未知のキーのエラー'] }
+      const approver: User = { ...applicant, id: 'approver-1', name: '承認者花子', email: 'hanako@example.com' }
+      vi.spyOn(expenseClaimsApi, 'fetchExpenseClaim').mockResolvedValue(draftClaim({ items: [savedItem] }))
+      vi.spyOn(expenseClaimsApi, 'submitExpenseClaim').mockRejectedValue(new ApiError(422, '最初のエラーの文', errors))
+      vi.spyOn(usersApi, 'searchUsers').mockResolvedValue({
+        data: [approver],
+        meta: { current_page: 1, last_page: 1, total: 1 },
+        links: { next: null, prev: null },
+      })
+
+      renderPage([transportCategory, lodgingCategory], '/expenses/claim-1/edit')
+      await userEvent.click(await screen.findByLabelText('承認者'))
+      await userEvent.type(screen.getByPlaceholderText('氏名またはメールアドレスで検索'), '承認者')
+      await userEvent.click(await screen.findByRole('option', { name: '承認者花子(hanako@example.com)' }))
+      await userEvent.click(screen.getByRole('button', { name: '申請する' }))
+
+      expect(await screen.findByText('入力内容を確認してください。')).toBeInTheDocument()
+      expectEachOnce(errors)
+    })
+
+    it('keeps the approver error in the summary when no approver field is drawn', async () => {
+      const errors = { approver_user_id: ['承認者のエラー'], unknown_key: ['未知のキーのエラー'] }
+      vi.spyOn(expenseClaimsApi, 'fetchExpenseClaim').mockResolvedValue(draftClaim({ items: [savedItem] }))
+      vi.spyOn(expenseClaimsApi, 'submitExpenseClaim').mockRejectedValue(new ApiError(422, '最初のエラーの文', errors))
+
+      renderPage([transportCategory, lodgingCategory], '/expenses/claim-1/edit', [], false)
+      await userEvent.click(await screen.findByRole('button', { name: '申請する' }))
+
+      expect(await screen.findByText('入力内容を確認してください。')).toBeInTheDocument()
+      expectEachOnce(errors)
     })
   })
 })

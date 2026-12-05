@@ -1,6 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
-import { Link, useNavigate, useSearchParams } from "react-router-dom";
-import { useForwardState } from "../../navigation/backState";
+import { Link, useNavigate } from "react-router-dom";
+import {
+  useForwardState,
+  useSearchParamsKeepingBackState,
+} from "../../navigation/backState";
 import { Badge } from "../../components/Badge/Badge";
 import { Button } from "../../components/Button/Button";
 import { Card } from "../../components/Card/Card";
@@ -11,7 +14,13 @@ import { DateTimePicker } from "../../components/DateTimePicker/DateTimePicker";
 import { EmptyState } from "../../components/EmptyState/EmptyState";
 import { ErrorMessage } from "../../components/ErrorMessage/ErrorMessage";
 import { notify } from "../../lib/notify";
+import { FormActions } from "../../components/FormActions/FormActions";
 import { FormField } from "../../components/FormField/FormField";
+import { FormLayout } from "../../components/FormLayout/FormLayout";
+import { PageHeader } from "../../components/PageHeader/PageHeader";
+import { fieldErrors } from "../../utils/fieldErrors";
+import { ListFilterBar } from "../../components/ListFilterBar/ListFilterBar";
+import { filterWidth } from "../../components/ListFilterBar/filterWidth";
 import { LoadingState } from "../../components/LoadingState/LoadingState";
 import { Input } from "../../components/ui/input";
 import { NativeSelect } from "../../components/ui/native-select";
@@ -39,6 +48,33 @@ import {
   membershipChangeStatusLabel,
 } from "../../utils/membershipChangeLabels";
 import { isValidPositiveIntIdParam } from "../../utils/searchParamValidators";
+import { groupStatusLabel, userFieldKeyLabel } from '../../utils/statusLabels'
+
+const IDENTITY_ERROR_KEYS = [
+  "provider",
+  "external_tenant_id",
+  "external_subject_id",
+  "external_code",
+  "email",
+] as const;
+
+// 変更予約の明細(items)は行ごとの入力が無い(追加済みの一覧)ため、行の下にまとめて出す。
+const CHANGE_ITEM_KEYS = [
+  "operation",
+  "group_type_id",
+  "from_group_id",
+  "to_group_id",
+  "target_group_id",
+  "is_primary",
+] as const;
+const CHANGE_ERROR_KEYS = [
+  "user_id",
+  "effective_at",
+  "note",
+  "items",
+  "items.*",
+  ...CHANGE_ITEM_KEYS.map((key) => `items.*.${key}` as const),
+] as const;
 
 export function UserManagementAccessPage({
   section = "groups",
@@ -91,7 +127,7 @@ export function UserManagementAccessPage({
   const [csvInputKey, setCsvInputKey] = useState(0);
   // グループ種別の絞り込みは一覧の絞り込みなのでURLの`group_type_id`に載せる(SKILL.md §2.10)。
   // 不正な値は絞り込みなしとして扱い、URLからもキーを消す。
-  const [searchParams, setSearchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParamsKeepingBackState();
   const groupTypeParam = searchParams.get("group_type_id");
   const isInvalidGroupType =
     groupTypeParam !== null && !isValidPositiveIntIdParam(groupTypeParam);
@@ -102,6 +138,7 @@ export function UserManagementAccessPage({
         const next = new URLSearchParams(prev);
         if (value) next.set("group_type_id", value);
         else next.delete("group_type_id");
+        next.delete("page");
         return next;
       },
       { replace: true },
@@ -194,133 +231,185 @@ export function UserManagementAccessPage({
     });
     setChangeDialogOpen(true);
   };
-  if (queries.some((x) => x.isLoading)) return <LoadingState />;
+  const pageDescription =
+    section === "groups"
+      ? "グループの一覧を確認し、基本情報と所属メンバーを管理します。"
+      : section === "membershipChanges"
+        ? "所属変更の予約、下書き、適用状況を一覧で管理します。"
+        : section === "identities"
+          ? "外部IDとの連携と、ユーザー項目の管理元を設定します。"
+          : "外部HRのCSVを取り込み、差分を確認してから適用します。";
+  if (queries.some((x) => x.isLoading))
+    return (
+      <div className="space-y-6">
+        <PageHeader description={pageDescription} />
+        <LoadingState />
+      </div>
+    );
   const error = queries.find((x) => x.error)?.error;
   if (error)
     return (
-      <ErrorMessage
-        error={error}
-        fallback="グループ管理設定の取得に失敗しました。"
-      />
+      <div className="space-y-6">
+        <PageHeader description={pageDescription} />
+        <ErrorMessage
+          error={error}
+          fallback="グループ管理設定の取得に失敗しました。"
+        />
+      </div>
     );
+
+  const { of: identityOf, rest: identityRest } = fieldErrors(
+    linkIdentity.error,
+    IDENTITY_ERROR_KEYS,
+  );
+  const { rest: authorityRest } = fieldErrors(updateAuthority.error, []);
+  const {
+    of: changeOf,
+    ofAny: changeOfAny,
+    ofRow: changeOfRow,
+    rest: changeRest,
+  } = fieldErrors(
+    scheduleChange.error ?? createDraft.error ?? updateChange.error,
+    CHANGE_ERROR_KEYS,
+  );
+  const changeItemErrors = (index: number) => [
+    ...new Set(
+      CHANGE_ITEM_KEYS.map((key) => changeOfRow("items", index, key)).filter(
+        (message): message is string => Boolean(message),
+      ),
+    ),
+  ];
+  const { rest: scheduleExistingRest } = fieldErrors(
+    scheduleExisting.error ?? applyChange.error,
+    [],
+  );
+  const { of: csvOf, rest: previewCsvRest } = fieldErrors(previewCsv.error, ["file"] as const);
+  const { rest: applyCsvRest } = fieldErrors(applyCsv.error, []);
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-lg font-semibold">
-          {section === "groups"
-            ? "グループ管理"
-            : section === "membershipChanges"
-              ? "所属変更"
-              : section === "identities"
-                ? "ID・管理元設定"
-                : "人事データ連携"}
-        </h1>
-        <p className="text-sm text-muted-foreground">
-          {section === "groups"
-            ? "グループの基本情報と所属メンバーを管理します。"
-            : section === "membershipChanges"
-              ? "所属変更の予約、下書き、適用状況を一覧で管理します。"
-              : section === "identities"
-                ? "外部IDとの連携と、ユーザー項目の管理元を設定します。"
-                : "外部HR CSVの差分確認と取込を管理します。"}
-        </p>
-      </div>
+      <PageHeader
+        description={pageDescription}
+        actions={
+          section === "groups" ? (
+            <Button asChild>
+              <Link to="/admin/groups/new" state={forwardState}>
+                新規作成
+              </Link>
+            </Button>
+          ) : section === "membershipChanges" ? (
+            <Button onClick={openCreateChangeDialog}>新規作成</Button>
+          ) : undefined
+        }
+      />
       {section === "groups" && (
         <>
-          <Card
-            title="グループ一覧"
-            actions={
-              <Link
-                className="text-sm font-medium text-primary hover:underline"
-                to="/admin/groups/new"
-                state={forwardState}
-              >
-                新規グループ
-              </Link>
-            }
-          >
-            <NativeSelect
-              aria-label="表示するグループ種別"
+          <Card>
+            <ListFilterBar
               className="mb-3"
-              value={groupTypeFilter}
-              onChange={(event) => setGroupTypeFilter(event.target.value)}
+              isFiltered={groupTypeFilter !== ""}
+              onClear={() => setGroupTypeFilter("")}
             >
-              <option value="">すべてのグループ種別</option>
-              {types.data?.map((type) => (
-                <option key={type.id} value={type.id}>
-                  {type.name}
-                </option>
-              ))}
-            </NativeSelect>
+              <FormField
+                label="グループ種別"
+                htmlFor="group-type-filter"
+                className={filterWidth.select}
+              >
+                <NativeSelect
+                  id="group-type-filter"
+                  value={groupTypeFilter}
+                  onChange={(event) => setGroupTypeFilter(event.target.value)}
+                >
+                  <option value="">すべて</option>
+                  {types.data?.map((type) => (
+                    <option key={type.id} value={type.id}>
+                      {type.name}
+                    </option>
+                  ))}
+                </NativeSelect>
+              </FormField>
+            </ListFilterBar>
             {visibleGroups?.length === 0 ? (
               <EmptyState
                 title={
                   groupTypeFilter
-                    ? "条件に一致するグループがありません。"
-                    : "グループがまだありません。"
+                    ? "条件に一致するグループはありません。"
+                    : "グループはまだありません。"
                 }
                 description={
                   groupTypeFilter
-                    ? "グループ種別の絞り込みを変更してください。"
-                    : "「新規グループ」からグループを作成すると、社員を組織単位で管理できます。"
+                    ? "検索条件を変えると表示される場合があります。"
+                    : "「新規作成」からグループを作成できます。"
                 }
                 action={
                   groupTypeFilter ? (
-                    <Button variant="secondary" onClick={() => setGroupTypeFilter("")}>
-                      絞り込みをクリア
+                    <Button
+                      variant="secondary"
+                      onClick={() => setGroupTypeFilter("")}
+                    >
+                      検索条件をクリア
                     </Button>
-                  ) : undefined
+                  ) : (
+                    <Button asChild>
+                      <Link to="/admin/groups/new" state={forwardState}>
+                        新規作成
+                      </Link>
+                    </Button>
+                  )
                 }
               />
             ) : (
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>種別</TableHead>
-                  <TableHead>名称</TableHead>
-                  <TableHead>親グループ</TableHead>
-                  <TableHead>メンバー</TableHead>
-                  <TableHead>状態</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {visibleGroups?.map((g) => (
-                  <ClickableTableRow
-                    key={g.id}
-                    onRowClick={() =>
-                      navigate(`/admin/groups/${g.id}`, { state: forwardState })
-                    }
-                    rowLabel={`${g.name}の詳細を開く`}
-                  >
-                    <TableCell>{g.type.name}</TableCell>
-                    <TableCell>
-                      <Link
-                        className="font-medium text-foreground hover:text-primary hover:underline"
-                        to={`/admin/groups/${g.id}`}
-                        state={forwardState}
-                        onClick={(e) => e.stopPropagation()}
-                      >
-                        {g.name}
-                      </Link>
-                    </TableCell>
-                    <TableCell>
-                      {groups.data?.find(
-                        (parent) => parent.id === g.parent_group_id,
-                      )?.name ?? "親なし"}
-                    </TableCell>
-                    <TableCell>{g.memberships_count}人</TableCell>
-                    <TableCell>
-                      <Badge
-                        tone={g.status === "active" ? "success" : "neutral"}
-                      >
-                        {g.status}
-                      </Badge>
-                    </TableCell>
-                  </ClickableTableRow>
-                ))}
-              </TableBody>
-            </Table>
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>種別</TableHead>
+                    <TableHead className="whitespace-normal min-w-48">
+                      名称
+                    </TableHead>
+                    <TableHead>親グループ</TableHead>
+                    <TableHead>メンバー</TableHead>
+                    <TableHead>状態</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {visibleGroups?.map((g) => (
+                    <ClickableTableRow
+                      key={g.id}
+                      onRowClick={() =>
+                        navigate(`/admin/groups/${g.id}`, {
+                          state: forwardState,
+                        })
+                      }
+                      rowLabel={`${g.name}の詳細を開く`}
+                    >
+                      <TableCell>{g.type.name}</TableCell>
+                      <TableCell className="whitespace-normal min-w-48">
+                        <Link
+                          className="font-medium text-foreground hover:text-primary hover:underline"
+                          to={`/admin/groups/${g.id}`}
+                          state={forwardState}
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          {g.name}
+                        </Link>
+                      </TableCell>
+                      <TableCell>
+                        {groups.data?.find(
+                          (parent) => parent.id === g.parent_group_id,
+                        )?.name ?? "親なし"}
+                      </TableCell>
+                      <TableCell>{g.memberships_count}人</TableCell>
+                      <TableCell>
+                        <Badge
+                          tone={g.status === "active" ? "success" : "neutral"}
+                        >
+                          {groupStatusLabel(g.status)}
+                        </Badge>
+                      </TableCell>
+                    </ClickableTableRow>
+                  ))}
+                </TableBody>
+              </Table>
             )}
           </Card>
         </>
@@ -329,98 +418,140 @@ export function UserManagementAccessPage({
       {section === "identities" && (
         <>
           <Card title="外部ID・項目管理責任">
-            <div className="grid gap-2 md:grid-cols-2 xl:grid-cols-4 2xl:grid-cols-7">
-              <UserSelect
-                value={identityForm.user_id}
-                onChange={(v) =>
-                  setIdentityForm({ ...identityForm, user_id: v })
-                }
-                users={users.data?.data}
-              />
-              <Input
-                placeholder="Provider"
-                value={identityForm.provider}
-                onChange={(e) =>
-                  setIdentityForm({ ...identityForm, provider: e.target.value })
-                }
-              />
-              <Input
-                placeholder="Tenant ID"
-                value={identityForm.external_tenant_id}
-                onChange={(e) =>
-                  setIdentityForm({
-                    ...identityForm,
-                    external_tenant_id: e.target.value,
-                  })
-                }
-              />
-              <Input
-                placeholder="Subject ID"
-                value={identityForm.external_subject_id}
-                onChange={(e) =>
-                  setIdentityForm({
-                    ...identityForm,
-                    external_subject_id: e.target.value,
-                  })
-                }
-              />
-              <Input
-                placeholder="外部コード"
-                value={identityForm.external_code}
-                onChange={(e) =>
-                  setIdentityForm({
-                    ...identityForm,
-                    external_code: e.target.value,
-                  })
-                }
-              />
-              <Input
-                type="email"
-                placeholder="外部メール"
-                value={identityForm.email}
-                onChange={(e) =>
-                  setIdentityForm({ ...identityForm, email: e.target.value })
-                }
-              />
-              <Button
-                disabled={
-                  !identityForm.user_id ||
-                  !identityForm.provider ||
-                  !identityForm.external_subject_id
-                }
-                onClick={() =>
-                  linkIdentity.mutate(
-                    {
-                      userId: identityForm.user_id,
-                      input: {
-                        ...identityForm,
-                        external_tenant_id:
-                          identityForm.external_tenant_id || null,
-                        external_code: identityForm.external_code || null,
-                        email: identityForm.email || null,
-                      },
-                    },
-                    { onSuccess: () => notify.success("外部IDを連携しました") },
-                  )
-                }
+            <FormLayout>
+              <FormField label="ユーザー" htmlFor="identity-form-user">
+                <UserSelect
+                  id="identity-form-user"
+                  value={identityForm.user_id}
+                  onChange={(v) =>
+                    setIdentityForm({ ...identityForm, user_id: v })
+                  }
+                  users={users.data?.data}
+                />
+              </FormField>
+              <FormField
+                label="Provider"
+                htmlFor="identity-form-provider"
+                error={identityOf("provider")}
               >
-                リンク
-              </Button>
+                <Input
+                  id="identity-form-provider"
+                  placeholder="Provider"
+                  value={identityForm.provider}
+                  onChange={(e) =>
+                    setIdentityForm({
+                      ...identityForm,
+                      provider: e.target.value,
+                    })
+                  }
+                />
+              </FormField>
+              <FormField
+                label="Tenant ID"
+                htmlFor="identity-form-tenant-id"
+                error={identityOf("external_tenant_id")}
+              >
+                <Input
+                  id="identity-form-tenant-id"
+                  placeholder="Tenant ID"
+                  value={identityForm.external_tenant_id}
+                  onChange={(e) =>
+                    setIdentityForm({
+                      ...identityForm,
+                      external_tenant_id: e.target.value,
+                    })
+                  }
+                />
+              </FormField>
+              <FormField
+                label="Subject ID"
+                htmlFor="identity-form-subject-id"
+                error={identityOf("external_subject_id")}
+              >
+                <Input
+                  id="identity-form-subject-id"
+                  placeholder="Subject ID"
+                  value={identityForm.external_subject_id}
+                  onChange={(e) =>
+                    setIdentityForm({
+                      ...identityForm,
+                      external_subject_id: e.target.value,
+                    })
+                  }
+                />
+              </FormField>
+              <FormField
+                label="外部コード"
+                htmlFor="identity-form-external-code"
+                error={identityOf("external_code")}
+              >
+                <Input
+                  id="identity-form-external-code"
+                  placeholder="外部コード"
+                  value={identityForm.external_code}
+                  onChange={(e) =>
+                    setIdentityForm({
+                      ...identityForm,
+                      external_code: e.target.value,
+                    })
+                  }
+                />
+              </FormField>
+              <FormField
+                label="外部メール"
+                htmlFor="identity-form-email"
+                error={identityOf("email")}
+              >
+                <Input
+                  id="identity-form-email"
+                  type="email"
+                  placeholder="外部メール"
+                  value={identityForm.email}
+                  onChange={(e) =>
+                    setIdentityForm({ ...identityForm, email: e.target.value })
+                  }
+                />
+              </FormField>
               {(!identityForm.user_id ||
                 !identityForm.provider ||
                 !identityForm.external_subject_id) && (
-                <p className="text-xs text-muted-foreground md:col-span-2 xl:col-span-4 2xl:col-span-7">
+                <p className="mb-2 text-xs text-muted-foreground">
                   対象ユーザー・Provider・Subject IDを入力してください。
                 </p>
               )}
-              {linkIdentity.error && (
-                <div className="md:col-span-2 xl:col-span-4 2xl:col-span-7">
-                  <ErrorMessage error={linkIdentity.error} />
-                </div>
-              )}
-            </div>
+              {identityRest != null && <ErrorMessage error={identityRest} />}
+              <FormActions>
+                <Button
+                  disabled={
+                    !identityForm.user_id ||
+                    !identityForm.provider ||
+                    !identityForm.external_subject_id
+                  }
+                  onClick={() =>
+                    linkIdentity.mutate(
+                      {
+                        userId: identityForm.user_id,
+                        input: {
+                          ...identityForm,
+                          external_tenant_id:
+                            identityForm.external_tenant_id || null,
+                          external_code: identityForm.external_code || null,
+                          email: identityForm.email || null,
+                        },
+                      },
+                      {
+                        onSuccess: () => notify.success("外部IDを連携しました"),
+                      },
+                    )
+                  }
+                >
+                  リンク
+                </Button>
+              </FormActions>
+            </FormLayout>
             <div className="mt-3 flex flex-wrap gap-2">
-              {(identities.data?.filter((i) => i.status === "active") ?? []).length === 0 && (
+              {(identities.data?.filter((i) => i.status === "active") ?? [])
+                .length === 0 && (
                 <EmptyState
                   title="連携済みの外部IDはありません。"
                   description="上のフォームから外部IDを紐付けられます。"
@@ -449,7 +580,9 @@ export function UserManagementAccessPage({
                       onConfirm={() =>
                         unlinkIdentity
                           .mutateAsync(i.id)
-                          .then(() => notify.success("外部ID連携を解除しました"))
+                          .then(() =>
+                            notify.success("外部ID連携を解除しました"),
+                          )
                       }
                     />
                   </span>
@@ -461,7 +594,7 @@ export function UserManagementAccessPage({
                   className="flex items-center justify-between gap-2 rounded border p-2"
                   key={a.id}
                 >
-                  <span className="text-sm">{a.field_key}</span>
+                  <span className="text-sm">{userFieldKeyLabel(a.field_key)}</span>
                   <NativeSelect
                     value={a.authority_type}
                     onChange={(e) =>
@@ -469,7 +602,8 @@ export function UserManagementAccessPage({
                         {
                           fieldKey: a.field_key,
                           authorityType: e.target.value as
-                            "LOCAL" | "EXTERNAL_HR",
+                            | "LOCAL"
+                            | "EXTERNAL_HR",
                           provider:
                             e.target.value === "EXTERNAL_HR"
                               ? "EXTERNAL_HR"
@@ -477,7 +611,9 @@ export function UserManagementAccessPage({
                         },
                         {
                           onSuccess: () =>
-                            notify.success(`${a.field_key}の管理元を変更しました`),
+                            notify.success(
+                              `${a.field_key}の管理元を変更しました`,
+                            ),
                         },
                       )
                     }
@@ -487,9 +623,9 @@ export function UserManagementAccessPage({
                   </NativeSelect>
                 </div>
               ))}
-              {updateAuthority.error && (
+              {authorityRest != null && (
                 <div className="md:col-span-2">
-                  <ErrorMessage error={updateAuthority.error} />
+                  <ErrorMessage error={authorityRest} />
                 </div>
               )}
             </div>
@@ -504,19 +640,17 @@ export function UserManagementAccessPage({
 
       {section === "membershipChanges" && (
         <>
-          <Card
-            title="所属変更一覧"
-            actions={
-              <Button onClick={openCreateChangeDialog}>変更予約作成</Button>
-            }
-          >
+          <Card>
             <Dialog
               open={changeDialogOpen}
               onOpenChange={(open) => {
                 if (!open) closeChangeDialog();
               }}
             >
-              <DialogContent size="large" className="sm:max-h-[90vh] sm:max-w-3xl">
+              <DialogContent
+                size="large"
+                className="sm:max-h-[90vh] sm:max-w-3xl"
+              >
                 <DialogHeader>
                   <DialogTitle>
                     {editingChangeSet ? "所属変更予約を変更" : "変更予約作成"}
@@ -525,10 +659,11 @@ export function UserManagementAccessPage({
                     対象ユーザー、適用日時、変更内容を指定してください。複数の変更を一度に予約できます。
                   </DialogDescription>
                 </DialogHeader>
-                <div className="grid gap-3 md:grid-cols-2">
+                <div>
                   <FormField
                     label="対象ユーザー"
                     htmlFor="membership-change-user"
+                    error={changeOf("user_id")}
                   >
                     <UserSelect
                       id="membership-change-user"
@@ -542,6 +677,7 @@ export function UserManagementAccessPage({
                   <FormField
                     label="適用日時"
                     htmlFor="membership-change-effective-at"
+                    error={changeOf("effective_at")}
                   >
                     <DateTimePicker
                       id="membership-change-effective-at"
@@ -608,7 +744,11 @@ export function UserManagementAccessPage({
                       />
                     </FormField>
                   )}
-                  <FormField label="メモ" htmlFor="membership-change-note">
+                  <FormField
+                    label="メモ"
+                    htmlFor="membership-change-note"
+                    error={changeOf("note")}
+                  >
                     <Input
                       id="membership-change-note"
                       value={changeForm.note}
@@ -617,7 +757,7 @@ export function UserManagementAccessPage({
                       }
                     />
                   </FormField>
-                  <div className="flex items-end pb-4">
+                  <div className="mb-4">
                     <Button
                       variant="secondary"
                       disabled={!selectedFrom && !selectedTo}
@@ -626,44 +766,50 @@ export function UserManagementAccessPage({
                       明細に追加
                     </Button>
                   </div>
-                </div>
-                <div className="my-3 rounded border p-3">
-                  <div className="mb-2 text-sm font-medium">
-                    変更明細（{changeItems.length}件）
-                  </div>
-                  {changeItems.map((item, index) => (
-                    <div
-                      className="flex flex-wrap items-center justify-between gap-2 text-sm"
-                      key={`${item.operation}-${index}`}
-                    >
-                      <span>
-                        {membershipChangeDescription(item, groups.data)}
-                      </span>
-                      <Button
-                        size="sm"
-                        variant="secondary"
-                        onClick={() =>
-                          setChangeItems((items) =>
-                            items.filter((_, itemIndex) => itemIndex !== index),
-                          )
-                        }
-                      >
-                        削除
-                      </Button>
+                  <div className="mb-4 rounded border p-3">
+                    <div className="mb-2 text-sm font-medium">
+                      変更明細（{changeItems.length}件）
                     </div>
-                  ))}
+                    {changeOfAny("items").map((message) => (
+                      <p className="text-xs text-destructive" key={message}>
+                        {message}
+                      </p>
+                    ))}
+                    {changeItems.map((item, index) => (
+                      <div key={`${item.operation}-${index}`}>
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+                          <span>
+                            {membershipChangeDescription(item, groups.data)}
+                            {changeItemErrors(index).length > 0 && (
+                              <span className="ml-2 text-xs text-destructive">
+                                (エラーあり)
+                              </span>
+                            )}
+                          </span>
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            onClick={() =>
+                              setChangeItems((items) =>
+                                items.filter(
+                                  (_, itemIndex) => itemIndex !== index,
+                                ),
+                              )
+                            }
+                          >
+                            削除
+                          </Button>
+                        </div>
+                        {changeItemErrors(index).map((message) => (
+                          <p className="text-xs text-destructive" key={message}>
+                            {message}
+                          </p>
+                        ))}
+                      </div>
+                    ))}
+                  </div>
                 </div>
-                {(scheduleChange.error ||
-                  createDraft.error ||
-                  updateChange.error) && (
-                  <ErrorMessage
-                    error={
-                      scheduleChange.error ??
-                      createDraft.error ??
-                      updateChange.error
-                    }
-                  />
-                )}
+                {changeRest != null && <ErrorMessage error={changeRest} />}
                 <DialogFooter>
                   <Button variant="secondary" onClick={closeChangeDialog}>
                     キャンセル
@@ -725,7 +871,9 @@ export function UserManagementAccessPage({
                             {
                               onSuccess: () => {
                                 closeChangeDialog();
-                                notify.success("所属変更の下書きを保存しました");
+                                notify.success(
+                                  "所属変更の下書きを保存しました",
+                                );
                               },
                             },
                           )
@@ -767,124 +915,135 @@ export function UserManagementAccessPage({
                 </DialogFooter>
               </DialogContent>
             </Dialog>
-            {(scheduleExisting.error || applyChange.error) && (
-              <ErrorMessage error={scheduleExisting.error ?? applyChange.error} />
+            {scheduleExistingRest != null && (
+              <ErrorMessage error={scheduleExistingRest} />
             )}
             {changeSets.data?.length === 0 ? (
               <EmptyState
-                title="所属変更の予約はまだありません。"
-                description="「変更予約作成」から所属変更を即時または日時指定で予約できます。"
+                title="所属変更はまだありません。"
+                description="「新規作成」から所属変更を即時または日時指定で予約できます。"
+                action={
+                  <Button onClick={openCreateChangeDialog}>新規作成</Button>
+                }
               />
             ) : (
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>適用日時</TableHead>
-                  <TableHead>対象</TableHead>
-                  <TableHead>状態</TableHead>
-                  <TableHead>操作</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {changeSets.data?.map((s) => (
-                  <TableRow key={s.id}>
-                    <TableCell>
-                      <span className="text-xs text-muted-foreground">
-                        {new Date(s.effective_at).toLocaleString()}
-                      </span>
-                    </TableCell>
-                    <TableCell>
-                      {s.user_name ??
-                        users.data?.data.find((u) => u.id === s.user_id)
-                          ?.name ??
-                        s.user_id}
-                      <div className="mt-1 text-sm font-medium text-foreground">
-                        {s.items.map((item, index) => (
-                          <div key={`${item.operation}-${index}`}>
-                            {membershipChangeDescription(item, groups.data)}
-                          </div>
-                        ))}
-                      </div>
-                    </TableCell>
-                    <TableCell>
-                      <Badge tone={s.status === "applied" ? "success" : "info"}>
-                        {membershipChangeStatusLabel(s.status)}
-                      </Badge>
-                      {s.failure_reason && (
-                        <div className="text-xs text-destructive">
-                          {s.failure_reason}
-                        </div>
-                      )}
-                    </TableCell>
-                    <TableCell>
-                      {["draft", "scheduled"].includes(s.status) && (
-                        <Button
-                          size="sm"
-                          variant="secondary"
-                          onClick={() => openEditChangeDialog(s)}
-                        >
-                          変更
-                        </Button>
-                      )}
-                      {s.status === "draft" && (
-                        <span className="flex flex-wrap gap-2">
-                          <Button
-                            size="sm"
-                            onClick={() =>
-                              scheduleExisting.mutate(s.id, {
-                                onSuccess: () => notify.success("所属変更を予約しました"),
-                              })
-                            }
-                          >
-                            予約確定
-                          </Button>
-                          <ConfirmActionDialog
-                            triggerLabel="取消"
-                            title="所属変更を取消"
-                            description="この所属変更の下書きを取り消します。"
-                            confirmLabel="取り消す"
-                            isPending={cancelChange.isPending}
-                            error={cancelChange.error}
-                            onConfirm={() =>
-                              cancelChange
-                                .mutateAsync(s.id)
-                                .then(() => notify.success("所属変更を取り消しました"))
-                            }
-                          />
-                        </span>
-                      )}
-                      {s.status === "scheduled" && (
-                        <span className="flex flex-wrap gap-2">
-                          <Button
-                            size="sm"
-                            onClick={() =>
-                              applyChange.mutate(s.id, {
-                                onSuccess: () => notify.success("所属変更を適用しました"),
-                              })
-                            }
-                          >
-                            適用
-                          </Button>
-                          <ConfirmActionDialog
-                            triggerLabel="取消"
-                            title="所属変更を取消"
-                            description="予約済みの所属変更を取り消します。"
-                            confirmLabel="取り消す"
-                            isPending={cancelChange.isPending}
-                            error={cancelChange.error}
-                            onConfirm={() =>
-                              cancelChange
-                                .mutateAsync(s.id)
-                                .then(() => notify.success("所属変更を取り消しました"))
-                            }
-                          />
-                        </span>
-                      )}
-                    </TableCell>
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>適用日時</TableHead>
+                    <TableHead>対象</TableHead>
+                    <TableHead>状態</TableHead>
+                    <TableHead>操作</TableHead>
                   </TableRow>
-                ))}
-              </TableBody>
-            </Table>
+                </TableHeader>
+                <TableBody>
+                  {changeSets.data?.map((s) => (
+                    <TableRow key={s.id}>
+                      <TableCell>
+                        <span className="text-xs text-muted-foreground">
+                          {new Date(s.effective_at).toLocaleString()}
+                        </span>
+                      </TableCell>
+                      <TableCell>
+                        {s.user_name ??
+                          users.data?.data.find((u) => u.id === s.user_id)
+                            ?.name ??
+                          s.user_id}
+                        <div className="mt-1 text-sm font-medium text-foreground">
+                          {s.items.map((item, index) => (
+                            <div key={`${item.operation}-${index}`}>
+                              {membershipChangeDescription(item, groups.data)}
+                            </div>
+                          ))}
+                        </div>
+                      </TableCell>
+                      <TableCell>
+                        <Badge
+                          tone={s.status === "applied" ? "success" : "info"}
+                        >
+                          {membershipChangeStatusLabel(s.status)}
+                        </Badge>
+                        {s.failure_reason && (
+                          <div className="text-xs text-destructive">
+                            {s.failure_reason}
+                          </div>
+                        )}
+                      </TableCell>
+                      <TableCell>
+                        {["draft", "scheduled"].includes(s.status) && (
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            onClick={() => openEditChangeDialog(s)}
+                          >
+                            変更
+                          </Button>
+                        )}
+                        {s.status === "draft" && (
+                          <span className="flex flex-wrap gap-2">
+                            <Button
+                              size="sm"
+                              onClick={() =>
+                                scheduleExisting.mutate(s.id, {
+                                  onSuccess: () =>
+                                    notify.success("所属変更を予約しました"),
+                                })
+                              }
+                            >
+                              予約確定
+                            </Button>
+                            <ConfirmActionDialog
+                              triggerLabel="取消"
+                              title="所属変更を取消"
+                              description="この所属変更の下書きを取り消します。"
+                              confirmLabel="取り消す"
+                              isPending={cancelChange.isPending}
+                              error={cancelChange.error}
+                              onConfirm={() =>
+                                cancelChange
+                                  .mutateAsync(s.id)
+                                  .then(() =>
+                                    notify.success("所属変更を取り消しました"),
+                                  )
+                              }
+                            />
+                          </span>
+                        )}
+                        {s.status === "scheduled" && (
+                          <span className="flex flex-wrap gap-2">
+                            <Button
+                              size="sm"
+                              onClick={() =>
+                                applyChange.mutate(s.id, {
+                                  onSuccess: () =>
+                                    notify.success("所属変更を適用しました"),
+                                })
+                              }
+                            >
+                              適用
+                            </Button>
+                            <ConfirmActionDialog
+                              triggerLabel="取消"
+                              title="所属変更を取消"
+                              description="予約済みの所属変更を取り消します。"
+                              confirmLabel="取り消す"
+                              isPending={cancelChange.isPending}
+                              error={cancelChange.error}
+                              onConfirm={() =>
+                                cancelChange
+                                  .mutateAsync(s.id)
+                                  .then(() =>
+                                    notify.success("所属変更を取り消しました"),
+                                  )
+                              }
+                            />
+                          </span>
+                        )}
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
             )}
           </Card>
         </>
@@ -893,7 +1052,7 @@ export function UserManagementAccessPage({
       {section === "hr" && (
         <>
           <Card title="外部HR CSV差分取込">
-            <div className="mb-4 rounded-md border border-border bg-muted/40 p-3 text-sm text-muted-foreground">
+            <div className="mb-4 text-xs text-muted-foreground">
               <p className="mb-2">
                 取り込めるCSVの列構成は次のとおりです。1行目はヘッダー行として扱われ、文字コードはUTF-8(BOMあり・なしどちらも可)を想定しています。
               </p>
@@ -944,7 +1103,7 @@ export function UserManagementAccessPage({
                       ?.filter((a) => a.authority_type === "EXTERNAL_HR")
                       .map((a) => (
                         <TableRow key={a.field_key}>
-                          <TableCell>{a.field_key}</TableCell>
+                          <TableCell>{userFieldKeyLabel(a.field_key)}</TableCell>
                           <TableCell>任意</TableCell>
                           <TableCell>
                             「外部ID・項目管理責任」で外部HR管理に設定されている項目。
@@ -956,75 +1115,83 @@ export function UserManagementAccessPage({
               </div>
               <p className="mt-2">
                 上記以外の項目(氏名など)を外部HRから取り込みたい場合は、先に
-                <Link
-                  to="/admin/identity-settings"
-                  className="underline"
-                >
+                <Link to="/admin/identity-settings" className="underline">
                   外部ID・項目管理責任
                 </Link>
                 の画面で対象項目を「外部HR管理」に設定してください。設定していない項目はCSVに列があっても反映されません。
               </p>
             </div>
-            <div className="grid min-w-0 gap-3 md:grid-cols-[minmax(0,1fr)_auto_auto] md:items-end">
-              <Input
-                key={csvInputKey}
-                aria-label="外部HR CSVファイル"
-                className="min-w-0"
-                type="file"
-                accept=".csv,text/csv"
-                onChange={(e) => {
-                  setCsvFile(e.target.files?.[0] ?? null);
-                  previewCsv.reset();
-                  applyCsv.reset();
-                }}
-              />
-              <Button
-                disabled={!csvFile}
-                isLoading={previewCsv.isPending}
-                onClick={() => csvFile && previewCsv.mutate(csvFile)}
+            <FormLayout>
+              <FormField
+                label="外部HR CSVファイル"
+                htmlFor="hr-csv-file"
+                error={csvOf("file")}
               >
-                差分確認
-              </Button>
-              {previewCsv.data && (
-                <Button
-                  disabled={previewCsv.data.summary.changed === 0}
-                  isLoading={applyCsv.isPending}
-                  onClick={() => {
-                    const summary = previewCsv.data.summary;
-                    applyCsv.mutate(previewCsv.data.rows, {
-                      onSuccess: () => {
-                        notify.success(
-                          `外部HR CSVの差分を適用しました(新規${summary.new}件・変更${summary.changed}件)`,
-                          { description: "反映結果はユーザー一覧から確認できます。" },
-                        );
-                        setCsvFile(null);
-                        setCsvInputKey((key) => key + 1);
-                        previewCsv.reset();
-                      },
-                    });
+                <Input
+                  id="hr-csv-file"
+                  key={csvInputKey}
+                  className="min-w-0"
+                  type="file"
+                  accept=".csv,text/csv"
+                  onChange={(e) => {
+                    setCsvFile(e.target.files?.[0] ?? null);
+                    previewCsv.reset();
+                    applyCsv.reset();
                   }}
-                >
-                  確認した差分を適用
-                </Button>
-              )}
+                />
+              </FormField>
               {!csvFile && (
-                <p className="text-xs text-muted-foreground">
+                <p className="mb-2 text-xs text-muted-foreground">
                   CSVファイルを選択してください。
                 </p>
               )}
               {previewCsv.data && previewCsv.data.summary.changed === 0 && (
-                <p className="text-xs text-muted-foreground">
+                <p className="mb-2 text-xs text-muted-foreground">
                   適用が必要な差分はありません。
                 </p>
               )}
-            </div>
-            {previewCsv.error && <ErrorMessage error={previewCsv.error} />}
-            {applyCsv.error && (
-              <ErrorMessage
-                error={applyCsv.error}
-                fallback="差分の適用に失敗しました。"
-              />
-            )}
+              {previewCsvRest != null && <ErrorMessage error={previewCsvRest} />}
+              {applyCsvRest != null && (
+                <ErrorMessage
+                  error={applyCsvRest}
+                  fallback="差分の適用に失敗しました。"
+                />
+              )}
+              <FormActions>
+                <Button
+                  disabled={!csvFile}
+                  isLoading={previewCsv.isPending}
+                  onClick={() => csvFile && previewCsv.mutate(csvFile)}
+                >
+                  差分確認
+                </Button>
+                {previewCsv.data && (
+                  <Button
+                    disabled={previewCsv.data.summary.changed === 0}
+                    isLoading={applyCsv.isPending}
+                    onClick={() => {
+                      const summary = previewCsv.data.summary;
+                      applyCsv.mutate(previewCsv.data.rows, {
+                        onSuccess: () => {
+                          notify.success(
+                            `外部HR CSVの差分を適用しました(新規${summary.new}件・変更${summary.changed}件)`,
+                            {
+                              description:
+                                "反映結果はユーザー一覧から確認できます。",
+                            },
+                          );
+                          setCsvFile(null);
+                          setCsvInputKey((key) => key + 1);
+                          previewCsv.reset();
+                        },
+                      });
+                    }}
+                  >
+                    確認した差分を適用
+                  </Button>
+                )}
+              </FormActions>
+            </FormLayout>
             {previewCsv.data && (
               <div className="mt-4 min-w-0">
                 <p className="mb-3 text-sm">

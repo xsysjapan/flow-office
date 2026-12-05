@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { Badge } from '../../components/Badge/Badge'
+import { BulkActionDialog, type BulkActionResult } from '../../components/BulkActionDialog/BulkActionDialog'
 import { Button } from '../../components/Button/Button'
 import { Card } from '../../components/Card/Card'
 import { DatePicker } from '../../components/DatePicker/DatePicker'
@@ -9,6 +10,7 @@ import { ErrorMessage } from '../../components/ErrorMessage/ErrorMessage'
 import { FormField } from '../../components/FormField/FormField'
 import { GrantTargetPicker, type GrantTargetMode } from '../../components/GrantTargetPicker/GrantTargetPicker'
 import { LeaveUsageList } from '../../components/LeaveUsageList/LeaveUsageList'
+import { PageHeader } from '../../components/PageHeader/PageHeader'
 import { LoadingState } from '../../components/LoadingState/LoadingState'
 import { ChangeGrantDaysButton } from '../../components/ChangeGrantDaysButton/ChangeGrantDaysButton'
 import { RevokeGrantButton } from '../../components/RevokeGrantButton/RevokeGrantButton'
@@ -18,13 +20,13 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { Input } from '../../components/ui/input'
 import { NativeSelect } from '../../components/ui/native-select'
 import { useQueryClient } from '@tanstack/react-query'
-import { runBulkGrant, type BulkGrantResult } from '../../lib/bulkGrant'
 import { notify } from '../../lib/notify'
+import { fieldErrors } from '../../utils/fieldErrors'
 import {
   useAdminCancelSpecialLeaveRequest,
   useCreateSpecialLeaveGrantRule,
   useCreateSpecialLeaveType,
-  useGrantSpecialLeave,
+  useBulkGrantSpecialLeave,
   useChangeSpecialLeaveGrantedDays,
   useRevokeSpecialLeaveGrant,
   useSpecialLeaveGrantRules,
@@ -86,6 +88,7 @@ function SpecialLeaveTypesCard() {
   const { data: types, isLoading, error } = useSpecialLeaveTypes()
   const createType = useCreateSpecialLeaveType()
   const updateType = useUpdateSpecialLeaveType()
+  const { of: typeOf, rest: typeRest } = fieldErrors(createType.error, ['name', 'requires_grant'] as const)
 
   const [name, setName] = useState('')
   const [requiresGrant, setRequiresGrant] = useState(true)
@@ -105,7 +108,7 @@ function SpecialLeaveTypesCard() {
   return (
     <Card title="特別休暇の種類">
       {error && <ErrorMessage error={error} fallback="特別休暇種別の取得に失敗しました。" />}
-      {createType.error && <ErrorMessage error={createType.error} />}
+      {typeRest != null && <ErrorMessage error={typeRest} />}
 
       {isLoading ? (
         <LoadingState />
@@ -167,7 +170,7 @@ function SpecialLeaveTypesCard() {
       )}
 
       <div className="flex flex-wrap items-end gap-3">
-        <FormField label="種類名(例: 誕生日休暇、代休)" htmlFor="special-leave-type-name">
+        <FormField label="種類名(例: 誕生日休暇、代休)" htmlFor="special-leave-type-name" error={typeOf('name')}>
           <Input id="special-leave-type-name" value={name} onChange={(e) => setName(e.target.value)} />
         </FormField>
         <Button isLoading={createType.isPending} disabled={!name} onClick={handleCreate}>
@@ -179,6 +182,7 @@ function SpecialLeaveTypesCard() {
         <Checkbox checked={requiresGrant} onCheckedChange={(checked) => setRequiresGrant(checked === true)} />
         事前の付与(残数)が必要
       </label>
+      {typeOf('requires_grant') && <p className="mt-1 text-xs text-destructive">{typeOf('requires_grant')}</p>}
       <p className="mt-1 text-xs text-muted-foreground">
         チェックを外すと、忌引・代休のように事前の付与が無くても申請できる種類になります。
       </p>
@@ -187,7 +191,7 @@ function SpecialLeaveTypesCard() {
 }
 
 /** 付与ルールの対象条件にマッチする社員一覧(展開時のみ取得)。名前で絞り込み・ON/OFF即時反映。 */
-function SpecialLeaveGrantRuleTargetUsersSection({ ruleId }: { ruleId: number }) {
+function SpecialLeaveGrantRuleTargetUsersSection({ ruleId }: { ruleId: string }) {
   const { data: targetUsers, isLoading, error } = useSpecialLeaveGrantRuleTargetUsers(ruleId)
   const updateAutoGrantEnabled = useUpdateSpecialLeaveAutoGrantEnabled()
   const queryClient = useQueryClient()
@@ -265,9 +269,20 @@ function SpecialLeaveGrantRulesCard() {
   const { data: types } = useSpecialLeaveTypes()
   const { data: rules, isLoading, error } = useSpecialLeaveGrantRules()
   const createRule = useCreateSpecialLeaveGrantRule()
-  const [expandedRuleIds, setExpandedRuleIds] = useState<Set<number>>(new Set())
+  const { of, ofRow, rest } = fieldErrors(createRule.error, [
+    'special_leave_type_id',
+    'name',
+    'min_attendance_rate',
+    'first_grant_after_months',
+    'grant_cycle_months',
+    'expires_after_months',
+    'is_active',
+    'steps.*.continuous_service_months',
+    'steps.*.grant_days',
+  ] as const)
+  const [expandedRuleIds, setExpandedRuleIds] = useState<Set<string>>(new Set())
 
-  const toggleExpanded = (ruleId: number) => {
+  const toggleExpanded = (ruleId: string) => {
     setExpandedRuleIds((prev) => {
       const next = new Set(prev)
       if (next.has(ruleId)) {
@@ -279,7 +294,7 @@ function SpecialLeaveGrantRulesCard() {
     })
   }
 
-  const [specialLeaveTypeId, setSpecialLeaveTypeId] = useState<number | undefined>(undefined)
+  const [specialLeaveTypeId, setSpecialLeaveTypeId] = useState<string | undefined>(undefined)
   const [ruleName, setRuleName] = useState('')
   const [minAttendanceRate, setMinAttendanceRate] = useState('')
   const [firstGrantAfterMonths, setFirstGrantAfterMonths] = useState('')
@@ -328,7 +343,7 @@ function SpecialLeaveGrantRulesCard() {
   return (
     <Card title="自動付与ルール">
       {error && <ErrorMessage error={error} fallback="付与ルールの取得に失敗しました。" />}
-      {createRule.error && <ErrorMessage error={createRule.error} />}
+      {rest != null && <ErrorMessage error={rest} />}
 
       {isLoading ? (
         <LoadingState />
@@ -379,11 +394,11 @@ function SpecialLeaveGrantRulesCard() {
       <h3 className="mb-3 text-sm font-semibold text-foreground">新しい自動付与ルールを作成</h3>
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        <FormField label="特別休暇の種類" htmlFor="special-leave-rule-type" required>
+        <FormField label="特別休暇の種類" htmlFor="special-leave-rule-type" required error={of('special_leave_type_id')}>
           <NativeSelect
             id="special-leave-rule-type"
             value={specialLeaveTypeId ?? ''}
-            onChange={(e) => setSpecialLeaveTypeId(e.target.value ? Number(e.target.value) : undefined)}
+            onChange={(e) => setSpecialLeaveTypeId(e.target.value || undefined)}
           >
             <option value="">選択してください</option>
             {(types ?? []).map((type) => (
@@ -394,11 +409,11 @@ function SpecialLeaveGrantRulesCard() {
           </NativeSelect>
         </FormField>
 
-        <FormField label="ルール名" htmlFor="special-leave-rule-name" required>
+        <FormField label="ルール名" htmlFor="special-leave-rule-name" required error={of('name')}>
           <Input id="special-leave-rule-name" value={ruleName} onChange={(e) => setRuleName(e.target.value)} />
         </FormField>
 
-        <FormField label="最低出勤率" htmlFor="special-leave-rule-min-attendance-rate">
+        <FormField label="最低出勤率" htmlFor="special-leave-rule-min-attendance-rate" error={of('min_attendance_rate')}>
           <Input
             id="special-leave-rule-min-attendance-rate"
             type="number"
@@ -407,7 +422,11 @@ function SpecialLeaveGrantRulesCard() {
           />
         </FormField>
 
-        <FormField label="初回付与までの月数" htmlFor="special-leave-rule-first-grant-after-months">
+        <FormField
+          label="初回付与までの月数"
+          htmlFor="special-leave-rule-first-grant-after-months"
+          error={of('first_grant_after_months')}
+        >
           <Input
             id="special-leave-rule-first-grant-after-months"
             type="number"
@@ -416,7 +435,11 @@ function SpecialLeaveGrantRulesCard() {
           />
         </FormField>
 
-        <FormField label="付与サイクル(月数)" htmlFor="special-leave-rule-grant-cycle-months">
+        <FormField
+          label="付与サイクル(月数)"
+          htmlFor="special-leave-rule-grant-cycle-months"
+          error={of('grant_cycle_months')}
+        >
           <Input
             id="special-leave-rule-grant-cycle-months"
             type="number"
@@ -425,7 +448,11 @@ function SpecialLeaveGrantRulesCard() {
           />
         </FormField>
 
-        <FormField label="失効までの月数(空欄なら失効しない)" htmlFor="special-leave-rule-expires-after-months">
+        <FormField
+          label="失効までの月数(空欄なら失効しない)"
+          htmlFor="special-leave-rule-expires-after-months"
+          error={of('expires_after_months')}
+        >
           <Input
             id="special-leave-rule-expires-after-months"
             type="number"
@@ -439,6 +466,7 @@ function SpecialLeaveGrantRulesCard() {
         <Checkbox checked={isActive} onCheckedChange={(checked) => setIsActive(checked === true)} />
         有効
       </label>
+      {of('is_active') && <p className="-mt-2 mb-4 text-xs text-destructive">{of('is_active')}</p>}
 
       <div className="mb-4 flex flex-wrap items-end gap-3">
         <FormField label="継続勤務(か月)" htmlFor="special-leave-rule-step-months">
@@ -467,6 +495,13 @@ function SpecialLeaveGrantRulesCard() {
           {steps.map((step, index) => (
             <li key={index}>
               継続勤務{step.continuous_service_months}か月→{step.grant_days}日
+              {[ofRow('steps', index, 'continuous_service_months'), ofRow('steps', index, 'grant_days')]
+                .filter(Boolean)
+                .map((message) => (
+                  <span key={message} className="ml-2 text-xs text-destructive">
+                    {message}
+                  </span>
+                ))}
             </li>
           ))}
         </ul>
@@ -486,77 +521,57 @@ function SpecialLeaveGrantRulesCard() {
   )
 }
 
-function ResultSummary({ results, labels }: { results: BulkGrantResult[]; labels: Record<string, string> }) {
-  const failures = results.filter((r) => !r.success)
-  return (
-    <div className="mt-4 rounded-md border border-border p-3 text-sm">
-      <p className="font-medium text-foreground">
-        {results.length - failures.length}件成功 / {failures.length}件失敗
-      </p>
-      {failures.length > 0 && (
-        <ul className="mt-2 list-disc pl-4 text-destructive">
-          {failures.map((failure) => (
-            <li key={failure.userId}>
-              {labels[failure.userId] ?? failure.userId}: {failure.message}
-            </li>
-          ))}
-        </ul>
-      )}
-    </div>
-  )
-}
-
 function ManualGrantCard() {
   const { data: types } = useSpecialLeaveTypes()
   const [targetIds, setTargetIds] = useState<string[]>([])
   const [targetMode, setTargetMode] = useState<GrantTargetMode>('individual')
+  const [targetGroupId, setTargetGroupId] = useState<string | undefined>(undefined)
   const [targetLabels, setTargetLabels] = useState<Record<string, string>>({})
-  const [specialLeaveTypeId, setSpecialLeaveTypeId] = useState<number | undefined>(undefined)
+  const [specialLeaveTypeId, setSpecialLeaveTypeId] = useState<string | undefined>(undefined)
   const [grantedOn, setGrantedOn] = useState('')
   const [expiresOn, setExpiresOn] = useState('')
   const [grantedDays, setGrantedDays] = useState('')
   const [grantReason, setGrantReason] = useState('')
-  const [results, setResults] = useState<BulkGrantResult[] | null>(null)
-  const [isSubmitting, setIsSubmitting] = useState(false)
-  // 対象選択(GrantTargetPicker)は、一部失敗があったときだけ失敗分だけに絞ってリセットする。
-  // 全件成功時は選択を保ったままにし、直後に付与状況が表示され続けるようにする。
-  const [resetSignal, setResetSignal] = useState<BulkGrantResult[] | null>(null)
+  const [dialogOpen, setDialogOpen] = useState(false)
+  // 再送を二重付与にしない識別子。確認ダイアログを開くたびに作り、同じダイアログでの再実行(通信エラー後など)では同じ値を送る。
+  const [requestId, setRequestId] = useState(() => crypto.randomUUID())
 
-  const grantSpecialLeave = useGrantSpecialLeave()
+  const bulkGrant = useBulkGrantSpecialLeave()
   const revokeGrant = useRevokeSpecialLeaveGrant()
   const changeGrantedDays = useChangeSpecialLeaveGrantedDays()
 
   const singleTargetUserId = targetMode === 'individual' && targetIds.length === 1 ? targetIds[0] : undefined
   const { data: userGrants, isLoading: isLoadingUserGrants } = useSpecialLeaveGrantsForUser(singleTargetUserId ?? '')
 
-  const failedIds = results?.filter((r) => !r.success).map((r) => r.userId) ?? []
+  const isGroupTarget = targetMode === 'group'
+  const hasTarget = targetIds.length > 0 && (!isGroupTarget || targetGroupId !== undefined)
+  const targetSummary = isGroupTarget ? 'グループの所属メンバー' : `${targetIds.length}名`
 
-  const handleGrant = async () => {
-    if (targetIds.length === 0 || !specialLeaveTypeId || !grantedOn || !grantedDays) return
-    setIsSubmitting(true)
-    setResults(null)
-    const outcomes = await runBulkGrant(targetIds, (userId) =>
-      grantSpecialLeave.mutateAsync({
-        user_id: userId,
-        special_leave_type_id: specialLeaveTypeId,
-        granted_on: grantedOn,
-        expires_on: expiresOn || undefined,
-        granted_days: Number(grantedDays),
-        grant_reason: grantReason || undefined,
-      }),
-    )
-    setIsSubmitting(false)
-    setResults(outcomes)
-    const successCount = outcomes.filter((o) => o.success).length
-    if (successCount > 0) notify.success(`${successCount}名に特別休暇を付与しました`)
-    if (outcomes.every((o) => o.success)) {
-      setGrantedOn('')
-      setExpiresOn('')
-      setGrantedDays('')
-      setGrantReason('')
-    } else {
-      setResetSignal(outcomes)
-    }
+  const openGrantDialog = () => {
+    setRequestId(crypto.randomUUID())
+    setDialogOpen(true)
+  }
+
+  /** 全部か無しか: 一括のAPIを1回呼ぶ。1人でも付与できないと422で何も付与されず、ダイアログが失敗の一覧を出して選択を残す。 */
+  async function executeGrant(): Promise<BulkActionResult> {
+    if (!specialLeaveTypeId) return { succeededIds: [], failures: [] }
+    const response = await bulkGrant.mutateAsync({
+      request_id: requestId,
+      ...(isGroupTarget && targetGroupId !== undefined ? { group_id: targetGroupId } : { user_ids: targetIds }),
+      special_leave_type_id: specialLeaveTypeId,
+      granted_on: grantedOn,
+      expires_on: expiresOn || undefined,
+      granted_days: Number(grantedDays),
+      grant_reason: grantReason || undefined,
+    })
+    return { succeededIds: response.data.map((item) => item.user_id), failures: [] }
+  }
+
+  const clearForm = () => {
+    setGrantedOn('')
+    setExpiresOn('')
+    setGrantedDays('')
+    setGrantReason('')
   }
 
   return (
@@ -564,13 +579,12 @@ function ManualGrantCard() {
       <FormField label="付与対象" htmlFor="special-leave-grant-target-users" required>
         <GrantTargetPicker
           idPrefix="special-leave-grant-target"
-          onResolvedChange={(ids, mode, labels) => {
+          onResolvedChange={(ids, mode, labels, groupId) => {
             setTargetMode(mode)
             setTargetIds(ids)
             setTargetLabels(labels)
+            setTargetGroupId(groupId)
           }}
-          resetSignal={resetSignal}
-          resetIndividualIds={failedIds}
         />
       </FormField>
 
@@ -579,7 +593,7 @@ function ManualGrantCard() {
           <NativeSelect
             id="special-leave-grant-type"
             value={specialLeaveTypeId ?? ''}
-            onChange={(e) => setSpecialLeaveTypeId(e.target.value ? Number(e.target.value) : undefined)}
+            onChange={(e) => setSpecialLeaveTypeId(e.target.value || undefined)}
           >
             <option value="">選択してください</option>
             {(types ?? []).map((type) => (
@@ -613,14 +627,10 @@ function ManualGrantCard() {
       </div>
 
       <div className="mt-4 flex flex-col items-start gap-1">
-        <Button
-          isLoading={isSubmitting}
-          disabled={targetIds.length === 0 || !specialLeaveTypeId || !grantedOn || !grantedDays}
-          onClick={() => void handleGrant()}
-        >
-          {targetIds.length}名に付与する
+        <Button disabled={!hasTarget || !specialLeaveTypeId || !grantedOn || !grantedDays} onClick={openGrantDialog}>
+          {isGroupTarget ? 'グループの所属メンバーに付与する' : `${targetIds.length}名に付与する`}
         </Button>
-        {targetIds.length === 0 ? (
+        {!hasTarget ? (
           <p className="text-xs text-muted-foreground">付与対象を選択してください。</p>
         ) : !specialLeaveTypeId ? (
           <p className="text-xs text-muted-foreground">特別休暇の種類を選択してください。</p>
@@ -631,7 +641,24 @@ function ManualGrantCard() {
         ) : null}
       </div>
 
-      {results && <ResultSummary results={results} labels={targetLabels} />}
+      <BulkActionDialog
+        open={dialogOpen}
+        onOpenChange={setDialogOpen}
+        title={`${targetSummary}に特別休暇を付与しますか?`}
+        summary={`${targetSummary}に、付与日${grantedOn}・${expiresOn ? `失効日${expiresOn}` : '失効なし'}で${grantedDays}日の特別休暇を付与します。`}
+        description={
+          isGroupTarget
+            ? '付与は、実行した時点のグループの直接の所属メンバー(退職者を除く)に行います。1人でも付与できないと、誰にも付与しません。'
+            : '1人でも付与できないと、誰にも付与しません。'
+        }
+        confirmLabel="付与する"
+        resultTitle="付与の結果"
+        resultMode="allOrNothing"
+        itemLabels={targetLabels}
+        onExecute={executeGrant}
+        onSucceeded={clearForm}
+        successMessage={(count) => `${count}名に特別休暇を付与しました`}
+      />
 
       {singleTargetUserId !== undefined && (
         <div className="mt-6">
@@ -776,6 +803,7 @@ function SpecialLeaveUsageCard() {
 export function SpecialLeaveAdminPage() {
   return (
     <div className="flex flex-col gap-6">
+      <PageHeader description="特別休暇の種類・自動付与ルールを設定し、手動付与や使用状況も確認できます。" />
       <SpecialLeaveTypesCard />
       <SpecialLeaveGrantRulesCard />
       <ManualGrantCard />

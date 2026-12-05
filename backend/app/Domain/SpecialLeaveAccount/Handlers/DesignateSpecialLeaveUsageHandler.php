@@ -21,13 +21,13 @@ class DesignateSpecialLeaveUsageHandler implements CommandHandler
 
         $aggregate = SpecialLeaveAccountAggregate::retrieve(SpecialLeaveAccountAggregate::streamIdFor($command->userId));
 
-        // viaReactor=true: 同じ申請の有効な消化記録が既にあれば何もしない(既存のusageIdを返す)。
-        if ($command->viaReactor && $aggregate->hasActiveUsageForRequest($command->requestId)) {
-            return (string) $aggregate->usageIdForRequest($command->requestId);
+        // viaReactor=true: 同じ申請・同じ日の有効な消化記録が既にあれば何もしない(既存のusageIdを返す)。
+        if ($command->viaReactor && $aggregate->hasActiveUsageForRequestDate($command->requestId, $command->usedOn)) {
+            return (string) $aggregate->usageIdForRequestDate($command->requestId, $command->usedOn);
         }
 
-        // 消化記録は申請IDと再提出の回数で決まるID(論点18。作り直しの変換と同じ採番)。
-        $usageId = LeaveUsageId::for('special_leave', $command->requestId, $aggregate->designationCountForRequest($command->requestId));
+        // 消化記録は申請IDと日で決まるID(期間・複数日の申請は日ごとに1件)。
+        $usageId = LeaveUsageId::forDate('special_leave', $command->requestId, substr($command->usedOn, 0, 10));
 
         $aggregate
             ->designateUsage(

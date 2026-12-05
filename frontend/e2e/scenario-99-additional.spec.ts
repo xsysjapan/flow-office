@@ -7,7 +7,7 @@ import {
   fetchAttendancePunches,
   grantAdditionalPaidLeave,
   recordAttendancePunch,
-  submitApproveAndCloseCurrentMonth,
+  submitApproveAndCloseFixedMonth,
 } from "./support/api";
 import { pickDate, pickUser, pickYearMonth } from "./support/ui";
 
@@ -59,11 +59,25 @@ test("§5-1: 承認差し戻し→再申請", async ({ browser }) => {
       approverPage.getByRole("status", { name: "差戻し" }),
     ).toBeVisible();
 
-    // 申請者が差戻しコメントを履歴で確認し、再提出する。
+    // 申請者が差戻しコメントを履歴で確認し、「申請し直す」で新しい申請を作って提出する。
+    // 差戻しは最終の結果のため、差戻しの申請には「提出する」「取消」が出ない。
     await applicantPage.reload();
     await expect(
       applicantPage.getByRole("status", { name: "差戻し" }),
     ).toBeVisible();
+    await expect(
+      applicantPage.getByRole("button", { name: "提出する" }),
+    ).toHaveCount(0);
+    await expect(applicantPage.getByRole("button", { name: "取消" })).toHaveCount(
+      0,
+    );
+    await applicantPage.getByRole("button", { name: "申請し直す" }).click();
+    // 元の内容を複製した新しい下書きが開く(承認者も引き継ぐ)。前回の差戻しの理由が表示される。
+    await expect(
+      applicantPage.getByRole("status", { name: "下書き" }),
+    ).toBeVisible();
+    await expect(applicantPage.getByText("前回の差戻しの理由")).toBeVisible();
+    await expect(applicantPage.getByText("内容を確認してください").first()).toBeVisible();
     await applicantPage.getByRole("button", { name: "提出する" }).click();
     await expect(
       applicantPage.getByRole("status", { name: "提出済み" }),
@@ -207,7 +221,7 @@ test("§5-6+7: ロール変更が即座に反映され、監査ログに記録�
               role_id: hrRoleId,
               scope_type: "global",
               scope_group_id: null,
-              include_descendants: false,
+              includes_descendants: false,
             }),
           },
         );
@@ -218,8 +232,12 @@ test("§5-6+7: ロール変更が即座に反映され、監査ログに記録�
 
     // §5-7: この操作が監査ログに記録されていることを確認する。
     await adminPage.goto("/admin/audit-log");
+    // 対象タイプ・対象IDは既定で閉じた「詳細条件」の中にあるため、先に開く。
+    await adminPage.getByRole("button", { name: /^詳細条件/ }).click();
     await adminPage.getByLabel("対象タイプ").fill("role_assignment");
+    await adminPage.getByLabel("対象タイプ").press("Enter");
     await adminPage.getByLabel("イベント種別").fill("role_assignment.created");
+    await adminPage.getByLabel("イベント種別").press("Enter");
     const auditRow = adminPage
       .getByRole("listitem")
       .filter({ hasText: "role_assignment.created" })
@@ -241,6 +259,12 @@ test("§5-6+7: ロール変更が即座に反映され、監査ログに記録�
   ).toBeVisible();
 });
 
+/** §5-3・§5-8専用の固定の年月・勤務日(2026-08-03は月曜)。他のspecでは使わない。 */
+const CLOSED_MONTH_FIXTURE = {
+  yearMonth: "2026-08",
+  workDate: "2026-08-03",
+};
+
 test("§5-3: 月次締め後は日次実績が編集できない", async ({ browser }) => {
   test.setTimeout(360000);
 
@@ -256,12 +280,15 @@ test("§5-3: 月次締め後は日次実績が編集できない", async ({ brow
     await loginAs(approverPage, SCENARIO_USERS.approver);
     await loginAs(adminPage, SCENARIO_USERS.admin);
 
-    // 当月の月次勤怠を提出〜承認〜締めまで進める(UC-A008〜UC-A011)。同一日に何度
-    // 実行しても、既に進んでいるステータスはスキップするため冪等に動く。
-    const { workDate } = await submitApproveAndCloseCurrentMonth(
+    // §5-3・§5-8専用の固定の過去月(他のspecが使わない月)の日次実績を作り、提出〜承認〜
+    // 締めまで進める(UC-A008〜UC-A011)。「今日」に依存しないため、日本時間の0時をまたいでも
+    // 締め済みの月に打刻を試して422になることがなく、当月も締めない。既に進んでいる
+    // ステータスはスキップするため、繰り返し実行しても冪等に動く。
+    const { workDate } = await submitApproveAndCloseFixedMonth(
       applicantPage,
       approverPage,
       adminPage,
+      CLOSED_MONTH_FIXTURE,
     );
 
     // 締め済みの日は日次勤怠画面(`/attendance/days/{date}`)で編集操作自体を表示せず、
@@ -364,10 +391,12 @@ test("§5-8: 締めた月の勤怠CSV出力", async ({ browser }) => {
     await loginAs(approverPage, SCENARIO_USERS.approver);
     await loginAs(adminPage, SCENARIO_USERS.admin);
 
-    const { yearMonth } = await submitApproveAndCloseCurrentMonth(
+    // §5-3と同じ固定の過去月を使う(締め済みなら冪等にスキップされる)。
+    const { yearMonth } = await submitApproveAndCloseFixedMonth(
       applicantPage,
       approverPage,
       adminPage,
+      CLOSED_MONTH_FIXTURE,
     );
 
     await adminPage.goto("/admin/attendance-export");
@@ -430,8 +459,8 @@ test("§5-9: Entra ID初回ログイン(新入社員オンボーディング)", 
     await adminPage.goto(`/admin/users/${userId}`);
 
     await pickDate(adminPage, "入社日(有給の自動付与に使用)", "2026-04-01");
-    await adminPage.getByRole("button", { name: "入社日を保存する" }).click();
-    await expect(adminPage.getByText("入社日を保存しました")).toBeVisible();
+    await adminPage.getByRole("button", { name: "保存", exact: true }).click();
+    await expect(adminPage.getByText("利用者の情報を保存しました")).toBeVisible();
 
     // ユーザー個人への直接Role付与UIは廃止された(PR#102、UI上はグループへの割当のみ)ため、
     // hr_staffロールの付与はAPIで行う。
@@ -456,7 +485,7 @@ test("§5-9: Entra ID初回ログイン(新入社員オンボーディング)", 
               role_id: hrRoleId,
               scope_type: "global",
               scope_group_id: null,
-              include_descendants: false,
+              includes_descendants: false,
             }),
           },
         );
@@ -571,7 +600,7 @@ test("§5-19: 承認者に自分自身を指定した有給申請は提出と同
       SCENARIO_USERS.punchEmployee,
       "kenta.takahashi@example.com",
     );
-    await page.getByRole("button", { name: "申請する" }).click();
+    await page.getByRole("button", { name: "申請する", exact: true }).click();
 
     const duplicateError = page.getByText("この日は既に有給を申請済みです。");
     const row = page

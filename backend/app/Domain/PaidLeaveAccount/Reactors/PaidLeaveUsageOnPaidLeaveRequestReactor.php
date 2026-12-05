@@ -21,7 +21,7 @@ use Spatie\EventSourcing\EventHandlers\Reactors\Reactor;
  * - approved → 消化記録の確定(残数不足でも確定し、充当できた分だけ充当。論点17)
  * - returned / cancelled → 消化記録の取消(承認済みは充当を解除し残高を戻す)
  *
- * 対象の消化記録は申請IDで特定する。
+ * 対象の消化記録は申請IDと日で特定する(期間・複数日の申請は日ごとに消化記録を作り、確定・取消はその申請の消化記録すべてが対象)。
  * 全て viaReactor=true で発行し、既に目的の状態なら何もしない(冪等)。
  */
 class PaidLeaveUsageOnPaidLeaveRequestReactor extends Reactor
@@ -34,7 +34,7 @@ class PaidLeaveUsageOnPaidLeaveRequestReactor extends Reactor
             requestId: $event->aggregateRootUuid(),
             userId: $event->userId,
             workflowRequestId: $event->workflowRequestId,
-            targetDate: $event->targetDate,
+            dates: $event->days(),
             leaveType: $event->leaveType,
             hours: $event->hours,
             requestedDays: $event->requestedDays,
@@ -56,7 +56,7 @@ class PaidLeaveUsageOnPaidLeaveRequestReactor extends Reactor
             requestId: $event->aggregateRootUuid(),
             userId: $event->userId,
             workflowRequestId: $event->workflowRequestId,
-            targetDate: $event->targetDate,
+            dates: [$event->targetDate],
             leaveType: $event->leaveType,
             hours: $event->hours,
             requestedDays: $event->requestedDays,
@@ -105,11 +105,16 @@ class PaidLeaveUsageOnPaidLeaveRequestReactor extends Reactor
         ));
     }
 
+    /**
+     * 日ごとに消化記録を作る。1日の申請は申請の日数(半日・時間休の換算を含む)、2日以上の申請は全日なので1日1.0。
+     *
+     * @param  list<string>  $dates
+     */
     private function designate(
         string $requestId,
         string $userId,
         ?string $workflowRequestId,
-        string $targetDate,
+        array $dates,
         string $leaveType,
         ?float $hours,
         float $requestedDays,
@@ -118,20 +123,22 @@ class PaidLeaveUsageOnPaidLeaveRequestReactor extends Reactor
         ?string $requestGroupId,
         ?string $initiatedByUserId,
     ): void {
-        $this->commandBus->dispatch(new DesignatePaidLeaveUsage(
-            userId: $userId,
-            workflowRequestId: $workflowRequestId,
-            attendanceDayId: null,
-            usedOn: $targetDate,
-            usedDays: $requestedDays,
-            usageType: $leaveType,
-            paidLeaveRequestId: $requestId,
-            approverUserId: $approverUserId,
-            reason: $reason,
-            requestGroupId: $requestGroupId,
-            hours: $hours,
-            viaReactor: true,
-            initiatedByUserId: $initiatedByUserId,
-        ));
+        foreach ($dates as $date) {
+            $this->commandBus->dispatch(new DesignatePaidLeaveUsage(
+                userId: $userId,
+                workflowRequestId: $workflowRequestId,
+                attendanceDayId: null,
+                usedOn: $date,
+                usedDays: count($dates) > 1 ? 1.0 : $requestedDays,
+                usageType: $leaveType,
+                paidLeaveRequestId: $requestId,
+                approverUserId: $approverUserId,
+                reason: $reason,
+                requestGroupId: $requestGroupId,
+                hours: $hours,
+                viaReactor: true,
+                initiatedByUserId: $initiatedByUserId,
+            ));
+        }
     }
 }

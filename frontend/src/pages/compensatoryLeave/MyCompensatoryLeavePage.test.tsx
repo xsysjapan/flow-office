@@ -1,11 +1,13 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, waitFor } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, useLocation } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { ApiError } from '../../api/client'
 import * as compensatoryLeaveApi from '../../api/compensatoryLeave'
+import * as shiftApi from '../../api/employeeShiftAssignments'
 import * as usersApi from '../../api/users'
-import type { CompensatoryLeaveGrant, CompensatoryLeaveRequest, Paginated, User } from '../../api/types'
+import type { CompensatoryLeaveGrant, CompensatoryLeaveRequest, Paginated, User, EmployeeShiftAssignment } from '../../api/types'
 import { AppSettingsContext } from '../../contexts/AppSettingsContext'
 import { pickDate } from '../../test-support/pickerInteractions'
 import { MyCompensatoryLeavePage } from './MyCompensatoryLeavePage'
@@ -33,6 +35,7 @@ const submittedRequest: CompensatoryLeaveRequest = {
   status: 'submitted',
   leave_type: 'full',
   target_date: '2026-08-10',
+  dates: ['2026-08-10'],
   hours: null,
   requested_days: 1,
   requested_minutes: null,
@@ -56,6 +59,7 @@ function renderPage(
   requestsPaging = { last_page: 1, total: requests.length },
 ) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  vi.spyOn(shiftApi, 'fetchShiftAssignments').mockImplementation(async () => scheduleDays)
   vi.spyOn(usersApi, 'searchUsers').mockResolvedValue(approverSearchResult)
   vi.spyOn(compensatoryLeaveApi, 'fetchMyCompensatoryLeaveRequests').mockImplementation(async (params) => ({
     data: requests,
@@ -135,10 +139,20 @@ async function pickDateRange(
 }
 
 vi.mock('../../lib/notify', () => ({ notify: { success: vi.fn() } }))
+vi.mock('../../auth/useAuth', () => ({ useAuth: () => ({ user: { id: 'user-1' } }) }))
+
+/** 勤務予定の無い日(所定の休日)を返す勤怠の予定の応答。 */
+function offDay(date: string): EmployeeShiftAssignment {
+  return { work_date: date, is_working_day: false } as EmployeeShiftAssignment
+}
+
+// fetchShiftAssignmentsが返す勤務予定(テストごとに差し替える。空なら全日が申請できる)。
+let scheduleDays: EmployeeShiftAssignment[] = []
 
 describe('MyCompensatoryLeavePage', () => {
   beforeEach(() => {
     vi.restoreAllMocks()
+    scheduleDays = []
   })
 
   it('shows an empty state when there are no grants', async () => {
@@ -207,7 +221,7 @@ describe('MyCompensatoryLeavePage', () => {
 
   it('submits a full-day leave request with the entered values', async () => {
     vi.spyOn(compensatoryLeaveApi, 'fetchMyCompensatoryLeaveGrants').mockResolvedValue([])
-    vi.spyOn(compensatoryLeaveApi, 'createCompensatoryLeaveRequest').mockResolvedValue(submittedRequest)
+    vi.spyOn(compensatoryLeaveApi, 'createCompensatoryLeaveWorkflowRequest').mockResolvedValue(submittedRequest)
 
     renderPage()
     await screen.findByText('代休申請はまだありません。')
@@ -219,8 +233,8 @@ describe('MyCompensatoryLeavePage', () => {
     await userEvent.click(screen.getByRole('button', { name: '申請する' }))
 
     await waitFor(() =>
-      expect(compensatoryLeaveApi.createCompensatoryLeaveRequest).toHaveBeenCalledWith({
-        target_date: '2026-08-10',
+      expect(compensatoryLeaveApi.createCompensatoryLeaveWorkflowRequest).toHaveBeenCalledWith({
+        dates: ['2026-08-10'],
         leave_type: 'full',
         hours: undefined,
         approver_user_id: approver.id,
@@ -229,9 +243,48 @@ describe('MyCompensatoryLeavePage', () => {
     )
   })
 
+  it('shows each 422 message once under its field and the heading above the button (hourly leave)', async () => {
+    vi.spyOn(compensatoryLeaveApi, 'fetchMyCompensatoryLeaveGrants').mockResolvedValue([])
+    vi.spyOn(compensatoryLeaveApi, 'createCompensatoryLeaveWorkflowRequest').mockRejectedValue(
+      new ApiError(422, '最初のエラーの文です。', {
+        dates: ['対象日のエラー'],
+        leave_type: ['取得単位のエラー'],
+        hours: ['取得時間のエラー'],
+        approver_user_id: ['承認者のエラー'],
+        reason: ['理由のエラー'],
+        unknown_key: ['その他のエラー'],
+      }),
+    )
+
+    renderPage()
+    await screen.findByText('代休申請はまだありません。')
+
+    await pickDate(userEvent.setup(), '対象日', '2026-08-10')
+    await userEvent.selectOptions(screen.getByLabelText('取得単位'), '時間休')
+    await userEvent.type(screen.getByLabelText('取得時間'), '2')
+    await userEvent.click(screen.getByLabelText('承認者'))
+    await userEvent.type(screen.getByPlaceholderText('氏名またはメールアドレスで検索'), '承認者')
+    await userEvent.click(await screen.findByRole('option', { name: '承認者花子(hanako@example.com)' }))
+    await userEvent.click(screen.getByRole('button', { name: '申請する' }))
+
+    for (const message of [
+      '対象日のエラー',
+      '取得単位のエラー',
+      '取得時間のエラー',
+      '承認者のエラー',
+      '理由のエラー',
+      'その他のエラー',
+    ]) {
+      expect(await screen.findAllByText(message)).toHaveLength(1)
+    }
+    expect(screen.getAllByText('入力内容を確認してください。')).toHaveLength(1)
+    expect(screen.queryByText('最初のエラーの文です。')).not.toBeInTheDocument()
+  })
+
   it('allows submitting without an approver when approval is not required', async () => {
     vi.spyOn(compensatoryLeaveApi, 'fetchMyCompensatoryLeaveGrants').mockResolvedValue([])
     vi.spyOn(compensatoryLeaveApi, 'createCompensatoryLeaveRequest').mockResolvedValue(submittedRequest)
+    vi.spyOn(compensatoryLeaveApi, 'createCompensatoryLeaveWorkflowRequest')
 
     renderPage([], false)
     await screen.findByText('代休申請はまだありません。')
@@ -244,18 +297,26 @@ describe('MyCompensatoryLeavePage', () => {
 
     await waitFor(() =>
       expect(compensatoryLeaveApi.createCompensatoryLeaveRequest).toHaveBeenCalledWith({
-        target_date: '2026-08-10',
+        dates: ['2026-08-10'],
         leave_type: 'full',
         hours: undefined,
         approver_user_id: undefined,
         reason: undefined,
       }),
     )
+    // 承認不要の設定では直接の申請の入口を呼び、ワークフローの入口は呼ばない。
+    expect(compensatoryLeaveApi.createCompensatoryLeaveWorkflowRequest).not.toHaveBeenCalled()
   })
 
-  it('creates one request per day when submitting a date range', async () => {
+  async function fillApprover(user: ReturnType<typeof userEvent.setup>) {
+    await user.click(screen.getByLabelText('承認者'))
+    await user.type(screen.getByPlaceholderText('氏名またはメールアドレスで検索'), '承認者')
+    await user.click(await screen.findByRole('option', { name: '承認者花子(hanako@example.com)' }))
+  }
+
+  it('sends a date range once as one request with the expanded dates', async () => {
     vi.spyOn(compensatoryLeaveApi, 'fetchMyCompensatoryLeaveGrants').mockResolvedValue([])
-    vi.spyOn(compensatoryLeaveApi, 'createCompensatoryLeaveRequest').mockResolvedValue(submittedRequest)
+    vi.spyOn(compensatoryLeaveApi, 'createCompensatoryLeaveWorkflowRequest').mockResolvedValue(submittedRequest)
 
     renderPage()
     await screen.findByText('代休申請はまだありません。')
@@ -263,36 +324,79 @@ describe('MyCompensatoryLeavePage', () => {
     const user = userEvent.setup()
     await user.selectOptions(screen.getByLabelText('対象日の指定方法'), '期間を指定')
     await pickDateRange(user, '対象日(期間)', '2026-08-10', '2026-08-12')
-    await user.click(screen.getByLabelText('承認者'))
-    await user.type(screen.getByPlaceholderText('氏名またはメールアドレスで検索'), '承認者')
-    await user.click(await screen.findByRole('option', { name: '承認者花子(hanako@example.com)' }))
+    expect(screen.getByText('3日分を1つの申請として送信します。')).toBeInTheDocument()
+    await fillApprover(user)
     await user.click(screen.getByRole('button', { name: '申請する' }))
 
-    await waitFor(() => expect(compensatoryLeaveApi.createCompensatoryLeaveRequest).toHaveBeenCalledTimes(3))
-    expect(compensatoryLeaveApi.createCompensatoryLeaveRequest).toHaveBeenNthCalledWith(1, {
-      target_date: '2026-08-10',
-      leave_type: 'full',
-      hours: undefined,
-      approver_user_id: approver.id,
-      reason: undefined,
-      request_group_id: expect.any(String),
+    await waitFor(() => expect(compensatoryLeaveApi.createCompensatoryLeaveWorkflowRequest).toHaveBeenCalledTimes(1))
+    expect(compensatoryLeaveApi.createCompensatoryLeaveWorkflowRequest).toHaveBeenCalledWith({
+        dates: ['2026-08-10', '2026-08-11', '2026-08-12'],
+        leave_type: 'full',
+        hours: undefined,
+        approver_user_id: approver.id,
+        reason: undefined,
     })
-    expect(compensatoryLeaveApi.createCompensatoryLeaveRequest).toHaveBeenNthCalledWith(3, {
-      target_date: '2026-08-12',
-      leave_type: 'full',
-      hours: undefined,
-      approver_user_id: approver.id,
-      reason: undefined,
-      request_group_id: expect.any(String),
-    })
-
-    // 3日分すべて同じrequest_group_idで束ねられていることを確認する
-    // (承認者が1回の操作でまとめて承認できるようにするため)。
-    const calls = vi.mocked(compensatoryLeaveApi.createCompensatoryLeaveRequest).mock.calls
-    const groupIds = calls.map(([input]) => input.request_group_id)
-    expect(new Set(groupIds).size).toBe(1)
-
     await waitFor(() => expect(notify.success).toHaveBeenCalledWith('3日分の代休申請を送信しました'))
+  })
+
+  it('sends individually selected (non-consecutive) dates once as one request', async () => {
+    vi.spyOn(compensatoryLeaveApi, 'fetchMyCompensatoryLeaveGrants').mockResolvedValue([])
+    vi.spyOn(compensatoryLeaveApi, 'createCompensatoryLeaveWorkflowRequest').mockResolvedValue(submittedRequest)
+
+    renderPage()
+    await screen.findByText('代休申請はまだありません。')
+
+    const user = userEvent.setup()
+    await pickDate(user, '対象日', '2026-08-12')
+    await pickDate(user, '対象日', '2026-08-10')
+    await fillApprover(user)
+    await user.click(screen.getByRole('button', { name: '申請する' }))
+
+    await waitFor(() => expect(compensatoryLeaveApi.createCompensatoryLeaveWorkflowRequest).toHaveBeenCalledTimes(1))
+    expect(compensatoryLeaveApi.createCompensatoryLeaveWorkflowRequest).toHaveBeenCalledWith({
+        dates: ['2026-08-10', '2026-08-12'],
+        leave_type: 'full',
+        hours: undefined,
+        approver_user_id: approver.id,
+        reason: undefined,
+    })
+  })
+
+  it('shows a date without a work schedule on the spot and blocks submitting', async () => {
+    vi.spyOn(compensatoryLeaveApi, 'fetchMyCompensatoryLeaveGrants').mockResolvedValue([])
+    vi.spyOn(compensatoryLeaveApi, 'createCompensatoryLeaveWorkflowRequest').mockResolvedValue(submittedRequest)
+    scheduleDays = [offDay('2026-08-11')]
+
+    renderPage()
+    await screen.findByText('代休申請はまだありません。')
+
+    const user = userEvent.setup()
+    await user.selectOptions(screen.getByLabelText('対象日の指定方法'), '期間を指定')
+    await pickDateRange(user, '対象日(期間)', '2026-08-10', '2026-08-12')
+    await fillApprover(user)
+
+    expect(await screen.findByText('2026-08-11は勤務予定日ではないため申請できません。')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '申請する' })).toBeDisabled()
+    expect(compensatoryLeaveApi.createCompensatoryLeaveWorkflowRequest).not.toHaveBeenCalled()
+  })
+
+  it('shows the 422 message about a non-working date under the dates field once', async () => {
+    vi.spyOn(compensatoryLeaveApi, 'fetchMyCompensatoryLeaveGrants').mockResolvedValue([])
+    vi.spyOn(compensatoryLeaveApi, 'createCompensatoryLeaveWorkflowRequest').mockRejectedValue(
+      new ApiError(422, '2026-08-10は勤務予定日ではないため申請できません。', {
+        dates: ['2026-08-10は勤務予定日ではないため申請できません。'],
+      }),
+    )
+
+    renderPage()
+    await screen.findByText('代休申請はまだありません。')
+
+    const user = userEvent.setup()
+    await pickDate(user, '対象日', '2026-08-10')
+    await fillApprover(user)
+    await user.click(screen.getByRole('button', { name: '申請する' }))
+
+    expect(await screen.findAllByText('2026-08-10は勤務予定日ではないため申請できません。')).toHaveLength(1)
   })
 
   it('hides the leave-type select once the target date range spans multiple days', async () => {
@@ -356,6 +460,87 @@ describe('MyCompensatoryLeavePage', () => {
     await userEvent.click(await screen.findByRole('button', { name: '取消する' }))
 
     await waitFor(() => expect(compensatoryLeaveApi.cancelCompensatoryLeaveRequest).toHaveBeenCalledWith(submittedRequest.id))
+  })
+
+  describe('承認済みの休暇の取消', () => {
+    const approvedRequest = { ...submittedRequest, status: 'approved' as const, approved_at: '2026-08-02T00:00:00+09:00' }
+
+    async function pickApprover() {
+      await userEvent.click(within(screen.getByRole('dialog')).getByLabelText('承認者'))
+      await userEvent.type(screen.getByPlaceholderText('氏名またはメールアドレスで検索'), '承認者')
+      await userEvent.click(await screen.findByRole('option', { name: '承認者花子(hanako@example.com)' }))
+    }
+
+    beforeEach(() => {
+      vi.spyOn(compensatoryLeaveApi, 'fetchMyCompensatoryLeaveGrants').mockResolvedValue([])
+    })
+
+    it('cancels directly after confirming when approval is not required', async () => {
+      vi.spyOn(compensatoryLeaveApi, 'cancelCompensatoryLeaveRequest').mockResolvedValue({ ...approvedRequest, status: 'cancelled' })
+      vi.spyOn(compensatoryLeaveApi, 'requestCompensatoryLeaveCancellation')
+
+      renderPage([approvedRequest], false)
+
+      expect(await screen.findByText('2026-08-10')).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: '取消を申請する' })).not.toBeInTheDocument()
+      await userEvent.click(screen.getByRole('button', { name: '取り消す' }))
+
+      expect(await screen.findByText('2026-08-10の代休を取り消しますか?')).toBeInTheDocument()
+      expect(screen.getByText('取り消すと、消化した残数が戻ります。')).toBeInTheDocument()
+      await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: '取り消す' }))
+
+      await waitFor(() => expect(compensatoryLeaveApi.cancelCompensatoryLeaveRequest).toHaveBeenCalledTimes(1))
+      expect(compensatoryLeaveApi.cancelCompensatoryLeaveRequest).toHaveBeenCalledWith(approvedRequest.id)
+      expect(compensatoryLeaveApi.requestCompensatoryLeaveCancellation).not.toHaveBeenCalled()
+    })
+
+    it('requests the cancellation with an approver once when approval is required', async () => {
+      vi.spyOn(compensatoryLeaveApi, 'cancelCompensatoryLeaveRequest')
+      vi.spyOn(compensatoryLeaveApi, 'requestCompensatoryLeaveCancellation').mockResolvedValue(approvedRequest)
+
+      renderPage([approvedRequest], true)
+
+      expect(await screen.findByText('2026-08-10')).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: '取り消す' })).not.toBeInTheDocument()
+      await userEvent.click(screen.getByRole('button', { name: '取消を申請する' }))
+
+      expect(await screen.findByText('2026-08-10の代休の取消を申請します。')).toBeInTheDocument()
+      expect(screen.getByText('承認されると休暇が取り消され、消化した残数が戻ります。')).toBeInTheDocument()
+      const dialog = screen.getByRole('dialog')
+      expect(within(dialog).getByRole('button', { name: '取消を申請する' })).toBeDisabled()
+
+      await pickApprover()
+      await userEvent.click(within(dialog).getByRole('button', { name: '取消を申請する' }))
+
+      await waitFor(() => expect(compensatoryLeaveApi.requestCompensatoryLeaveCancellation).toHaveBeenCalledTimes(1))
+      expect(compensatoryLeaveApi.requestCompensatoryLeaveCancellation).toHaveBeenCalledWith(approvedRequest.id, { approver_user_id: approver.id, reason: undefined })
+      expect(compensatoryLeaveApi.cancelCompensatoryLeaveRequest).not.toHaveBeenCalled()
+    })
+
+    it('shows a 422 from the cancellation request in the dialog and keeps it open', async () => {
+      vi.spyOn(compensatoryLeaveApi, 'requestCompensatoryLeaveCancellation').mockRejectedValue(
+        new ApiError(422, '取消の申請中の休暇は取消を申請できません。', {}),
+      )
+
+      renderPage([approvedRequest], true)
+
+      await screen.findByText('2026-08-10')
+      await userEvent.click(screen.getByRole('button', { name: '取消を申請する' }))
+      await pickApprover()
+      await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: '取消を申請する' }))
+
+      expect(await within(screen.getByRole('dialog')).findByText(/取消の申請中の休暇は取消を申請できません。/)).toBeInTheDocument()
+    })
+
+    it('shows 取消を申請中 with a link to the request detail and no operation while the cancellation is pending', async () => {
+      renderPage([{ ...approvedRequest, cancellation: { workflow_request_id: 'cancel-wf-1', status: 'submitted' } }], true)
+
+      expect(await screen.findByText('取消を申請中')).toBeInTheDocument()
+      expect(screen.getByRole('link', { name: '申請詳細を開く' })).toHaveAttribute('href', '/requests/cancel-wf-1')
+      expect(screen.queryByRole('button', { name: '取り消す' })).not.toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: '取消を申請する' })).not.toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: '取消' })).not.toBeInTheDocument()
+    })
   })
 
   it('shows the pagination below the request list', async () => {

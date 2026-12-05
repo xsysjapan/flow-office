@@ -136,6 +136,27 @@ describe("ConfirmActionDialog", () => {
     expect(screen.getByLabelText("失効理由")).toBeInTheDocument();
   });
 
+  it("wraps several children in one element so the dialog gap applies once", async () => {
+    const user = userEvent.setup();
+    render(
+      <ConfirmActionDialog
+        triggerLabel="開く"
+        title="確認"
+        description="説明。"
+        confirmLabel="実行"
+        onConfirm={vi.fn()}
+      >
+        <input aria-label="項目A" />
+        <input aria-label="項目B" />
+      </ConfirmActionDialog>,
+    );
+
+    await user.click(screen.getByRole("button", { name: "開く" }));
+
+    const a = screen.getByLabelText("項目A");
+    expect(a.parentElement).toBe(screen.getByLabelText("項目B").parentElement);
+  });
+
   it("shows an error message when provided", async () => {
     const user = userEvent.setup();
     render(
@@ -254,5 +275,38 @@ describe("ConfirmActionDialog", () => {
       );
       expect(screen.queryByRole("button", { name: "キャンセル" })).not.toBeInTheDocument();
     });
+  });
+});
+
+describe("ConfirmActionDialog cancelLabel", () => {
+  it("shows a custom cancel label and defaults to キャンセル", () => {
+    const { rerender } = render(
+      <ConfirmActionDialog
+        open
+        onOpenChange={vi.fn()}
+        title="確認"
+        description="本文"
+        confirmLabel="実行"
+        cancelLabel="編集を続ける"
+        onConfirm={vi.fn()}
+      />,
+    );
+    expect(
+      screen.getByRole("button", { name: "編集を続ける" }),
+    ).toBeInTheDocument();
+
+    rerender(
+      <ConfirmActionDialog
+        open
+        onOpenChange={vi.fn()}
+        title="確認"
+        description="本文"
+        confirmLabel="実行"
+        onConfirm={vi.fn()}
+      />,
+    );
+    expect(
+      screen.getByRole("button", { name: "キャンセル" }),
+    ).toBeInTheDocument();
   });
 });

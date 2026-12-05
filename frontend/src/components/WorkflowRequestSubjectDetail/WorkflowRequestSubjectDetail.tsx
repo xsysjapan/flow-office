@@ -1,10 +1,13 @@
 import type {
   WorkflowRequest,
   WorkflowRequestAttendanceMonthSubject,
+  WorkflowRequestCompensatoryLeaveCancellationSubject,
   WorkflowRequestCompensatoryLeaveRequestSubject,
   WorkflowRequestExpenseClaimSubject,
+  WorkflowRequestPaidLeaveCancellationSubject,
   WorkflowRequestPaidLeaveRequestSubject,
   WorkflowRequestShiftSwapRequestSubject,
+  WorkflowRequestSpecialLeaveCancellationSubject,
   WorkflowRequestSpecialLeaveRequestSubject,
 } from '../../api/types'
 import { AttendanceMonthReferenceTabs } from '../../pages/attendance/AttendanceReferencePage'
@@ -16,6 +19,7 @@ import {
   shiftSwapRequestStatusLabel,
 } from '../../utils/statusLabels'
 import { Badge } from '../Badge/Badge'
+import { formatLeavePeriod, leaveDatesOf } from '../../utils/leaveDates'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../ui/table'
 
 function SectionHeading({ children }: { children: string }) {
@@ -98,7 +102,7 @@ export function ExpenseClaimSubjectView({ subject }: { subject: WorkflowRequestE
               <TableRow>
                 <TableHead>日付</TableHead>
                 <TableHead>経費区分</TableHead>
-                <TableHead>内容</TableHead>
+                <TableHead className="whitespace-normal min-w-48">内容</TableHead>
                 <TableHead>金額</TableHead>
                 <TableHead>負担</TableHead>
               </TableRow>
@@ -108,7 +112,7 @@ export function ExpenseClaimSubjectView({ subject }: { subject: WorkflowRequestE
                 <TableRow key={item.id}>
                   <TableCell className="text-muted-foreground">{item.usage_date}</TableCell>
                   <TableCell className="text-muted-foreground">{item.category_name}</TableCell>
-                  <TableCell className="text-muted-foreground">{item.description}</TableCell>
+                  <TableCell className="whitespace-normal min-w-48 text-muted-foreground">{item.description}</TableCell>
                   <TableCell className="text-muted-foreground">{item.amount.toLocaleString()}円</TableCell>
                   <TableCell className="text-muted-foreground">
                     {item.payment_bearer ? paymentBearerLabel(item.payment_bearer) : '-'}
@@ -147,8 +151,8 @@ export function PaidLeaveRequestSubjectView({ subject }: { subject: WorkflowRequ
       <RequestGroupNotice dates={subject.request_group_dates} />
 
       <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 text-sm">
-        <dt className="font-medium text-muted-foreground">対象日</dt>
-        <dd className="text-foreground">{subject.target_date ?? '-'}</dd>
+        <dt className="font-medium text-muted-foreground">{leaveDatesOf(subject).length > 1 ? '期間' : '対象日'}</dt>
+        <dd className="text-foreground">{formatLeavePeriod(leaveDatesOf(subject)) || '-'}</dd>
         <dt className="font-medium text-muted-foreground">種別</dt>
         <dd className="text-foreground">{subject.leave_type_label}</dd>
         <dt className="font-medium text-muted-foreground">日数/時間</dt>
@@ -177,8 +181,8 @@ export function CompensatoryLeaveRequestSubjectView({ subject }: { subject: Work
       <RequestGroupNotice dates={subject.request_group_dates} />
 
       <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 text-sm">
-        <dt className="font-medium text-muted-foreground">対象日</dt>
-        <dd className="text-foreground">{subject.target_date ?? '-'}</dd>
+        <dt className="font-medium text-muted-foreground">{leaveDatesOf(subject).length > 1 ? '期間' : '対象日'}</dt>
+        <dd className="text-foreground">{formatLeavePeriod(leaveDatesOf(subject)) || '-'}</dd>
         <dt className="font-medium text-muted-foreground">種別</dt>
         <dd className="text-foreground">{subject.leave_type_label}</dd>
         <dt className="font-medium text-muted-foreground">日数/時間</dt>
@@ -207,8 +211,8 @@ export function SpecialLeaveRequestSubjectView({ subject }: { subject: WorkflowR
       <RequestGroupNotice dates={subject.request_group_dates} />
 
       <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 text-sm">
-        <dt className="font-medium text-muted-foreground">対象日</dt>
-        <dd className="text-foreground">{subject.target_date ?? '-'}</dd>
+        <dt className="font-medium text-muted-foreground">{leaveDatesOf(subject).length > 1 ? '期間' : '対象日'}</dt>
+        <dd className="text-foreground">{formatLeavePeriod(leaveDatesOf(subject)) || '-'}</dd>
         <dt className="font-medium text-muted-foreground">休暇種別</dt>
         <dd className="text-foreground">{subject.special_leave_type_name ?? '-'}</dd>
         <dt className="font-medium text-muted-foreground">種別</dt>
@@ -222,6 +226,50 @@ export function SpecialLeaveRequestSubjectView({ subject }: { subject: WorkflowR
           {subject.used_days_last_year}日{' '}
           <LeaveUsageBreakdownNote pendingDays={subject.pending_days_last_year} approvedDays={subject.approved_days_last_year} />
         </dd>
+      </dl>
+    </div>
+  )
+}
+
+/**
+ * 休暇の取消の申請(subject_type が *_cancellation)。取消の対象の休暇(元の休暇の申請の期間・種類・日数)と、
+ * 承認すると休暇が取り消され消化した残数が戻ることを出す。
+ */
+export function LeaveCancellationSubjectView({
+  subject,
+}: {
+  subject:
+    | WorkflowRequestPaidLeaveCancellationSubject
+    | WorkflowRequestSpecialLeaveCancellationSubject
+    | WorkflowRequestCompensatoryLeaveCancellationSubject
+}) {
+  const dates = leaveDatesOf(subject)
+
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="flex items-center gap-2">
+        <Badge tone="info">取消の申請</Badge>
+      </div>
+
+      <div className="rounded-md border border-info/40 bg-info/10 p-3 text-sm text-foreground">
+        承認済みの休暇の取消の申請です。承認すると休暇が取り消され、消化した残数が戻ります。
+      </div>
+
+      <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 text-sm">
+        <dt className="font-medium text-muted-foreground">取り消す休暇の{dates.length > 1 ? '期間' : '対象日'}</dt>
+        <dd className="text-foreground">{formatLeavePeriod(dates) || '-'}</dd>
+        {subject.type === 'special_leave_cancellation' && (
+          <>
+            <dt className="font-medium text-muted-foreground">休暇種別</dt>
+            <dd className="text-foreground">{subject.special_leave_type_name ?? '-'}</dd>
+          </>
+        )}
+        <dt className="font-medium text-muted-foreground">種別</dt>
+        <dd className="text-foreground">{subject.leave_type_label}</dd>
+        <dt className="font-medium text-muted-foreground">日数/時間</dt>
+        <dd className="text-foreground">{leaveRequestedAmountLabel(subject)}</dd>
+        <dt className="font-medium text-muted-foreground">理由</dt>
+        <dd className="text-foreground">{subject.reason ?? '-'}</dd>
       </dl>
     </div>
   )
@@ -285,6 +333,13 @@ export function WorkflowRequestSubjectDetail({ request }: WorkflowRequestSubject
   }
   if (request.subject_type === 'compensatory_leave_request' && request.subject?.type === 'compensatory_leave_request') {
     return <CompensatoryLeaveRequestSubjectView subject={request.subject} />
+  }
+  if (
+    (request.subject_type === 'paid_leave_cancellation' && request.subject?.type === 'paid_leave_cancellation') ||
+    (request.subject_type === 'special_leave_cancellation' && request.subject?.type === 'special_leave_cancellation') ||
+    (request.subject_type === 'compensatory_leave_cancellation' && request.subject?.type === 'compensatory_leave_cancellation')
+  ) {
+    return <LeaveCancellationSubjectView subject={request.subject} />
   }
   return null
 }

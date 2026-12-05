@@ -9,6 +9,7 @@ use App\Models\EmployeeCalendarEntry;
 use App\Models\PaidLeaveUsage;
 use App\Models\User;
 use App\Models\WorkStyle;
+use App\Models\SystemSetting;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -53,7 +54,7 @@ class PaidLeaveUsageCancellationRecalculationTest extends TestCase
     {
         return PaidLeaveUsage::query()
             ->where('user_id', $employee->id)
-            ->where('cancelled', false)
+            ->where('is_cancelled', false)
             ->count();
     }
 
@@ -67,7 +68,7 @@ class PaidLeaveUsageCancellationRecalculationTest extends TestCase
         app(CommandBus::class)->dispatch(new GrantPaidLeave($employee->id, '2025-07-01', '2027-06-30', 10.0, null));
 
         // 1回目: 時間単位有給2時間を申請・承認 -> paid_leave_minutesは120
-        $firstRequestId = $this->actingAs($employee)->postJson('/api/paid-leave/requests', [
+        $firstRequestId = $this->actingAs($employee)->postJson('/api/paid-leave/requests/workflow', [
             'target_date' => $date,
             'leave_type' => 'hourly',
             'hours' => 2,
@@ -79,15 +80,17 @@ class PaidLeaveUsageCancellationRecalculationTest extends TestCase
         $this->assertSame(1, $this->activeUsageCount($employee));
 
         // 取消 -> 有効な消化記録は0件になる(取消済み行は残るが有効扱いにならない)
+        SystemSetting::current()->update(['paid_leave_requires_approval' => false]); // 承認不要の設定なら承認済みの休暇を直接取り消せる(承認が必要な設定は取消の申請から。LeaveCancellationRequestScenarioTest)
         $this->actingAs($employee)->postJson("/api/paid-leave/requests/{$firstRequestId}/cancel")
             ->assertOk()
             ->assertJsonPath('status', 'cancelled');
 
         $this->assertSame(0, $this->activeUsageCount($employee));
+        SystemSetting::current()->update(['paid_leave_requires_approval' => true]);
 
         // 同日に再度時間単位有給1時間を申請・承認 -> 取消済みの旧行(120分)が
         // 二重計上されず、新規申請分(60分)のみが反映される
-        $secondRequestId = $this->actingAs($employee)->postJson('/api/paid-leave/requests', [
+        $secondRequestId = $this->actingAs($employee)->postJson('/api/paid-leave/requests/workflow', [
             'target_date' => $date,
             'leave_type' => 'hourly',
             'hours' => 1,
@@ -100,7 +103,7 @@ class PaidLeaveUsageCancellationRecalculationTest extends TestCase
         $this->assertSame(1, $this->activeUsageCount($employee));
         $this->assertSame(
             $secondRequestId,
-            PaidLeaveUsage::query()->where('user_id', $employee->id)->where('cancelled', false)->value('paid_leave_request_id'),
+            PaidLeaveUsage::query()->where('user_id', $employee->id)->where('is_cancelled', false)->value('paid_leave_request_id'),
         );
     }
 }

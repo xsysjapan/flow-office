@@ -24,9 +24,10 @@ class CancelCompensatoryLeaveUsageHandler implements CommandHandler
         $aggregate = CompensatoryLeaveAccountAggregate::retrieve(CompensatoryLeaveAccountAggregate::streamIdFor($command->userId))
             ->forUser($command->userId);
 
-        $usageId = $aggregate->usageIdForRequest($command->requestId);
+        // その申請の日ごとの消化記録すべて(期間・複数日の申請)。
+        $usageIds = $aggregate->usageIdsForRequest($command->requestId);
 
-        if ($usageId === null) {
+        if ($usageIds === []) {
             if ($command->viaReactor) {
                 return null;
             }
@@ -34,11 +35,15 @@ class CancelCompensatoryLeaveUsageHandler implements CommandHandler
             throw new DomainRuleException("代休申請 [{$command->requestId}] に対応する消化記録が存在しません。");
         }
 
-        if ($command->viaReactor && $aggregate->usageStatus($usageId) === 'cancelled') {
-            return null;
+        foreach ($usageIds as $usageId) {
+            if ($command->viaReactor && $aggregate->usageStatus($usageId) === 'cancelled') {
+                continue;
+            }
+
+            $aggregate->cancelUsage($usageId, $command->reason);
         }
 
-        $aggregate->cancelUsage($usageId, $command->reason)->persist();
+        $aggregate->persist();
 
         return null;
     }

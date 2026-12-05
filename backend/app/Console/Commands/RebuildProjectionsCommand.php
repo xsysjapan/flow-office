@@ -2,10 +2,11 @@
 
 namespace App\Console\Commands;
 
-use App\Domain\EventSourcing\Rebuild\LegacyBackOfficeAssignmentDetector;
+use App\Domain\EventSourcing\Rebuild\RebuildBlockers;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Str;
+use RuntimeException;
 use Spatie\EventSourcing\Projectionist;
 
 /** Backward-compatible entry point backed by Spatie's replay command. */
@@ -15,12 +16,14 @@ final class RebuildProjectionsCommand extends Command
 
     protected $description = 'Replay stored_events to Spatie projectors';
 
-    public function handle(Projectionist $projectionist, LegacyBackOfficeAssignmentDetector $legacyDetector): int
+    public function handle(Projectionist $projectionist): int
     {
-        // 旧形式のバックオフィス割当イベントが残っている間は、再生するとステータスが失われるため拒否する。
-        $legacyCount = $legacyDetector->count();
-        if ($legacyCount > 0) {
-            $this->error("旧形式のバックオフィス割当イベントが{$legacyCount}件あります。先に運用コマンド『バックオフィス割当イベントの移行』を実行してください。");
+        // 作り直しと同じ拒否(`RebuildBlockers`)。旧形式のイベント(真偽値・利用者の設定値・一括操作・付与ルール・特別休暇の種別・ワークフローの起票)が
+        // 残っている間は、再生が例外になる・旧形式の表を書き換えるため拒否する(docs/27 の「作り直しは拒否」)。文言はリリース移行を案内する。
+        try {
+            RebuildBlockers::preservedTables([]);
+        } catch (RuntimeException $e) {
+            $this->error($e->getMessage());
 
             return self::FAILURE;
         }

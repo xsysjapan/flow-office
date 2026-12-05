@@ -6,6 +6,7 @@ import { ConfirmActionDialog } from '../../components/ConfirmActionDialog/Confir
 import { EmptyState } from '../../components/EmptyState/EmptyState'
 import { ErrorMessage } from '../../components/ErrorMessage/ErrorMessage'
 import { FormField } from '../../components/FormField/FormField'
+import { PageHeader } from '../../components/PageHeader/PageHeader'
 import { LoadingState } from '../../components/LoadingState/LoadingState'
 import {
   Dialog,
@@ -33,6 +34,7 @@ import type {
   ExternalIntegrationProvider,
 } from '../../api/types'
 import { notify } from '../../lib/notify'
+import { fieldErrors } from '../../utils/fieldErrors'
 
 const PROVIDER_LABELS: Record<ExternalIntegrationProvider, string> = {
   freee: 'freee',
@@ -127,21 +129,43 @@ function validateForm(value: ConnectionFormValue, isCreate: boolean): string | n
   return null
 }
 
+type ConnectionErrorKey =
+  | 'provider'
+  | 'name'
+  | 'auth_type'
+  | 'external_office_id'
+  | 'client_id'
+  | 'client_secret'
+  | 'api_key'
+  | 'custom_settings'
+
+/** 描かれる項目と同じ条件でキーを組み立てる(認証方式ごとの項目、作成のときだけの項目)。 */
+function connectionErrorKeys(value: ConnectionFormValue, isCreate: boolean): ConnectionErrorKey[] {
+  const keys: ConnectionErrorKey[] = ['name', 'external_office_id', 'custom_settings']
+  // 編集のAPI(PATCH)はproviderとauth_typeを受け付けない。
+  if (isCreate) keys.push('provider', 'auth_type')
+  if (value.authType === 'oauth2') keys.push('client_id', 'client_secret')
+  if (value.authType === 'api_key') keys.push('api_key')
+  return keys
+}
+
 function ConnectionFormFields({
   idPrefix,
   value,
   onChange,
   isCreate,
+  errorOf,
 }: {
   idPrefix: string
   value: ConnectionFormValue
   onChange: (value: ConnectionFormValue) => void
   isCreate: boolean
+  errorOf: (key: ConnectionErrorKey) => string | undefined
 }) {
   return (
-    <div className="grid gap-3 sm:grid-cols-2">
+    <>
       {isCreate && (
-        <FormField label="プロバイダ" htmlFor={`${idPrefix}-provider`} required>
+        <FormField label="プロバイダ" htmlFor={`${idPrefix}-provider`} required error={errorOf('provider')}>
           <NativeSelect
             id={`${idPrefix}-provider`}
             value={value.provider}
@@ -158,7 +182,7 @@ function ConnectionFormFields({
           </NativeSelect>
         </FormField>
       )}
-      <FormField label="名称" htmlFor={`${idPrefix}-name`} required>
+      <FormField label="名称" htmlFor={`${idPrefix}-name`} required error={errorOf('name')}>
         <Input
           id={`${idPrefix}-name`}
           value={value.name}
@@ -166,7 +190,7 @@ function ConnectionFormFields({
           placeholder="例: freee本社経理"
         />
       </FormField>
-      <FormField label="認証方式" htmlFor={`${idPrefix}-auth-type`} required>
+      <FormField label="認証方式" htmlFor={`${idPrefix}-auth-type`} required error={errorOf('auth_type')}>
         <NativeSelect
           id={`${idPrefix}-auth-type`}
           value={value.authType}
@@ -179,7 +203,7 @@ function ConnectionFormFields({
           ))}
         </NativeSelect>
       </FormField>
-      <FormField label="外部事業所ID" htmlFor={`${idPrefix}-office-id`}>
+      <FormField label="外部事業所ID" htmlFor={`${idPrefix}-office-id`} error={errorOf('external_office_id')}>
         <Input
           id={`${idPrefix}-office-id`}
           value={value.externalOfficeId}
@@ -190,7 +214,7 @@ function ConnectionFormFields({
 
       {value.authType === 'oauth2' && (
         <>
-          <FormField label="クライアントID" htmlFor={`${idPrefix}-client-id`} required={isCreate}>
+          <FormField label="クライアントID" htmlFor={`${idPrefix}-client-id`} required={isCreate} error={errorOf('client_id')}>
             <Input
               id={`${idPrefix}-client-id`}
               value={value.clientId}
@@ -198,7 +222,7 @@ function ConnectionFormFields({
               placeholder={isCreate ? undefined : '変更する場合のみ入力(空欄のままなら変更しない)'}
             />
           </FormField>
-          <FormField label="クライアントシークレット" htmlFor={`${idPrefix}-client-secret`} required={isCreate}>
+          <FormField label="クライアントシークレット" htmlFor={`${idPrefix}-client-secret`} required={isCreate} error={errorOf('client_secret')}>
             <Input
               id={`${idPrefix}-client-secret`}
               type="password"
@@ -211,7 +235,7 @@ function ConnectionFormFields({
       )}
 
       {value.authType === 'api_key' && (
-        <FormField label="APIキー" htmlFor={`${idPrefix}-api-key`} required={isCreate}>
+        <FormField label="APIキー" htmlFor={`${idPrefix}-api-key`} required={isCreate} error={errorOf('api_key')}>
           <Input
             id={`${idPrefix}-api-key`}
             type="password"
@@ -222,18 +246,16 @@ function ConnectionFormFields({
         </FormField>
       )}
 
-      <div className="sm:col-span-2">
-        <FormField label="カスタム設定(JSON)" htmlFor={`${idPrefix}-custom-settings`}>
-          <Textarea
-            id={`${idPrefix}-custom-settings`}
-            value={value.customSettingsText}
-            onChange={(e) => onChange({ ...value, customSettingsText: e.target.value })}
-            placeholder='任意。例: {"tax_category": "10"}'
-            rows={3}
-          />
-        </FormField>
-      </div>
-    </div>
+      <FormField label="カスタム設定(JSON)" htmlFor={`${idPrefix}-custom-settings`} error={errorOf('custom_settings')}>
+        <Textarea
+          id={`${idPrefix}-custom-settings`}
+          value={value.customSettingsText}
+          onChange={(e) => onChange({ ...value, customSettingsText: e.target.value })}
+          placeholder='任意。例: {"tax_category": "10"}'
+          rows={3}
+        />
+      </FormField>
+    </>
   )
 }
 
@@ -269,7 +291,7 @@ function ConnectionRowMenu({
       <DropdownMenuContent align="end">
         <DropdownMenuItem onSelect={runAfterClose(onEdit)}>編集</DropdownMenuItem>
         <DropdownMenuItem onSelect={runAfterClose(onToggleEnabled)}>
-          {connection.enabled ? '無効にする' : '有効にする'}
+          {connection.publishing_enabled ? '無効にする' : '有効にする'}
         </DropdownMenuItem>
         <DropdownMenuItem variant="destructive" onSelect={runAfterClose(onDelete)}>
           削除する
@@ -332,8 +354,18 @@ export function ExternalIntegrationConnectionsPage() {
     })
   }
 
-  if (isLoading) return <LoadingState />
-  if (error) return <ErrorMessage error={error} fallback="外部連携設定の取得に失敗しました。" />
+  const pageDescription = '外部会計サービスの接続情報を登録・管理します。送信の実行は別画面で行います。'
+  if (isLoading) return <div className="space-y-6"><PageHeader description={pageDescription} /><LoadingState /></div>
+  if (error) return <div className="space-y-6"><PageHeader description={pageDescription} /><ErrorMessage error={error} fallback="外部連携設定の取得に失敗しました。" /></div>
+
+  const { of: createOf, rest: createRest } = fieldErrors(
+    createConnection.error,
+    connectionErrorKeys(createValue, true),
+  )
+  const { of: editOf, rest: editRest } = fieldErrors(
+    updateConnection.error,
+    connectionErrorKeys(editValue, false),
+  )
 
   const list = data?.data ?? []
   const createValidationError = isFormOpen ? validateForm(createValue, true) : null
@@ -409,10 +441,10 @@ export function ExternalIntegrationConnectionsPage() {
   const handleToggleEnabled = (connection: ExternalIntegrationConnection) => {
     setToggleError(null)
     updateConnection.mutate(
-      { id: connection.id, input: { enabled: !connection.enabled } },
+      { id: connection.id, input: { publishing_enabled: !connection.publishing_enabled } },
       {
         onSuccess: () => {
-          notify.success(`${connection.name}を${connection.enabled ? '無効' : '有効'}にしました`)
+          notify.success(`${connection.name}を${connection.publishing_enabled ? '無効' : '有効'}にしました`)
         },
         onError: (error) => setToggleError({ id: connection.id, error }),
       },
@@ -431,14 +463,27 @@ export function ExternalIntegrationConnectionsPage() {
   }
 
   return (
-    <Card
-      title="外部連携設定"
+    <div className="space-y-6">
+    <PageHeader
+      description={pageDescription}
       actions={
         <Button onClick={openCreateForm} variant={isFormOpen ? 'secondary' : 'primary'}>
           {isFormOpen ? '閉じる' : '新規登録'}
         </Button>
       }
-    >
+    />
+    <Card>
+      {isFormOpen && (
+        <div className="mb-6 rounded-md border border-border p-4">
+          <ConnectionFormFields idPrefix="connection-create" value={createValue} onChange={setCreateValue} isCreate errorOf={createOf} />
+          <Button isLoading={createConnection.isPending} disabled={Boolean(createValidationError)} onClick={handleCreate}>
+            作成
+          </Button>
+          {createValidationError && <p className="mt-1.5 text-xs text-muted-foreground">{createValidationError}</p>}
+          {createRest != null && <ErrorMessage error={createRest} />}
+        </div>
+      )}
+
       <p className="mb-4 text-sm text-muted-foreground">
         freee・マネーフォワード等の外部会計サービスとの接続情報を管理する。同一のプロバイダで
         複数件登録できる(拠点・事業所ごとの接続を想定)。ここでの登録は認証情報の保存のみで、
@@ -479,28 +524,19 @@ export function ExternalIntegrationConnectionsPage() {
 
       {oauthRedirectUrl.error && <ErrorMessage error={oauthRedirectUrl.error} />}
 
-      {isFormOpen && (
-        <div className="mb-6 rounded-md border border-border p-4">
-          <ConnectionFormFields idPrefix="connection-create" value={createValue} onChange={setCreateValue} isCreate />
-          <Button isLoading={createConnection.isPending} disabled={Boolean(createValidationError)} onClick={handleCreate}>
-            作成
-          </Button>
-          {createValidationError && <p className="mt-1.5 text-xs text-muted-foreground">{createValidationError}</p>}
-          {createConnection.error && <ErrorMessage error={createConnection.error} />}
-        </div>
-      )}
 
       {list.length === 0 ? (
         <EmptyState
-          title="登録済みの外部連携はまだありません。"
-          description="右上の「新規登録」からfreee・マネーフォワード等の接続を登録できます。"
+          title="外部連携はまだありません。"
+          description="「新規登録」からfreee・マネーフォワード等の接続を登録できます。"
+          action={isFormOpen ? undefined : <Button onClick={openCreateForm}>新規登録</Button>}
         />
       ) : (
         <Table>
           <TableHeader>
             <TableRow>
               <TableHead>プロバイダ</TableHead>
-              <TableHead>名称</TableHead>
+              <TableHead className="whitespace-normal min-w-48">名称</TableHead>
               <TableHead>認証方式</TableHead>
               <TableHead>認証情報</TableHead>
               <TableHead>状態</TableHead>
@@ -512,7 +548,7 @@ export function ExternalIntegrationConnectionsPage() {
             {list.map((connection) => (
               <TableRow key={connection.id}>
                 <TableCell className="text-foreground">{PROVIDER_LABELS[connection.provider]}</TableCell>
-                <TableCell className="font-medium text-foreground">{connection.name}</TableCell>
+                <TableCell className="whitespace-normal min-w-48 font-medium text-foreground">{connection.name}</TableCell>
                 <TableCell className="text-muted-foreground">{AUTH_TYPE_LABELS[connection.auth_type]}</TableCell>
                 <TableCell className="text-muted-foreground">
                   {connection.auth_type === 'oauth2'
@@ -523,8 +559,8 @@ export function ExternalIntegrationConnectionsPage() {
                   <Badge tone={STATUS_TONE[connection.status]}>{STATUS_LABELS[connection.status]}</Badge>
                 </TableCell>
                 <TableCell>
-                  <Badge tone={connection.enabled ? 'success' : 'neutral'}>
-                    {connection.enabled ? '有効' : '無効'}
+                  <Badge tone={connection.publishing_enabled ? 'success' : 'neutral'}>
+                    {connection.publishing_enabled ? '有効' : '無効'}
                   </Badge>
                 </TableCell>
                 <TableCell>
@@ -596,17 +632,20 @@ export function ExternalIntegrationConnectionsPage() {
           </DialogHeader>
           {editingConnection && (
             <>
-              {updateConnection.error && <ErrorMessage error={updateConnection.error} />}
-              <p className="mb-2 text-xs text-muted-foreground">
-                クライアントシークレット・APIキーは空欄のままにすると現在の値を変更しません。
-              </p>
+              <div>
               <ConnectionFormFields
                 idPrefix="connection-edit"
                 value={editValue}
                 onChange={setEditValue}
                 isCreate={false}
+                errorOf={editOf}
               />
-              {editValidationError && <p className="text-xs text-muted-foreground">{editValidationError}</p>}
+              <p className="mb-2 text-xs text-muted-foreground">
+                クライアントシークレット・APIキーは空欄のままにすると現在の値を変更しません。
+              </p>
+              {editValidationError && <p className="mb-2 text-xs text-muted-foreground">{editValidationError}</p>}
+              </div>
+              {editRest != null && <ErrorMessage error={editRest} />}
             </>
           )}
           <DialogFooter>
@@ -624,5 +663,6 @@ export function ExternalIntegrationConnectionsPage() {
         </DialogContent>
       </Dialog>
     </Card>
+    </div>
   )
 }

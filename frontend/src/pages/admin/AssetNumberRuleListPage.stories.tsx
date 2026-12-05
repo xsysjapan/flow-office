@@ -1,12 +1,13 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { MemoryRouter } from 'react-router-dom'
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import type { AssetNumberRule } from '../../api/assetNumberRules'
 import { AssetNumberRuleListPage } from './AssetNumberRuleListPage'
 
 const rules: AssetNumberRule[] = [
-  { category: 'ノートPC', prefix: 'NPC', digitCount: 5, nextNumber: 3, enabled: true, isDefault: false },
-  { category: 'モニター', prefix: 'MON', digitCount: 4, nextNumber: 12, enabled: false, isDefault: false },
-  { category: null, prefix: 'AST', digitCount: 5, nextNumber: 41, enabled: true, isDefault: true },
+  { category: 'ノートPC', prefix: 'NPC', digit_count: 5, next_number: 3, is_active: true, is_default: false },
+  { category: 'モニター', prefix: 'MON', digit_count: 4, next_number: 12, is_active: false, is_default: false },
+  { category: null, prefix: 'AST', digit_count: 5, next_number: 41, is_active: true, is_default: true },
 ]
 
 function Decorator(props: { rules: AssetNumberRule[] }) {
@@ -14,7 +15,9 @@ function Decorator(props: { rules: AssetNumberRule[] }) {
   queryClient.setQueryData(['asset-number-rules'], props.rules)
   return (
     <QueryClientProvider client={queryClient}>
-      <AssetNumberRuleListPage />
+      <MemoryRouter initialEntries={['/admin/asset-number-rules']}>
+        <AssetNumberRuleListPage />
+      </MemoryRouter>
     </QueryClientProvider>
   )
 }

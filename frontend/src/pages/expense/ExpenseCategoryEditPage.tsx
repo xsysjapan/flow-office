@@ -4,7 +4,10 @@ import { BackLink } from '../../components/BackLink/BackLink'
 import { Button } from '../../components/Button/Button'
 import { Card } from '../../components/Card/Card'
 import { ErrorMessage } from '../../components/ErrorMessage/ErrorMessage'
+import { FormActions } from '../../components/FormActions/FormActions'
 import { FormField } from '../../components/FormField/FormField'
+import { FormLayout } from '../../components/FormLayout/FormLayout'
+import { PageHeader } from '../../components/PageHeader/PageHeader'
 import { LoadingState } from '../../components/LoadingState/LoadingState'
 import { notify } from '../../lib/notify'
 import { Checkbox } from '../../components/ui/checkbox'
@@ -18,8 +21,30 @@ import {
   useExpenseCategories,
   useUpdateExpenseCategory,
 } from '../../hooks/useExpenseCategories'
+import { useUnsavedChangesGuard } from '../../hooks/useUnsavedChangesGuard'
+import { fieldErrors } from '../../utils/fieldErrors'
+import {
+  EXPENSE_CATEGORY_INITIAL,
+  isExpenseCategoryDirty,
+  type ExpenseCategoryFormValues,
+} from './expenseCategoryDirty'
 
 const LIST_PATH = '/admin/expense-categories'
+
+/** 項目の下に出す422のキー。`field_definitions.{i}.*`は行の下に出す。 */
+const FIELD_ERROR_KEYS = [
+  'code',
+  'name',
+  'description',
+  'entry_mode',
+  'evidence_type_default',
+  'receipt_required_threshold',
+  'approval_skip_threshold',
+  'field_definitions.*.key',
+  'field_definitions.*.label',
+  'field_definitions.*.type',
+  'field_definitions.*.required',
+] as const
 
 const evidenceTypeOptions: { value: ExpenseEvidenceType; label: string }[] = [
   { value: 'fact_reference_available', label: '実績参照のみ' },
@@ -40,6 +65,10 @@ const fieldTypeOptions: { value: ExpenseCategoryFieldDefinition['type']; label: 
   { value: 'boolean', label: 'はい/いいえ' },
 ]
 
+function RowError({ message }: { message: string | undefined }) {
+  return message ? <p className="text-xs text-destructive">{message}</p> : null
+}
+
 let fieldRowSeq = 0
 function newFieldRow(): ExpenseCategoryFieldDefinition & { rowId: number } {
   fieldRowSeq += 1
@@ -50,6 +79,12 @@ function newFieldRow(): ExpenseCategoryFieldDefinition & { rowId: number } {
  * UC-X001: 管理者が経費区分マスタを作成・編集する。
  */
 export function ExpenseCategoryEditPage() {
+  const { id } = useParams<{ id: string }>()
+  // パスの変数(区分ID・new)が変わったら入力を作り直す。
+  return <ExpenseCategoryEditForm key={id ?? 'new'} />
+}
+
+function ExpenseCategoryEditForm() {
   const { id } = useParams<{ id: string }>()
   const navigate = useNavigate()
   const backTarget = useBackTarget()
@@ -94,11 +129,61 @@ export function ExpenseCategoryEditPage() {
     setIsActive(existing.is_active)
   }, [existing])
 
-  if (!isCreate && isLoading) return <LoadingState />
-  if (!isCreate && listError) return <ErrorMessage error={listError} fallback="経費区分の取得に失敗しました。" />
+  const base: ExpenseCategoryFormValues | null = isCreate
+    ? EXPENSE_CATEGORY_INITIAL
+    : existing
+      ? {
+          code: existing.code,
+          name: existing.name,
+          description: existing.description ?? '',
+          evidenceTypeDefault: existing.evidence_type_default,
+          entryMode: existing.entry_mode,
+          fieldDefinitions: existing.field_definitions ?? [],
+          receiptRequiredThreshold:
+            existing.receipt_required_threshold != null ? String(existing.receipt_required_threshold) : '',
+          approvalSkipThreshold:
+            existing.approval_skip_threshold != null ? String(existing.approval_skip_threshold) : '',
+          isActive: existing.is_active,
+        }
+      : null
+  const isDirty = base
+    ? isExpenseCategoryDirty(base, {
+        code,
+        name,
+        description,
+        evidenceTypeDefault,
+        entryMode,
+        fieldDefinitions,
+        receiptRequiredThreshold,
+        approvalSkipThreshold,
+        isActive,
+      })
+    : false
+  const { navigateAfterSave } = useUnsavedChangesGuard(isDirty)
+
+  const top = (
+    <>
+      <BackLink className="mb-0" />
+      <PageHeader description="経費区分の名称・証憑要件・追加入力項目などを入力し、保存します。" />
+    </>
+  )
+  if (!isCreate && isLoading)
+    return (
+      <div className="flex flex-col gap-6">
+        {top}
+        <LoadingState />
+      </div>
+    )
+  if (!isCreate && listError)
+    return (
+      <div className="flex flex-col gap-6">
+        {top}
+        <ErrorMessage error={listError} fallback="経費区分の取得に失敗しました。" />
+      </div>
+    )
 
   const isBusy = createCategory.isPending || updateCategory.isPending
-  const error = createCategory.error ?? updateCategory.error
+  const { of, ofRow, rest } = fieldErrors(createCategory.error ?? updateCategory.error, FIELD_ERROR_KEYS)
 
   const addFieldDefinitionRow = () => setFieldDefinitions((rows) => [...rows, newFieldRow()])
   const removeFieldDefinitionRow = (rowId: number) =>
@@ -132,9 +217,9 @@ export function ExpenseCategoryEditPage() {
     }
 
     if (backTarget && backTarget.to.split(/[?#]/)[0] === LIST_PATH) {
-      navigate(backTarget.to, { state: backTarget.state })
+      navigateAfterSave(backTarget.to, { state: backTarget.state })
     } else {
-      navigate(LIST_PATH, { state: keepBackState })
+      navigateAfterSave(LIST_PATH, { state: keepBackState })
     }
   }
 
@@ -147,24 +232,23 @@ export function ExpenseCategoryEditPage() {
   }
 
   return (
-    <>
-      <BackLink />
-      <Card title={isCreate ? '経費区分の新規作成' : '経費区分の編集'}>
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <FormField label="コード" htmlFor="code" required>
+    <div className="flex flex-col gap-6">
+      {top}
+      <Card>
+        <FormLayout>
+          <FormField label="コード" htmlFor="code" required error={of('code')}>
             <Input id="code" value={code} disabled={!isCreate} onChange={(e) => setCode(e.target.value)} />
           </FormField>
 
-          <FormField label="名称" htmlFor="name" required>
+          <FormField label="名称" htmlFor="name" required error={of('name')}>
             <Input id="name" value={name} onChange={(e) => setName(e.target.value)} />
           </FormField>
-        </div>
 
-        <FormField label="説明" htmlFor="description">
+        <FormField label="説明" htmlFor="description" error={of('description')}>
           <Textarea id="description" value={description} onChange={(e) => setDescription(e.target.value)} />
         </FormField>
 
-        <FormField label="証憑タイプ既定" htmlFor="evidence-type-default" required>
+        <FormField label="証憑タイプ既定" htmlFor="evidence-type-default" required error={of('evidence_type_default')}>
           <NativeSelect
             id="evidence-type-default"
             value={evidenceTypeDefault}
@@ -178,7 +262,7 @@ export function ExpenseCategoryEditPage() {
           </NativeSelect>
         </FormField>
 
-        <FormField label="入力方式" htmlFor="entry-mode" required>
+        <FormField label="入力方式" htmlFor="entry-mode" required error={of('entry_mode')}>
           <NativeSelect
             id="entry-mode"
             value={entryMode}
@@ -203,19 +287,21 @@ export function ExpenseCategoryEditPage() {
             この区分で明細に追加入力させたい項目を定義します。ここで定義したキーだけが保存できます。
           </p>
           {fieldDefinitions.map((row, index) => (
-            <div key={row.rowId} className="grid grid-cols-1 gap-2 rounded-md border border-border p-3 sm:grid-cols-5">
+            <div key={row.rowId} className="grid grid-cols-1 gap-2 rounded-md border border-border p-3">
               <Input
                 aria-label={`${index + 1}番目の項目のキー`}
                 placeholder="キー(例: origin)"
                 value={row.key}
                 onChange={(e) => updateFieldDefinitionRow(row.rowId, { key: e.target.value })}
               />
+              <RowError message={ofRow('field_definitions', index, 'key')} />
               <Input
                 aria-label={`${index + 1}番目の項目の表示名`}
                 placeholder="表示名(例: 出発地)"
                 value={row.label}
                 onChange={(e) => updateFieldDefinitionRow(row.rowId, { label: e.target.value })}
               />
+              <RowError message={ofRow('field_definitions', index, 'label')} />
               <NativeSelect
                 aria-label={`${index + 1}番目の項目の種類`}
                 value={row.type}
@@ -229,6 +315,7 @@ export function ExpenseCategoryEditPage() {
                   </option>
                 ))}
               </NativeSelect>
+              <RowError message={ofRow('field_definitions', index, 'type')} />
               <label className="flex items-center gap-2 text-sm text-foreground">
                 <Checkbox
                   checked={row.required ?? false}
@@ -236,6 +323,7 @@ export function ExpenseCategoryEditPage() {
                 />
                 必須
               </label>
+              <RowError message={ofRow('field_definitions', index, 'required')} />
               <Button variant="danger" size="sm" onClick={() => removeFieldDefinitionRow(row.rowId)}>
                 削除
               </Button>
@@ -243,8 +331,11 @@ export function ExpenseCategoryEditPage() {
           ))}
         </div>
 
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <FormField label="レシート必須しきい値(円・任意)" htmlFor="receipt-required-threshold">
+          <FormField
+            label="レシート必須しきい値(円・任意)"
+            htmlFor="receipt-required-threshold"
+            error={of('receipt_required_threshold')}
+          >
             <Input
               id="receipt-required-threshold"
               type="number"
@@ -254,7 +345,12 @@ export function ExpenseCategoryEditPage() {
             />
           </FormField>
 
-          <FormField label="承認省略しきい値(円・任意)" htmlFor="approval-skip-threshold">
+          <FormField
+            label="承認省略しきい値(円・任意)"
+            htmlFor="approval-skip-threshold"
+            description="この金額以下の明細は承認を1段階省略できます。"
+            error={of('approval_skip_threshold')}
+          >
             <Input
               id="approval-skip-threshold"
               type="number"
@@ -262,32 +358,27 @@ export function ExpenseCategoryEditPage() {
               value={approvalSkipThreshold}
               onChange={(e) => setApprovalSkipThreshold(e.target.value)}
             />
-            <p className="mt-1 text-xs text-muted-foreground">
-              この金額以下の明細は承認を1段階省略できます
-            </p>
           </FormField>
-        </div>
 
         <label className="mb-4 flex items-center gap-2 text-sm font-medium text-foreground">
           <Checkbox id="is-active" checked={isActive} onCheckedChange={(checked) => setIsActive(checked === true)} />
           有効
         </label>
 
-        <div className="mt-5 flex flex-col gap-1.5">
-          <div className="flex items-center gap-2">
-            <Button variant="secondary" onClick={handleCancel}>
-              キャンセル
-            </Button>
-            <Button isLoading={isBusy} disabled={!code || !name} onClick={() => void handleSave()}>
-              {isCreate ? '作成' : '保存'}
-            </Button>
-          </div>
-          {error && <ErrorMessage error={error} />}
-          {(!code || !name) && (
-            <p className="text-xs text-muted-foreground">コードと名称を入力してください</p>
-          )}
-        </div>
+        {(!code || !name) && (
+          <p className="mb-2 text-xs text-muted-foreground">コードと名称を入力してください。</p>
+        )}
+        {rest != null && <ErrorMessage error={rest} />}
+        <FormActions>
+          <Button variant="secondary" onClick={handleCancel}>
+            キャンセル
+          </Button>
+          <Button isLoading={isBusy} disabled={!code || !name} onClick={() => void handleSave().catch(() => undefined)}>
+            {isCreate ? '作成' : '保存'}
+          </Button>
+        </FormActions>
+        </FormLayout>
       </Card>
-    </>
+    </div>
   )
 }

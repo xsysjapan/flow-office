@@ -85,16 +85,31 @@ describe('AppLayout', () => {
     )
   })
 
-  it('shows 承認待ち as a direct link to the unified approvals screen', () => {
+  it('shows 承認一覧 as a direct link to the unified approvals screen', () => {
     renderLayout()
 
-    expect(sidebar().getByRole('link', { name: '承認待ち' })).toHaveAttribute('href', '/approvals')
+    expect(sidebar().getByRole('link', { name: '承認一覧' })).toHaveAttribute('href', '/approvals')
   })
 
   it('shows タスク一覧 when its feature is effective', () => {
     renderLayout(vi.fn(), { ...mockUser, effective_features: ['attendance.entry', 'backoffice.tasks'] })
 
     expect(sidebar().getByRole('link', { name: 'タスク一覧' })).toHaveAttribute('href', '/backoffice-tasks')
+  })
+
+  it('shows 備品管理 for a user with only the asset.manage permission and hides it without', () => {
+    const { unmount } = renderLayout(vi.fn(), { ...mockUser, effective_features: ['attendance.entry'], effective_permissions: ['asset.manage'] })
+    expect(sidebar().getByRole('link', { name: '備品管理' })).toBeInTheDocument()
+    unmount()
+
+    renderLayout(vi.fn(), { ...mockUser, effective_features: ['attendance.entry'], effective_permissions: [] })
+    expect(sidebar().queryByRole('link', { name: '備品管理' })).not.toBeInTheDocument()
+  })
+
+  it('does not redirect /assets for a user with only the asset.manage permission', () => {
+    renderLayout(vi.fn(), { ...mockUser, effective_features: ['attendance.entry'], effective_permissions: ['asset.manage'] }, [], '/assets')
+
+    expect(screen.getByText('配下の画面')).toBeInTheDocument()
   })
 
   it('hides the 特別休暇 link when there is no active special leave type', async () => {
@@ -105,13 +120,13 @@ describe('AppLayout', () => {
   })
 
   it('shows the 特別休暇 link once an active special leave type exists', async () => {
-    renderLayout(vi.fn(), mockUser, [{ id: 1, name: '誕生日休暇', is_active: true, requires_grant: true }])
+    renderLayout(vi.fn(), mockUser, [{ id: '0196a5c4-1111-7000-8000-000000000001', name: '誕生日休暇', is_active: true, requires_grant: true }])
 
     expect(await sidebar().findByRole('link', { name: '特別休暇' })).toBeInTheDocument()
   })
 
   it('keeps the 特別休暇 link hidden when the only special leave type is inactive', async () => {
-    renderLayout(vi.fn(), mockUser, [{ id: 1, name: '廃止済み休暇', is_active: false, requires_grant: true }])
+    renderLayout(vi.fn(), mockUser, [{ id: '0196a5c4-1111-7000-8000-000000000001', name: '廃止済み休暇', is_active: false, requires_grant: true }])
 
     await screen.findByText('山田 太郎')
     expect(sidebar().queryByRole('link', { name: '特別休暇' })).not.toBeInTheDocument()
@@ -147,7 +162,7 @@ describe('AppLayout', () => {
     expect(await dialog.findByRole('heading', { name: 'メニュー' })).toBeInTheDocument()
     expect(dialog.getByRole('link', { name: '週次勤怠' })).toBeInTheDocument()
     expect(dialog.getByRole('link', { name: '申請一覧' })).toBeInTheDocument()
-    expect(dialog.getByRole('link', { name: '承認待ち' })).toBeInTheDocument()
+    expect(dialog.getByRole('link', { name: '承認一覧' })).toBeInTheDocument()
     expect(dialog.getByRole('link', { name: 'タスク一覧' })).toBeInTheDocument()
     expect(dialog.getByRole('link', { name: '管理メニュー' })).toBeInTheDocument()
   })
@@ -214,6 +229,37 @@ describe('AppLayout', () => {
     renderLayout()
     expect(sidebar().getByRole('link', { name: 'ホーム' })).toHaveClass('bg-accent')
     expect(sidebar().getByRole('link', { name: '有給' })).not.toHaveClass('bg-accent')
+  })
+
+  describe('備品のナビの点灯(入口ごとの条件)', () => {
+    const assetUser: User = { ...mockUser, effective_features: ['attendance.entry'], effective_permissions: ['asset.manage'] }
+
+    it('links 備品貸出 to the available lending list', () => {
+      renderLayout(vi.fn(), assetUser)
+      expect(sidebar().getByRole('link', { name: '備品貸出' })).toHaveAttribute(
+        'href',
+        '/assets?management_type=lending&lending_status=available',
+      )
+      expect(sidebar().getByRole('link', { name: '備品管理' })).toHaveAttribute('href', '/assets')
+    })
+
+    it('lights only 備品貸出 on the lending entry URL', () => {
+      renderLayout(vi.fn(), assetUser, [], '/assets?management_type=lending&lending_status=available')
+      expect(sidebar().getByRole('link', { name: '備品貸出' })).toHaveClass('bg-accent')
+      expect(sidebar().getByRole('link', { name: '備品管理' })).not.toHaveClass('bg-accent')
+    })
+
+    it('lights only 備品管理 on /assets without the filter', () => {
+      renderLayout(vi.fn(), assetUser, [], '/assets')
+      expect(sidebar().getByRole('link', { name: '備品管理' })).toHaveClass('bg-accent')
+      expect(sidebar().getByRole('link', { name: '備品貸出' })).not.toHaveClass('bg-accent')
+    })
+
+    it('lights 備品管理 when the filter is changed', () => {
+      renderLayout(vi.fn(), assetUser, [], '/assets?management_type=lending&lending_status=lent')
+      expect(sidebar().getByRole('link', { name: '備品管理' })).toHaveClass('bg-accent')
+      expect(sidebar().getByRole('link', { name: '備品貸出' })).not.toHaveClass('bg-accent')
+    })
   })
 
   it('sets document.title from the page hierarchy', () => {

@@ -25,6 +25,15 @@ class ReadModelTableListerTest extends TestCase
         $this->assertContains('Attendance/Projectors/AttendanceDayProjector.php', $tables['attendance_leave_segments']);
     }
 
+    public function test_付与ルール・付与表の6つの表は作り直しの対象に入る(): void
+    {
+        $tables = (new ReadModelTableLister)->tables(app_path('Domain'));
+
+        foreach (['paid_leave_grant_rules', 'paid_leave_grant_rule_steps', 'paid_leave_grant_policies', 'paid_leave_proportional_grant_policies', 'special_leave_grant_rules', 'special_leave_grant_rule_steps'] as $grantTable) {
+            $this->assertArrayHasKey($grantTable, $tables);
+        }
+    }
+
     public function test_参照マスタ・認証情報は一覧に含まれず書き込み先は含まれる(): void
     {
         $tables = (new ReadModelTableLister)->tables(app_path('Domain'));

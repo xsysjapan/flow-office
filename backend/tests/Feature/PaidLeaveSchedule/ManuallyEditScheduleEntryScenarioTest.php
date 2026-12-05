@@ -25,6 +25,7 @@ use Tests\TestCase;
  */
 class ManuallyEditScheduleEntryScenarioTest extends TestCase
 {
+    use \Tests\Support\CreatesPaidLeaveGrants;
     use RefreshDatabase;
 
     protected function tearDown(): void
@@ -60,7 +61,7 @@ class ManuallyEditScheduleEntryScenarioTest extends TestCase
 
     private function createAnniversaryRuleFor(WorkStyle $workStyle, int $days): PaidLeaveGrantRule
     {
-        $rule = PaidLeaveGrantRule::query()->create([
+        $rule = $this->createPaidLeaveGrantRuleModel([
             'name' => '通常勤務(周年)',
             'work_style_id' => $workStyle->id,
             'min_attendance_rate' => 80,
@@ -70,7 +71,7 @@ class ManuallyEditScheduleEntryScenarioTest extends TestCase
             'is_active' => true,
         ]);
 
-        $rule->steps()->create(['continuous_service_months' => 6, 'grant_days' => $days]);
+        $this->addPaidLeaveGrantRuleStep($rule, ['continuous_service_months' => 6, 'grant_days' => $days]);
 
         return $rule;
     }
@@ -152,7 +153,7 @@ class ManuallyEditScheduleEntryScenarioTest extends TestCase
         $this->assertSame(7.5, $entry->fresh()->candidate_grant_days);
 
         // 付与ルールの日数を変更し、ポリシー変更再計算Job(overrideManualEdits=true)を実行する。
-        $rule->steps()->update(['grant_days' => 12]);
+        $this->changePaidLeaveGrantRuleSteps($rule, fn (array $step) => array_merge($step, ['grant_days' => 12]));
         (new ReapplyPaidLeaveSchedulePolicyJob('付与ルールの編集'))->handle(
             app(CommandBus::class),
             app(ScheduleCandidateGenerator::class),

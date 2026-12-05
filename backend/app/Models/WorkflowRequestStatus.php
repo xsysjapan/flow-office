@@ -26,12 +26,13 @@ final class WorkflowRequestStatus
     /**
      * 取消可能なステータス (UC-W005)。REJECTEDは終端状態であり、却下という行為自体を
      * 取り消す操作は設けない(ルートCLAUDE.md「絶対に外してはいけない設計原則」13番)ため
-     * 含めない。
+     * 含めない。RETURNED(差戻し)も終わりの状態で、取消も提出もできない(再申請は新しい
+     * ワークフロー。docs/10 UC-W004)。
      *
      * @return array<int, string>
      */
     public static function cancellable(): array
     {
-        return [self::DRAFT, self::SUBMITTED, self::RETURNED];
+        return [self::DRAFT, self::SUBMITTED];
     }
 }

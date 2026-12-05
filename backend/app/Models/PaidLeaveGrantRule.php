@@ -14,6 +14,11 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 #[Fillable(['name', 'work_style_id', 'min_attendance_rate', 'first_grant_after_months', 'grant_cycle_months', 'grant_cycle_type', 'is_active'])]
 class PaidLeaveGrantRule extends Model
 {
+    /** 主キーはUUID(文字列)。作成・編集・削除はCommand → Handler → イベントで行い、Projectorが書く(変更セット20261128-grant-rules-events)。 */
+    public $incrementing = false;
+
+    protected $keyType = 'string';
+
     public const CYCLE_TYPE_ANNIVERSARY = 'anniversary';
 
     public const CYCLE_TYPE_MASS_GRANT_MONTH = 'mass_grant_month';

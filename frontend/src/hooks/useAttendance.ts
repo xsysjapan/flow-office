@@ -243,11 +243,13 @@ export function useAttendanceMonth(yearMonth: string, userId?: string) {
   })
 }
 
-export function useSubmitMonth(yearMonth: string) {
+/** `resubmissionOf`: 差し戻された月次勤怠の「申請し直す」から来たときの元のワークフローID。 */
+export function useSubmitMonth(yearMonth: string, resubmissionOf?: string) {
   const queryClient = useQueryClient()
 
   return useMutation({
-    mutationFn: (approverUserId?: string) => submitMonth(yearMonth, approverUserId),
+    mutationFn: (approverUserId?: string) =>
+      resubmissionOf ? submitMonth(yearMonth, approverUserId, resubmissionOf) : submitMonth(yearMonth, approverUserId),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['attendance', 'month', yearMonth] })
       void queryClient.invalidateQueries({ queryKey: ['attendance', 'months', 'mine'] })

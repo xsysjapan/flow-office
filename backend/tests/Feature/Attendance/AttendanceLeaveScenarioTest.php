@@ -20,6 +20,7 @@ use App\Models\PaidLeaveUsage;
 use App\Models\User;
 use App\Models\WorkflowRequest;
 use App\Models\WorkStyle;
+use App\Models\SystemSetting;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -83,7 +84,7 @@ class AttendanceLeaveScenarioTest extends TestCase
             $payload['hours'] = $hours;
         }
 
-        return $this->actingAs($employee)->postJson('/api/paid-leave/requests', $payload)
+        return $this->actingAs($employee)->postJson('/api/paid-leave/requests/workflow', $payload)
             ->assertCreated()->json('id');
     }
 
@@ -175,6 +176,8 @@ class AttendanceLeaveScenarioTest extends TestCase
         $requestId = $this->requestLeave($employee, $approver, '2026-08-10', 'full');
         $this->approveLeave($approver, $requestId);
 
+        SystemSetting::current()->update(['paid_leave_requires_approval' => false]); // 承認不要の設定なら承認済みの休暇を直接取り消せる(承認が必要な設定は取消の申請から。LeaveCancellationRequestScenarioTest)
+
         $this->actingAs($employee)->postJson("/api/paid-leave/requests/{$requestId}/cancel")->assertOk();
 
         $this->assertNull($this->dayOn($employee, '2026-08-10'));
@@ -240,6 +243,8 @@ class AttendanceLeaveScenarioTest extends TestCase
         $this->assertSame('punch', $day->source);
         $this->assertEquals(240, $this->calcOn($employee, '2026-08-12')->work_minutes);
 
+        SystemSetting::current()->update(['paid_leave_requires_approval' => false]); // 承認不要の設定なら承認済みの休暇を直接取り消せる(承認が必要な設定は取消の申請から。LeaveCancellationRequestScenarioTest)
+
         $this->actingAs($employee)->postJson("/api/paid-leave/requests/{$requestId}/cancel")->assertOk();
 
         // 打刻済みの日は取消しても残り、休暇の分が外れて再計算される。
@@ -260,7 +265,7 @@ class AttendanceLeaveScenarioTest extends TestCase
         $this->requestLeave($employee, $approver, '2026-08-10', 'full');
         $before = $this->snapshotState();
 
-        $this->actingAs($employee)->postJson('/api/paid-leave/requests', [
+        $this->actingAs($employee)->postJson('/api/paid-leave/requests/workflow', [
             'target_date' => '2026-08-10', 'leave_type' => 'am_half', 'approver_user_id' => $approver->id,
         ])->assertStatus(422);
 
@@ -293,7 +298,7 @@ class AttendanceLeaveScenarioTest extends TestCase
         $before = $this->snapshotState();
 
         // 5時間+4時間=9時間 > 所定8時間 は拒否。
-        $this->actingAs($employee)->postJson('/api/paid-leave/requests', [
+        $this->actingAs($employee)->postJson('/api/paid-leave/requests/workflow', [
             'target_date' => '2026-08-10', 'leave_type' => 'hourly', 'hours' => 4, 'approver_user_id' => $approver->id,
         ])->assertStatus(422);
         $this->assertSame($before, $this->snapshotState());
@@ -318,7 +323,7 @@ class AttendanceLeaveScenarioTest extends TestCase
         ])->assertSuccessful();
         $before = $this->snapshotState();
 
-        $this->actingAs($employee)->postJson('/api/paid-leave/requests', [
+        $this->actingAs($employee)->postJson('/api/paid-leave/requests/workflow', [
             'target_date' => '2026-08-11', 'leave_type' => 'full', 'approver_user_id' => $approver->id,
         ])->assertStatus(422);
         $this->assertNull($this->dayOn($employee, '2026-08-11'));
@@ -356,16 +361,18 @@ class AttendanceLeaveScenarioTest extends TestCase
         $this->approveLeave($approver, $requestId);
         $afterApprove = $this->snapshotState();
         $bus->dispatch(new RecalculateAttendanceDayForLeave(
-            leaveKind: 'paid', leaveRequestId: $requestId, viaReactor: true, initiatedByUserId: $approver->id,
+            leaveKind: 'paid', leaveRequestId: $requestId, workDate: '2026-08-10', viaReactor: true, initiatedByUserId: $approver->id,
         ));
         $this->assertSame($afterApprove['calculations'], $this->snapshotState()['calculations']);
         $this->assertSame($afterApprove['attendance_days'], $this->snapshotState()['attendance_days']);
+
+        SystemSetting::current()->update(['paid_leave_requires_approval' => false]); // 承認不要の設定なら承認済みの休暇を直接取り消せる(承認が必要な設定は取消の申請から。LeaveCancellationRequestScenarioTest)
 
         $this->actingAs($employee)->postJson("/api/paid-leave/requests/{$requestId}/cancel")->assertOk();
         $this->assertNull($this->dayOn($employee, '2026-08-10'));
 
         $bus->dispatch(new ReleaseLeaveFromAttendanceDay(
-            leaveKind: 'paid', leaveRequestId: $requestId, viaReactor: true, initiatedByUserId: $employee->id,
+            leaveKind: 'paid', leaveRequestId: $requestId, workDate: '2026-08-10', viaReactor: true, initiatedByUserId: $employee->id,
         ));
         $this->assertNull($this->dayOn($employee, '2026-08-10'));
         $this->assertSame(0, AttendanceDay::query()->count());

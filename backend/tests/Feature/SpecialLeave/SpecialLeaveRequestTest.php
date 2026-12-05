@@ -18,6 +18,7 @@ use App\Models\WorkStyle;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Artisan;
 use Tests\TestCase;
+use Tests\Support\CreatesSpecialLeaveTypes;
 
 /**
  * 特別休暇を申請する / 承認する。有給休暇(PaidLeaveRequestTest)と同じ申請・承認・消化の
@@ -25,6 +26,8 @@ use Tests\TestCase;
  */
 class SpecialLeaveRequestTest extends TestCase
 {
+    use CreatesSpecialLeaveTypes;
+
     use RefreshDatabase;
     use SpecialLeaveTestHelpers;
 
@@ -49,7 +52,7 @@ class SpecialLeaveRequestTest extends TestCase
 
     private function createType(string $name = '誕生日休暇'): SpecialLeaveType
     {
-        return SpecialLeaveType::query()->create(['name' => $name, 'is_active' => true]);
+        return $this->createSpecialLeaveType(['name' => $name, 'is_active' => true]);
     }
 
     public function test_a_full_day_request_is_approved_and_consumes_the_grant(): void
@@ -65,7 +68,7 @@ class SpecialLeaveRequestTest extends TestCase
             'granted_days' => 3, 'used_days' => 0, 'remaining_days' => 3,
         ]);
 
-        $requestResponse = $this->actingAs($employee)->postJson('/api/special-leave/requests', [
+        $requestResponse = $this->actingAs($employee)->postJson('/api/special-leave/requests/workflow', [
             'special_leave_type_id' => $type->id,
             'target_date' => '2026-08-10',
             'leave_type' => 'full',
@@ -110,10 +113,10 @@ class SpecialLeaveRequestTest extends TestCase
     {
         $employee = User::factory()->create();
         $approver = User::factory()->create();
-        $type = SpecialLeaveType::query()->create(['name' => '代休', 'is_active' => true, 'requires_grant' => false]);
+        $type = $this->createSpecialLeaveType(['name' => '代休', 'is_active' => true, 'requires_grant' => false]);
         $this->createWorkingDayShift($employee, '2026-08-10');
 
-        $requestResponse = $this->actingAs($employee)->postJson('/api/special-leave/requests', [
+        $requestResponse = $this->actingAs($employee)->postJson('/api/special-leave/requests/workflow', [
             'special_leave_type_id' => $type->id,
             'target_date' => '2026-08-10',
             'leave_type' => 'full',
@@ -146,7 +149,7 @@ class SpecialLeaveRequestTest extends TestCase
             'granted_days' => 3, 'used_days' => 0, 'remaining_days' => 3,
         ]);
 
-        $requestId = $this->actingAs($employee)->postJson('/api/special-leave/requests', [
+        $requestId = $this->actingAs($employee)->postJson('/api/special-leave/requests/workflow', [
             'special_leave_type_id' => $type->id,
             'target_date' => '2026-08-10',
             'leave_type' => 'hourly',
@@ -180,7 +183,7 @@ class SpecialLeaveRequestTest extends TestCase
             'granted_days' => 0.5, 'used_days' => 0, 'remaining_days' => 0.5,
         ]);
 
-        $response = $this->actingAs($employee)->postJson('/api/special-leave/requests', [
+        $response = $this->actingAs($employee)->postJson('/api/special-leave/requests/workflow', [
             'special_leave_type_id' => $type->id,
             'target_date' => '2026-08-10',
             'leave_type' => 'full',
@@ -215,7 +218,7 @@ class SpecialLeaveRequestTest extends TestCase
             'granted_days' => 0.3, 'used_days' => 0, 'remaining_days' => 0.3,
         ]);
 
-        $requestId = $this->actingAs($employee)->postJson('/api/special-leave/requests', [
+        $requestId = $this->actingAs($employee)->postJson('/api/special-leave/requests/workflow', [
             'special_leave_type_id' => $type->id,
             'target_date' => '2026-08-10',
             'leave_type' => 'full',
@@ -239,7 +242,7 @@ class SpecialLeaveRequestTest extends TestCase
             'user_id' => $employee->id, 'granted_on' => '2025-07-01', 'expires_on' => '2027-06-30',
             'granted_days' => 10, 'used_days' => 0, 'remaining_days' => 10,
         ]);
-        $this->actingAs($employee)->postJson('/api/paid-leave/requests', [
+        $this->actingAs($employee)->postJson('/api/paid-leave/requests/workflow', [
             'target_date' => '2026-08-10',
             'leave_type' => 'full',
             'approver_user_id' => $approver->id,
@@ -251,7 +254,7 @@ class SpecialLeaveRequestTest extends TestCase
             'granted_days' => 3, 'used_days' => 0, 'remaining_days' => 3,
         ]);
 
-        $this->actingAs($employee)->postJson('/api/special-leave/requests', [
+        $this->actingAs($employee)->postJson('/api/special-leave/requests/workflow', [
             'special_leave_type_id' => $type->id,
             'target_date' => '2026-08-10',
             'leave_type' => 'full',
@@ -271,7 +274,7 @@ class SpecialLeaveRequestTest extends TestCase
             'granted_on' => '2026-07-01', 'expires_on' => null,
             'granted_days' => 3, 'used_days' => 0, 'remaining_days' => 3,
         ]);
-        $this->actingAs($employee)->postJson('/api/special-leave/requests', [
+        $this->actingAs($employee)->postJson('/api/special-leave/requests/workflow', [
             'special_leave_type_id' => $type->id,
             'target_date' => '2026-08-10',
             'leave_type' => 'full',
@@ -283,7 +286,7 @@ class SpecialLeaveRequestTest extends TestCase
             'granted_days' => 10, 'used_days' => 0, 'remaining_days' => 10,
         ]);
 
-        $this->actingAs($employee)->postJson('/api/paid-leave/requests', [
+        $this->actingAs($employee)->postJson('/api/paid-leave/requests/workflow', [
             'target_date' => '2026-08-10',
             'leave_type' => 'full',
             'approver_user_id' => $approver->id,
@@ -310,7 +313,7 @@ class SpecialLeaveRequestTest extends TestCase
         ]);
         // リフレッシュ休暇の残高は無い(0件)。
 
-        $requestId = $this->actingAs($employee)->postJson('/api/special-leave/requests', [
+        $requestId = $this->actingAs($employee)->postJson('/api/special-leave/requests/workflow', [
             'special_leave_type_id' => $refresh->id,
             'target_date' => '2026-08-10',
             'leave_type' => 'full',
@@ -352,7 +355,7 @@ class SpecialLeaveRequestTest extends TestCase
         ]);
 
         // 2026-08-10は月曜日(平日)。employee_calendar_entriesの行は無い。
-        $this->actingAs($employee)->postJson('/api/special-leave/requests', [
+        $this->actingAs($employee)->postJson('/api/special-leave/requests/workflow', [
             'special_leave_type_id' => $type->id,
             'target_date' => '2026-08-10',
             'leave_type' => 'full',
@@ -379,7 +382,7 @@ class SpecialLeaveRequestTest extends TestCase
         ]);
 
         // 2026-08-15は土曜日。
-        $this->actingAs($employee)->postJson('/api/special-leave/requests', [
+        $this->actingAs($employee)->postJson('/api/special-leave/requests/workflow', [
             'special_leave_type_id' => $type->id,
             'target_date' => '2026-08-15',
             'leave_type' => 'full',
@@ -400,7 +403,7 @@ class SpecialLeaveRequestTest extends TestCase
             'granted_days' => 3, 'used_days' => 0, 'remaining_days' => 3,
         ]);
 
-        $requestId = $this->actingAs($employee)->postJson('/api/special-leave/requests', [
+        $requestId = $this->actingAs($employee)->postJson('/api/special-leave/requests/workflow', [
             'special_leave_type_id' => $type->id,
             'target_date' => '2026-08-10',
             'leave_type' => 'full',
@@ -422,7 +425,7 @@ class SpecialLeaveRequestTest extends TestCase
             'granted_days' => 3, 'used_days' => 0, 'remaining_days' => 3,
         ]);
 
-        $requestId = $this->actingAs($employee)->postJson('/api/special-leave/requests', [
+        $requestId = $this->actingAs($employee)->postJson('/api/special-leave/requests/workflow', [
             'special_leave_type_id' => $type->id,
             'target_date' => '2026-08-10',
             'leave_type' => 'full',
@@ -521,7 +524,7 @@ class SpecialLeaveRequestTest extends TestCase
             'granted_days' => 3, 'used_days' => 0, 'remaining_days' => 3,
         ]);
 
-        $requestId = $this->actingAs($employee)->postJson('/api/special-leave/requests', [
+        $requestId = $this->actingAs($employee)->postJson('/api/special-leave/requests/workflow', [
             'special_leave_type_id' => $type->id,
             'target_date' => '2026-08-10',
             'leave_type' => 'full',
@@ -562,7 +565,7 @@ class SpecialLeaveRequestTest extends TestCase
             'granted_days' => 3, 'used_days' => 0, 'remaining_days' => 3,
         ]);
 
-        $requestId = $this->actingAs($employee)->postJson('/api/special-leave/requests', [
+        $requestId = $this->actingAs($employee)->postJson('/api/special-leave/requests/workflow', [
             'special_leave_type_id' => $type->id,
             'target_date' => '2026-08-10',
             'leave_type' => 'full',
@@ -595,7 +598,7 @@ class SpecialLeaveRequestTest extends TestCase
             'granted_days' => 3, 'used_days' => 0, 'remaining_days' => 3,
         ]);
 
-        $requestId = $this->actingAs($employee)->postJson('/api/special-leave/requests', [
+        $requestId = $this->actingAs($employee)->postJson('/api/special-leave/requests/workflow', [
             'special_leave_type_id' => $type->id,
             'target_date' => '2026-08-10',
             'leave_type' => 'full',
@@ -606,6 +609,8 @@ class SpecialLeaveRequestTest extends TestCase
         $this->assertEquals(2.0, (float) $grant->refresh()->remaining_days);
         $day = AttendanceDay::query()->where('user_id', $employee->id)->whereDate('work_date', '2026-08-10')->first();
         $this->assertSame('full', $this->specialLeaveOn($employee->id, '2026-08-10')?->unit);
+
+        SystemSetting::current()->update(['special_leave_requires_approval' => false]); // 承認不要の設定なら承認済みの休暇を直接取り消せる(承認が必要な設定は取消の申請から。LeaveCancellationRequestScenarioTest)
 
         $response = $this->actingAs($employee)->postJson("/api/special-leave/requests/{$requestId}/cancel");
         $response->assertOk();
@@ -634,7 +639,7 @@ class SpecialLeaveRequestTest extends TestCase
             'granted_days' => 3, 'used_days' => 0, 'remaining_days' => 3,
         ]);
 
-        $requestId = $this->actingAs($employee)->postJson('/api/special-leave/requests', [
+        $requestId = $this->actingAs($employee)->postJson('/api/special-leave/requests/workflow', [
             'special_leave_type_id' => $type->id,
             'target_date' => '2026-08-10',
             'leave_type' => 'am_half',
@@ -644,6 +649,8 @@ class SpecialLeaveRequestTest extends TestCase
 
         $day = AttendanceDay::query()->where('user_id', $employee->id)->whereDate('work_date', '2026-08-10')->first();
         $day->update(['actual_start_at' => '2026-08-10 13:00:00', 'actual_end_at' => '2026-08-10 18:00:00', 'status' => 'clocked_out']);
+
+        SystemSetting::current()->update(['special_leave_requires_approval' => false]); // 承認不要の設定なら承認済みの休暇を直接取り消せる(承認が必要な設定は取消の申請から。LeaveCancellationRequestScenarioTest)
 
         $this->actingAs($employee)->postJson("/api/special-leave/requests/{$requestId}/cancel")->assertOk();
 
@@ -665,7 +672,7 @@ class SpecialLeaveRequestTest extends TestCase
             'granted_days' => 3, 'used_days' => 0, 'remaining_days' => 3,
         ]);
 
-        $requestId = $this->actingAs($employee)->postJson('/api/special-leave/requests', [
+        $requestId = $this->actingAs($employee)->postJson('/api/special-leave/requests/workflow', [
             'special_leave_type_id' => $type->id,
             'target_date' => '2026-08-10',
             'leave_type' => 'full',
@@ -695,7 +702,7 @@ class SpecialLeaveRequestTest extends TestCase
             'granted_days' => 3, 'used_days' => 0, 'remaining_days' => 3,
         ]);
 
-        $this->actingAs($employee)->postJson('/api/special-leave/requests', [
+        $this->actingAs($employee)->postJson('/api/special-leave/requests/workflow', [
             'special_leave_type_id' => $type->id,
             'target_date' => '2026-08-10',
             'leave_type' => 'full',
@@ -718,7 +725,7 @@ class SpecialLeaveRequestTest extends TestCase
             'granted_days' => 3, 'used_days' => 0, 'remaining_days' => 3,
         ]);
 
-        $requestId = $this->actingAs($employee)->postJson('/api/special-leave/requests', [
+        $requestId = $this->actingAs($employee)->postJson('/api/special-leave/requests/workflow', [
             'special_leave_type_id' => $type->id,
             'target_date' => '2026-08-10',
             'leave_type' => 'full',
@@ -753,7 +760,7 @@ class SpecialLeaveRequestTest extends TestCase
             'granted_days' => 3, 'used_days' => 0, 'remaining_days' => 3,
         ]);
 
-        $requestId = $this->actingAs($employee)->postJson('/api/special-leave/requests', [
+        $requestId = $this->actingAs($employee)->postJson('/api/special-leave/requests/workflow', [
             'special_leave_type_id' => $type->id,
             'target_date' => '2026-08-10',
             'leave_type' => 'full',
@@ -785,7 +792,7 @@ class SpecialLeaveRequestTest extends TestCase
             'granted_days' => 3, 'used_days' => 0, 'remaining_days' => 3,
         ]);
 
-        $requestId = $this->actingAs($employee)->postJson('/api/special-leave/requests', [
+        $requestId = $this->actingAs($employee)->postJson('/api/special-leave/requests/workflow', [
             'special_leave_type_id' => $type->id,
             'target_date' => '2026-08-10',
             'leave_type' => 'full',
@@ -814,7 +821,7 @@ class SpecialLeaveRequestTest extends TestCase
             'granted_days' => 3, 'used_days' => 0, 'remaining_days' => 3,
         ]);
 
-        $requestId = $this->actingAs($employee)->postJson('/api/special-leave/requests', [
+        $requestId = $this->actingAs($employee)->postJson('/api/special-leave/requests/workflow', [
             'special_leave_type_id' => $type->id,
             'target_date' => '2026-08-10',
             'leave_type' => 'full',
@@ -841,7 +848,7 @@ class SpecialLeaveRequestTest extends TestCase
             'granted_days' => 3, 'used_days' => 0, 'remaining_days' => 3,
         ]);
 
-        $requestId = $this->actingAs($employee)->postJson('/api/special-leave/requests', [
+        $requestId = $this->actingAs($employee)->postJson('/api/special-leave/requests/workflow', [
             'special_leave_type_id' => $type->id,
             'target_date' => '2026-08-10',
             'leave_type' => 'full',

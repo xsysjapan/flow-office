@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
-import { Link, useNavigate, useParams } from 'react-router-dom'
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { BackLink } from '../../components/BackLink/BackLink'
 import { useBackTarget, useForwardState, useKeepBackState } from '../../navigation/backState'
 import { useAuth } from '../../auth/useAuth'
@@ -11,7 +11,9 @@ import { AttendanceSelectionActionBar } from '../../components/AttendanceSelecti
 import { Badge } from '../../components/Badge/Badge'
 import { Button } from '../../components/Button/Button'
 import { Card } from '../../components/Card/Card'
+import { fieldErrors } from '../../utils/fieldErrors'
 import { ErrorMessage } from '../../components/ErrorMessage/ErrorMessage'
+import { FormField } from '../../components/FormField/FormField'
 import { notify } from '../../lib/notify'
 import { LoadingState } from '../../components/LoadingState/LoadingState'
 import { MonthlyAttendanceBulkEntryModal } from '../../components/MonthlyAttendanceBulkEntryModal/MonthlyAttendanceBulkEntryModal'
@@ -35,6 +37,7 @@ import {
   legalHolidayWarningLabel,
   type StatusMeta,
 } from '../../utils/statusLabels'
+import { RESUBMISSION_OF_PARAM } from '../../utils/resubmission'
 import { datesInMonth, formatDate } from '../../utils/weekDates'
 
 /**
@@ -113,7 +116,11 @@ function SubmitMonthDialog({ yearMonth }: { yearMonth: string }) {
 
   const [isOpen, setIsOpen] = useState(false)
   const [approverUserId, setApproverUserId] = useState<string | undefined>(undefined)
-  const submitMonth = useSubmitMonth(yearMonth)
+  // 差し戻された月次勤怠の「申請し直す」から来たとき、元のワークフローIDを新しい申請に渡す。
+  const [searchParams] = useSearchParams()
+  const submitMonth = useSubmitMonth(yearMonth, searchParams.get(RESUBMISSION_OF_PARAM) ?? undefined)
+  // 承認者の入力は承認が必要なときだけ描くので、fields も同じ条件で組み立てる。
+  const submitErrors = fieldErrors(submitMonth.error, approvalRequired ? (['approver_user_id'] as const) : [])
 
   return (
     <Dialog
@@ -137,8 +144,14 @@ function SubmitMonthDialog({ yearMonth }: { yearMonth: string }) {
               : '現在の設定では承認者の指定は不要です。提出すると同時に確定します。'}
           </DialogDescription>
         </DialogHeader>
-        {submitMonth.error && <ErrorMessage error={submitMonth.error} />}
-        {approvalRequired && <UserPicker id="approver" value={approverUserId} onChange={setApproverUserId} />}
+        {approvalRequired && (
+          <div>
+            <FormField label="承認者" htmlFor="approver" required error={submitErrors.of('approver_user_id')}>
+              <UserPicker id="approver" value={approverUserId} onChange={setApproverUserId} />
+            </FormField>
+          </div>
+        )}
+        {submitMonth.error && <ErrorMessage error={submitErrors.rest} />}
         <DialogFooter>
           <Button variant="secondary" onClick={() => setIsOpen(false)}>
             キャンセル
@@ -231,7 +244,7 @@ export function AttendanceMonthDetailPage() {
     <div className="flex flex-col gap-6">
       <BackLink />
       <Card
-        title="月次勤怠"
+        title={`${yearMonth.split('-')[0]}年${Number(yearMonth.split('-')[1])}月の勤怠`}
         actions={monthMeta && <Badge tone={monthMeta.tone}>{monthMeta.label}</Badge>}
         navigation={<MonthNav yearMonth={yearMonth} canSubmit={canSubmit} />}
       >

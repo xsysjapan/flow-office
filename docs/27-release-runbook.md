@@ -113,94 +113,16 @@ MICROSOFT_MOCK_ENABLED=false   # 本番では設定しない(Entra ID資格情�
 
 ### 3.1 休暇まわりの連携変更(変更セット `20261009-keep-leave-work-type-on-edit`)のリリース手順
 
-休暇の申請・残数・勤怠を文脈間のイベント連携に切り替えたリリース。既存データは移行コマンドではなく、
-`stored_events`の作り直しで新しいイベント構成に変換して引き継ぐ(変更セット論点18。変換規則と実行手順は
-`docs/changesets/20261009-keep-leave-work-type-on-edit/assets/event-rebuild-mapping.md` 7章)。移行イベント・移行コマンド・
-補正イベントは作らない。作り直しは本番での実行の前に、変更セットのリハーサル手順書(`docs/changesets/20261009-keep-leave-work-type-on-edit/assets/rehearsal-checklist.md`)の手順で複製DBに対して行い、
-試し実行の結果を確認する。以下の順序で行う。
-
-1. 事前条件の確認(試し実行で自動確認): 作り直しの表`stored_events_rebuilt`が存在しないこと、補正ログ`stored_event_corrections`が空であること、
-   本番に新しい種類の休暇申請イベント(`paid_leave_request.*`)が無いこと。違反があれば`--apply`は拒否される。
-2. 休暇の申請・承認・付与取消の操作を止める(メンテナンス窓)。書き込みの停止(メンテナンスモード、スケジューラ・キューワーカーの停止、
-   打刻端末・API・MCPの受付停止)は作り直しの前に行う。
-3. 作り直しの前に、DB全体のバックアップと、全ReadModelのテーブルのバックアップを取る(ロールバックに使う)。
-4. 試し実行: `php artisan leave:rebuild-event-store`。件数・申請の最終状態・cutoverの突き合わせ結果を確認する。
-   扱えない並びが1件でもあれば失敗する(推測で埋めない。変換規則を決めてから再実行する)。
-5. 作り直しを書く: `php artisan leave:rebuild-event-store --apply`(`stored_events_rebuilt`に書き、自己整合性を検査する)。
-   検査だけを再度行う場合は`--verify`。
-6. 複製DBで検証する。本番DBを複製し、複製に対して`--apply`・`--swap`を行い、全ReadModelを空にして全Projectorを
-   `event-sourcing:replay`した結果を、本番の作り直し前のReadModelと比較する。差分が意図した差(差し戻された休暇の消化記録の取消、
-   休暇値の削除等)だけであることを確認する。
-7. 本番で入れ替える: `php artisan leave:rebuild-event-store --swap`。元の表は`stored_events_before_rebuild_YYYYMMDDHHMMSS`として残る。
-8. 旧系統を削除した新しいコードを配備し、`php artisan migrate --force`を実行する(マイグレーション`2026_10_10_000001`〜`000009`・
-   `2026_10_11_000001`)。新しいコードは旧イベントを読めないため、7の後は新しいコードを配備するまで休暇を操作させない。
-9. ReadModelを作り直す: 運用コマンド画面の「データの作り直し(ReadModel)」(`read-models:rebuild`。権限は`admin_command.execute`)から、
-   まず「試し実行」(`--dry-run`)で、出力のテーブルごとの件数・変更の有無(利用者・権限のテーブルの変化の警告を含む)を確かめ、
-   問題が無ければ試し実行なしで実行する
-   (1トランザクションで全ReadModelを空にして全Projectorを再生する。実行中は全APIが503のメンテナンス中になり、失敗・中止ならロールバックされる。
-   実行役`admin-commands:run-pending`を毎分起動するスケジューラー(`schedule:run`のcron)が動いていることが前提。日次バッチの時刻(1:00〜2:20)を避ける)。
-   SSHからは`php artisan read-models:rebuild --dry-run`・`php artisan read-models:rebuild`でも実行できる(記録は自動で作られる)。
-   SSHで行う場合の手作業の手順: `php artisan leave:rebuild-event-store --list-readmodels`で出るテーブルを空にしてから、
-   `php artisan event-sourcing:replay`で全Projectorを再生成する(Projectorは既存の状態を消さない前提のため、必ず空にしてから実行する)。
-10. 日次計算を再計算する: `php artisan attendance:recalculate-days --from=... --to=...`(既定は試し実行。一覧で値が変わる日を確認し、
-    `--apply`で記録する)。締め・提出済みの月の日も対象に含め、一覧に印を付ける。月次スナップショットは変えない。
-    値が変わる日と締め・提出済みの月のスナップショットとの差は、リハーサルで確認した方針に従う。
-11. 書き込みを再開する(メンテナンス窓の終了)。再開後に、休暇まわりの画面で差戻し・再申請・取消・休暇日の勤怠表示を確認する
-    (7章の疎通確認に加える)。
-
-- ロールバック: 7までに問題があれば、`RENAME TABLE stored_events TO stored_events_rebuilt_失敗時刻, stored_events_before_rebuild_YYYYMMDDHHMMSS TO stored_events`
-  で表を元に戻し、ReadModelを3の方法で取ったバックアップから戻し、旧コードを再配備する。新しいコードは旧イベントを読めないため、
-  表とコードは同時に戻す。8以降の問題は、DB全体のバックアップからの復元を検討する(ユーザーの判断)。
+**本番で実施済み(コマンドは削除済み)**(変更セット`remove-finished-migration-commands`、ユーザーの回答、2026-11-24)。休暇の申請・残数・勤怠を
+文脈間のイベント連携に切り替えたリリースで、既存データは`stored_events`の作り直し(`leave:rebuild-event-store`)で新しいイベント構成に変換して引き継いだ。
+作り直しのコマンドと、移行前のバックアップから作り直す手順は廃止した(変換規則は`docs/changesets/20261009-keep-leave-work-type-on-edit/assets/event-rebuild-mapping.md`に残る)。
+再実行は不要で、手順は残さない。
 
 ### 3.2 有給口座・付与予定のAggregateId分離(変更セット `20261021-paid-leave-aggregate-stream-id`)のリリース手順
 
-有給口座・付与予定のイベントを、社員IDとは別のストリームIDに分けるリリース。新しいコードは、付け替えの前の履歴を正しく読めない
-(空のストリームを読んだ状態で記録される)ため、付け替えが終わる前に1件でも書かれてはならない。本番の過去のイベントは、
-`leave:rekey-paid-leave-streams`で付け替える(有給口座は新しいIDへ、付与予定の行は取り除く。変換規則・事前条件・検証は
-`docs/32-stored-event-history-normalization.md`)。本番での実行の前に、複製DBでリハーサルする。
-
-止めるもの(付け替えの前から、再開まで):
-
-- `php artisan down`(メンテナンスモード)
-- cronの`schedule:run`(`paid-leave:roll-schedules`・警告・社員同期など、有給口座・付与予定に書くスケジューラ)
-- キュー(空になるまで処理してから止める。`userId`の無いイベントを持つ古いジョブ(`ReapplyPaidLeaveSchedulePolicyJob`等)を残さない)
-- 打刻端末・API・MCPの受付
-
-実行の順:
-
-1. 本番の複製DBでリハーサルする。手順は`docs/changesets/20261024-paid-leave-release-rehearsal/assets/rehearsal-checklist.md`に従う(基準Aと合否の条件を含む)。
-2. 本番のDB全体と、全ReadModelのテーブルのバックアップを取る(戻し方に使う。基準Aにも使う)。
-2a. 基準A(旧コードで、付け替えの前に取る)。新しいコードは付け替えの前のイベントを読めない(例: `paid_leave_account.usage_designated`の旧payloadには`userId`が無い)ので、旧コードで取る。
-   - 手順2のバックアップを、同じサーバーの別のDB(例: `flow_office_before`)に戻す。
-   - 今動いている旧コードの`backend/`で、`DB_DATABASE=<別のDB>`を付けて実行する(Laravelは`.env`より環境変数を優先する)。実行の前に、`php artisan db:show`で接続先を確かめる。
-   - 一覧(`php artisan leave:rebuild-event-store --list-readmodels`)のテーブルを空にし、`php artisan event-sourcing:replay --force`で再生する。
-   - `php artisan leave:rebuild-event-store --readmodel-fingerprint`を取る(基準A)。
-   - 別のDBを作れないとき(XSERVERのDBの作成の権限・容量は要確認)は、本番のDBで旧コードで再生して取る。その場合は、本番で実行する前にユーザーの許可を取る。
-3. 新しいコードを配備する(`php artisan migrate --force`があれば実行する)。止めるものは、ここまでに止めておく。
-4. 試し実行: `php artisan leave:rekey-paid-leave-streams`。付け替える行数・取り除く付与予定の行数(種類別)・旧ID→新IDの対応の件数を確かめる。
-   事前条件に違反がある(付与予定の付与済み・判定の上書き・個別修正、`source='scheduled_batch'`の付与)ときは止まる。件数をユーザーに報告して判断を仰ぐ。
-5. `php artisan leave:rekey-paid-leave-streams --apply`(`stored_events_rebuilt`に書き、検査する)。検査だけを再度行う場合は`--verify`。
-6. `php artisan leave:rekey-paid-leave-streams --swap`(検査が通っている場合のみ。元の表は`stored_events_before_rekey_YYYYMMDDHHMMSS`として残る)。
-7. ReadModelを作り直す: 運用コマンド画面の「データの作り直し(ReadModel)」から実行する(試し実行→本実行。手順9の説明を参照)。SSHで行う場合は、
-   `php artisan leave:rebuild-event-store --list-readmodels`で出るテーブルを空にしてから、`php artisan event-sourcing:replay`で
-   全Projectorを再生成する(必ず空にしてから)。
-8. 指紋を比べる(原則2の確認。リハーサルと本番で同じことをする)。
-   - 7の再生の後に、`php artisan leave:rebuild-event-store --readmodel-fingerprint`を取る(B)。
-   - AとBを比べる。合否の条件は次のとおり(リハーサル手順書の「7」と同じ)。
-     - 付与予定の2つの表(`paid_leave_schedule_entries`・`paid_leave_schedule_assessments`)は、Bでは0件(Aの件数は記録する)。
-     - `paid_leave_fiscal_year_settings`は、Aには無い表(このリリースで新しくできる)。Bの行が、既定の会社カレンダー(`company_calendars`の`is_default=1`の行)と、カレンダーのID・年度開始の月・日で一致すること。一致しなければ止める。
-     - それ以外の表は、件数・ハッシュがAと一致すること。
-     - 比較では、`created_at`・`updated_at`と、`stored_events.id`を指す列(`stored_event_id`・`last_changed_event_id`)を比べない(`ReadModelFingerprinter::EXCLUDED_COLUMNS`)。
-   - 差があれば`--readmodel-fingerprint-rows=<テーブル>`・`--readmodel-diff=<基準AのDB>`で行を特定して止める。
-   - 本番のReadModelと基準Aの差は、別件として報告する。
-9. 受付を再開する(`php artisan up`、`schedule:run`・キュー・打刻端末・API・MCP)。再開後に、有給の付与・消化・履歴の画面と、
-   次の`paid-leave:roll-schedules`(自動付与が有効な社員がいれば、新しいIDで付与予定が作り直される)を確認する。
-
-- 戻し方: 表をRENAMEで戻し(`RENAME TABLE stored_events TO stored_events_rekeyed_失敗時刻, stored_events_before_rekey_YYYYMMDDHHMMSS TO stored_events`)、
-  ReadModelを2のバックアップから戻す(または旧コードで再生する)、旧コードを再配備する。付け替えでは残る行のidが変わらないので、戻すのは簡単。
-  表とコードは同時に戻す(新しいコードは付け替え前の履歴を、旧コードは付け替え後の履歴を、正しく読めない)。
-- 本番で実行する前に、試し実行(手順4)の結果をユーザーに示して許可を取る(`data-correction`スキル)。許可の日時と内容は、変更セットの
-  「レビュー履歴」に残す。
+**本番で実施済み(コマンドは削除済み)**(変更セット`remove-finished-migration-commands`、ユーザーの回答、2026-11-24)。有給口座・付与予定のイベントを、
+社員IDとは別のストリームIDに分けるリリースで、過去のイベントは`leave:rekey-paid-leave-streams`で付け替えた。コマンドと手順は廃止した
+(変換規則・検証の記録は変更セット`20261021-paid-leave-aggregate-stream-id`に残る)。
 
 ### 3.3 有給の年度はじめ一斉付与・付与日数の表の区分(変更セット `20261021-paid-leave-fiscal-mass-grant-and-auto-assessment` 段階1)のリリース手順
 
@@ -257,29 +179,597 @@ MICROSOFT_MOCK_ENABLED=false   # 本番では設定しない(Entra ID資格情�
 
 ### 3.6 バックオフィスタスクの割当イベントの分離(変更セット `20261122-backoffice-task-reassign`・`20261122-backoffice-assignment-migration-admin`)のリリース手順
 
-`backoffice_task.assigned`を「担当者の設定のみ」に改め、割当と同時の確認中への変化を`backoffice_task.status_changed`として分けて
-記録し直す(`stored_events`の作り直し。移行イベントは作らない)。移行は管理画面の運用コマンド「バックオフィス割当イベントの移行」
-(`backoffice:migrate-assignment-events {--dry-run}`)で行う。移行と全ReadModelの作り直しを1つのトランザクションで行い、途中で失敗しても
-`stored_events`・ReadModelは元のまま戻る。実行中は「データの作り直し」と同じく全利用者がメンテナンス中(全API 503)になる。
+**本番で実施済み(コマンドは削除済み)**(変更セット`remove-finished-migration-commands`、ユーザーの回答、2026-11-24)。`backoffice_task.assigned`を
+「担当者の設定のみ」に改め、割当と同時の確認中への変化を`backoffice_task.status_changed`として分けて記録し直す`stored_events`の作り直しは、
+運用コマンド「バックオフィス割当イベントの移行」(`backoffice:migrate-assignment-events`)で行った。コマンドと旧形式の検出器(作り直しの拒否)は削除した。
+手順の記録は変更セット`20261122-backoffice-task-reassign`・`20261122-backoffice-assignment-migration-admin`に残る。
 
-配備から移行までの間も、ReadModelは旧コードで作った正しい値のままで、新しく記録される割当は新形式なので整合は保たれる。ただし移行までの間は
-**「データの作り直し(ReadModel)」の本実行と`projections:rebuild`は拒否される**(旧形式の割当イベントでは確認中への変化が再現できないため)。
-`event-sourcing:replay`は拒否できないので使わない。
+### 3.7 ReadModelの作り直しのずれの修正・中間版(変更セット `20261123-rebuild-drift-fixes`)のリリース手順
 
-0. リハーサル(本番のコピーのMySQLで): 試し実行と本実行を行い、所要時間・ピークメモリ・`max_binlog_cache_size`の余裕・undoの増加・最長の単一SQL
-   (バックアップの`INSERT ... SELECT`と`stored_events`の全削除)の所要時間を測る。単一SQLが10分(心拍が途切れてメンテナンスが解ける目安)に近い場合は中止して相談する。
-1. 新しいコードを配備する(`php artisan migrate --force`。この変更でmigrationは増えない)。DB全体のバックアップを取る。
-2. 業務時間外(日次バッチの1:00〜2:20を避ける)に、管理画面「運用コマンド」で「バックオフィス割当イベントの移行」を「試し実行」で実行し、
-   対象件数・挿入件数・直前ステータス別件数(完了・取消からの変化があれば集約ID)・補正ログの付け替え件数・ReadModelの変更テーブルを確かめる。
-   `backoffice_tasks`以外に変更があれば中止する。結果をユーザーに示し、本実行の許可を得る。
-3. 「試し実行」を外して本実行する。出力のバックアップ表名(`stored_events_before_rebuild_YYYYMMDDHHMMSS`)を控える。
-4. 結果(件数・バックアップ表名・日時)を変更セット`20261122-backoffice-task-reassign`の「実装結果」と`docs/32`に記録する。
+> **このリリースでは個別のコマンドを実行しない。** `events:migrate-release` 1本で実行する(3.15 の手順)。個別のコマンドは削除済み(履歴として残す。変更セット `20261204-test-speed-and-migration-cleanup` 論点B)。以下の個別コマンドの記述は履歴。
 
-- 失敗した場合は自動でロールバックされる。原因を直して再実行する。失敗時に作られたバックアップ表は、再実行の成功後に不要なら削除してよい
-  (`DROP TABLE stored_events_before_rebuild_...`。名前を確認してから)。
-- 休暇の作り直し(3.1)・有給口座の付け替え(3.2)を同じリリースで行う場合は、それらの`--swap`とReadModelの作り直しを終えてから本移行を行う。
-- 補正ログ`stored_event_corrections`とmetaの`history-normalization.source_event_id`は、新しいidへ付け替えられる。
-- 戻す場合はメンテナンス中に`stored_events`を手順3のバックアップ表から戻し、旧コードを配備して`read-models:rebuild`する。
+**このリリースでは、中間版を単独で配備しない**(`origin/main` から HEAD を1回で配備する。3.15)。下の中間版の配備と `events:migrate-release` の手順は、
+中間版を先に配備する旧来の手順として残す。このリリースでは、3.15 の `events:migrate-release` の段2が同じ補正(一括操作の対象行IDと利用者の設定値)を行う。
+
+ReadModelの作り直しが、ライブの内容と一致しない不具合(削除した行の子行の残り・カレンダー一括操作の対象行IDが作り直しのたびに変わる・自動採番IDを参照する列の比較)を直すリリース。
+命名統一(3.8)より**先に**、改名前のコード(`cd1d40ce`)に本変更セットのコードを載せた「中間版」として配備する(必須)。
+理由: 3.8の改名はずれがあると検証に失敗して戻る。一方、改名後のコードで補正コマンドを実行しても、旧項目名のイベントが残っている間は作り直しが拒否される。
+過去の`calendar_bulk_operation.reverted`のID(`revertedTargetIds`・`excludedTargetIds`)と、利用者の作成系イベントのタイムゾーン・テナントID
+(再生の時点の設定値を使わないためのキー。変更セット`20261124-user-projection-settings-at-replay`)は、運用コマンド`events:migrate-release`で
+**まとめて1回**書き換える(`data-correction`)。2つの補正は別々に順に実行すると互いを止めるため、単独の`events:migrate-release`・
+`events:migrate-release`は、相手の補正も必要な環境ではまとめのコマンドを案内して止まる。
+
+実行は**管理画面の運用コマンドから**行う(管理者でログインする。補正の前でも、ログインと管理画面は動く)。実行中は`ReadModelRebuildRunService`のメンテナンスで
+他の操作が止まるので、同時の書き込みは起きない。**`php artisan down`とSSHでの実行は不要**(配備そのものの短い停止は除く)。
+
+実行の順:
+
+1. 中間版を配備する(`php artisan migrate --force`)。
+2. 管理画面の運用コマンドで「再生の決定性の補正」(`events:migrate-release`)を試し実行する(`--execute`を付けない。何も変更しない)。
+   2つの補正の結果(書き換える件数・一括操作の対応表(旧ID→新ID)・タイムゾーン・テナントIDの補完とテナントIDの上書きの一覧・補えない値)を確かめる。
+   対応が付かないID・補えない値があれば止めて人が確認する。
+3. 結果をユーザーに示し、本実行の許可を得る。
+4. 管理画面で「実行」する(`--execute`)。バックアップ表の作成 → 書き換え → 補正ログ → ReadModelの作り直し(1回)→ 検証を1つのトランザクションで行い、
+   検証に失敗すれば戻る。この手順は作り直しを含むので、別に`read-models:rebuild`は実行しない。
+5. 管理画面で「データの作り直し(ReadModel)」(`read-models:rebuild`)を試し実行し、変更のあるテーブルが0件(差分0)であることを確かめる。0件でなければ、ずれの表から原因を調べる。
+
+- 本番の実行には、試し実行の結果を示したうえでユーザーの明示的な許可が要る。許可の日時と内容は、変更セット`20261123-rebuild-drift-fixes`・`20261124-user-projection-settings-at-replay`の「レビュー履歴」に記録する。
+- 未補正のイベント(一括操作の取消イベントのIDがUUIDv5の再計算と一致しないもの、利用者の作成系イベントでタイムゾーン・テナントIDのキーが無いもの)が残っている間は、
+  `read-models:rebuild`・`projections:rebuild`・管理画面の作り直しは拒否される(補正の前に作り直すと旧IDの行が消える、または未補正のイベントで例外になるため)。
+  拒否の文言は、両方の補正が必要なら`events:migrate-release`、利用者の設定値だけなら`events:migrate-release`、一括操作だけなら`events:migrate-release`を案内する。
+- 冪等: 補正済みなら2回目の試し実行は「対象なし」になる。
+- **開発・ステージング・e2eのDBも、新しいコードにしたら`events:migrate-release`を実行する**(または`migrate:fresh --seed`で作り直す)。
+  補正の前でも、集約の取り出し(ログイン等)は動く。止まるのは作り直しだけ。
+
+### 3.8 真偽値の命名統一(変更セット `20261123-boolean-column-naming`)のリリース手順
+
+> **このリリースでは個別のコマンドを実行しない。** `events:migrate-release` 1本で実行する(3.15 の手順)。個別のコマンドは削除済み(履歴として残す。変更セット `20261204-test-speed-and-migration-cleanup` 論点B)。以下の個別コマンドの記述は履歴。
+
+**このリリースでは 3.15 の `events:migrate-release` 1本で実行する(個別のコマンドは管理画面から実行できない)。** 下の番号つきの手順のうち、
+試し実行・本実行・作り直しの確認(手順4・5・7)と戻し方は 3.15 に従う。列の改名(migration)・基準値・配備・補正待ちは、3.15 の (c) の S0〜S5 と対応する。
+
+列・イベント項目の真偽値の名前を命名ルール(`api-design`スキルの「命名」)に合わせ、`paid_leave_usages.confirmed` を削除するリリース。
+列の改名(migration)と、`stored_events` の旧項目名の書き換え(運用コマンド`events:migrate-release`)を1回のメンテナンス窓で行う。
+移行イベントは作らず、`stored_events`の行の`id`・集約ID・順序は変えない。書き換えの後に全ReadModelを作り直して検証する。
+本番の実行の前に、リハーサルと試し実行の結果をユーザーに示して許可を得る(`data-correction`)。
+
+止めるもの: 配備の後は、旧項目名のイベントが残る間、システムが「補正待ち」のメンテナンスに自動で入る
+(変更セット`20261124-correction-pending-maintenance`。`php artisan down`・SSH・cron/キューの手動停止は使わない)。
+
+- API: ログイン・認証(`auth/*`)、`auth/me`・`access/me`・`maintenance-status`・`onboarding/status`、運用コマンドの一覧・実行記録のGETと実行の依頼のPOSTだけが通り、
+  他は503(`code=correction_pending`)になる。端末の打刻(`POST /device-punches`)も503になる(docs/23「補正待ちの間の端末」)。
+- cron: `admin-commands:run-pending`(運用コマンドの実行役)だけが動き、他の定期処理は飛ばす(飛ばされた日次バッチは後から追い付かない。日次バッチの時刻(00:00〜03:00 と毎月1日03:00。3.15(f))を避けて配備・実行する)。
+- 補正待ちの判定は、検出器(`LegacyBooleanPropertyDetector`・`LegacyUserSettingsDetector`・`LegacyCalendarBulkOperationTargetIdDetector`)のどれかが陽性か。
+  結果は60秒キャッシュし、補正のコマンドが終わる(成功・失敗とも)とキャッシュを消す。補正の実行中は、従来の作り直しのメンテナンス(全API 503、GETの一部のみ)になる。
+- MCPサーバーの受付は、`mcp/`が`backend/`のAPIを使う操作が503になるだけで足りる(別に止めない)。
+
+事前条件: 旧項目名のイベントを読む過去の移行(休暇の作り直し等。3.1・3.2・3.6)は本番で実施済みで、コマンドは削除済みのため、事前の実行は要らない(開発・ステージングの古いDBは`migrate:fresh --seed`で作り直す)。
+
+実行の順:
+
+0. リハーサル(本番の複製DBで、この手順をすべて行う): 所要時間・ピークメモリを測る(本番は `log_bin` = `OFF` のため binlog の容量は対象外)。MySQL 5.7・セッションのタイムゾーン JST で行う(3.15 (b) 3)。試し実行で「補えない行」が出ないことを確かめる。
+1. 中間版で基準値を取る(配備の前。新しいコードは旧項目名のイベントを読めないため、中間版で行う)。
+   - 本番のDB全体と全ReadModelのテーブルのバックアップを取る(戻し方に使う)。
+   - `php artisan read-models:rebuild --dry-run`で、変更のあるテーブルが0件であることを確かめる(既存のずれが0であること)。
+     0件でなければ、ずれの表(テーブルごとの差分)を確認し、原因を特定するまで手順2以降に進まない(ずれたまま改名の`--execute`を実行すると検証に失敗して戻る)。
+   - 下の「基準値のSQL」(旧列名)を実行し、結果を控える(基準値)。
+2. 配備の前に、端末アプリの利用者(共有端末の利用者)へ、「配備から補正の完了まで(数分〜数十分の想定)は打刻できない。完了後に勤怠の編集で入力する」と案内する
+   (端末アプリがこの間の503を、オフラインの打刻としてためるかは未確認。docs/23「補正待ちの間の端末」)。
+3. frontendとbackendを同じ窓で配備する(管理画面の旧画面が旧名で送ると、新しいbackendは422を返す。論点10)。
+   `php artisan migrate --force`を実行する。migrationは列の改名と`paid_leave_usages.confirmed`の削除を行う。削除の前に
+   `is_confirmed <> confirmed`の件数をログ(`storage/logs`)に出すので控える(0件の想定。0件でなくても、ReadModelの作り直しで新しいProjectorの値に揃う)。
+   配備が済むと、旧項目名のイベントが残っているため、補正待ちのメンテナンスに自動で入る。
+4. 試し実行(管理画面): 管理者がログインし、運用コマンド画面で『真偽値のイベント項目名の書き換え』(`events:migrate-release`)を、`execute`を付けずに実行する(何も変更しない)。
+   event_classごとの対象件数・補う件数(旧キーが無く既定値を補う行)・旧→新の例を確かめる。「補えない行」の表示があれば止めて人が確認する。
+   件数と例をユーザーに示し、本実行の許可を得る。
+5. 本実行(管理画面): 同じコマンドを`execute`を付けて実行する。
+   待ち時間(`READ_MODEL_REBUILD_CLAIM_WAIT_SECONDS`、既定60秒)の後、トランザクションの前にバックアップ表
+   (`stored_events_backup_YYYYMMDDHHMMSS`。出力に出る表名を控える)を作り、1つのトランザクションで「書き換え → ReadModelの作り直し → 検証」を行う。
+   検証(変更のあったテーブルが0件)に失敗すれば全て戻る(バックアップ表は残る)。
+   実行中は全利用者がメンテナンス中になる。
+6. 検出器が0になると、補正待ちのメンテナンスが自動で解ける(補正のコマンドが終わるとキャッシュを消す。残っていれば最大60秒)。cron・キューも自動で再開する。
+7. 検証(次の3つが揃うこと)。
+   - 旧項目名のイベントが残っていない: 管理画面の運用コマンドで『ReadModelの作り直し』(`read-models:rebuild`)を試し実行(dry-run)し、「旧項目名の真偽値のイベント」で拒否されず、変更のあるテーブルが0件(差分0)であること。
+   - 基準値と一致: 「基準値のSQL」を新しいコードで、列名を下の対応表で読み替えて実行し、手順1の基準値と件数が一致する。
+     `paid_leave_usages`は旧`is_confirmed`が新`is_confirmed`、旧`cancelled`が新`is_cancelled`と一致すること。
+   - 画面: 有給の指定・承認・取消、年5日取得義務の警告、勤怠Excelの有給残日数を1件ずつ確かめる(従来と同じ値になる)。
+     端末アプリが使う打刻の応答に`is_offline`と`offline`の両方が返ることを、1件のテスト打刻で確かめる。
+
+- 戻し方: **このリリースでは 3.15 の(d)に統一する。** 下の `RENAME TABLE`・`migrate:rollback --step=1` による戻し方は使わない。
+  理由: `stored_events` の番号を振り直した後にバックアップ表を戻すと、それ以降に書かれたイベントを失う。`migrate:rollback --step=1` は最後の1本しか戻さず、
+  18本を1バッチで流したこのリリースでは改名が戻らない。主キーの型の down は UUID の値があると失敗しうる。
+  (番号つきの戻し方は、中間版を単独で配備する旧来の手順の記録として残す。)
+- 本番で実行する前に、リハーサルの結果と試し実行(手順4)の件数・例をユーザーに示して許可を取る(`data-correction`スキル)。
+  許可の日時と内容は、変更セット`20261123-boolean-column-naming`の「レビュー履歴」に残す。
+
+列名の対応(基準値のSQLで使う。旧列名 → 新列名):
+
+| 表 | 旧列名 | 新列名 |
+|---|---|---|
+| `paid_leave_usages` | `is_confirmed` | `is_confirmed`(変えない。`confirmed`は削除) |
+| `paid_leave_usages` | `cancelled` | `is_cancelled` |
+| `devices` | `allow_offline` | `allows_offline` |
+| `devices` | `require_location` | `requires_location` |
+| `devices` | `auto_detect_punch_type` | `punch_type_auto_detection_enabled` |
+| `attendance_punches` | `offline` | `is_offline` |
+| `company_calendars` | `allow_daily_holiday_override` | `allows_daily_holiday_override` |
+| `work_styles` | `system_generated` | `is_system_generated` |
+| `attendance_daily_calculations` | `core_time_violation` | `has_core_time_violation` |
+| `group_types` | `primary_membership_required` | `requires_primary_membership` |
+| `role_assignments` | `include_descendants` | `includes_descendants` |
+| `leave_attendance_rate_days` | `attended` | `has_attended` |
+| `special_leave_attendance_rate_days` | `attended` | `has_attended` |
+| `leave_attendance_rate_attendance_days` | `clocked_out` | `has_clocked_out` |
+| `special_leave_attendance_rate_attendance_days` | `clocked_out` | `has_clocked_out` |
+| `authentication_key_device_rules` | `allow` | `allows_use` |
+| `external_integration_connections` | `enabled` | `publishing_enabled` |
+| `asset_number_rules` | `enabled` | `is_active` |
+| `system_settings` | `prohibit_self_privileged_role_assignment` | `prohibits_self_privileged_role_assignment` |
+
+基準値のSQL(旧列名。手順1で中間版の配備前のDBに対して実行する。結果は`列 / 値 / 件数`の行の一覧になる):
+
+```sql
+SELECT 'paid_leave_usages.is_confirmed' AS c, is_confirmed AS v, COUNT(*) AS n FROM paid_leave_usages GROUP BY is_confirmed
+UNION ALL SELECT 'paid_leave_usages.cancelled', cancelled, COUNT(*) FROM paid_leave_usages GROUP BY cancelled
+UNION ALL SELECT 'devices.allow_offline', allow_offline, COUNT(*) FROM devices GROUP BY allow_offline
+UNION ALL SELECT 'devices.require_location', require_location, COUNT(*) FROM devices GROUP BY require_location
+UNION ALL SELECT 'devices.auto_detect_punch_type', auto_detect_punch_type, COUNT(*) FROM devices GROUP BY auto_detect_punch_type
+UNION ALL SELECT 'attendance_punches.offline', offline, COUNT(*) FROM attendance_punches GROUP BY offline
+UNION ALL SELECT 'company_calendars.allow_daily_holiday_override', allow_daily_holiday_override, COUNT(*) FROM company_calendars GROUP BY allow_daily_holiday_override
+UNION ALL SELECT 'work_styles.system_generated', system_generated, COUNT(*) FROM work_styles GROUP BY system_generated
+UNION ALL SELECT 'attendance_daily_calculations.core_time_violation', core_time_violation, COUNT(*) FROM attendance_daily_calculations GROUP BY core_time_violation
+UNION ALL SELECT 'group_types.primary_membership_required', primary_membership_required, COUNT(*) FROM group_types GROUP BY primary_membership_required
+UNION ALL SELECT 'role_assignments.include_descendants', include_descendants, COUNT(*) FROM role_assignments GROUP BY include_descendants
+UNION ALL SELECT 'leave_attendance_rate_days.attended', attended, COUNT(*) FROM leave_attendance_rate_days GROUP BY attended
+UNION ALL SELECT 'special_leave_attendance_rate_days.attended', attended, COUNT(*) FROM special_leave_attendance_rate_days GROUP BY attended
+UNION ALL SELECT 'leave_attendance_rate_attendance_days.clocked_out', clocked_out, COUNT(*) FROM leave_attendance_rate_attendance_days GROUP BY clocked_out
+UNION ALL SELECT 'special_leave_attendance_rate_attendance_days.clocked_out', clocked_out, COUNT(*) FROM special_leave_attendance_rate_attendance_days GROUP BY clocked_out
+UNION ALL SELECT 'authentication_key_device_rules.allow', allow, COUNT(*) FROM authentication_key_device_rules GROUP BY allow
+UNION ALL SELECT 'external_integration_connections.enabled', enabled, COUNT(*) FROM external_integration_connections GROUP BY enabled
+UNION ALL SELECT 'asset_number_rules.enabled', enabled, COUNT(*) FROM asset_number_rules GROUP BY enabled
+UNION ALL SELECT 'system_settings.prohibit_self_privileged_role_assignment', prohibit_self_privileged_role_assignment, COUNT(*) FROM system_settings GROUP BY prohibit_self_privileged_role_assignment;
+
+SELECT COUNT(*) AS paid_leave_usages_is_confirmed_mismatch FROM paid_leave_usages WHERE is_confirmed <> confirmed;
+```
+
+検証(手順7)では、同じSQLを新しいコード・新しい列名で実行する(左の列を対応表の新列名に置き換える。`paid_leave_usages`の`confirmed`の行は無い)。
+
+### 3.9 月次勤怠の承認・差戻しをワークフローだけにする(変更セット `20261128-remaining-entrypoints` 論点8)のリリース手順
+
+> **このリリースでは個別のコマンドを実行しない。** `events:migrate-release` 1本で実行する(3.15 の手順)。個別のコマンドは削除済み(履歴として残す。変更セット `20261204-test-speed-and-migration-cleanup` 論点B)。以下の個別コマンドの記述は履歴。
+
+承認・差戻しの入口(`POST /attendance-months/{id}/approve`・`/return`)から、ワークフローの申請を持たない月を直接承認する分岐を外す。
+ワークフローの申請が無い月は422「この月の申請が見つかりません。」になる(データ移行はしない)。リリースの前に、本番で
+「提出済みでワークフローの申請が無い月」が0件であることを確かめる。
+
+```sql
+SELECT COUNT(*) AS submitted_without_workflow
+FROM attendance_months m
+WHERE m.status = 'submitted'
+  AND NOT EXISTS (
+    SELECT 1 FROM workflow_requests w
+    WHERE w.subject_type = 'attendance_month' AND w.subject_id = m.id AND w.status = 'submitted'
+  );
+```
+
+0でなければ、先にその月を(旧コードのまま)承認してもらってからリリースする。
+
+### 3.10 差戻しを申請の最終の結果にする(変更セット `20261128-returned-is-final`)のリリース手順
+
+> **このリリースでは個別のコマンドを実行しない。** `events:migrate-release` 1本で実行する(3.15 の手順)。個別のコマンドは削除済み(履歴として残す。変更セット `20261204-test-speed-and-migration-cleanup` 論点B)。以下の個別コマンドの記述は履歴。
+
+差戻しは申請(ワークフロー)の最終の結果になり、提出も取消もできなくなる。再申請は新しいワークフロー(`workflow_requests.resubmission_of`が元を指す)。
+`migrate`が`workflow_requests.resubmission_of`(nullable)を足す。データ移行はしない(今差戻し中のワークフローは、差戻しで終わった申請として扱う。
+備品の貸出の既存の差戻しの行も補正しない)。リリースの前に、本番で次を確かめる。
+
+(a) 「差戻しの後に同じワークフローが提出された」件数(種類ごと。0でなくても、旧コードが許していた並びで、作り直しで同じ状態になる)。
+
+```sql
+SELECT COALESCE(NULLIF(JSON_UNQUOTE(JSON_EXTRACT(d.event_properties, '$.subjectType')), 'null'),
+                CONCAT('generic:', COALESCE(NULLIF(JSON_UNQUOTE(JSON_EXTRACT(d.event_properties, '$.requestTypeCode')), 'null'), '-'))) AS kind,
+       COUNT(DISTINCT r.aggregate_uuid) AS returned_then_submitted
+FROM stored_events r
+JOIN stored_events s ON s.aggregate_uuid = r.aggregate_uuid AND s.event_class = 'workflow_request.submitted' AND s.id > r.id
+JOIN stored_events d ON d.aggregate_uuid = r.aggregate_uuid AND d.event_class = 'workflow_request.drafted'
+WHERE r.event_class = 'workflow_request.returned'
+GROUP BY kind;
+```
+
+(b) 月次勤怠・経費・振替休日で、ワークフローだけが申請中に戻った不整合(上の並びのうち、ワークフローが申請中なのに業務側が申請中でないもの)が0件であること。
+0でなければ、リリースを止めて相談する。
+
+```sql
+SELECT 'attendance_month' AS kind, COUNT(*) AS inconsistent
+FROM workflow_requests w JOIN attendance_months m ON m.id = w.subject_id
+WHERE w.subject_type = 'attendance_month' AND w.status = 'submitted' AND m.status <> 'submitted'
+  AND EXISTS (SELECT 1 FROM stored_events r WHERE r.aggregate_uuid = w.id AND r.event_class = 'workflow_request.returned')
+UNION ALL
+SELECT 'expense_claim', COUNT(*)
+FROM workflow_requests w JOIN expense_claims c ON c.id = w.subject_id
+WHERE w.subject_type = 'expense_claim' AND w.status = 'submitted' AND c.status <> 'in_review'
+  AND EXISTS (SELECT 1 FROM stored_events r WHERE r.aggregate_uuid = w.id AND r.event_class = 'workflow_request.returned')
+UNION ALL
+SELECT 'shift_swap_request', COUNT(*)
+FROM workflow_requests w JOIN shift_swap_requests s ON s.id = w.subject_id
+WHERE w.subject_type = 'shift_swap_request' AND w.status = 'submitted' AND s.status <> 'submitted'
+  AND EXISTS (SELECT 1 FROM stored_events r WHERE r.aggregate_uuid = w.id AND r.event_class = 'workflow_request.returned');
+```
+
+開発のDB(`migrate:fresh --seed`)と既存のテストのデータでは、該当の並びは0件だった(2026-11-28)。
+
+### 3.11 期間の休暇を1つの申請にする(変更セット `20261128-period-leave-request`)のリリース手順
+
+> **このリリースでは個別のコマンドを実行しない。** `events:migrate-release` 1本で実行する(3.15 の手順)。個別のコマンドは削除済み(履歴として残す。変更セット `20261204-test-speed-and-migration-cleanup` 論点B)。以下の個別コマンドの記述は履歴。
+
+**このリリースでは 3.15 の `events:migrate-release` 1本で実行する(個別のコマンドは管理画面から実行できない)。** 日の子テーブルと休暇ビュー・出勤率の表の作り直しは、
+3.15 の `events:migrate-release` の作り直し(1回)で行われる。下の手順2(直後の `read-models:rebuild`)は、このリリースでは行わない。
+
+`migrate`が、休暇の申請の日の子テーブル(`paid_leave_request_days`・`special_leave_request_days`・`compensatory_leave_request_days`)を作り、
+休暇ビュー・出勤率のテーブルの一意のキーに `work_date` を足す。**データ移行はmigrationでは行わない**(データ補正の規則)。
+既存の申請の日の行は、ReadModelの作り直しで、既存のイベント(旧イベントは `targetDate` 1つを日が1つの申請として読む)から作られる。
+
+1. 新しいコードを配備する(`php artisan migrate --force`)。
+2. (旧来の手順)配備の直後に「データの作り直し(ReadModel)」を実行する。このリリースでは、この作り直しは 3.15 の `events:migrate-release` に含まれる。
+   その試し実行(3.15 の S6)で、変更のあるテーブルが日の子テーブル・休暇ビュー・出勤率のテーブル(と許可された表)だけであることを確かめる。
+   作り直しまでの間は、既存の申請の `dates` が空で、休暇の一覧の日付での絞り込みと取得日数の集計に既存の申請が含まれない。このため、作り直しは配備と続けて行う。
+3. 配備後の確認: 既存の休暇の申請(1日の申請・まとめて申請された兄弟)の一覧に日が出ること、取得日数(過去1年)が配備前と同じであること。
+
+### 3.12 付与ルール・付与表のイベント化(変更セット `20261128-grant-rules-events` 論点3b)のリリース手順
+
+> **このリリースでは個別のコマンドを実行しない。** `events:migrate-release` 1本で実行する(3.15 の手順)。個別のコマンドは削除済み(履歴として残す。変更セット `20261204-test-speed-and-migration-cleanup` 論点B)。以下の個別コマンドの記述は履歴。
+
+**このリリースでは 3.15 の `events:migrate-release` 1本で実行する(個別のコマンドは管理画面から実行できない)。** 下の番号つきの手順1〜6は、
+個別の運用コマンド「付与ルール・付与表のイベント化」(`events:migrate-release`)で移行した旧来の手順。このリリースでは 3.15 の(c)に従う(段4の付与ルール)。
+
+有給・特別休暇の付与ルール、有給の法定の付与表(通常・比例)を、Command → イベント → Projector の形にする。既存の行は、
+管理画面の運用コマンド「付与ルール・付与表のイベント化」(`events:migrate-release`)で、作成・版の公開のイベントにする(`data-correction`)。
+マイグレーションは主キーの型(整数 → 文字列)を変えるだけで、データは補正しない。
+
+**補正待ちの間の挙動**: 親のイベントが無い付与ルール・付与表の行が残っている間は、`CorrectionPendingService`が補正待ちとして、
+ログイン・認証・管理画面の運用コマンドの一覧と実行の依頼以外のAPIを503にする。定期処理は`admin-commands:run-pending`以外が止まる。
+作り直し(`read-models:rebuild`と、`ReadModelRebuilder::rebuild`を呼ぶ他の補正のコマンド)は、旧形式の行が残る間は`ReadModelRebuilder::rebuild`が拒否する
+(行が消えて戻らないため)。拒否の文言は、リリース移行(`events:migrate-release`)を案内する。
+
+1. 新しいコードを配備する(`php artisan migrate --force`)。配備の直後は補正待ちになる(管理者はログインして管理画面を使える)。
+2. 管理画面の運用コマンド「付与ルール・付与表のイベント化」を**試し実行**する(`--execute`を付けない。何も変更しない)。
+   出力の対応表(旧ID → 新しいID)・対象の件数・「検証に失敗」が無いことを確かめる。試し実行は本実行と同じ処理を通してからロールバックするため、合格すれば本実行も通る。
+3. 試し実行の結果を**ユーザーに示し、本番での本実行の許可を得る**。日次バッチの時刻(00:00〜03:00・毎月1日03:00。3.15(f))を避ける(全利用者がメンテナンス中になる)。
+4. 許可を得たら、管理画面で本実行する(`--execute`)。バックアップ表(`stored_events_backup_grantrules_*`)が作られる。
+   合格すれば、作り直しを含めて1トランザクションでコミットされ、補正待ちが解ける。失敗すれば全て戻り、バックアップ表は残る(何も変わらない)。
+5. 本実行の後の確認: 管理画面で「データの作り直し(ReadModel)」の試し実行を行い、付与ルール・付与表の表に変更が無い(差分0)ことを確かめる。
+   同じ運用コマンドを2回目に実行すると「対象なし」になる(冪等)。
+6. 変更セットの「実装結果」に、試し実行の差分と本実行の結果(日時・件数・バックアップ表の名前)を書く。
+
+- 作成の時刻は行の作成時刻、更新の履歴は残っていないため、今の内容を作成時点の内容として記録する(過去の事実が決められない部分)。
+  特別休暇のルールの作成者は空になる(旧い行には記録が無い)。
+- 補正の後は、全環境で済んだら運用コマンドと専用の部品を削除する変更セットを作る(前例: `20261124-remove-finished-migration-commands`)。
+
+### 3.13 ワークフローの対応表と申請時点の設定(変更セット `20261129-workflow-link-tables`)のリリース手順
+
+> **このリリースでは個別のコマンドを実行しない。** `events:migrate-release` 1本で実行する(3.15 の手順)。個別のコマンドは削除済み(履歴として残す。変更セット `20261204-test-speed-and-migration-cleanup` 論点B)。以下の個別コマンドの記述は履歴。
+
+**このリリースでは 3.15 の `events:migrate-release` 1本で実行する(個別のコマンドは管理画面から実行できない)。** 下の番号つきの手順は、
+個別の運用コマンド「申請時点のバックオフィス設定のイベント化」(`events:migrate-release`)で移行した旧来の手順。
+このリリースでは 3.15 の(c)に従う(段3の申請時点のバックオフィス設定。基準A・基準B・V2・V3 の確認は 3.15 の S0・S9 に含まれる)。
+
+他の文脈(備品・バックオフィス)が`workflow_requests`・`request_types`を直接読むのをやめ、業務ごとの対応表(イベントから作る派生データ)で引くようにする。
+併せて、起票イベント(`workflow_request.drafted`)に申請時点のバックオフィスの設定(`backofficeTaskSettings`)を入れる。既存の起票イベントには無いため、
+管理画面の運用コマンド「申請時点のバックオフィス設定のイベント化」(`events:migrate-release`)で、移行の時点の申請種別マスタの値を足す(`data-correction`)。
+追加するのは表の新設(マイグレーション `2026_11_29_000060`・`000061`)だけで、マイグレーションはデータを補正しない。
+
+**補正待ちの間の挙動**: 申請種別マスタを持つ起票イベントで、申請時点の設定が無いものが残る間は、`CorrectionPendingService`が補正待ちとして、
+ログイン・認証・管理画面の運用コマンドの一覧と実行の依頼以外のAPIを503にする(定期処理は`admin-commands:run-pending`以外が止まる)。
+作り直し(`read-models:rebuild`と`ReadModelRebuilder::rebuild`を呼ぶ他の補正)は、旧い起票イベントが残る間は拒否する(承認でバックオフィスのタスクが
+作られなくなるため)。移行コマンドだけが拒否を外せる。
+**メンテナンス対象(`MAINTENANCE_COMMANDS`)に載せる理由**: 移行は`stored_events`の本体を書き換えて作り直すため、実行の間に承認・差戻し・取消が走ると、
+作り直しの結果と検証が合わなくなる。メンテナンス表示で他の操作を止め、実行中の書き込みが済むのを待つ(`claim_wait_seconds`)。
+
+**順序(必ずこの順で行う)**:
+1. **基準値を旧いコードで取る**(配備の前。旧いコードの`workflow_requests`を基準にする。新しいコードは旧い起票イベントを読めても、基準は旧い状態で取る):
+   ```sql
+   -- 基準A: 備品の貸出申請(資産IDがあるもの)
+   SELECT COUNT(*) FROM workflow_requests w JOIN request_types t ON t.id = w.request_type_id
+    WHERE t.code = 'asset_loan' AND JSON_UNQUOTE(JSON_EXTRACT(w.form_data, '$.asset_id')) IS NOT NULL
+      AND JSON_UNQUOTE(JSON_EXTRACT(w.form_data, '$.asset_id')) <> 'null';
+   -- 基準B: バックオフィスのタスクを作る申請(承認済み・下書きを含む)
+   SELECT COUNT(*) FROM workflow_requests w JOIN request_types t ON t.id = w.request_type_id WHERE t.requires_backoffice_task = 1;
+   ```
+2. **新しいコードを配備する**(メンテナンスを開始する。配備の直後は補正待ちになる)。マイグレーションが配備で自動に走り、2つの表を空で作る。
+   移行コマンドは新しいコードに含まれるため、新しいコードで動かす。
+3. 管理画面の運用コマンド「申請時点のバックオフィス設定のイベント化」を**試し実行**する(`--execute`を付けない。何も変更しない。
+   作り直しと検証まで行ってロールバックするため、合格すれば本実行も通る)。出力の件数・対応の一覧・「検証に失敗」が無いことを確かめる。
+4. 試し実行の結果を**ユーザーに示し、本番での本実行の許可を得る**。本番DBのバックアップ(ダンプ)を取る。日次バッチの時刻(00:00〜03:00・毎月1日03:00。3.15(f))を避ける。
+5. 許可を得たら、管理画面で本実行する(`--execute`)。`stored_events_backup_wfdrafted_*`(起票イベントのバックアップ表)が作られる。
+   合格すれば、起票イベントの書き換え・作り直し・検証を1トランザクションでコミットし、補正待ちが解ける。失敗すれば全て戻り、バックアップ表は残る(何も変わらない)。
+   同じ運用コマンドを2回目に実行すると「対象なし」になる(冪等)。
+6. 管理画面の「データの作り直し(ReadModel)」を試し実行し、差分0を確かめる(`read-models:rebuild --dry-run` と同じ)。
+7. 対応表と`workflow_requests`の突き合わせ(下のSELECT。いずれも0件であること)。基準A・Bと比べる(表の件数: `asset_loan_workflow_links` = 基準A、
+   `backoffice_workflow_task_settings` = 基準Bのうちマスタが「タスクあり」の申請の数):
+   ```sql
+   SELECT COUNT(*) FROM asset_loan_workflow_links l LEFT JOIN workflow_requests w ON w.id = l.workflow_request_id
+    WHERE w.id IS NULL OR w.request_type_id IS NULL;                               -- 0
+   SELECT COUNT(*) FROM backoffice_workflow_task_settings s LEFT JOIN workflow_requests w ON w.id = s.workflow_request_id
+    WHERE w.id IS NULL OR BINARY w.title <> BINARY s.title;                        -- 0
+   SELECT COUNT(*) FROM workflow_requests w JOIN request_types t ON t.id = w.request_type_id
+    LEFT JOIN backoffice_workflow_task_settings s ON s.workflow_request_id = w.id
+    WHERE t.requires_backoffice_task = 1 AND s.workflow_request_id IS NULL;        -- 0(移行のあとにマスタを変えた申請は差が出るため、その申請を確かめる)
+   ```
+8. 確認が済んだら、メンテナンスを解除する。承認・差戻し・取消は、移行の間(メンテナンス中)には行わない。
+
+- 申請時点の値の限界: 移行は、過去の起票時点のマスタの値を知らない(マスタの履歴が無い)ため、移行の時点の値を入れる。
+  移行の前に申請種別マスタを変えていた場合、旧い申請のタスクの処理区分・遷移は移行の時点の値になる(承認済みの既存のタスクは、作成のイベントのとおり変わらない)。
+- 変更セットの「実装結果」に、基準値・試し実行の差分・本実行の日時・件数・バックアップ表の名前・突き合わせの結果を書く。
+
+### 3.14 特別休暇の種別のイベント化(変更セット `20261129-special-leave-type-events`)のリリース手順
+
+> **このリリースでは個別のコマンドを実行しない。** `events:migrate-release` 1本で実行する(3.15 の手順)。個別のコマンドは削除済み(履歴として残す。変更セット `20261204-test-speed-and-migration-cleanup` 論点B)。以下の個別コマンドの記述は履歴。
+
+**このリリースでは 3.15 の `events:migrate-release` 1本で実行する(個別のコマンドは管理画面から実行できない)。** 下の番号つきの手順は、
+個別の運用コマンド「特別休暇の種別のイベント化」(`events:migrate-release`)で移行した旧来の手順。このリリースでは 3.15 の(c)に従う(段4の特別休暇の種別)。
+
+特別休暇の種別(`special_leave_types`)を、1種別=1集約のイベント(`special_leave_type.created`・`.updated`)にし、種別IDを文字列(UUID)にする。
+既存の種別の行と、種別IDを参照するイベント(付与ルールの作成・申請・付与・消化)の数字の参照は、管理画面の運用コマンド
+「特別休暇の種別のイベント化」(`events:migrate-release`)で移行する(`data-correction`)。マイグレーション
+`2026_11_29_000070`は型の変更だけを行い、データは補正しない(値は '1','2' のまま)。
+
+**個別に実行した場合の移行の関係(旧来の手順)**: 付与ルール・付与表(`events:migrate-release`)・申請時点のバックオフィス設定
+(`events:migrate-release`)・特別休暇の種別(`events:migrate-release`)は、それぞれが
+処理する旧い行だけを作り直し、他の移行が処理する旧い表は作り直さずに**保持する**(`ReadModelRebuilder::rebuild()`の許可の集合。
+保持する表を書くProjectorは再生しない)。保持の対象になるのは破壊的な旧い表(付与ルール・付与表、特別休暇の種別)だけ。
+**申請時点の設定(Drafted)の移行は、付与ルール・種別の移行より先に行う**: Drafted は非破壊の保留のため、その移行が未了の間は付与ルール・種別の移行が拒否される
+(「順序は問わない」は誤り。`LegacyWorkflowDraftedDetector`・`RebuildBlockers::preservedTables`)。付与ルールと種別の間は、順序を問わない。
+このリリースでは、3つの移行は `events:migrate-release` の中で定まった順に行われる(3.15)。
+
+**補正待ちの間の挙動**: 旧い種別の行、または数字の種別IDを持つイベントが残る間は、`CorrectionPendingService`が補正待ちとして、
+ログイン・認証・管理画面の運用コマンドの一覧と実行の依頼以外のAPIを503にする。作り直し(`read-models:rebuild`と、`ReadModelRebuilder::rebuild`を呼ぶ補正)は、
+旧い種別が残る間は拒否する(種別の表が消えて戻らないため。移行の作り直しだけが、自分の検出器を処理対象にして拒否を外す)。
+
+**順序(個別に実行する旧来の手順)**: 申請時点の設定(3.13)を最初に行い、その後に付与ルール→特別休暇の種別の順で行う(付与ルールと種別の順は逆でも同じ最終状態になる)。以下は付与ルールを先に行う場合の手順。
+
+1. 新しいコードを配備する(`php artisan migrate --force`)。配備の直後は補正待ちになる(管理者はログインして管理画面を使える)。
+2. 管理画面の運用コマンド「付与ルール・付与表のイベント化」(`events:migrate-release`)を試し実行し、本実行する(3.12の手順)。
+3. 管理画面の運用コマンド「特別休暇の種別のイベント化」(`events:migrate-release`)を**試し実行**する(`--execute`を付けない。何も変更しない)。
+   出力の対応表(旧ID → 新しいUUID)・対象の件数・保持する表・「検証に失敗」「対応表に無い種別IDを参照するイベント」が無いことを確かめる。
+4. 試し実行の結果を**ユーザーに示し、本番での本実行の許可を得る**。本番DBのバックアップ(ダンプ)を取る。日次バッチの時刻(00:00〜03:00・毎月1日03:00。3.15(f))を避ける。
+5. 許可を得たら、管理画面で本実行する(`--execute`)。`stored_events_backup_sltypes_*`(バックアップ表)が作られる。
+   合格すれば、作成のイベントの追加・番号の振り直し・参照の読み替え・作り直し・検証を1トランザクションでコミットし、補正待ちが解ける。
+   失敗すれば全て戻り、バックアップ表は残る(何も変わらない)。同じ運用コマンドを2回目に実行すると「対象なし」になる(冪等)。
+6. 管理画面の「データの作り直し(ReadModel)」を試し実行し、差分0(特別休暇の種別の表を含む)を確かめる。
+
+- 作成のイベントの発生時刻は、行の作成日時と、その種別を参照する最古のイベントの時刻の早い方(参照より前に置く)。
+  種別の更新の履歴は無いため、今の内容を作成時点の内容として記録する(過去の事実が決められない部分)。
+- 移行の間(配備から本実行まで)の表示: 付与ルールの移行を後にした場合、特別休暇の付与ルールの表は、種別の移行の後も旧い種別IDのまま保持される
+  (付与ルールの移行で作り直す)。補正待ちの間は全利用者の操作が止まるため、利用者には見えない。
+- 補正の後は、全環境で済んだら運用コマンドと専用の部品を削除する変更セットを作る(前例: `20261124-remove-finished-migration-commands`)。
+
+### 3.15 このリリースのデータ移行(統合手順)
+
+このリリースは、`origin/main` から HEAD を**1回の配備**で入れ、旧形式のデータを**運用コマンド `events:migrate-release` 1本**で補正する。
+3.7〜3.14 の個別の手順は、この統合手順に置き換わる(個別の手順は、個別のコマンドで移行した旧来の記録として残す)。
+統合の設計: 変更セット `20261129-migration-review-fixes`(1本のリリース移行・1トランザクション・作り直し1回・全段の検証の和)。
+実行は、この節の (c) の順に行う。
+
+#### (a) 概要
+
+このリリースで移行されるもの。`events:migrate-release` は、次の段を**1つのトランザクションの中で**この順に行う。
+
+| 段 | 対象(節) | 内容 | 結果の表示 |
+|---|---|---|---|
+| 1 | 真偽値の旧項目名(3.8) | `stored_events` の旧項目名のキーを新しい名前へ改名する。旧キーの無い行には既定値を補う(`BooleanPropertyConverter::RULES`) | 書き換え・補う |
+| 2 | 一括操作の対象行ID(3.7) | `calendar_bulk_operation.reverted` の対象行ID(`revertedTargetIds`・`excludedTargetIds`)を新しい体系へ読み替える | 書き換え |
+| 2 | 利用者の設定値(3.7) | 利用者の作成系イベントにタイムゾーン・テナントIDを記録する。値が決められない行があれば止める | 書き換え・補えない(0であること) |
+| 3 | 申請時点のバックオフィス設定(3.13) | 起票イベント(`workflow_request.drafted`)に、移行の時点の申請種別マスタのバックオフィス設定を足す | 書き換え |
+| 4 | 付与ルール・付与表(3.12) | 作成・版の公開のイベントを過去の時刻で追加し、行のIDを文字列(UUID)にする | 作るイベント |
+| 4 | 特別休暇の種別(3.14) | 種別の作成イベントを追加し、種別IDを数字からUUIDへ。種別IDを参照するイベント(付与ルールの作成・申請・付与・消化)と、起票イベントの `formData` を読み替える | 作るイベント・参照 |
+
+段4の2つは、`stored_events` の番号の振り直しを1回にまとめて書く。全段の後に、ReadModelを**1回だけ**作り直し、検証する。
+
+- **破壊的か**: 破壊的。`stored_events` の本体を書き換える(`event_properties` の改名・行の追加・`id` の振り直し)。補正ログ(`stored_event_corrections`)も付け替える。
+  削除の補正ログが1件でもあれば、移行は何も変えずに止まる。
+- **本番での許可**: 必要。試し実行の結果(段ごとの件数・補えない件数・変わる表の一覧)をユーザーに示し、本実行の許可を得てから行う(`data-correction`)。
+- **戻し方**: 配備前のDBダンプの復元と `current` の切り替え((d))。本実行の前に作るバックアップ表は、この戻しには使わない。
+- **新設の派生テーブル**: このリリースで新設した派生テーブル9つ(休暇の申請の日の子テーブル3・ワークフローの対応表5・申請時点のバックオフィス設定1)は、作り直しで初めて埋まる。
+  配備の直後は空で、作り直しの前に0行であることを検証が確かめる。
+- **行IDの変化**: `company_calendar_day_sources` の行IDは、作り方を番号に依存しない鍵へ変えたため、この作り直しで一度だけ置き換わる(行IDの列以外は一致すること。親の自動採番IDと `created_at` も作り直しで変わりうるため比べない)。
+- **作り直しの検証**: 作り直しで変わってよい表は、段が許可する表の和(`ReleaseReadModelChanges`)に限る。休暇ビュー・出勤率の表(3.11)は件数の突き合わせだけを行う。
+  それ以外の表が変われば、全て戻して失敗する。
+- **孤児行(作り直しで消える行)**: 親の無い子の行(休憩・日次計算。(g) 12)は、イベントから導出できないため作り直しで消える。移行は作り直しの前に表ごとに孤児の数を数えて出力し(`孤児 N 行(表): イベントから導出できないため作り直しで消えます。`。孤児の無い表は出さず、全て無ければ `孤児行: なし`)、比較は孤児を除いて行う。
+  孤児を除いた内容が一致し、行数の減少が孤児の数と一致すれば合格とする。孤児以外の行が変わった・欠けた場合は、従来どおり失敗する。
+- **マイグレーション(18本)**: このリリースの migration は18本(`2026_11_23_000001`・`2026_11_28_000010`〜`000040`(5本)・`2026_11_29_000010`〜`000070`(10本)・`2026_12_04_000010`・`000020`(2本))。`migrate --force`(S4)で、`current` の切り替えの前に流れる。
+  - `2026_12_04_000010`(端末の疎通確認の表): `devices.last_seen_at`・`app_version` を新しい表 `device_heartbeats` へ写してから、`devices` の2列を削除する(列の移動のみ。値の補正はしない)。疎通確認(`POST /devices/heartbeat`)はこの表へ直接書く。Projector が書かないので作り直しの対象外で、作り直しで値は消えない(docs/16・docs/03 3.2)。
+  - `2026_12_04_000020`(時刻列の ON UPDATE。MySQL のみ): `stored_events.created_at`・`stored_event_corrections.applied_at` から `ON UPDATE CURRENT_TIMESTAMP` を外す(型・NULL可否・既定値・既存の値は変えない)。移行より前に流す。ON UPDATE が残っていると移行は何も変えずに中止する((g) 11)。
+- **冪等**: 本実行の後は全ての検出器が0になり、2回目は「対象なし」を返して何も変えない。
+
+#### (b) リリース前の確認
+
+1. **旧コードでの作り直しの試し実行(既存のずれの基準)**: 配備の前に、本番(`origin/main` のコード)で `php artisan read-models:rebuild --dry-run` を実行し、変わるテーブルを記録する。
+   0件でなければ、そのテーブルが HEAD の作り直しのずれの修正(変更セット `20261123-rebuild-drift-fixes`)で直るものかを確かめる。
+   直らない表が許可の外にあると、(c) の S6 の検証で失敗して戻るので、配備の前に止めて相談する。
+2. **配備前のSQL(本番DB・旧コード。読むだけ)**: 次を取って控える。
+   - 3.9 の SQL(提出済みでワークフローの申請が無い月。0件であること)
+   - 3.10 の (a)(b) の SQL((b) は0件であること。(a) の件数は控える)
+   - 3.8 の「基準値のSQL」(旧列名)。3.15 の V1 の比べる相手
+   - 3.13 の基準A・基準B(`asset_loan_workflow_links`・`backoffice_workflow_task_settings` の件数の比べる相手)
+   - `snapshots` の件数(0であること)と、`admin_command_runs` の `queued`・`running` の件数(0であること)。有給付与予定の判定(`paid-leave:assess-schedules`)も `queued`・`running` でないこと
+3. **本番の複製DB(MySQL)でのリハーサル(必須。未実施)**: (c) の手順を、本番の複製で最後まで通す。次を記録する。
+   - 各段の所要時間: `migrate --force`・ダンプ・`events:migrate-release` の試し実行と本実行(上限は `READ_MODEL_REBUILD_TIME_LIMIT_MINUTES`、既定180分。超えると全て戻る)
+   - ピークメモリ(OSの計測。例: `/usr/bin/time -v php artisan events:migrate-release`)
+   - **本番の MySQL の実測値(2026-12-04、ユーザー確認)**: バージョン 5.7.27、`@@global.time_zone` = `@@session.time_zone` = `SYSTEM`(OS は JST。`NOW()` が JST、`UTC_TIMESTAMP()` が UTC)、`log_bin` = `OFF`(`max_binlog_cache_size` は既定値で、binlog が無効なので1トランザクションの binlog の容量の問題は起きない)。`explicit_defaults_for_timestamp` = `0`。`SHOW CREATE TABLE` の結果、`stored_events.created_at`・`stored_event_corrections.applied_at` は `timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP` で作られている(移行 `2026_12_04_000020` で ON UPDATE を外す。(g) 11)。
+   - **リハーサル環境は本番に合わせる**: MySQL **5.7**(CTE・ウィンドウ関数・`ADD COLUMN IF NOT EXISTS` など 8.0 の構文が 5.7 で使えないため、バージョンが違うと本番で初めて失敗する)、セッションのタイムゾーンは **JST**(`SYSTEM` で OS が JST、または `--default-time-zone='+09:00'`)。タイムゾーンが UTC だと、作り直し後の `timestamp` 列が一律に +9時間ずれて検証が失敗する(運用のセッションと同じタイムゾーンで実行する)。実行前に `SELECT VERSION(), @@global.time_zone, @@session.time_zone, NOW(), UTC_TIMESTAMP();` を本番とリハーサル環境で取って一致を確かめる。`events:migrate-release` は実行の最初(作り直しの前)にもこの値を「タイムゾーンの確認(事前検査)」として出力し、`@@session.time_zone` と `@@global.time_zone` が異なれば警告する(止めない)。文字コードは utf8mb4 とし、照合順序も本番と同じものにする(`SELECT @@character_set_database, @@collation_database;` を本番とリハーサルで取って一致を確かめる)。
+   - binlog が有効な環境で実行する場合に限り `max_binlog_cache_size`・`binlog_format` を確認する(本番は `log_bin` = `OFF` なので対象外)。
+   - 試し実行で変わった表(S6)が、許可の外の表を含まないこと。本実行のバックアップ表の件数が元の表と一致すること
+   - **リハーサルの確認(本番ダンプでの件数・事実)**:
+     - 孤児: 試し実行と本実行の出力の「孤児 N 行」が、`attendance_breaks` 8・`attendance_daily_calculations` 19 と一致すること(本番ダンプの件数)。作り直し後の行数は休憩 321→313、日次計算 358→339(差は孤児の数と一致する)。
+     - 端末の疎通確認: 作り直しの後も `device_heartbeats` の値が残ること。`devices` の検証に `last_seen_at`・`app_version` が出ないこと。
+     - タイムゾーン: 出力の「タイムゾーンの確認(事前検査)」で `@@session.time_zone` と `@@global.time_zone` が一致し、警告が出ないこと。作り直し後の `timestamp` 列が一律に +9時間ずれないこと。
+     - AUTO_INCREMENT: 本実行の直後(利用者の操作の前)に `SHOW TABLE STATUS LIKE 'stored_events';` の `Auto_increment` が `SELECT MAX(id) FROM stored_events;` の値 + 1 と一致すること(出力の「AUTO_INCREMENT の同期」の文と同じ値)。
+     - 復元: 複製DBは S3 と同じ `--default-character-set=utf8mb4` のダンプを、`mysql --default-character-set=utf8mb4 <リハーサルのDB名> < <ダンプのファイル>` で復元する。
+   - **1トランザクションが通らない場合の予備案**: 2段に分ける。T1 は段1〜3を書き換えて作り直す(付与ルール・特別休暇の種別の表は保持する)。T2 は段4を1回の番号の振り直しで行い作り直す。
+     **この予備案はコードが未実装**(この変更の対象外)。リハーサルで通らなかった場合は、開発に連絡し、切り替えを決めてからこの節を直す。
+4. **XSERVER の MySQL での長時間の処理(未確認・ユーザー確認事項)**: 1トランザクションは数十分〜数時間になりうる。次を XSERVER の仕様で確かめる。
+   (i) 数時間の CLI プロセス(SSH の実行、および管理画面の実行役が起動するプロセス)が途中で止められないか。(ii) 1トランザクションの undo ログ・ロックの保持時間(InnoDB の `innodb_lock_wait_timeout` は他の処理がこの表を待つ側の話で、移行は補正待ちで他の書き込みが止まっているので問題になりにくい)。(binlog は本番で `log_bin` = `OFF` のため、`max_binlog_cache_size` の変更は不要。)
+   不可なら、予備案(2段)を最初から使う。
+5. **窓の長さと補正待ちの許容時間(ユーザー確認事項)**: 窓は、ダンプ・配備・試し実行・本実行(バックアップ表を含む)・検証を含む。作り直しは試し実行と本実行で各1回。
+   リハーサルの合計時間を窓の長さとする。補正待ちの間は全APIが503になり打刻もできないので、その許容時間をユーザーに確認する。
+6. **`php artisan down` の使用(ユーザー確認事項)**: 旧コードと新しいスキーマが同時に動く区間(`migrate --force` から `current` の切り替えまで)では、旧コードが改名後の列を読めず失敗する。
+   `deploy/scripts/activate-release.sh` は `current` を切り替える前に migrate を実行するため、この区間だけ `php artisan down --retry=60` を使う(下の (c) の S2・S5)。
+   補正待ちは `current` の切り替えの後に始まるので、切り替えの後は `up` して補正待ちに任せる。`down` の間は、スケジューラーと管理画面の実行役も止まる。
+   3.8 の「`down` を使わない」の例外になるため、ユーザーの承認が要る。
+   - 方式A(既定): 配備の区間だけ `down`。本実行は管理画面から行い、補正待ちが解けると自動で開く。
+   - 方式B(代案): 本実行まで `down` を続け、本実行は SSH の CLI で行う。利用者の操作は本実行の後まで止まる。
+   - ユーザーがどちらにするかを決めてから、本番の手順を確定する。
+7. **窓の時刻**: 日次バッチの時刻(f)を避ける。
+8. **戻し先のリリースが残っていること**: `deploy.yml` の `KEEP_RELEASES`(既定5)で、`origin/main` のリリースのディレクトリが残っていることを確かめる(戻し方で `current` を戻すため)。
+
+#### (c) 実行手順
+
+凡例: 【画面】= 管理者でログインし、管理画面の「運用コマンド」から依頼する(実行役 `admin-commands:run-pending` が毎分拾う)。
+【SSH】= サーバーで実行。【SQL】= 本番DBで読むだけのSQL。CLI の同等コマンドを併記する。
+各コマンドの結果は運用コマンド画面の実行記録(`admin_command_runs` の `output`・`summary`(`changed_table_names` を含む)・`error_message`)で確かめる。
+
+時刻: 窓は日次バッチの時刻((f))と重ならないようにする。
+
+| # | 作業 | 確認する出力 | 失敗時 |
+|---|---|---|---|
+| S0 | 【SQL】窓の前に、(b)2 の SQL を旧コードの本番DBで実行して記録する | 3.9 と 3.10 の(b)が0件。`snapshots` が0件。`queued`・`running` が無い | 3.9 が0件でなければ、旧コードのまま承認してもらう。`snapshots`・`queued`・`running` があれば終わるまで待つ |
+| S1 | 利用者・端末アプリの利用者へ、窓の時間と「この間は打刻・操作できない。後で勤怠の編集で入力する」を案内する(端末アプリが503をオフライン打刻としてためるかは未確認。docs/23) | ― | ― |
+| S2 | 【SSH】`php artisan down --retry=60`(方式Aの配備の区間。(b)6)。以後、利用者の書き込みを止める | 503 になること | ― |
+| S3 | 【SSH】DB全体のダンプ **D1** を取る: `mysqldump --single-transaction --routines --default-character-set=utf8mb4 <DB名> > <ファイル>`(`--default-character-set` を付ける。5.7 の既定は utf8 で、4バイト文字が壊れるおそれがある)。ファイル名と大きさを控える | 終了コード0。ファイルの大きさ | 取れなければ中止する(`up` で戻す) |
+| S4 | 【SSH・デプロイ】frontend・backend・mcp を同じ窓で配備する(`deploy.yml`。main への push か `workflow_dispatch`)。`activate-release.sh` は `current` を切り替える**前に** `migrate --force` を実行する。このリリースの migration は18本: `2026_11_23_000001`・`2026_11_28_000010`〜`000040`(5本)・`2026_11_29_000010`〜`000070`(10本)・`2026_12_04_000010`・`000020`(2本。(a)。`device_heartbeats` の新設と `devices` の2列の移動、時刻列の ON UPDATE の除去) | 各 migration が DONE。`storage/logs` に出る `is_confirmed <> confirmed` の件数(3.8 の手順3。0件の想定)。最後に `== done: current -> <release>` | migrate が途中で失敗すると `current` は旧のまま、スキーマは途中まで変わっている(MySQL の DDL は戻らない)。D1 を復元して止める((d)) |
+| S5 | 【SSH】`php artisan up`。`current` の切り替えの後、旧項目名のイベント等が残るので、補正待ち(API 503 `code=correction_pending`)に入る | 一般利用者の API が503(`code=correction_pending`)。管理者はログインでき、運用コマンドの画面が開く | 補正待ちにならない(API が通る)なら `down` に戻し、原因を調べる。判定は【SSH】`php artisan correction-pending:recheck` でも確かめられる |
+| S6 | 【画面】「リリース移行(旧形式のデータの一括補正)」(`events:migrate-release`)を**試し実行**する(`--execute` を付けない)。CLI: `php artisan events:migrate-release` | タイムゾーンの確認(事前検査)の行(警告が出ないこと)。段ごとの要約(真偽値・一括操作・利用者・申請時点の設定・付与ルール・特別休暇の種別)。孤児の行(`孤児 N 行(表): …` の各行。無ければ `孤児行: なし`。件数は (b)3 の値と照らす)。利用者の設定値の「補えない」が**0**。「試し実行(データは変更していません…)」と「変更のあったテーブル: N 件」。表の名前は実行記録の `changed_table_names` で確かめ、許可の外の表が無いこと。「検証に失敗」が無いこと | 例外のメッセージを読む(「ロールバックしたため…」)。原因を直して S6 からやり直す。試し実行はバックアップ表を作らず、何も変えない |
+| S7 | 試し実行の結果(S6 の件数・補えない件数・変わる表)をユーザーに示し、本実行の許可を得る。許可の日時と内容を、変更セット `20261129-migration-review-fixes` の実装結果に書く | ― | 許可が無ければ、補正待ちのまま止める(利用者の API は503のまま) |
+| S8 | 【画面】同じコマンドを `--execute` 付きで実行する。CLI: `php artisan events:migrate-release --execute`。待ち時間(`READ_MODEL_REBUILD_CLAIM_WAIT_SECONDS`、既定60秒)の後、バックアップ表(`stored_events_backup_release_*`・`stored_event_corrections_backup_release_*`)を作り、1つのトランザクションで全段・作り直し・検証を行う | 「補正し、ReadModelを1回作り直して、検証に合格しました。」。バックアップ表の名前(控える)。AUTO_INCREMENT の同期の行(MySQL のみ。コミットの後に出る)。変更のあったテーブルの一覧。合格すると補正待ちが解ける(記録を消す)。以後、利用者の API が開く | 失敗は全て戻る(バックアップ表は残る。`stored_events`・ReadModel は変わらない)。原因を直して S6 から |
+| S9 | 【SQL】S8 の直後に、検証SQL(下の V1〜V4)を実行する。利用者の操作が始まるので、なるべく早く行う | V1 が S0 の基準値と一致。V2 が0件。V3 が基準A・基準B・件数と一致。V4 が0件 | 一致しなければ、(d) の戻し方を含めて判断する。原因が分かるまで利用者への案内を止める |
+| S10 | 【画面】「データの作り直し(ReadModel)」を試し実行する。CLI: `php artisan read-models:rebuild --dry-run` | 変更のあったテーブル **0件**(拒否されない) | 0件でなければ、変わった表を調べて、変更セットの実装結果に記録し、ユーザーに報告する |
+| S11 | 【画面】V5 の画面の確認を1件ずつ行う(下) | 下のとおり | 下のとおり |
+| S12 | 【SSH】`php artisan correction-pending:recheck`(任意。判定の記録を消して全件を走査し直す。データは書き換えない) | 「補正待ちではありません。」 | 「補正待ちです」なら、陽性の検出器を (e) の方法で調べ、S6 からやり直す |
+| S13 | 変更セット `20261129-migration-review-fixes` の実装結果に、基準値・試し実行の差分・本実行の日時・件数・バックアップ表の名前・突き合わせの結果を書く | ― | ― |
+
+- `read-models:rebuild` の**本実行**(`--dry-run` なし)は、この手順では使わない。作り直しは `events:migrate-release` の中で1回行われる。
+- S8 の成功で補正待ちが解けると利用者が操作を始めるため、V1〜V4 は S8 の直後に行う。V3 は、利用者が期間の休暇の申請を作る前の件数で比べる。
+  ずれた場合は、移行の時刻(S8 の時刻)より前に作られた申請だけで比べる。方式B(本実行まで `down` を続ける)を選ぶと、この問題は起きない。
+
+##### 検証SQL(新しいコード・新しい列名)
+
+```sql
+-- V1(3.8): 3.8 の「基準値のSQL」の左の列を新しい列名(3.8 の列名の対応表)に置き換えて実行し、S0 の基準値と一致すること。
+
+-- V2(3.13): 対応表とワークフロー。いずれも0件。
+SELECT COUNT(*) FROM asset_loan_workflow_links l LEFT JOIN workflow_requests w ON w.id = l.workflow_request_id
+ WHERE w.id IS NULL OR w.request_type_id IS NULL;
+SELECT COUNT(*) FROM backoffice_workflow_task_settings s LEFT JOIN workflow_requests w ON w.id = s.workflow_request_id
+ WHERE w.id IS NULL OR BINARY w.title <> BINARY s.title;
+SELECT COUNT(*) FROM workflow_requests w JOIN request_types t ON t.id = w.request_type_id
+ LEFT JOIN backoffice_workflow_task_settings s ON s.workflow_request_id = w.id
+ WHERE t.requires_backoffice_task = 1 AND s.workflow_request_id IS NULL;
+
+-- V3(新設の派生テーブル): 件数を基準A・基準B(S0)と比べる。
+-- 旧イベントの休暇の申請は1日の申請なので、日の子テーブルの行数 = 申請の行数(利用者が移行の後に作った期間の申請が無いときに限る)。
+SELECT 'paid' AS k, (SELECT COUNT(*) FROM paid_leave_requests) AS requests, (SELECT COUNT(*) FROM paid_leave_request_days) AS days
+UNION ALL SELECT 'special', (SELECT COUNT(*) FROM special_leave_requests), (SELECT COUNT(*) FROM special_leave_request_days)
+UNION ALL SELECT 'compensatory', (SELECT COUNT(*) FROM compensatory_leave_requests), (SELECT COUNT(*) FROM compensatory_leave_request_days);
+SELECT 'expense' AS k, (SELECT COUNT(*) FROM expense_claim_workflow_links) AS links, (SELECT COUNT(*) FROM workflow_requests WHERE subject_type = 'expense_claim') AS workflows
+UNION ALL SELECT 'shift_swap', (SELECT COUNT(*) FROM shift_swap_workflow_links), (SELECT COUNT(*) FROM workflow_requests WHERE subject_type = 'shift_swap_request')
+UNION ALL SELECT 'attendance_month', (SELECT COUNT(*) FROM attendance_month_workflow_links), (SELECT COUNT(*) FROM workflow_requests WHERE subject_type = 'attendance_month')
+UNION ALL SELECT 'confirmation_revert', (SELECT COUNT(*) FROM attendance_confirmation_revert_workflow_links),
+  (SELECT COUNT(*) FROM workflow_requests w JOIN request_types t ON t.id = w.request_type_id WHERE t.code = 'attendance_confirmation_revert')
+UNION ALL SELECT 'asset_loan', (SELECT COUNT(*) FROM asset_loan_workflow_links),
+  (SELECT COUNT(*) FROM workflow_requests w JOIN request_types t ON t.id = w.request_type_id WHERE t.code = 'asset_loan');
+
+-- V4(付与ルール・特別休暇の種別): IDが UUID(36文字)になっていること。数字の旧いIDが残っていないこと。いずれも0件。
+-- 空の表では SUM が NULL になるため COALESCE で0にする。attendance_day_leaves.special_leave_type_id は種別ではない休暇で NULL のため、NULL の行は数えない。
+SELECT 'paid_rules' AS t, COALESCE(SUM(CHAR_LENGTH(id) <> 36), 0) AS legacy FROM paid_leave_grant_rules
+UNION ALL SELECT 'special_rules', COALESCE(SUM(CHAR_LENGTH(id) <> 36), 0) FROM special_leave_grant_rules
+UNION ALL SELECT 'special_types', COALESCE(SUM(CHAR_LENGTH(id) <> 36), 0) FROM special_leave_types
+UNION ALL SELECT 'special_rule_type_ref', COALESCE(SUM(CHAR_LENGTH(special_leave_type_id) <> 36), 0) FROM special_leave_grant_rules
+UNION ALL SELECT 'special_request_type_ref', COALESCE(SUM(CHAR_LENGTH(special_leave_type_id) <> 36), 0) FROM special_leave_requests
+UNION ALL SELECT 'special_grant_type_ref', COALESCE(SUM(CHAR_LENGTH(special_leave_type_id) <> 36), 0) FROM special_leave_grants
+UNION ALL SELECT 'special_shortage_type_ref', COALESCE(SUM(CHAR_LENGTH(special_leave_type_id) <> 36), 0) FROM attendance_special_leave_shortages
+UNION ALL SELECT 'attendance_day_leave_type_ref', COALESCE(SUM(CHAR_LENGTH(special_leave_type_id) <> 36), 0) FROM attendance_day_leaves;
+```
+
+V5(画面。1件ずつ): 有給の指定・承認・取消、年5日取得義務の警告、勤怠Excelの有給残日数、端末の1件のテスト打刻で応答に `is_offline` と `offline` の両方(3.8)。
+既存の休暇の申請の一覧に日が出ること、取得日数(過去1年)が配備前と同じであること(3.11)。付与ルール・法定の付与表の画面が開き保存できること、付与予定画面の一斉付与日・日数(3.12)。
+特別休暇の種別の一覧・申請・付与(3.14)。経費・振替休日・月次勤怠・備品の貸出の申請が承認できること、バックオフィスのタスクが作られること(3.13)。
+
+#### (d) 戻し方
+
+- **試し実行・本実行の失敗**: 1つのトランザクションで全て戻る。`stored_events`・ReadModel は変わらない。本実行のバックアップ表だけが残る(試し実行は作らない)。
+  原因を直して S6 からやり直す。
+- **配備(migrate)の失敗(S4)**: `current` は旧のまま。スキーマは途中まで変わっているので、D1 を復元して旧コードのまま `up` する。
+- **本実行の成功(S8)の後に問題が見つかった場合**: 次の順に戻す。
+  1. 【SSH】`php artisan down`
+  2. D1 を復元する(DB全体): `mysql --default-character-set=utf8mb4 <DB名> < <D1のファイル>`。D1 の後の書き込み(S8 の後に利用者が行った操作を含む)は失われるため、失われる操作を確かめてから行う
+  3. `current` を `origin/main` のリリース(前のリリースのディレクトリ)に戻す(`ln -sfn <前のリリースのディレクトリ> <base>/current`。frontend も `current` から配信されるので、同じ向きで戻る)
+  4. 【SSH】`php artisan up`
+- **バックアップ表だけで戻さない理由**: 段4は `stored_events` の番号を振り直し、補正ログも付け替えるため、バックアップ表を戻すと以後に書かれたイベントを失う。
+  また、このリリースの18本の migration(列の改名・主キーの型の変更・表の削除・列の移動・ON UPDATE の除去)は、バックアップ表とは別に戻す必要がある。`migrate:rollback` は1バッチの18本を一度に戻せず、
+  主キーの型を戻す down は UUID の値があると失敗しうる。3.8 の `RENAME TABLE` と `migrate:rollback --step=1` による戻し方は、このリリースでは使わない。
+
+#### (e) 補正待ち中に使えるもの・使ってはいけないもの
+
+- **通るAPI**(`BlockDuringReadModelRebuild`): `auth/*`(ログイン・認証。メソッド問わず)、GET `maintenance-status`・`auth/me`・`access/me`・`onboarding/status`・`admin/commands`・`admin/command-runs`、
+  POST `admin/commands/{command}/runs`(運用コマンドの依頼)。他は503(`code=correction_pending`)。端末の打刻 `POST /device-punches` も503になる(docs/23)。
+- **画面**: 管理者のログイン、運用コマンド画面(一覧・実行の依頼・実行記録の出力)。全画面の上部に補正待ちの案内、管理者には運用コマンドへのリンク。
+- **使うもの**: 運用コマンド「リリース移行(旧形式のデータの一括補正)」(`events:migrate-release`)の試し実行と本実行。【SSH】`correction-pending:recheck`(管理画面には出ない。CLIだけ)。
+- **補正待ちの間は実行しないもの**(運用コマンドの実行役は、補正待ちでも任意の運用コマンドを実行する。`AdminCommandRunner` は種類を制限しない):
+  - 作り直し(`read-models:rebuild`。試し実行を含む)と `projections:rebuild`: 検出器の拒否で止まるが、使わない(移行の後に使う)。
+  - 「勤怠計算Projection再構築」(`attendance:rebuild-calculation-projections`): 真偽値の検査だけで拒否する。他の検出器の検査は無い。
+  - `event-sourcing:replay`(vendor のCLI。ガードが無い): 実行しない。
+  - 業務の運用コマンド「日次勤怠の一括再計算」「月次勤怠スナップショット再計算」「有給付与予定のルール再適用」「有給休暇付与予定の再作成」「グループFeature割当の再同期」:
+    業務のイベントを書く。移行の途中の状態に書くと、移行の計画・検証とずれる。
+  - 個別の移行コマンド(7つ)は削除済み(履歴として残す)。このリリースでは `events:migrate-release` 1本で実行する。`ReadModelRebuildRunService::MAINTENANCE_COMMANDS` から削除した個別コマンド名の `admin_command_runs` の `running` 記録が本番に残っていると、メンテナンス中として検出されない。配備の前に `queued`・`running` が 0 件であることを確認する(S0)。
+- **完了の記録(永続化)**: 全検出器が0だった判定を、検出器の一覧の版とともに永続化する(`correction-pending:complete`。版が変わると、自動で再判定される)。
+  以後は全件の走査を行わない。記録は次のときに消え、次の判定で全件を1回走査し直す: `events:migrate-release --execute` の成功時、管理画面の運用コマンドが終わったとき(成功・失敗とも)、`correction-pending:recheck`。
+- **再判定**: 移行の外で新しい保留が生まれた疑いがあるときは、【SSH】`php artisan correction-pending:recheck` を実行する(記録を消して全件を走査し、結果を表示する。データは書き換えない)。
+- **検出の例外**: 走査が例外を投げたときは「補正待ちでない」として扱い、APIを止めない。理由: 補正待ちは全APIを503にするため、検出器の障害(DB・キャッシュの一時的な障害を含む)で全体を止めない。
+  旧形式の作り直しは `RebuildBlockers` で別に拒否されるので、誤った作り直しは起きない。
+  留意: 例外の間は、旧形式のデータが残ったまま業務のAPIが動く。S5 で補正待ちに入ったことを確かめてから、利用者の操作を開く。
+
+#### (f) 日次バッチの時刻(避ける時間帯)
+
+`routes/console.php` の定期処理(`Schedule::`)のうち、日次・月次の処理。補正待ちと作り直しの間は、`skip` で飛ばされ、後から追い付かない(実行の時刻を避ける)。
+
+| 時刻 | 処理 |
+|---|---|
+| 00:00(毎日) | `holiday-calendar:sync`・`calendar:generate-years` |
+| 01:00 | `users:sync-ms365` |
+| 02:00 | `paid-leave:roll-schedules` |
+| 02:05 | `special-leave:grant-scheduled` |
+| 02:10 | `paid-leave:warn-expiring` |
+| 02:20 | `paid-leave:warn-five-day-obligation` |
+| 02:30 | `attendance:warn-unsubmitted` |
+| 02:40 | `attendance:warn-month-close-deadline` |
+| 03:00 | `devices:health-check` |
+| 毎月1日 03:00 | `paid-leave:assess-schedules --trigger=schedule`(`ScheduleAssessmentRunService::SCHEDULE_CRON` = `0 3 1 * *`) |
+
+窓は、00:00〜03:00 の全体と毎月1日 03:00 を避ける(1:00 と 2:00〜2:40 の処理もあるため、既存の「1:00〜2:20」より広く取る)。
+毎分の処理(`admin-commands:run-pending` など)は、この表には含めない。
+
+#### (g) 既知の注意・未確認
+
+1. **MySQL での予行演習が未実施**: (b)3 のリハーサルで確かめる。特に、主キーの型の変更(`2026_11_29_000010`・`000020`・`000070`)、
+   `2026_11_28_000031` の一意制約の付け替え、`stored_events` の番号の振り直しが MySQL で通ること。
+2. **検出器の負荷**: 補正待ちの判定は全API・スケジューラーから呼ばれ、判定の記録が消えたあとの最初の判定は全件を走査する(移行の後は完了の記録で走査を止める)。
+   本番の件数で `detect()` の時間をリハーサルで測る。
+3. **MySQL 5.7 の AUTO_INCREMENT**: InnoDB(5.7)は、UPDATE で `id` を最大より大きくしても採番値を進めない。番号の振り直し(段4)の後に利用者の書き込み(イベントの INSERT)が `Duplicate entry ... for key 'PRIMARY'` で失敗しうるため、移行はコミットの後に `ALTER TABLE stored_events AUTO_INCREMENT = MAX(id)+1` で採番値を合わせ、その文を出力する(MySQL のみ。`StoredEventAutoIncrement`)。
+   試し実行でもこの文は実行される(ロールバックの後の値で合わせる。データは変わらない)。試し実行(ロールバック)で消費した採番値は戻らない(INSERT の分。番号に欠けが出るのは想定どおり)。
+4. **`company_calendar_day_sources` の行ID**: この作り直しで一度だけ置き換わる(作り方を番号に依存しない鍵へ変えたため)。以後は変わらない。
+5. **新設の派生テーブルの扱い**: 作り直しで埋まる。作り直しの前に0行でなかった新設の表は、検証で失敗する。
+6. **付与ルール・特別休暇の種別の作成イベント**: 行の作成時刻(種別は参照する最古のイベントとの早い方)で記録し、今の内容を作成時点の内容とする(3.12・3.14)。
+   特別休暇のルールの作成者は空になる。
+7. **申請時点のバックオフィス設定**: 移行の時点の申請種別マスタの値になる(過去の値は決められない。3.13)。移行の前にマスタを変えない。
+8. **migration `2026_09_14_000001_seed_global_mass_grant_paid_leave_rule`**: このブランチで中身が空になった(一斉付与ルールのシードを書かない)。本番では実行済みのため再実行されず、影響は無い。
+9. **テストの範囲**: 本番相当の複合状態の移行は、`backend` のPHPUnit(SQLite)で確かめる。MySQL での確認は (b)3 のリハーサルによる。
+10. **旧来の個別の手順**: 3.7〜3.14 の番号つきの手順は、個別のコマンドで移行した旧来の記録。このリリースの移行では、この節の (c) の手順を使う。
+11. **時刻列の ON UPDATE CURRENT_TIMESTAMP(本番で確認済み)**: 本番の MySQL 5.7 の `stored_events.created_at`・`stored_event_corrections.applied_at` は `ON UPDATE CURRENT_TIMESTAMP` 付きのため、列を指定しない UPDATE(番号の振り直し・補正)で実行時刻に上書きされる。対策は次の3つ。
+    (i) migration `2026_12_04_000020` で ON UPDATE を外す(MySQL のみ。型・NULL可否・既定値・既存の値は変えない)。
+    (ii) 移行と補正の `stored_events`・`stored_event_corrections` の UPDATE の SET に、列を自分自身で代入する(`StoredEventTimestampColumns::keepCurrent`。明示的な代入があれば自動更新は働かない)。これは防御であり、(i) の代わりではない。
+    (iii) 移行の事前検査(`ReleaseMigrator::assertPreconditions`)で ON UPDATE が残っていれば、何も変えずに中止する。
+    マイグレーションを先に流す理由: (iii) の検査は (i) が済んでいるときだけ通る。(i) は S4 の `migrate --force` で `current` の切り替えの前に流れ、移行(S8)はその後に行う。S4 で外れていないと、S8 が中止して補正待ちが解けない。
+12. **孤児行(親の無い子の行)**: 本番(2026-12-04 のダンプで確認。件数も一致)では、`attendance_breaks` 8 行・`attendance_daily_calculations` 19 行が、親の `attendance_days` が無い状態で残っていた(作り直し後の行数は (b)3)。作り直しはイベントから再生するため、これらは再生成されず消える(移行の出力に表ごとに件数が出る。(a))。
+    原因: 現行コードに孤児を作る経路は見つからない(勤怠日の削除は `AttendanceDayProjector::onAttendanceDayDeleted` が子行を明示的に消す)。コミット `5a7d2154`(子行の明示的な削除を入れた。作者日付 2026-11-24)より前の、子行を cascade に頼っていた時期の処理の残骸と推定する。推定であり、本番で生まれた時期は未確認。孤児を生む経路の修正は本変更の対象外(調査して報告するまで)。
 
 ## 4. frontend/ のデプロイ手順
 

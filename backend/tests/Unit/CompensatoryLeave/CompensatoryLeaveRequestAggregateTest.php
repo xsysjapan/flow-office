@@ -6,7 +6,6 @@ use App\Domain\CompensatoryLeave\Aggregates\CompensatoryLeaveRequestAggregate;
 use App\Domain\CompensatoryLeave\Events\CompensatoryLeaveRequestApproved;
 use App\Domain\CompensatoryLeave\Events\CompensatoryLeaveRequestCancelled;
 use App\Domain\CompensatoryLeave\Events\CompensatoryLeaveRequested;
-use App\Domain\CompensatoryLeave\Events\CompensatoryLeaveRequestResubmitted;
 use App\Domain\CompensatoryLeave\Events\CompensatoryLeaveRequestReturned;
 use App\Domain\CompensatoryLeave\Events\CompensatoryLeaveRequestShared;
 use App\Domain\EventSourcing\Exceptions\DomainRuleException;
@@ -14,7 +13,7 @@ use Tests\TestCase;
 
 /**
  * 代休申請の集約(申請状態だけを扱う)の状態遷移の単体テスト。Projection(Eloquent)は使わない。
- * 遷移: none → submitted → approved / returned / cancelled、returned → submitted(再提出) / cancelled、approved → cancelled。
+ * 遷移: none → submitted → approved / returned / cancelled、approved → cancelled。returnedは終わり。
  * 書き方は特別休暇のSpecialLeaveRequestAggregateTestと同じ(fake()->when()->assertRecorded())。
  */
 class CompensatoryLeaveRequestAggregateTest extends TestCase
@@ -29,7 +28,7 @@ class CompensatoryLeaveRequestAggregateTest extends TestCase
     {
         return $aggregate->request(
             userId: self::USER,
-            targetDate: '2026-10-10',
+            dates: ['2026-10-10'],
             leaveType: 'full',
             hours: null,
             requestedDays: 1.0,
@@ -44,6 +43,7 @@ class CompensatoryLeaveRequestAggregateTest extends TestCase
         return new CompensatoryLeaveRequested(
             userId: self::USER,
             targetDate: '2026-10-10',
+            dates: ['2026-10-10'],
             leaveType: 'full',
             hours: null,
             requestedDays: 1.0,
@@ -113,36 +113,19 @@ class CompensatoryLeaveRequestAggregateTest extends TestCase
             ]);
     }
 
-    public function test_return_then_resubmit_records_the_same_content(): void
+    public function test_aggregate_has_no_resubmit_operation(): void
     {
-        CompensatoryLeaveRequestAggregate::fake(self::REQUEST)
-            ->when(function (CompensatoryLeaveRequestAggregate $aggregate) {
-                $this->requested($aggregate)->returnRequest(self::APPROVER, '差戻し')->resubmit(self::USER);
-            })
-            ->assertRecorded([
-                $this->requestedEvent(),
-                new CompensatoryLeaveRequestReturned(returnedByUserId: self::APPROVER, comment: '差戻し', userId: self::USER),
-                new CompensatoryLeaveRequestResubmitted(
-                    resubmittedByUserId: self::USER,
-                    userId: self::USER,
-                    targetDate: '2026-10-10',
-                    leaveType: 'full',
-                    hours: null,
-                    requestedDays: 1.0,
-                    requestedMinutes: null,
-                    approverUserId: self::APPROVER,
-                    reason: '理由',
-                ),
-            ]);
+        // 差戻しは終わり。再申請は新しい申請(旧イベントのResubmittedはapplyだけ残る)。
+        $this->assertFalse(method_exists(CompensatoryLeaveRequestAggregate::class, 'resubmit'));
     }
 
-    public function test_resubmit_is_rejected_when_not_returned(): void
+    public function test_cancel_is_rejected_after_returned(): void
     {
         $this->expectException(DomainRuleException::class);
 
-        CompensatoryLeaveRequestAggregate::fake(self::REQUEST)->when(
-            fn (CompensatoryLeaveRequestAggregate $aggregate) => $this->requested($aggregate)->resubmit(self::USER),
-        );
+        CompensatoryLeaveRequestAggregate::fake(self::REQUEST)->when(function (CompensatoryLeaveRequestAggregate $aggregate) {
+            $this->requested($aggregate)->returnRequest(self::APPROVER, '差戻し')->cancel(self::USER);
+        });
     }
 
     public function test_cancel_is_recorded_once_and_cannot_be_repeated(): void

@@ -1,10 +1,14 @@
 import { useMemo } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import type { RequestLeaveCancellationInput } from '../api/types'
 import {
   adminCancelSpecialLeaveRequest,
+  bulkGrantSpecialLeave,
   cancelSpecialLeaveRequest,
+  requestSpecialLeaveCancellation,
   createSpecialLeaveGrantRule,
   createSpecialLeaveRequest,
+  createSpecialLeaveWorkflowRequest,
   createSpecialLeaveType,
   fetchMySpecialLeaveGrants,
   fetchMySpecialLeaveHistory,
@@ -19,6 +23,7 @@ import {
   changeSpecialLeaveGrantedDays,
   revokeSpecialLeaveGrant,
   updateSpecialLeaveType,
+  type BulkGrantSpecialLeaveInput,
   type CreateSpecialLeaveGrantRuleInput,
   type CreateSpecialLeaveRequestInput,
   type CreateSpecialLeaveTypeInput,
@@ -38,7 +43,7 @@ export function useSpecialLeaveTypes(enabled = true) {
 }
 
 /** 勤怠の休暇ビュー(leaves)は種別名を持たないため、種別ID→種別名の対応を表示用に返す。 */
-export function useSpecialLeaveTypeNames(): Map<number, string> {
+export function useSpecialLeaveTypeNames(): Map<string, string> {
   const { data } = useSpecialLeaveTypes()
   return useMemo(() => new Map((data ?? []).map((type) => [type.id, type.name])), [data])
 }
@@ -58,7 +63,7 @@ export function useUpdateSpecialLeaveType() {
   const queryClient = useQueryClient()
 
   return useMutation({
-    mutationFn: ({ id, input }: { id: number; input: UpdateSpecialLeaveTypeInput }) => updateSpecialLeaveType(id, input),
+    mutationFn: ({ id, input }: { id: string; input: UpdateSpecialLeaveTypeInput }) => updateSpecialLeaveType(id, input),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: TYPES_KEY })
     },
@@ -82,7 +87,7 @@ export function useSpecialLeaveGrantRules() {
 }
 
 /** 付与ルールの対象社員一覧(対象社員セクション用)。展開時にのみ取得すればよいので `enabled` で制御する。 */
-export function useSpecialLeaveGrantRuleTargetUsers(ruleId: number, enabled = true) {
+export function useSpecialLeaveGrantRuleTargetUsers(ruleId: string, enabled = true) {
   return useQuery({
     queryKey: ['special-leave', 'grant-rules', ruleId, 'target-users'],
     queryFn: () => fetchSpecialLeaveGrantRuleTargetUsers(ruleId),
@@ -108,6 +113,18 @@ export function useGrantSpecialLeave() {
     mutationFn: (input: GrantSpecialLeaveInput) => grantSpecialLeave(input),
     onSuccess: (_data, input) => {
       void queryClient.invalidateQueries({ queryKey: ['special-leave', 'grants', 'user', input.user_id] })
+    },
+  })
+}
+
+/** 特別休暇の手動付与の一括(全部か無しか)。付与一覧を無効化する。 */
+export function useBulkGrantSpecialLeave() {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: (input: BulkGrantSpecialLeaveInput) => bulkGrantSpecialLeave(input),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['special-leave', 'grants'] })
     },
   })
 }
@@ -140,11 +157,13 @@ export function useMySpecialLeaveRequests(params: FetchMySpecialLeaveRequestsPar
   return useQuery({ queryKey: [...MY_REQUESTS_KEY, params], queryFn: () => fetchMySpecialLeaveRequests(params) })
 }
 
-export function useCreateSpecialLeaveRequest() {
+/** 申請の入口は設定で分かれる: 承認が必要ならワークフローの入口、不要なら直接の申請(設定と違う入口は422)。 */
+export function useCreateSpecialLeaveRequest(approvalRequired: boolean) {
   const queryClient = useQueryClient()
 
   return useMutation({
-    mutationFn: (input: CreateSpecialLeaveRequestInput) => createSpecialLeaveRequest(input),
+    mutationFn: (input: CreateSpecialLeaveRequestInput) =>
+      approvalRequired ? createSpecialLeaveWorkflowRequest(input) : createSpecialLeaveRequest(input),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: MY_REQUESTS_KEY })
     },
@@ -165,6 +184,16 @@ export function useCancelSpecialLeaveRequest() {
 
   return useMutation({
     mutationFn: (id: string) => cancelSpecialLeaveRequest(id),
+    onSuccess: () => invalidate(),
+  })
+}
+
+/** 承認が必要な設定の承認済みの休暇の取消の申請(承認者を指定)。 */
+export function useRequestSpecialLeaveCancellation() {
+  const invalidate = useInvalidateSpecialLeaveRequests()
+
+  return useMutation({
+    mutationFn: ({ id, ...input }: { id: string } & RequestLeaveCancellationInput) => requestSpecialLeaveCancellation(id, input),
     onSuccess: () => invalidate(),
   })
 }

@@ -14,6 +14,39 @@
 
 | フォルダ | タイトル | ステータス |
 |---|---|---|
+| [20261128-returned-is-final](./20261128-returned-is-final/spec.md) | 段階③a: 差戻しを申請の最終の結果にし、再申請は新しいワークフローにする | 完了 |
+| [20261128-leave-cancellation-request](./20261128-leave-cancellation-request/spec.md) | 段階③c: 承認済みの休暇の取消を、承認の設定に従って取消の申請にする | 完了 |
+| [20261128-period-leave-request](./20261128-period-leave-request/spec.md) | 段階③b: 期間・複数日の休暇を1つの申請にする | 完了 |
+| [20261128-grant-rules-events](./20261128-grant-rules-events/spec.md) | 有給・特別休暇の付与ルール・付与表をイベント化し、既存の行を移行する | 完了 |
+| [20261129-small-cleanups](./20261129-small-cleanups/spec.md) | 期限の表の削除・付与予定の「今日の行」の仕様の明記 | 完了 |
+| [20261129-workflow-link-tables](./20261129-workflow-link-tables/spec.md) | 他の文脈が workflow_requests を直接読むのをやめ、業務ごとの対応表をイベントから作る | 完了 |
+| [20261129-special-leave-type-events](./20261129-special-leave-type-events/spec.md) | 特別休暇の種別をイベント化し、種別ごとに集約・UUID にする | 完了 |
+| [20261129-migration-review-fixes](./20261129-migration-review-fixes/spec.md) | PR レビューで見つかった、本番の移行が最後まで実行できない不具合の修正 | 完了 |
+| [20261204-release-migration-rehearsal-fixes](./20261204-release-migration-rehearsal-fixes/spec.md) | 本番ダンプでのリハーサルで見つかった、リリース移行の検証失敗の修正 | 完了 |
+| [20261204-ci-test-stability](./20261204-ci-test-stability/spec.md) | CI でだけ失敗するテスト3件の修正 | 完了 |
+| [20261204-test-speed-and-migration-cleanup](./20261204-test-speed-and-migration-cleanup/spec.md) | バックエンドのテストを速くし、個別の移行コマンドを削除する | 完了 |
+| [candidates-20261204](./candidates-20261204.md)(候補一覧) | 未対応の課題・変更候補(PR レビューと移行リハーサルの後) | 記録 |
+| [20261128-bulk-operations](./20261128-bulk-operations/spec.md) | 段階②: 一括操作を入口1回=1つのCommandで、全部か無しかで処理する(失敗した対象と理由を返す) | 完了 |
+| [20261128-remaining-entrypoints](./20261128-remaining-entrypoints/spec.md) | 原則17・15の残りの入口(利用者・カレンダー・端末・グループと初期ロール・Feature の同期・経費の明細と添付)と休暇の取消の置き場所 | 完了 |
+| [20261128-single-command-entrypoints](./20261128-single-command-entrypoints/spec.md) | 段階①: まとめて保存・承認不要の申請・週の残業の振分・再判定を、入口1回=1つのCommandにする(原則17の是正) | 完了 |
+| [20261127-attendance-day-leave-separate-actions](./20261127-attendance-day-leave-separate-actions/spec.md) | 勤怠の日の保存に残る休暇の処理を消し、休暇の申請・取消を「この日の操作」のメニューの別々の操作にそろえる | 完了 |
+| [20261127-form-error-visibility-fixes](./20261127-form-error-visibility-fixes/spec.md) | 入力が消える・エラーが見えない不具合3件(経費の初回の保存・備品の Dialog・働き方の自動生成) | 完了 |
+| [20261126-form-field-aria](./20261126-form-field-aria/spec.md) | 必須・説明文・エラーを入力欄に属性で結ぶ(候補9) | 完了 |
+| [20261126-field-errors-near-fields](./20261126-field-errors-near-fields/spec.md) | 入力のエラーを項目の近くに出す(候補6) | 完了 |
+| [20261126-unsaved-changes-guard-pages](./20261126-unsaved-changes-guard-pages/spec.md) | ページのフォームの離脱警告(アプリ内の移動も止める。候補7) | 完了 |
+| [20261125-save-all-user-and-role](./20261125-save-all-user-and-role/spec.md) | 利用者詳細とロール詳細の「まとめて保存」(全て成功か全て戻す) | 完了 |
+| [20261124-correction-pending-maintenance](./20261124-correction-pending-maintenance/spec.md) | 補正待ちの間のメンテナンス表示(管理者のログインと運用コマンドだけ通す)と、命名統一の管理画面からの実行 | 完了 |
+| [20261124-e2e-flaky-fixes](./20261124-e2e-flaky-fixes/spec.md) | E2Eの不安定な失敗2件(グループの新規作成、0時をまたぐ打刻)の修正 | 完了 |
+| [20261124-list-display-fixes](./20261124-list-display-fixes/spec.md) | 一覧の表示の小さな不具合(内部コード・備品のナビ・空の選択列・横スクロールの影) | 完了 |
+| [20261124-leave-conflict-and-docs](./20261124-leave-conflict-and-docs/spec.md) | 差異チェックの取消済み有給の誤警告の修正、消化一覧・社員の手動作成の仕様書の明記 | 完了 |
+| [20261124-remove-finished-migration-commands](./20261124-remove-finished-migration-commands/spec.md) | 本番で実行済みの移行用コマンド(7件)と専用部品の削除 | 完了 |
+| [20261124-user-projection-settings-at-replay](./20261124-user-projection-settings-at-replay/spec.md) | 利用者の表示用データが作り直した時点の設定値(既定のタイムゾーン・テナントID)で作られる不具合の修正 | 完了 |
+| [20261123-rebuild-drift-fixes](./20261123-rebuild-drift-fixes/spec.md) | ReadModelの作り直しでずれる不具合2件(cascade頼みの子行・一括操作の対象行ID)と一括操作の再取消の修正 | 完了 |
+| [20261123-list-layout-standard](./20261123-list-layout-standard/spec.md) | 一覧画面のレイアウトの標準化(見出し・主操作・ページング・詳細条件・モバイル)と検索フォーム標準化の不具合修正 | 完了 |
+| [20261123-form-layout-standard](./20261123-form-layout-standard/spec.md) | フォームのレイアウトの標準化(幅・列・セクション・ボタン・エラー・説明文) | 完了 |
+| [20261123-boolean-query-param](./20261123-boolean-query-param/spec.md) | フラグ(真偽値)の扱いの標準化(クエリは1/0、社員一覧の未連携・外部HR絞り込みの422修正) | 完了 |
+| [20261123-boolean-column-naming](./20261123-boolean-column-naming/spec.md) | 真偽値の列・イベント項目の命名の統一(イベントの作り直し)と paid_leave_usages の確定フラグの二重化の解消 | 完了 |
+| [20261122-list-search-form-standard](./20261122-list-search-form-standard/spec.md) | 一覧の検索フォームの標準化(構成・主軸タブ・反映方式・クリア文言)と全一覧への適用 | 完了 |
 | [20261122-list-action-feedback-standard](./20261122-list-action-feedback-standard/spec.md) | 一覧からの操作と変更操作のフィードバックの標準化 | 完了 |
 | [20261122-backoffice-assignment-migration-admin](./20261122-backoffice-assignment-migration-admin/spec.md) | バックオフィス割当イベントの移行を管理画面の運用コマンドから実行できるようにする | 完了 |
 | [20261122-backoffice-task-reassign](./20261122-backoffice-task-reassign/spec.md) | バックオフィスタスクの担当者割当とステータス変更を別イベントに分け、担当者を変更できるようにする | 完了 |

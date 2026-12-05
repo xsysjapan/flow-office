@@ -262,10 +262,13 @@ export function fetchMonth(yearMonth: string, userId?: string): Promise<{
 }
 
 /** system_settings.attendance_requires_approval が false の場合は approverUserId を省略できる(承認不要)。 */
-export function submitMonth(yearMonth: string, approverUserId?: string): Promise<AttendanceMonth> {
+export function submitMonth(yearMonth: string, approverUserId?: string, resubmissionOf?: string): Promise<AttendanceMonth> {
   return apiFetch(`/attendance/months/${yearMonth}/submit`, {
     method: 'POST',
-    body: approverUserId ? { approver_user_id: approverUserId } : {},
+    body: {
+      ...(approverUserId ? { approver_user_id: approverUserId } : {}),
+      ...(resubmissionOf ? { resubmission_of: resubmissionOf } : {}),
+    },
   })
 }
 

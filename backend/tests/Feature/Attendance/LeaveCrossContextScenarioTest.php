@@ -31,6 +31,7 @@ use Spatie\EventSourcing\StoredEvents\Models\EloquentStoredEvent;
 use Tests\Feature\CompensatoryLeave\CompensatoryLeaveTestHelpers;
 use Tests\Feature\SpecialLeave\SpecialLeaveTestHelpers;
 use Tests\TestCase;
+use Tests\Support\CreatesSpecialLeaveTypes;
 
 /**
  * 休暇(有給・特別休暇・代休)を横断するシナリオテスト(UI非依存。API操作から始まる連鎖を通し、各文脈の状態を確認する。
@@ -45,6 +46,8 @@ use Tests\TestCase;
  */
 class LeaveCrossContextScenarioTest extends TestCase
 {
+    use CreatesSpecialLeaveTypes;
+
     use CompensatoryLeaveTestHelpers;
     use RefreshDatabase;
     use SpecialLeaveTestHelpers;
@@ -75,7 +78,7 @@ class LeaveCrossContextScenarioTest extends TestCase
 
         app(CommandBus::class)->dispatch(new GrantPaidLeave($employee->id, '2025-07-01', '2027-06-30', 10.0, null));
 
-        $this->specialType = SpecialLeaveType::query()->create(['name' => '誕生日休暇', 'is_active' => true]);
+        $this->specialType = $this->createSpecialLeaveType(['name' => '誕生日休暇', 'is_active' => true]);
         $this->grantSpecialLeave([
             'user_id' => $employee->id, 'special_leave_type_id' => $this->specialType->id,
             'granted_on' => '2025-07-01', 'expires_on' => '2027-06-30', 'granted_days' => 10,
@@ -93,7 +96,10 @@ class LeaveCrossContextScenarioTest extends TestCase
         }
     }
 
-    /** 休暇を申請して申請IDを返す(勤務予定は日ごとに作る)。承認者がnullなら承認不要設定の申請。 */
+    /**
+     * 休暇を申請して申請IDを返す(勤務予定は日ごとに作る)。承認者がnullなら承認不要設定の直接の申請、
+     * 承認者を指定するなら承認が必要な設定のワークフローの入口(設定と違う入口は422になる)。
+     */
     private function requestLeaveOf(string $kind, User $employee, ?User $approver, string $date, string $unit = 'full'): string
     {
         $this->workDay($employee, $date);
@@ -106,7 +112,7 @@ class LeaveCrossContextScenarioTest extends TestCase
             $payload['special_leave_type_id'] = $this->specialType->id;
         }
 
-        return $this->actingAs($employee)->postJson('/api/'.self::KINDS[$kind]['path'].'/requests', $payload)
+        return $this->actingAs($employee)->postJson('/api/'.self::KINDS[$kind]['path'].($approver === null ? '/requests' : '/requests/workflow'), $payload)
             ->assertCreated()->json('id');
     }
 
@@ -264,7 +270,7 @@ class LeaveCrossContextScenarioTest extends TestCase
         $before = $this->state();
 
         // 申請
-        $this->actingAs($employee)->postJson('/api/paid-leave/requests', [
+        $this->actingAs($employee)->postJson('/api/paid-leave/requests/workflow', [
             'target_date' => '2026-08-13', 'leave_type' => 'full', 'approver_user_id' => $approver->id,
         ])->assertStatus(422);
         $this->assertSame($before, $this->state(), '締め済みの日への申請');
@@ -439,7 +445,7 @@ class LeaveCrossContextScenarioTest extends TestCase
         $employee = User::factory()->create();
         $approver = User::factory()->create();
         $this->makeCompensatoryWorkStyle();
-        $type = SpecialLeaveType::query()->create(['name' => '夏季休暇', 'is_active' => true, 'requires_grant' => true]);
+        $type = $this->createSpecialLeaveType(['name' => '夏季休暇', 'is_active' => true, 'requires_grant' => true]);
         $this->specialType = $type;
 
         // 付与が無いまま承認する(残数不足でも承認し、未充当を記録する)。
@@ -469,6 +475,7 @@ class LeaveCrossContextScenarioTest extends TestCase
         $this->assertSame($expected, AttendanceSpecialLeaveShortage::query()->orderBy('usage_id')->get()->toArray());
 
         // 承認後の取消で、ビューの行は消え、警告も出なくなる。
+        SystemSetting::current()->update(['special_leave_requires_approval' => false]); // 承認不要の設定なら承認済みの休暇を直接取り消せる(承認が必要な設定は取消の申請から。LeaveCancellationRequestScenarioTest)
         $this->transition('special', 'cancel', $employee, $requestId);
         $this->assertSame(0, AttendanceSpecialLeaveShortage::query()->count());
         $this->actingAs($employee)->getJson('/api/attendance/months/2026-08')->assertOk()

@@ -7,6 +7,7 @@ use App\Domain\PaidLeaveAccount\Commands\GrantPaidLeave;
 use App\Domain\PaidLeaveSchedule\Aggregates\PaidLeaveScheduleAggregate;
 use App\Domain\PaidLeaveSchedule\Commands\ApplyScheduledGrants;
 use App\Domain\PaidLeaveSchedule\Commands\EnsureFutureScheduleGenerated;
+use App\Domain\PaidLeaveSchedule\Commands\ReassessScheduleEntry;
 use App\Domain\PaidLeaveSchedule\Commands\RunAttendanceRateAssessment;
 use App\Domain\PaidLeaveSchedule\Handlers\ApplyScheduledGrantsHandler;
 use App\Models\LeaveAttendanceRateDay;
@@ -19,6 +20,7 @@ use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Str;
+use Tests\Support\AssertsSingleTopLevelCommand;
 use Tests\TestCase;
 
 /**
@@ -28,14 +30,16 @@ use Tests\TestCase;
  */
 class PaidLeaveBundledGrantScenarioTest extends TestCase
 {
+    use \Tests\Support\CreatesPaidLeaveGrants;
+    use AssertsSingleTopLevelCommand;
     use RefreshDatabase;
 
     protected function setUp(): void
     {
         parent::setUp();
 
-        PaidLeaveGrantRule::query()->update(['is_active' => false]);
-        PaidLeaveGrantRule::query()->create([
+        $this->deactivatePaidLeaveGrantRules();
+        $this->createPaidLeaveGrantRuleModel([
             'name' => 'テスト全社ルール', 'work_style_id' => null, 'min_attendance_rate' => 80,
             'first_grant_after_months' => 6, 'grant_cycle_months' => 12,
             'grant_cycle_type' => PaidLeaveGrantRule::CYCLE_TYPE_MASS_GRANT_MONTH, 'is_active' => true,
@@ -138,8 +142,7 @@ class PaidLeaveBundledGrantScenarioTest extends TestCase
         $response = $this->actingAs($admin)->postJson('/api/paid-leave/schedule-entries/bulk-grant', ['schedule_entry_ids' => [$id18, $id6]]);
 
         $response->assertOk();
-        $this->assertSame(2, $response->json('success_count'));
-        $this->assertSame(0, $response->json('failure_count'));
+        $this->assertEqualsCanonicalizing([$id6, $id18], array_column($response->json('data'), 'schedule_entry_id'));
 
         $grants = PaidLeaveGrant::query()->where('user_id', $user->id)->orderBy('granted_days')->get();
         $this->assertCount(2, $grants);
@@ -166,9 +169,10 @@ class PaidLeaveBundledGrantScenarioTest extends TestCase
 
         $response = $this->actingAs($admin)->postJson('/api/paid-leave/schedule-entries/bulk-grant', ['schedule_entry_ids' => [$id6, $id18]]);
 
-        $response->assertOk();
-        $this->assertSame(0, $response->json('success_count'));
-        $this->assertSame(2, $response->json('failure_count'));
+        // 全部か無しか: 422で、失敗した行と理由を返す(何も確定しない)。
+        $response->assertUnprocessable();
+        $response->assertJsonPath('code', 'bulk_operation_rejected');
+        $this->assertEqualsCanonicalizing([$id6, $id18], array_column($response->json('items'), 'id'));
 
         // 有給口座には、先に記録した1件だけ。6か月側(1件目)の付与も記録されない。
         $this->assertSame(
@@ -204,11 +208,16 @@ class PaidLeaveBundledGrantScenarioTest extends TestCase
         for ($i = 0; $i < 55; $i++, $date->addDay()) {
             LeaveAttendanceRateDay::query()->create([
                 'user_id' => $user->id, 'work_date' => $date->toDateString(), 'is_working_day' => true,
-                'attended' => $i < 10, 'full_leave_kinds' => [], 'partial_leave_kinds' => [],
+                'has_attended' => $i < 10, 'full_leave_kinds' => [], 'partial_leave_kinds' => [],
             ]);
         }
 
+        $bus = $this->recordCommands();
         $this->actingAs($admin)->postJson("/api/paid-leave/schedule-entries/{$id18}/reassess")->assertOk();
+        $this->assertSingleTopLevelCommand($bus, ReassessScheduleEntry::class);
+        // 組の2行それぞれに判定が1件ずつ記録される。
+        $this->assertSame(1, PaidLeaveScheduleAssessment::query()->where('schedule_entry_id', $id6)->count());
+        $this->assertSame(1, PaidLeaveScheduleAssessment::query()->where('schedule_entry_id', $id18)->count());
 
         // 初回(6か月)は対象外、まとめた2件目(18か月)は判定を共有せず付与対象。
         $this->assertSame(PaidLeaveScheduleEntry::STATUS_NOT_ELIGIBLE, $this->statusOf($id6));

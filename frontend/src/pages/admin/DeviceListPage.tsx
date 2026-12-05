@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { useSearchParamsKeepingBackState } from '../../navigation/backState'
 import { Badge } from '../../components/Badge/Badge'
 import { Button } from '../../components/Button/Button'
 import { Card } from '../../components/Card/Card'
@@ -7,7 +7,9 @@ import { ClickableTableRow } from '../../components/ClickableTableRow/ClickableT
 import { EmptyState } from '../../components/EmptyState/EmptyState'
 import { ErrorMessage } from '../../components/ErrorMessage/ErrorMessage'
 import { FormField } from '../../components/FormField/FormField'
+import { PageHeader } from '../../components/PageHeader/PageHeader'
 import { LoadingState } from '../../components/LoadingState/LoadingState'
+import { ListFilterBar } from '../../components/ListFilterBar/ListFilterBar'
 import { ConfirmActionDialog } from '../../components/ConfirmActionDialog/ConfirmActionDialog'
 import { DeviceDetailModal } from '../../components/DeviceDetailModal/DeviceDetailModal'
 import { Pagination } from '../../components/Pagination/Pagination'
@@ -20,6 +22,7 @@ import { ApiError } from '../../api/client'
 import { useDeleteDevice, useDevice, useDevices, useRegisterDevice, useRevokeDevice } from '../../hooks/useDevices'
 import type { Device, DeviceRoleType, DeviceStatus, DeviceType, WorkLocationType } from '../../api/types'
 import { notify } from '../../lib/notify'
+import { fieldErrors } from '../../utils/fieldErrors'
 import { isValidPageParam } from '../../utils/searchParamValidators'
 import { WORK_LOCATION_TYPE_OPTIONS } from '../../utils/statusLabels'
 
@@ -62,6 +65,9 @@ const DEVICE_STATUS_LABELS: Record<DeviceStatus, string> = {
   revoked: '失効済み',
 }
 
+const REGISTER_ERROR_KEYS = ['name', 'device_type', 'location_name', 'default_work_location_type', 'role_types', 'role_types.*'] as const
+const REVOKE_ERROR_KEYS = ['reason'] as const
+
 const REGISTERABLE_ROLE_TYPES: DeviceRoleType[] = ['attendance_reader', 'authentication_device', 'access_control']
 
 // 打刻リーダーは10分に1回heartbeatを送信する想定のため、最終通信からこれ以上経過した
@@ -82,7 +88,7 @@ function isHeartbeatStale(device: Device): boolean {
  * DeviceDetailModal(詳細画面)に集約する。
  */
 export function DeviceListPage() {
-  const [searchParams, setSearchParams] = useSearchParams()
+  const [searchParams, setSearchParams] = useSearchParamsKeepingBackState()
   const pageParam = searchParams.get('page')
   const isInvalidPage = pageParam !== null && !isValidPageParam(pageParam)
   const page = pageParam !== null && !isInvalidPage ? Number(pageParam) : 1
@@ -139,11 +145,11 @@ export function DeviceListPage() {
     )
   }, [isInvalidPage, isDeviceNotFound, setSearchParams])
 
-  const toggleShowDeleted = () => {
+  const changeShowDeleted = (checked: boolean) => {
     setSearchParams(
       (prev) => {
         const next = new URLSearchParams(prev)
-        if (!showDeleted) next.set('show_deleted', '1')
+        if (checked) next.set('show_deleted', '1')
         else next.delete('show_deleted')
         next.delete('page')
         return next
@@ -151,6 +157,8 @@ export function DeviceListPage() {
       { replace: true },
     )
   }
+
+  const clearConditions = () => changeShowDeleted(false)
 
   function changePage(nextPage: number) {
     setSearchParams(
@@ -196,34 +204,43 @@ export function DeviceListPage() {
     )
   }
 
-  if (isLoading) return <LoadingState />
-  if (error) return <ErrorMessage error={error} fallback="端末一覧の取得に失敗しました。" />
+  const header = (
+    <PageHeader
+      description="打刻レコーダー等の共有端末を登録し、詳細確認・失効・削除ができます。"
+      actions={
+        <Button onClick={() => setIsFormOpen((v) => !v)} variant={isFormOpen ? 'secondary' : 'primary'}>
+          {isFormOpen ? '閉じる' : '新規作成'}
+        </Button>
+      }
+    />
+  )
+  if (isLoading)
+    return (
+      <div className="space-y-6">
+        <PageHeader description="打刻レコーダー等の共有端末を登録し、詳細確認・失効・削除ができます。" />
+        <LoadingState />
+      </div>
+    )
 
   const list = devices?.data ?? []
   const selectedDevice = selectedInList ?? (selectedDeviceId !== null && fetchedDevice?.id === selectedDeviceId ? fetchedDevice : null)
 
-  return (
-    <Card
-      title="端末管理"
-      actions={
-        <div className="flex items-center gap-2">
-          <Button variant={showDeleted ? 'primary' : 'secondary'} onClick={toggleShowDeleted}>
-            {showDeleted ? '削除済みを非表示' : '削除済みを表示'}
-          </Button>
-          <Button onClick={() => setIsFormOpen((v) => !v)} variant={isFormOpen ? 'secondary' : 'primary'}>
-            {isFormOpen ? '閉じる' : '新規登録'}
-          </Button>
-        </div>
-      }
-    >
+  const { of: registerOf, ofAny: registerOfAny, rest: registerRest } = fieldErrors(
+    registerDevice.error,
+    REGISTER_ERROR_KEYS,
+  )
 
+  return (
+    <div className="space-y-6">
+    {header}
+    <Card>
       {isFormOpen && (
         <div className="mb-6 rounded-md border border-border p-4">
           <div className="grid gap-3 sm:grid-cols-2">
-            <FormField label="名称" htmlFor="device-form-name" required>
+            <FormField label="名称" htmlFor="device-form-name" required error={registerOf('name')}>
               <Input id="device-form-name" value={name} onChange={(e) => setName(e.target.value)} />
             </FormField>
-            <FormField label="端末種別" htmlFor="device-form-type" required>
+            <FormField label="端末種別" htmlFor="device-form-type" required error={registerOf('device_type')}>
               <NativeSelect
                 id="device-form-type"
                 value={deviceType}
@@ -236,7 +253,7 @@ export function DeviceListPage() {
                 ))}
               </NativeSelect>
             </FormField>
-            <FormField label="設置場所" htmlFor="device-form-location">
+            <FormField label="設置場所" htmlFor="device-form-location" error={registerOf('location_name')}>
               <Input
                 id="device-form-location"
                 value={locationName}
@@ -244,7 +261,7 @@ export function DeviceListPage() {
                 placeholder="例: 本社1階受付"
               />
             </FormField>
-            <FormField label="自動反映する勤務形態区分" htmlFor="device-form-work-location-type">
+            <FormField label="自動反映する勤務形態区分" htmlFor="device-form-work-location-type" error={registerOf('default_work_location_type')}>
               <NativeSelect
                 id="device-form-work-location-type"
                 value={defaultWorkLocationType}
@@ -273,6 +290,11 @@ export function DeviceListPage() {
                 </label>
               ))}
             </div>
+            {registerOfAny('role_types').map((message) => (
+              <p key={message} className="mt-1.5 text-xs text-destructive">
+                {message}
+              </p>
+            ))}
           </fieldset>
 
           <Button
@@ -287,27 +309,38 @@ export function DeviceListPage() {
               {!name ? '名称を入力してください。' : '役割を1つ以上選択してください。'}
             </p>
           )}
-          {registerDevice.error && <ErrorMessage error={registerDevice.error} />}
+
+          {registerRest != null && <ErrorMessage error={registerRest} />}
         </div>
       )}
 
-      {list.length === 0 ? (
+      <ListFilterBar className="mb-4" isFiltered={showDeleted} onClear={clearConditions}>
+        <label className="flex h-9 items-center gap-2 text-sm text-foreground">
+          <Checkbox checked={showDeleted} onCheckedChange={(checked) => changeShowDeleted(checked === true)} />
+          削除済みの端末も表示
+        </label>
+      </ListFilterBar>
+
+      {error ? (
+        <ErrorMessage error={error} fallback="端末一覧の取得に失敗しました。" />
+      ) : list.length === 0 ? (
         <EmptyState
-          title={showDeleted ? '削除済みの共有端末はありません。' : '登録済みの共有端末はまだありません。'}
+          title={showDeleted ? '削除済みの共有端末はありません。' : '共有端末はまだありません。'}
           description={
             showDeleted
-              ? '「削除済みを非表示」に切り替えると稼働中の端末が表示されます。'
-              : '右上の「新規登録」から打刻リーダー等の共有端末を登録できます。'
+              ? '「削除済みの端末も表示」をオフにすると稼働中の端末が表示されます。'
+              : '「新規作成」から共有端末を作成できます。'
           }
+          action={showDeleted || isFormOpen ? undefined : <Button onClick={() => setIsFormOpen(true)}>新規作成</Button>}
         />
       ) : (
         <>
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>名称</TableHead>
+                <TableHead className="whitespace-normal min-w-48">名称</TableHead>
                 <TableHead>種別</TableHead>
-                <TableHead>設置場所</TableHead>
+                <TableHead className="whitespace-normal min-w-48">設置場所</TableHead>
                 <TableHead>役割</TableHead>
                 <TableHead>状態</TableHead>
                 <TableHead>最終通信</TableHead>
@@ -324,9 +357,9 @@ export function DeviceListPage() {
                     rowLabel={`${device.name}の詳細を開く`}
                     disabled={isDeleted}
                   >
-                    <TableCell className="font-medium text-foreground">{device.name}</TableCell>
+                    <TableCell className="whitespace-normal min-w-48 font-medium text-foreground">{device.name}</TableCell>
                     <TableCell className="text-muted-foreground">{DEVICE_TYPE_LABELS[device.device_type]}</TableCell>
-                    <TableCell className="text-muted-foreground">{device.location_name ?? '-'}</TableCell>
+                    <TableCell className="whitespace-normal min-w-48 text-muted-foreground">{device.location_name ?? '-'}</TableCell>
                     <TableCell className="text-muted-foreground">
                       {(device.roles ?? []).map((role) => DEVICE_ROLE_LABELS[role]).join(' / ') || '-'}
                     </TableCell>
@@ -383,6 +416,7 @@ export function DeviceListPage() {
         />
       )}
     </Card>
+    </div>
   )
 }
 
@@ -438,6 +472,8 @@ function RevokeDeviceDialog({ device, onClose }: { device: Device | null; onClos
   const [reason, setReason] = useState('')
   const revokeDevice = useRevokeDevice()
 
+  const { of: revokeOf, rest: revokeRest } = fieldErrors(revokeDevice.error, REVOKE_ERROR_KEYS)
+
   const close = () => {
     setReason('')
     revokeDevice.reset()
@@ -456,7 +492,7 @@ function RevokeDeviceDialog({ device, onClose }: { device: Device | null; onClos
       }
       confirmLabel="失効させる"
       isPending={revokeDevice.isPending}
-      error={revokeDevice.error}
+      error={revokeRest}
       onConfirm={() => {
         if (!device) return
         revokeDevice.mutate(
@@ -476,6 +512,7 @@ function RevokeDeviceDialog({ device, onClose }: { device: Device | null; onClos
         value={reason}
         onChange={(e) => setReason(e.target.value)}
       />
+      {revokeOf('reason') && <p className="mt-1.5 text-xs text-destructive">{revokeOf('reason')}</p>}
     </ConfirmActionDialog>
   )
 }
@@ -497,7 +534,7 @@ function DeleteDeviceDialog({ device, onClose }: { device: Device | null; onClos
       title="端末を削除しますか?"
       description={
         device
-          ? `「${device.name}」を一覧から削除します。監査記録として操作履歴は残りますが、この端末は一覧から見えなくなります(「削除済みを表示」で再表示できます)。`
+          ? `「${device.name}」を一覧から削除します。監査記録として操作履歴は残りますが、この端末は一覧から見えなくなります(「削除済みの端末も表示」で再表示できます)。`
           : ''
       }
       confirmLabel="削除する"

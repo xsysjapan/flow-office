@@ -11,23 +11,20 @@ export interface PaidLeaveGrantStepsEditorProps {
   onChange: (steps: PaidLeaveGrantRuleStep[]) => void
   /** 法定表。下回りの参考表示(行ごとの法定最低日数)に使う。未取得のときは表示しない。 */
   statutory: PaidLeaveGrantPolicies | undefined
-  /** バックエンドの422のフィールドエラー。キーは `steps.{i}.{項目}`(iはsteps配列の位置)。 */
-  fieldErrors?: Record<string, string[]>
+  /** 行(`steps`配列の位置`index`)に出す422のエラーメッセージ。行の項目(`steps.{i}.*`)のものをまとめて返す。 */
+  rowErrors?: (index: number) => string[]
 }
 
 /**
  * 付与日数の表を区分(通常・週4〜1日)ごとのタブで編集する。行の追加・削除・日数の編集はすべて
  * 親のstepsを`onChange`で差し替える(保存は親の画面の保存ボタンで行う)。
  */
-export function PaidLeaveGrantStepsEditor({ steps, onChange, statutory, fieldErrors }: PaidLeaveGrantStepsEditorProps) {
+export function PaidLeaveGrantStepsEditor({ steps, onChange, statutory, rowErrors }: PaidLeaveGrantStepsEditorProps) {
   const [activeCategory, setActiveCategory] = useState<PaidLeaveGrantCategory>('normal')
   const [monthsInput, setMonthsInput] = useState('')
   const [daysInput, setDaysInput] = useState('')
 
-  const errorsOfRow = (index: number): string[] =>
-    Object.entries(fieldErrors ?? {})
-      .filter(([key]) => key.startsWith(`steps.${index}.`))
-      .flatMap(([, messages]) => messages)
+  const errorsOfRow = (index: number): string[] => rowErrors?.(index) ?? []
 
   const categoryHasError = (category: PaidLeaveGrantCategory): boolean =>
     steps.some((step, index) => step.grant_category === category && errorsOfRow(index).length > 0)
@@ -65,11 +62,11 @@ export function PaidLeaveGrantStepsEditor({ steps, onChange, statutory, fieldErr
   }
 
   return (
-    <div className="mb-4 flex flex-col gap-2">
+    <div className="@container mb-4 flex flex-col gap-2">
       <span className="text-sm font-medium text-foreground">付与日数</span>
 
       <Tabs value={activeCategory} onValueChange={(value) => setActiveCategory(value as PaidLeaveGrantCategory)}>
-        <TabsList className="flex-wrap">
+        <TabsList className="h-auto max-w-full flex-wrap">
           {GRANT_CATEGORIES.map((category) => (
             <TabsTrigger key={category} value={category}>
               {GRANT_CATEGORY_LABELS[category]}
@@ -94,17 +91,21 @@ export function PaidLeaveGrantStepsEditor({ steps, onChange, statutory, fieldErr
                     return (
                       <li
                         key={`${step.grant_category}-${step.continuous_service_months}`}
-                        className="flex flex-wrap items-center gap-2 text-sm"
+                        className="flex flex-wrap items-end gap-2 text-sm"
                       >
-                        <span className="text-foreground">継続勤務{step.continuous_service_months}か月</span>
-                        <Input
-                          type="number"
-                          aria-label={`${GRANT_CATEGORY_LABELS[category]} 継続勤務${step.continuous_service_months}か月の付与日数`}
-                          className="w-24"
-                          value={step.grant_days}
-                          onChange={(e) => handleChangeDays(index, Number(e.target.value))}
-                        />
-                        <span className="text-foreground">日</span>
+                        <div className="flex flex-col gap-1.5">
+                          <span className="text-foreground">継続勤務{step.continuous_service_months}か月</span>
+                          <div className="flex items-center gap-2">
+                            <Input
+                              type="number"
+                              aria-label={`${GRANT_CATEGORY_LABELS[category]} 継続勤務${step.continuous_service_months}か月の付与日数`}
+                              className="w-24"
+                              value={step.grant_days}
+                              onChange={(e) => handleChangeDays(index, Number(e.target.value))}
+                            />
+                            <span className="text-foreground">日</span>
+                          </div>
+                        </div>
                         {minimum !== undefined && (
                           <span className="text-xs text-muted-foreground">
                             {`(この継続勤務月数の法定最低日数: ${minimum}日)`}
@@ -136,10 +137,10 @@ export function PaidLeaveGrantStepsEditor({ steps, onChange, statutory, fieldErr
       <div className="mt-2 flex flex-col gap-1">
         <p className="text-xs text-muted-foreground">追加先: {GRANT_CATEGORY_LABELS[activeCategory]}</p>
         <div className="flex flex-wrap items-end gap-3">
-          <FormField label="継続勤務(か月)" htmlFor="step-months">
+          <FormField label="継続勤務(か月)" htmlFor="step-months" className="mb-0">
             <Input id="step-months" type="number" value={monthsInput} onChange={(e) => setMonthsInput(e.target.value)} />
           </FormField>
-          <FormField label="付与日数" htmlFor="step-days">
+          <FormField label="付与日数" htmlFor="step-days" className="mb-0">
             <Input id="step-days" type="number" value={daysInput} onChange={(e) => setDaysInput(e.target.value)} />
           </FormField>
           <Button variant="secondary" disabled={addDisabledReason !== undefined} onClick={handleAdd}>

@@ -5,6 +5,7 @@ namespace App\Domain\PaidLeave\Handlers;
 use App\Domain\EventSourcing\Contracts\Command;
 use App\Domain\EventSourcing\Contracts\CommandHandler;
 use App\Domain\EventSourcing\Exceptions\DomainRuleException;
+use App\Domain\Leave\Support\LeaveApprovalRequirement;
 use App\Domain\PaidLeave\Commands\CancelPaidLeaveRequest;
 use App\Domain\PaidLeaveRequest\Aggregates\PaidLeaveRequestAggregate;
 use App\Models\PaidLeaveRequest;
@@ -18,10 +19,14 @@ use App\Models\PaidLeaveRequest;
  *   本人チェックを行わず、既に取消済みなら何もしない(冪等)。
  * - 承認済みの移行前申請の取消拒否は集約のルール(PaidLeaveRequestAggregate::cancel)。
  *
+ * 承認済みの休暇の申請者本人の直接の取消は、承認が必要な設定なら拒否する(取消の申請から行う。LeaveApprovalRequirement)。
+ *
  * @implements CommandHandler<CancelPaidLeaveRequest>
  */
 class CancelPaidLeaveRequestHandler implements CommandHandler
 {
+    public function __construct(private readonly LeaveApprovalRequirement $approvalRequirement) {}
+
     public function handle(Command $command): PaidLeaveRequest
     {
         assert($command instanceof CancelPaidLeaveRequest);
@@ -37,6 +42,16 @@ class CancelPaidLeaveRequestHandler implements CommandHandler
             && $aggregate->userId() !== $command->cancelledByUserId
         ) {
             throw new DomainRuleException('自分の有給申請のみ取消できます。');
+        }
+
+        // 承認済みの休暇を申請者が直接取り消せるのは、その休暇の種類が承認不要の設定のときだけ。承認が必要な設定では
+        // 取消の申請(承認者を指定)から取り消す。申請中の取り下げ・管理者の取消・Reactorからの取消には適用しない。
+        if (! $command->viaReactor && ! $command->isAdminAction && $aggregate->isApproved()) {
+            $rejection = $this->approvalRequirement->directCancelRejection(LeaveApprovalRequirement::PAID_LEAVE);
+
+            if ($rejection !== null) {
+                throw new DomainRuleException($rejection);
+            }
         }
 
         $reason = match (true) {

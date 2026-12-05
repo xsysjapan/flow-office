@@ -10,6 +10,8 @@ Eloquent Projectionを読んで業務ルールを判定することはしない
 
 ## UC-P001: 有給付与ルールを作成する
 
+付与ルールの作成・編集・削除と、法定の付与表(通常・比例)の版の公開は、Command(`CreatePaidLeaveGrantRule`・`UpdatePaidLeaveGrantRule`・`DeletePaidLeaveGrantRule`・`PublishPaidLeaveGrantPolicyVersion`・`PublishProportionalGrantPolicyVersion`)で行い、イベント(`paid_leave_grant_rule.*`・`paid_leave_*grant_policy.version_published`)に記録する。表はProjectorが作る(Controllerは直接書かない。変更セット 20261128-grant-rules-events)。
+
 1. 管理者が付与ルールを作成する
 2. 正社員、短時間勤務、週4勤務などの対象を設定する
 3. 継続勤務期間ごとの付与日数を設定する
@@ -178,10 +180,11 @@ Schedule/Assessment化の対象外。今後の課題)。
 
 ### 過去の付与予定Scheduleエントリを再作成する(データ是正用)
 
-付与ルール・法定付与ポリシーの変更時は`ReapplyPaidLeaveSchedulePolicyJob`により未来分の
-Scheduleエントリが再計算され、その後も毎日の`paid-leave:roll-schedules`(今日から1年先までの
-再計算、`fromDate`は明日)で追従する。いずれも、**過去日付・当日のエントリについては自動再計算
-の対象外**である(既存エントリの変更は避け、新規トラブル時のリスクを最小化する設計)。
+付与ルール・法定付与ポリシーの変更時は`ReapplyPaidLeaveSchedulePolicyJob`により未確定の
+Scheduleエントリが**今日の分を含めて**再計算され(ID は変わる。2026-11-29 のユーザー判断で
+この挙動を仕様とした)、その後も毎日の`paid-leave:roll-schedules`(今日から1年先までの
+再計算、`fromDate`は明日)で追従する。**過去日付のエントリ**と、`roll-schedules`の当日分は自動
+再計算の対象外である(既存エントリの変更は避け、新規トラブル時のリスクを最小化する設計)。
 
 過去分のScheduleエントリにデータ不整合(ルール変更の取り込みミス、移行エラーなど)が見つかった
 場合、管理者は以下のコマンドで是正できる:
@@ -266,6 +269,31 @@ Handlerは勤怠の勤務予定を読んで拒否せず、休暇の申請・再�
 本人向けの付与一覧(`GET /paid-leave/grants/mine`)は、使える残りがある付与だけを返す(取り消した付与(status=revoked)と残日数0の付与は表示しない)。
 管理者向けの一覧(`GET /paid-leave/grants/user/{userId}`)は取消済みを含む。
 
+### 申請の入口は承認の要否の設定で分かれる(変更セット`20261128-single-command-entrypoints`論点5)
+
+有給・特別休暇・代休・振替休日の申請の入口は、全体の設定(`system_settings.paid_leave_requires_approval`・
+`special_leave_requires_approval`・`compensatory_leave_requires_approval`・`shift_swap_requires_approval`。公開設定
+`GET /system-settings`の同名の項目)で分かれる。**どちらを呼ぶかは呼び出し側(画面・APIの利用者)が設定を見て決め**、
+設定と違う入口はHandlerが422で拒否する(API Controllerは承認の要否で分岐せず、1回の呼び出しで1つのCommandだけを
+dispatchする。原則17)。判定は`App\Domain\Leave\Support\LeaveApprovalRequirement`が行う。
+
+| 設定 | 呼ぶ入口 | dispatchするCommand | 設定と違う入口 |
+|---|---|---|---|
+| 承認が不要 | `POST /{paid-leave,special-leave,compensatory-leave,shift-swap}/requests` | `RequestPaidLeave`等(`Request{X}`) | 承認が必要な設定でこの入口を呼ぶと422「{休暇}は承認が必要です。申請から承認者を指定して申請してください。」 |
+| 承認が必要 | `POST /{paid-leave,special-leave,compensatory-leave,shift-swap}/requests/workflow` | `DraftWorkflowRequest` | 承認が不要な設定でこの入口を呼ぶと422「{休暇}は承認が不要です。直接申請してください。」 |
+
+- 承認不要の入口(`/requests`): `Request{X}`のHandlerが申請を記録した後、集約を取り出し直して承認(承認者なし。
+  `Approve{X}`と共通の承認の処理)を記録する(1つのHandler・1トランザクションで2回のpersist)。記録するイベントの並び・
+  口座の消化・勤怠の休暇の反映の連鎖は、変更前の「`Request{X}`と`Approve{X}`を順にdispatch」と同じ。承認者は入力が無ければ申請者本人。
+  `approver_user_id`は任意。
+- 承認が必要な入口(`/requests/workflow`): `approver_user_id`が必須(この入口でだけ必須。入口が設定を読んで必須を切り替えない)。
+  ワークフローの下書きから、各文脈のReactorが`Request{X}`(有給・特別休暇・代休は`viaReactor=true`、振替休日は
+  `workflowRequestId`あり)を発行する。この経路は承認の要否を見ない(今どおり)。ワークフローの下書きのHandler
+  (`DraftWorkflowRequestHandler`)が、休暇・振替休日の種類で承認不要の設定なら拒否する。
+- 汎用のワークフロー(`POST /workflow-requests`)は申請種別マスタの申請(`request_type_code`)用で、休暇の種類の下書きは
+  作れないため、休暇ごとに`/requests/workflow`を設けた。
+- 画面(有給・特別休暇・代休の申請画面、勤怠の日の振替休日のダイアログ)は、公開設定を見て呼ぶ入口を選ぶ。
+
 自分の申請一覧(`GET /paid-leave/requests/mine`)は、対象日の降順(同じ日はidの降順)に20件ずつのページングで返す(応答は`{ data, links, meta }`。`page`・`target_date`(`Y-m-d`。指定するとその日の申請だけ)を受ける)。画面のページ番号はURLの`requestPage`に載る。
 
 申請そのものの進行状況(`paid_leave_requests.status`: submitted → approved / returned /
@@ -276,12 +304,21 @@ cancelled)は独立ステータス系列として引き続き管理するが、�
 
 ### 期間指定でまとめて申請する(複数日分)
 
-フロントエンドは日付を1件ずつ選ぶ方法と、期間(開始日〜終了日)を選ぶ方法の2通りで
-複数日分をまとめて申請できる。バックエンドAPIは1申請=1対象日のままだが(日ごとの
-勤務予定・残数チェックを崩さないため)、同じ申請操作で作成した行は`request_group_id`
-(nullable uuid)で束ねる。取得単位(全休/半休/時間休)は対象日が1日のみの場合に限り
-選択でき、2日以上をまとめて申請する場合は全休固定になる(半休・時間休は1日単位の
-概念のため)。
+期間(開始日〜終了日)・飛び飛びの日を選んだ複数日分は、**1つの申請**(ワークフローも1件)として申請する
+(変更セット`20261128-period-leave-request`)。本文の`dates`(`Y-m-d`の配列、1日以上)で日を渡し、
+互換のため`target_date`(1日)も受けて`dates: [target_date]`として扱う(両方あれば`dates`)。
+`request_group_id`は新しい申請では無視する。取得単位(全休/半休/時間休)は対象日が1日のみの場合に限り
+選択でき、2日以上は全休だけ(それ以外は422)。申請の日数(`requested_days`)は日の数。
+
+- 申請の集約(`PaidLeaveRequestAggregate`)は日の一覧(昇順に正規化)を持ち、重複した日・2日以上の全休以外を拒否する。
+  イベントは`dates`(旧イベントは`targetDate`だけ。`days()`が日の一覧を返す)を持つ。
+- 日ごとに展開する: 残数・使用は日ごとの消化記録(消化記録IDは`{kind}:{申請ID}:{Y-m-d}`のUUIDv5。冪等は(申請ID, 日))、
+  勤怠は日ごとの休暇ビューの行・勤怠日、出勤率は日ごとの入力行。承認・差戻し・取消はその申請の全日に及ぶ。
+- 勤務予定の無い日・同じ日の休暇との衝突・締め済みの日のどれか1日でもあれば、申請全体が拒否される(連鎖が1トランザクション)。
+  勤務予定の無い日は「{Y-m-d}は勤務予定日ではないため申請できません。」(422)。
+- 応答(申請・ワークフローの`subject_summary`)は`dates`(昇順)と`requested_days`を持つ。`target_date`は日の一覧の最初の日(互換)。
+  自分の申請一覧の`target_date`絞り込みは、その日を含む申請を返す(日の子テーブル`paid_leave_request_days`で判定)。
+- 既存の「期間でまとめて申請された日ごとの申請」(`request_group_id`の兄弟)は日ごとのまま残し、1件の承認で兄弟もまとめて承認される。
 
 ## UC-P004: 有給を承認する
 
@@ -308,7 +345,7 @@ cancelled)は独立ステータス系列として引き続き管理するが、�
 
 承認・差戻し・取消は、汎用申請(workflow_requests)やバックオフィス処理と同様、独立した
 ステータス系列(申請の状態`PaidLeaveRequestAggregate`: 申請中 → 承認済み / 差戻し / 取消。
-差戻しからは再申請・取消)で管理する(承認とバックオフィス処理を分ける方針と同じ考え方)。差戻しは承認者のみ行える。
+差戻しは終わり(再申請・取消なし。再申請は新しい申請))で管理する(承認とバックオフィス処理を分ける方針と同じ考え方)。差戻しは承認者のみ行える。
 取消は申請者自身または管理者が行え、提出中(未承認)・承認済みのいずれの申請も取り消せる
 (承認済みの取消の詳細は「実装上のポイント」参照)。
 申請の状態の正は`paid_leave_request.*`イベント(休暇申請文脈)で、`paid_leave_requests`は
@@ -321,15 +358,29 @@ cancelled)は独立ステータス系列として引き続き管理するが、�
 
 - **差戻し**: ワークフローが差し戻されると、休暇の申請は申請前の状態(差戻し)に戻る。残数側は未確定の
   消化記録を取り消す(残高に含まれない)。勤怠の休暇ビューから外れ、勤怠は該当日を再計算する
-  (休暇だけの日なら論点3・15の解除ルールで空の勤怠日を削除する)。差戻し中の申請は承認できず、申請者が
-  「提出する」で再提出するか、取り消す。
-- **再申請**: 差戻しから申請詳細の「提出する」で同じ内容のまま再提出する(`workflow_request.submitted`)。休暇の
-  申請は申請中に戻り、残数側は新しい消化記録を作る。再提出では対象日・取得単位を変えられない。内容を変える場合は
-  取消して新規に申請する。差し戻された休暇は申請前の状態のため、月次提出のガードの対象外(下書きと同じ)。
+  (休暇だけの日なら論点3・15の解除ルールで空の勤怠日を削除する)。差戻しは終わり(変更セット`20261128-returned-is-final`)で、
+  差戻しの休暇・ワークフローは承認も提出も取消もできない。
+- **再申請**: 差戻しから申請詳細の「申請し直す」で、元の内容(日・取得単位・時間・理由・承認者)を入れた休暇の画面を開き、
+  送ると**新しい休暇の申請とワークフロー**を作る(`resubmission_of`で元の差戻しを指す)。新しい申請は新しい消化記録を作る。
+  内容は新しい申請で変えられる。差し戻された休暇は終わりのため、月次提出のガードの対象外。旧い「差戻し→再提出」の履歴
+  (`*_resubmitted`イベント・`LeaveUsageId`の回数)は、集約・Projectorが今までどおり読む。
 - **取消(申請中・承認済み)**: 申請者または管理者が取り消すと、休暇申請が取消になり、残数側が消化記録を取り消す
   (承認済みは充当を解除し残高を戻す)。勤怠は該当日を再計算する。申請中ならワークフローも取り消す。
   **承認済みのワークフローは取り消さない**(承認は取り消せない。設計原則13)。業務側の取消は休暇申請のイベントとして残る。
-- **ワークフロー側からの取消**: 申請中・差戻し中のワークフローが取り消されると、休暇申請も取り消す。
+- **承認済みの休暇の取消の申請(変更セット`20261128-leave-cancellation-request`)**: 承認済みの休暇の取消は、その休暇の種類の承認の設定に従う
+  (取消の時点の設定)。承認不要なら申請者が直接取り消せる(`POST /{kind}/requests/{id}/cancel`)。承認が必要なら、直接の取消は
+  422(「承認が必要な休暇の取消は、取消の申請から承認者を指定して申請してください。」)になり、取消の申請
+  (`POST /{kind}/requests/{id}/cancellation-requests`。`approver_user_id`必須・`reason`任意。承認不要の設定なら422)から出す。
+  取消は申請の単位(期間全体)。取消の申請は休暇の申請とは別のワークフロー(subject_typeは`paid_leave_cancellation`・
+  `special_leave_cancellation`・`compensatory_leave_cancellation`、subject_idは元の休暇の申請ID。対応表`leave_request_workflow_links`の
+  用途`cancellation`)で、休暇の申請のワークフロー(承認済みのまま)は取り消さない(設計原則13)。承認で休暇が取り消され(理由は
+  「取消の申請の承認による取消」。残数が戻り、勤怠から外れる)、差戻し・取下げ(`POST /workflow-requests/{id}/cancel`)では承認済みのまま
+  残る(差戻しは最終。新しい取消の申請は新しいワークフロー)。取消の申請中は2つ目を出せない。締められた日を含む休暇は取消の申請を
+  出せない(勤怠文脈のReactorが拒否)。自己承認(承認者に自分を指定)は他の申請と同じくその場で承認され休暇が取り消される。
+  管理者の取消(`admin-cancel`)は今までどおり直接で、申請中の取消の申請は自動で取り下げる。取消の申請中の休暇がある月は
+  月次勤怠を提出できない。応答には`cancellation: null | { workflow_request_id, status: submitted|approved|returned|cancelled }`
+  (取消の申請の最新)を含み、勤怠の日の応答の`leaves[]`には`cancellation_status`(取消の申請中なら`submitted`)を含む。
+- **ワークフロー側からの取消**: 申請中のワークフローが取り消されると、休暇申請も取り消す(差戻しのワークフローは取り消せない)。
 - **却下**: 業務側(`subject_type`)を持つ申請は却下できない(変更セット論点16)。差し戻しを使う。
 - **締め済みの日**: 締め(ロック)済みの日にかかる休暇は、申請・承認・差戻し・取消・再提出の全ての遷移で
   拒否する(変更セット論点14。管理者の例外は設けない。締め済みの月の休暇を変える場合は先に月次の確定取消を行う)。
@@ -456,7 +507,7 @@ Grant増額・有効期限延長・Usage取消によるAllocation解除など(Gr
   まとめ申請の兄弟(申請中のもの)は休暇申請文脈が承認し、申請・承認文脈が兄弟のワークフローを承認する
   (逆方向のReactor。差戻し中・取消済み・承認済みの兄弟は対象外)。
 - 差戻し・再申請・取消: 上の「差戻し・再申請・取消(休暇の共通ルール)」のとおり。差戻しでは残数側が未確定の
-  消化記録を取り消し、再提出(`workflow_request.submitted`)では新しい消化記録を作る。
+  消化記録を取り消し、「申請し直す」の新しい申請(新しいワークフロー)では新しい消化記録を作る(同じワークフローの再提出は無い)。
 - 承認済み申請の取消: `paid_leave_request.cancelled`を受けて残数側が`CancelPaidLeaveUsage`を発行し、
   Allocationを解除して残高を復元する。承認済みのワークフローは取り消さない(設計原則13)。
 - 申請の状態の正は休暇申請文脈(`paid_leave_request.*`)。残数側は申請テーブルを更新しない。
@@ -571,8 +622,10 @@ Grantのみ」「取消時に全Allocationを解除して残高を復元」で�
 1. 人事担当者・管理者(`leave.manage` Permission)が対象社員の有給消化明細
    (`paid_leave_usage_allocations`/`paid_leave_usages`)を一覧で確認する
    (`GET /paid-leave/usages/user/{userId}`。`used_on`の新しい順。関連する申請の現在の
-   `status`(`request_status`)も併せて返し、`approved`以外(既に取消・返却済み)の明細は
-   取消不可であることを画面側で判別できるようにする)
+   `status`(`request_status`)も併せて返し、`approved`以外(申請中の`submitted`など)の明細は
+   取消不可であることを画面側で判別できるようにする。**返却の範囲**: 申請中(未承認。
+   `is_confirmed=false`、`request_status=submitted`)の明細も含める。取り消した明細
+   (`is_cancelled=true`)は返さない)
 2. 承認済みの申請を選び、取消理由等を確認したうえで管理者が直接取り消す
    (`POST /paid-leave/requests/{id}/admin-cancel`)
 
@@ -589,7 +642,7 @@ UC-P003で説明した申請者本人による取消(`POST /paid-leave/requests/
 `CancelPaidLeaveRequest` Command/`CancelPaidLeaveRequestHandler`を使うが、
 `isAdminAction: true`を渡すことで本人一致チェックをバイパスする(`cancelledByUserId`には
 取消操作を行った管理者自身のIDを渡し、監査上「誰が取り消したか」を正しく記録する)。
-承認済み申請のみ取消可能・締め済み月は取消不可等、既存の業務ルールはすべてそのまま適用される。
+申請中・承認済みの申請を取り消せる・締め済み月は取消不可等、既存の業務ルールはすべてそのまま適用される。
 同じ構造を特別休暇(`POST /special-leave/requests/{id}/admin-cancel`、
 `GET /special-leave/usages/user/{userId}`)・代休(`POST /compensatory-leave/requests/{id}/admin-cancel`、
 `GET /compensatory-leave/usages/user/{userId}`)にも実装する。
@@ -666,6 +719,8 @@ UC-P003で説明した申請者本人による取消(`POST /paid-leave/requests/
 4. `Granted`/`Cancelled`の確定済みエントリは対象外(常に不変)。それ以外の未確定エントリは、
    UC-P014で個別修正(`ManuallyEditScheduleEntry`)済みであっても保護されず、新しい内容へ
    再作成される(内容が変わらない社員は冪等に何もしない)
+
+付与ルール・付与表の保存では、未確定の付与予定は今日の分を含めて作り直される(ID は変わる。確定済みの付与・消化には影響しない)。
 
 法定付与ポリシー・付与ルールの内容そのものが変わった場合、確定していない付与予定は
 「あくまで見込み」であり、ユーザー確認(UC-P014のOverride含む)の有無に関わらず最新の
@@ -781,8 +836,11 @@ UC-P003で説明した申請者本人による取消(`POST /paid-leave/requests/
    付与ごとに行います。」を示す。選んだ行に付与予定日前の行(`scheduled_on`が今日より後で、まだ到来していない行)が
    含まれる場合は、その件数と「出勤率の判定期間にまだ経過していない日が含まれています」旨の警告を
    加える。付与予定日前の行を含む場合も付与は可能である(警告のみ)
-3. 確定すると`POST /paid-leave/schedule-entries/bulk-grant`(`schedule_entry_ids`)を実行する
-4. 社員ごとに`ApplyScheduledGrants` Commandが発行され、エントリごとに`PaidLeaveAccountAggregate::grant()`
+3. 確定すると`POST /paid-leave/schedule-entries/bulk-grant`(`schedule_entry_ids`。上限500件・重複なし)を実行する。
+   入口は1つの`ApplyScheduledGrantsInBulk` Commandを発行する(変更セット`20261128-bulk-operations`)。
+   **全部か無しか**: 1件でも付与できない行があれば何も記録せず、422(`code: bulk_operation_rejected`、`items`に失敗した行と理由)を返す。
+   全件付与できたら200で`data`(`schedule_entry_id`・`grant_id`)を返す
+4. Handlerが社員ごとに`ApplyScheduledGrants` Commandを(セーブポイントの中で)発行し、エントリごとに`PaidLeaveAccountAggregate::grant()`
    (UC-P002と共通のGrant発行経路)が成功した後、`PaidLeaveScheduleEntryGranted`イベントで
    当該エントリのステータスを`Granted`へ遷移し、`grant_id`(付与された`paid_leave_grants.id`)を設定する
 5. 対象社員の`paid_leave_balances`(UC-P007と同じ経路)に反映される
@@ -795,7 +853,8 @@ UC-P003で説明した申請者本人による取消(`POST /paid-leave/requests/
 まとめて付与する2件(組。UC-P002の「まとめて付与する2件(組)の規則」)は、片方だけを選べない。APIは、組の片方だけが
 指定されたら422(「まとめて付与する2件は、同時に選んでください。」)を返し、何も付与しない。付与は1回の`ApplyScheduledGrants`で
 2件を続けて行い、有給口座の付与は2件のイベントを1回のpersist(`GrantPaidLeaves`)で記録する。片方の付与に失敗したら、
-もう片方も付与しない(2行とも失敗として返す)。
+もう片方も付与しない(2行とも失敗として返し、一括の全体も戻る)。付与の後の失敗(付与予定側への反映の失敗等)は
+失敗として集めずに例外として投げ、付与も含めて全体を戻す(「付与は成功したが反映に失敗」の部分成功は無い)。
 
 `Eligible`以外のエントリが選択に混入していた場合や、1件のAggregate例外が他のエントリの
 処理を止めないよう、エントリ単位で成功/失敗を収集し、レスポンスに部分失敗を含めて返す
@@ -831,6 +890,9 @@ UC-P003で説明した申請者本人による取消(`POST /paid-leave/requests/
   `paid_leave_grants.expiry_warned_at` / `five_day_obligation_warned_at` にそれぞれ
   一度警告した事実を記録し、以降の実行では対象から除外する(一度きりの警告。期限が過ぎても
   再警告はしない)。
+- 特別休暇・代休も、有給と同じく期間・複数日を1つの申請(`dates`。消化記録は日ごと、`special_leave_request_days`・
+  `compensatory_leave_request_days`)にする(変更セット`20261128-period-leave-request`)。兄弟(`request_group_id`)の
+  まとめ承認は既存の兄弟の申請のために残る。以下は従来の説明:
 - 期間指定の複数日申請・1回の承認でのまとめ承認(`request_group_id`)は特別休暇
   (`special_leave_requests`)・代休(`compensatory_leave_requests`、後述)にも同じ仕組みで
   実装済み。3ドメインとも、同じ`request_group_id`を持つ行のうち1件が承認されると、
@@ -883,6 +945,16 @@ UC-P003で説明した申請者本人による取消(`POST /paid-leave/requests/
   `special_leave_attendance_rate_leaves`)を読む。全休の特別休暇は出勤扱い、半休・時間休は分母に応じて数える
   (現行の判定結果を維持する。論点9)。
 
+## 特別休暇の種別のイベント化(変更セット`20261129-special-leave-type-events`)
+
+- 種別(`special_leave_types`)は1種別=1集約(`SpecialLeaveTypeAggregate`)。集約IDは種別のUUID(Handlerが発番する)。
+  作成は`special_leave_type.created`、更新は`special_leave_type.updated`(name・isActive・requiresGrant の全項目。省略した項目は現在値を入れる)で記録し、
+  表はProjectorが書く。履歴は残る。`POST`・`PUT /special-leave/types`は1つのCommand(`CreateSpecialLeaveType`・`UpdateSpecialLeaveType`)だけを発行する。
+- 種別IDは、種別を参照するすべての表・イベント・API・画面で文字列(UUID)。旧い連番の種別は、運用コマンド「特別休暇の種別のイベント化」
+  (`events:migrate-release`)でイベントにし、参照を読み替える(`docs/27-release-runbook.md` 3.14)。
+- 移行の前は、旧い種別の行が残るため作り直し(`read-models:rebuild`)は拒否する。種別の移行は、付与ルール・付与表の移行とどちらが先でもよい
+  (どちらの移行も、他方が処理しない旧い表は作り直さずに保持する)。
+
 ## 代休(`App\Domain\CompensatoryLeave`)
 
 有給・特別休暇とは異なり、代休の付与(Grant)は申請ではなく休日出勤の勤怠実績から自動導出される。
@@ -904,7 +976,7 @@ UC-P003で説明した申請者本人による取消(`POST /paid-leave/requests/
 文字列の前方一致ではなく日付範囲で行う。`system_settings.compensatory_leave_valid_days`が設定されていれば
 提出時点からのN日後を`expires_on`とし、未設定なら無期限)。確定後のGrantのみが消化申請
 (`compensatory_leave_requests`、特別休暇と同じ申請・承認・消化のフロー)の対象になる。
-申請の差戻しでは未確定の消化記録を取り消し、再提出では新しい消化記録を作る(「差戻し・再申請・取消」参照)。
+申請の差戻しでは未確定の消化記録を取り消し、「申請し直す」の新しい申請では新しい消化記録を作る(「差戻し・再申請・取消」参照。差戻しは終わり)。
 取得単位(全休/半休/時間単位)は`system_settings.compensatory_leave_unit`
 (`daily`/`half_day`/`hourly`)で制限し、半休判定の閾値は
 `compensatory_leave_half_day_threshold_minutes`で設定する。未使用の確定済みGrantは
@@ -919,6 +991,23 @@ UC-P003で説明した申請者本人による取消(`POST /paid-leave/requests/
 常に押せず、理由「代休の日数は休日出勤の勤怠から決まるため、ここでは変更できません。勤怠を修正してください。」を示す。
 取消ボタンは確定済み(`confirmed`)の付与だけ押せる(APIの「確定済みのみ取消可」と同じ)。下書き(`draft`)は押せず、
 理由「月次の提出で確定する前の代休は取り消せません。」を示す(下書きと消化済みの両方に当たる場合は下書きの理由)。
+
+### 休暇の手動付与の一括(有給・特別休暇・代休。変更セット`20261128-bulk-operations`)
+
+人事担当者・管理者(`leave.manage`)が複数の利用者へ手動付与する画面は、利用者ごとにAPIを呼ばず、専用のAPIを1回呼ぶ
+(`POST /{paid-leave,special-leave,compensatory-leave}/grants/bulk`。入口は1つの`GrantPaidLeaveToUsers`・
+`GrantSpecialLeaveToUsers`・`GrantCompensatoryLeaveToUsers` Commandを発行し、Handlerが利用者ごとに1件の付与のCommandを発行する)。
+
+- **全部か無しか**: 1人でも付与できないと何も記録せず、422(`code: bulk_operation_rejected`、`items`に失敗した利用者の表示名と理由)を返す。
+  成功は200で`data`(`user_id`・`user_name`)。対象は上限500人・重複なし。
+- **対象の指定**: `user_ids`(個人)。有給・特別休暇は`group_id`(グループ)も指定できる。グループは、APIを実行した時点の
+  そのグループへの直接の所属(子グループは含めない。退職者を除く)を、入口で利用者管理の参照のサービス(`GroupMemberExpander`)が
+  利用者IDへ展開してからCommandへ渡す(休暇の文脈が所属のテーブルを読まない)。グループの指定には`group.view`を要する。
+  上限は展開した後の件数で検査する。**代休はグループの指定を受けない**(休日出勤の実績が利用者ごとに要り、全部か無しかでは
+  グループの指定がほぼ必ず失敗するため)。
+- **二重付与の防止**: 画面が送る`request_id`(UUID)と利用者IDから付与IDを決める(UUIDv5。`ManualGrantId`)。同じ付与IDの付与が
+  既にあれば何もせず成功とする(再送で二重にならず、「何も処理していない」の誤表示も出ない)。1件の付与のAPI
+  (`POST /{paid-leave,special-leave,compensatory-leave}/grants`)も任意の`request_id`を受けて同じく決める(無ければ今どおり採番)。
 
 ### 代休の手動付与・管理者直接取消
 

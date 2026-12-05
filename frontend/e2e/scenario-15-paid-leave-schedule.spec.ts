@@ -62,11 +62,11 @@ test.describe('シナリオ18: 付与予定の確認から一括付与まで', (
     await page.goto('/admin/paid-leave/schedule')
 
     await page.getByLabel('状態').selectOption('eligible')
-    await expect(page).toHaveURL(/filter=eligible/)
+    await expect(page).toHaveURL(/status=eligible/)
 
     await page.getByLabel('社員名').fill(REGULAR_EMPLOYEE_NAME)
     await page.getByLabel('社員名').press('Enter')
-    await expect(page).toHaveURL(/user_name=/)
+    await expect(page).toHaveURL(/q=/)
 
     await page.reload()
     await expect(page.getByLabel('状態')).toHaveValue('eligible')
@@ -76,13 +76,14 @@ test.describe('シナリオ18: 付与予定の確認から一括付与まで', (
     await page.getByLabel('社員名').press('Enter')
     await expect(page.getByText('条件に一致する付与予定はありません。')).toBeVisible()
 
-    await page.getByRole('button', { name: '検索条件をクリア' }).click()
+    // フィルターバー末尾と0件の空状態に同名ボタンがあるため、空状態のボタン(後ろに描画される方)を押す。
+    await page.getByRole('button', { name: '検索条件をクリア' }).last().click()
     await expect(page).toHaveURL(/\/admin\/paid-leave\/schedule$/)
   })
 
   test('詳細パネルで内訳を確認して再判定し、判定結果を上書きできる', async ({ page }) => {
     await loginAs(page, SCENARIO_USERS.hrStaff)
-    await page.goto(`/admin/paid-leave/schedule?user_name=${encodeURIComponent(REGULAR_EMPLOYEE_NAME)}`)
+    await page.goto(`/admin/paid-leave/schedule?q=${encodeURIComponent(REGULAR_EMPLOYEE_NAME)}`)
 
     const row = page.getByRole('row', { name: new RegExp(`${REGULAR_EMPLOYEE_NAME}の付与予定詳細を開く`) }).first()
     await row.click()
@@ -120,7 +121,7 @@ test.describe('シナリオ18: 付与予定の確認から一括付与まで', (
   // 直前の「判定結果を上書きできる」テストで対象社員の先頭行をEligibleにしていることに依存する(serial実行)。
   test('付与対象の行を選び、確認ダイアログを経て一括付与できる', async ({ page }) => {
     await loginAs(page, SCENARIO_USERS.hrStaff)
-    await page.goto(`/admin/paid-leave/schedule?filter=eligible&user_name=${encodeURIComponent(REGULAR_EMPLOYEE_NAME)}`)
+    await page.goto(`/admin/paid-leave/schedule?status=eligible&q=${encodeURIComponent(REGULAR_EMPLOYEE_NAME)}`)
 
     await page.getByRole('checkbox', { name: `${REGULAR_EMPLOYEE_NAME}を選択` }).first().check()
     await page.getByRole('button', { name: '一括付与する' }).click()
@@ -153,7 +154,7 @@ test.describe('シナリオ18: 付与予定の確認から一括付与まで', (
     const targetUserName = target.user_name
     const nextCategory = target.category === 'normal' ? 'proportional' : 'normal'
 
-    await page.goto(`/admin/paid-leave/schedule?user_name=${encodeURIComponent(targetUserName)}`)
+    await page.goto(`/admin/paid-leave/schedule?q=${encodeURIComponent(targetUserName)}`)
     const row = page
       .getByRole('row', { name: new RegExp(`${targetUserName}の付与予定詳細を開く`) })
       .filter({ hasText: target.scheduled_on })
@@ -186,7 +187,7 @@ test.describe('シナリオ18: 付与予定の確認から一括付与まで', (
     await expect(row.getByText('変更あり')).toBeVisible()
 
     await page.getByLabel('状態').selectOption('changed')
-    await expect(page).toHaveURL(/filter=changed/)
+    await expect(page).toHaveURL(/status=changed/)
     await expect(
       page
         .getByRole('row', { name: new RegExp(`${targetUserName}の付与予定詳細を開く`) })
@@ -205,7 +206,7 @@ test.describe('シナリオ18: 付与予定の確認から一括付与まで', (
     const granted = entries.data.find((entry) => entry.status === 'Granted')
     if (!granted) throw new Error('E2E setup: 付与済みの付与予定が見つからない')
 
-    await page.goto(`/admin/paid-leave/schedule?user_name=${encodeURIComponent(REGULAR_EMPLOYEE_NAME)}`)
+    await page.goto(`/admin/paid-leave/schedule?q=${encodeURIComponent(REGULAR_EMPLOYEE_NAME)}`)
     await page
       .getByRole('row', { name: new RegExp(`${REGULAR_EMPLOYEE_NAME}の付与予定詳細を開く`) })
       .filter({ hasText: granted.scheduled_on })
@@ -218,26 +219,24 @@ test.describe('シナリオ18: 付与予定の確認から一括付与まで', (
     await expect(sheet.getByRole('button', { name: '区分・日数を修正する' })).toHaveCount(0)
   })
 
-  test('一部失敗のケースはAPIで確認し、行ごとの失敗理由が返る', async ({ page }) => {
+  test('付与できない行が含まれると、APIは422で全体を拒否し、何も付与しない', async ({ page }) => {
     await loginAs(page, SCENARIO_USERS.hrStaff)
 
     const entries = await apiFetch<ScheduleEntryList>(page, '/paid-leave/schedule-entries')
     const ineligible = entries.data.find((entry) => entry.status !== 'Eligible')
     if (!ineligible) throw new Error('E2E setup: Eligible以外の付与予定が見つからない')
 
-    const result = await apiFetch<{
-      success_count: number
-      failure_count: number
-      results: Array<{ schedule_entry_id: string; success: boolean; message: string | null }>
-    }>(page, '/paid-leave/schedule-entries/bulk-grant', {
-      method: 'POST',
-      body: { schedule_entry_ids: [ineligible.id] },
-    })
+    // 全部か無しか: 1件でも付与できないと422(code: bulk_operation_rejected)。失敗した行と理由の一覧は
+    // backendのテストで確かめる(apiFetchはメッセージだけを例外にする)。
+    await expect(
+      apiFetch(page, '/paid-leave/schedule-entries/bulk-grant', {
+        method: 'POST',
+        body: { schedule_entry_ids: [ineligible.id] },
+      }),
+    ).rejects.toThrow(/failed \(422\): 選んだ対象のうち、処理できないものがあります。/)
 
-    expect(result.failure_count).toBeGreaterThan(0)
-    const failed = result.results.find((row) => row.schedule_entry_id === ineligible.id)
-    expect(failed?.success).toBe(false)
-    expect(failed?.message).toBeTruthy()
+    const after = await apiFetch<ScheduleEntryList>(page, '/paid-leave/schedule-entries')
+    expect(after.data.find((entry) => entry.id === ineligible.id)?.status).toBe(ineligible.status)
   })
 
   // 付与予定画面の「自動判定」カードの「今すぐ判定する」。受付(202)のあと、毎分のスケジュールの経路
@@ -282,7 +281,7 @@ test.describe('シナリオ18: 付与予定の確認から一括付与まで', (
     if (overdue.data.length > 0) {
       await expect(warning).toBeVisible()
       await page.getByRole('alert').getByRole('button', { name: '表示する' }).click()
-      await expect(page).toHaveURL(/filter=overdue/)
+      await expect(page).toHaveURL(/status=overdue/)
     } else {
       await expect(warning).toHaveCount(0)
     }

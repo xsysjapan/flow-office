@@ -12,6 +12,7 @@ use App\Models\User;
 use App\Models\WorkStyle;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
+use Tests\Support\CreatesSpecialLeaveTypes;
 
 /**
  * 管理者による他社員の特別休暇申請の取消(admin-cancel)、および特別休暇消化明細の閲覧
@@ -19,6 +20,8 @@ use Tests\TestCase;
  */
 class SpecialLeaveAdminCancelRequestTest extends TestCase
 {
+    use CreatesSpecialLeaveTypes;
+
     use RefreshDatabase;
     use SpecialLeaveTestHelpers;
 
@@ -45,7 +48,7 @@ class SpecialLeaveAdminCancelRequestTest extends TestCase
 
     private function createType(): SpecialLeaveType
     {
-        return SpecialLeaveType::query()->create(['name' => '誕生日休暇', 'is_active' => true]);
+        return $this->createSpecialLeaveType(['name' => '誕生日休暇', 'is_active' => true]);
     }
 
     private function hrUser(): User
@@ -70,7 +73,7 @@ class SpecialLeaveAdminCancelRequestTest extends TestCase
             'granted_days' => 3, 'used_days' => 0, 'remaining_days' => 3,
         ]);
 
-        $requestId = $this->actingAs($employee)->postJson('/api/special-leave/requests', [
+        $requestId = $this->actingAs($employee)->postJson('/api/special-leave/requests/workflow', [
             'special_leave_type_id' => $type->id,
             'target_date' => '2026-08-10',
             'leave_type' => 'full',
@@ -104,7 +107,7 @@ class SpecialLeaveAdminCancelRequestTest extends TestCase
             'granted_days' => 3, 'used_days' => 0, 'remaining_days' => 3,
         ]);
 
-        $requestId = $this->actingAs($employee)->postJson('/api/special-leave/requests', [
+        $requestId = $this->actingAs($employee)->postJson('/api/special-leave/requests/workflow', [
             'special_leave_type_id' => $type->id,
             'target_date' => '2026-08-10',
             'leave_type' => 'full',
@@ -128,7 +131,7 @@ class SpecialLeaveAdminCancelRequestTest extends TestCase
             'granted_days' => 3, 'used_days' => 0, 'remaining_days' => 3,
         ]);
 
-        $requestId = $this->actingAs($employee)->postJson('/api/special-leave/requests', [
+        $requestId = $this->actingAs($employee)->postJson('/api/special-leave/requests/workflow', [
             'special_leave_type_id' => $type->id,
             'target_date' => '2026-08-11',
             'leave_type' => 'full',
@@ -158,7 +161,7 @@ class SpecialLeaveAdminCancelRequestTest extends TestCase
         ]);
 
         foreach (['2026-08-10', '2026-08-12'] as $date) {
-            $requestId = $this->actingAs($employee)->postJson('/api/special-leave/requests', [
+            $requestId = $this->actingAs($employee)->postJson('/api/special-leave/requests/workflow', [
                 'special_leave_type_id' => $type->id,
                 'target_date' => $date,
                 'leave_type' => 'full',

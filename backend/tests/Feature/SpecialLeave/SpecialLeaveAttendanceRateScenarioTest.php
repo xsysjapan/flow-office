@@ -8,7 +8,6 @@ use App\Domain\EventSourcing\CommandBus;
 use App\Domain\SpecialLeave\Commands\GrantScheduledSpecialLeave;
 use App\Domain\Workflow\Commands\ReturnWorkflowRequest;
 use App\Models\CompanyCalendar;
-use App\Models\SpecialLeaveGrantRule;
 use App\Models\SpecialLeaveType;
 use App\Models\User;
 use App\Models\WorkflowRequest;
@@ -16,7 +15,9 @@ use App\Models\WorkStyle;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Str;
+use Tests\Support\CreatesSpecialLeaveGrantRules;
 use Tests\TestCase;
+use Tests\Support\CreatesSpecialLeaveTypes;
 
 /**
  * 特別休暇の自動付与(GrantScheduledSpecialLeaveHandler)の出勤率の判定が、特別休暇の休暇申請(全休)の
@@ -27,6 +28,9 @@ use Tests\TestCase;
  */
 class SpecialLeaveAttendanceRateScenarioTest extends TestCase
 {
+    use CreatesSpecialLeaveTypes;
+
+    use CreatesSpecialLeaveGrantRules;
     use RefreshDatabase;
 
     private const TODAY = '2026-08-10';
@@ -43,15 +47,14 @@ class SpecialLeaveAttendanceRateScenarioTest extends TestCase
 
         $this->employee = User::factory()->create(['hire_date' => '2025-08-10']);
         $this->approver = User::factory()->create();
-        $this->type = SpecialLeaveType::query()->create(['name' => '誕生日休暇', 'is_active' => true]);
+        $this->type = $this->createSpecialLeaveType(['name' => '誕生日休暇', 'is_active' => true]);
 
-        $rule = SpecialLeaveGrantRule::query()->create([
+        $this->createSpecialLeaveGrantRule([
             'special_leave_type_id' => $this->type->id,
             'name' => '誕生日休暇ルール', 'work_style_id' => null, 'min_attendance_rate' => 80,
             'first_grant_after_months' => 0, 'grant_cycle_months' => 12,
             'expires_after_months' => null, 'is_active' => true,
-        ]);
-        $rule->steps()->create(['continuous_service_months' => 0, 'grant_days' => 1]);
+        ], [['continuous_service_months' => 0, 'grant_days' => 1]]);
 
         // 所定労働日: 今日から7日おきの5日(すべて直近12か月の期間内)。
         $workStyle = $this->createWorkStyle();
@@ -139,7 +142,7 @@ class SpecialLeaveAttendanceRateScenarioTest extends TestCase
     /** 特別休暇の全休を申請し、申請IDを返す。 */
     private function submitSpecialLeave(string $date): string
     {
-        return (string) $this->actingAs($this->employee)->postJson('/api/special-leave/requests', [
+        return (string) $this->actingAs($this->employee)->postJson('/api/special-leave/requests/workflow', [
             'special_leave_type_id' => $this->type->id,
             'target_date' => $date,
             'leave_type' => 'full',

@@ -14,6 +14,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
+use Spatie\EventSourcing\Enums\MetaData;
 use Tests\TestCase;
 
 /**
@@ -182,6 +183,43 @@ class CalendarReplayDeterminismTest extends TestCase
         $this->emptyCalendarReadModels();
         Artisan::call('event-sourcing:replay', ['--force' => true]);
         $this->assertSame($first, $ids());
+    }
+
+    /**
+     * 番号(stored_events.id)の振り直し(リリース移行)の後も、作り直しで祝日同期の行IDが変わらない(原則2)。
+     * 祝日同期(dayChanges つき)の行を含む履歴の番号をすべて後ろにずらしてから再生し、行IDと行の内容が同じになる。
+     */
+    public function test_day_source_ids_do_not_change_when_stored_event_numbers_are_renumbered(): void
+    {
+        $admin = $this->makeAdmin();
+        [$sourceId] = $this->setUpSyncedYear($admin);
+        $this->actingAs($admin)->postJson("/api/holiday-calendar-sources/{$sourceId}/sync")->assertOk();
+        // 2回目の同期では同じ日に同じ出典が付く(出現順・版の違いで行が増える)。
+        $this->actingAs($admin)->postJson("/api/holiday-calendar-sources/{$sourceId}/sync")->assertOk();
+
+        // 日の行IDは作り直しで変わりうるので、比べるのは日付で表す(出典の行IDと内容は変わらないこと)。
+        $rows = fn () => DB::table('company_calendar_day_sources')
+            ->join('company_calendar_days', 'company_calendar_days.id', '=', 'company_calendar_day_sources.company_calendar_day_id')
+            ->orderBy('company_calendar_day_sources.id')
+            ->get(['company_calendar_day_sources.id', 'company_calendar_days.date', 'company_calendar_day_sources.source_type', 'company_calendar_day_sources.source_ref', 'company_calendar_day_sources.applied_at'])
+            ->map(fn ($r) => (array) $r)->all();
+        $first = $rows();
+        $this->assertNotEmpty($first);
+
+        // 番号をすべて1000ずらす(振り直しと同じく、id と meta の stored-event-id をそろえて書き換える)。順序は変わらない。
+        foreach (DB::table('stored_events')->get(['id', 'meta_data']) as $stored) {
+            $meta = json_decode((string) $stored->meta_data, true) ?? [];
+            $meta[MetaData::STORED_EVENT_ID] = (int) $stored->id + 1000;
+            DB::table('stored_events')->where('id', $stored->id)->update([
+                'id' => (int) $stored->id + 1000,
+                'meta_data' => json_encode($meta, JSON_UNESCAPED_UNICODE),
+            ]);
+        }
+
+        $this->emptyCalendarReadModels();
+        Artisan::call('event-sourcing:replay', ['--force' => true]);
+
+        $this->assertSame($first, $rows());
     }
 
     public function test_legacy_day_change_without_date_is_looked_up_by_day_id(): void

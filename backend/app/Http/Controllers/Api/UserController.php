@@ -4,13 +4,13 @@ namespace App\Http\Controllers\Api;
 
 use App\Domain\AccessControl\Services\EffectiveAccessResolver;
 use App\Domain\EventSourcing\CommandBus;
-use App\Domain\UserManagement\Commands\AddMembership;
 use App\Domain\UserManagement\Commands\CreateUser;
 use App\Domain\UserManagement\Commands\SetPaidLeaveAutoGrantEnabled;
 use App\Domain\UserManagement\Commands\SetSpecialLeaveAutoGrantEnabled;
 use App\Domain\UserManagement\Commands\SetUserHireDate;
 use App\Domain\UserManagement\Commands\SetUserTerminationDate;
 use App\Domain\UserManagement\Commands\SetUserUsageStartDate;
+use App\Domain\UserManagement\Commands\UpdateUserDetails;
 use App\Domain\UserManagement\Commands\UpdateUserProfile;
 use App\Domain\UserManagement\Services\FieldAuthorityService;
 use App\Http\Controllers\Controller;
@@ -54,10 +54,7 @@ class UserController extends Controller
             ...$attributes,
             'employment_status' => $attributes['employment_status'] ?? 'active',
             'account_status' => $attributes['account_status'] ?? 'active',
-        ], $request->user()->id));
-        if ($groupId) {
-            $commandBus->dispatch(new AddMembership($id, $groupId, 'member', false, $request->user()->id));
-        }
+        ], $request->user()->id, $groupId));
 
         return (new UserResource($user->load(['externalIdentities', 'memberships.group.type'])))
             ->response()->setStatusCode(201);
@@ -79,6 +76,71 @@ class UserController extends Controller
         return new UserResource($user->refresh()->load(['externalIdentities', 'memberships.group.type']));
     }
 
+    /**
+     * 利用者詳細のまとめて保存。変更した項目だけを受け取り、UpdateUserDetails を1つdispatchする
+     * (外部人事の権限・最終状態の検査は Handler。拒否は項目のキーを付けた422)
+     * (docs/changesets/20261128-single-command-entrypoints/spec.md 論点1)。
+     */
+    #[OA\Put(
+        path: '/users/{user}/details',
+        operationId: 'users.updateDetails',
+        summary: '利用者詳細をまとめて保存する(変更した項目だけを送る。すべて成功するか、すべて戻す)',
+        tags: ['ユーザー'],
+        parameters: [new OA\Parameter(name: 'user', in: 'path', required: true, schema: new OA\Schema(type: 'string', format: 'uuid'))],
+        requestBody: new OA\RequestBody(
+            required: true,
+            content: new OA\JsonContent(properties: [
+                new OA\Property(property: 'profile', type: 'object', description: 'name(display_nameも可)・email・employee_number・department・job_title・employment_status・account_statusのうち変更したもの'),
+                new OA\Property(property: 'hire_date', type: 'string', format: 'date', nullable: true),
+                new OA\Property(property: 'termination_date', type: 'string', format: 'date', nullable: true),
+                new OA\Property(property: 'usage_start_date', type: 'string', format: 'date', nullable: true),
+                new OA\Property(property: 'paid_leave_auto_grant_enabled', type: 'boolean'),
+                new OA\Property(property: 'special_leave_auto_grant_enabled', type: 'boolean'),
+            ]),
+        ),
+        responses: [
+            new OA\Response(response: 200, description: 'Successful response'),
+            new OA\Response(response: 401, description: 'Unauthenticated'),
+            new OA\Response(response: 403, description: 'Forbidden'),
+            new OA\Response(response: 422, description: 'Validation error(errors.{項目キー})'),
+        ],
+    )]
+    public function updateDetails(Request $request, User $user, CommandBus $commandBus, EffectiveAccessResolver $resolver): UserResource
+    {
+        // display_nameはPATCHのキー名(name)の別名として受け付ける。
+        if (is_array($request->input('profile')) && $request->input('profile.display_name') !== null && ! $request->has('profile.name')) {
+            $profile = $request->input('profile');
+            $profile['name'] = $profile['display_name'];
+            unset($profile['display_name']);
+            $request->merge(['profile' => $profile]);
+        }
+
+        $data = $request->validate([
+            'profile' => ['sometimes', 'array'],
+            'profile.name' => ['sometimes', 'string', 'max:255'],
+            'profile.email' => ['sometimes', 'nullable', 'email', 'max:255', 'unique:users,email,'.$user->id],
+            'profile.employee_number' => ['sometimes', 'nullable', 'string', 'max:100', 'unique:users,employee_number,'.$user->id],
+            'profile.department' => ['sometimes', 'nullable', 'string', 'max:255'],
+            'profile.job_title' => ['sometimes', 'nullable', 'string', 'max:255'],
+            'profile.employment_status' => ['sometimes', 'string', 'max:100'],
+            'profile.account_status' => ['sometimes', 'in:pending,active,suspended,leave,retired,disabled'],
+            'hire_date' => ['sometimes', 'nullable', 'date'],
+            'termination_date' => ['sometimes', 'nullable', 'date'],
+            'usage_start_date' => ['sometimes', 'nullable', 'date'],
+            'paid_leave_auto_grant_enabled' => ['sometimes', 'boolean'],
+            'special_leave_auto_grant_enabled' => ['sometimes', 'boolean'],
+        ]);
+        $fieldKeys = ['hire_date', 'termination_date', 'usage_start_date', 'paid_leave_auto_grant_enabled', 'special_leave_auto_grant_enabled'];
+        $commandBus->dispatch(new UpdateUserDetails(
+            $user->id,
+            $data['profile'] ?? [],
+            array_intersect_key($data, array_flip($fieldKeys)),
+            $request->user()->id,
+        ));
+
+        return $this->show($user->refresh(), $resolver);
+    }
+
     #[OA\Get(
         path: '/users',
         operationId: 'users.index',
@@ -86,6 +148,8 @@ class UserController extends Controller
         tags: ['ユーザー'],
         parameters: [
             new OA\Parameter(name: 'q', in: 'query', required: false, schema: new OA\Schema(type: 'string')),
+            new OA\Parameter(name: 'external_unlinked', in: 'query', required: false, description: 'Microsoft未連携のユーザーに絞り込む(1=はい、0=いいえ)', schema: new OA\Schema(type: 'integer', enum: [0, 1])),
+            new OA\Parameter(name: 'external_hr', in: 'query', required: false, description: '外部HR管理のユーザーに絞り込む(1=はい、0=いいえ)', schema: new OA\Schema(type: 'integer', enum: [0, 1])),
             new OA\Parameter(name: 'per_page', in: 'query', required: false, schema: new OA\Schema(type: 'integer', minimum: 1, maximum: 100)),
         ],
         responses: [
@@ -146,6 +210,8 @@ class UserController extends Controller
         tags: ['ユーザー'],
         parameters: [
             new OA\Parameter(name: 'q', in: 'query', required: false, schema: new OA\Schema(type: 'string')),
+            new OA\Parameter(name: 'external_unlinked', in: 'query', required: false, description: 'Microsoft未連携のユーザーに絞り込む(1=はい、0=いいえ)', schema: new OA\Schema(type: 'integer', enum: [0, 1])),
+            new OA\Parameter(name: 'external_hr', in: 'query', required: false, description: '外部HR管理のユーザーに絞り込む(1=はい、0=いいえ)', schema: new OA\Schema(type: 'integer', enum: [0, 1])),
             new OA\Parameter(name: 'per_page', in: 'query', required: false, schema: new OA\Schema(type: 'integer', minimum: 1, maximum: 100)),
             new OA\Parameter(name: 'permission', in: 'query', required: false, description: '指定した場合、globalスコープで当該Permissionを保有するユーザーのみに絞り込む(承認者選択の絞り込み等)', schema: new OA\Schema(type: 'string')),
             new OA\Parameter(name: 'ids[]', in: 'query', required: false, description: '指定した場合、そのIDのユーザーのみに絞り込む(存在しないIDは無視する)。q・permissionと併用するとAND。per_page未指定時は指定件数(1ページで全件)', schema: new OA\Schema(type: 'array', items: new OA\Items(type: 'string', format: 'uuid'), maxItems: 100)),
@@ -246,7 +312,6 @@ class UserController extends Controller
     )]
     public function updateHireDate(Request $request, User $user, CommandBus $commandBus): UserResource
     {
-        app(FieldAuthorityService::class)->assertLocallyEditable(['hire_date']);
         $data = $request->validate(['hire_date' => ['required', 'date']]);
 
         $commandBus->dispatch(new SetUserHireDate(
@@ -269,7 +334,6 @@ class UserController extends Controller
     )]
     public function updateTerminationDate(Request $request, User $user, CommandBus $commandBus): UserResource
     {
-        app(FieldAuthorityService::class)->assertLocallyEditable(['termination_date']);
         $data = $request->validate(['termination_date' => ['nullable', 'date']]);
 
         $commandBus->dispatch(new SetUserTerminationDate(
@@ -305,7 +369,6 @@ class UserController extends Controller
     )]
     public function updateUsageStartDate(Request $request, User $user, CommandBus $commandBus): UserResource
     {
-        app(FieldAuthorityService::class)->assertLocallyEditable(['usage_start_date']);
         $data = $request->validate(['usage_start_date' => ['required', 'date']]);
 
         $commandBus->dispatch(new SetUserUsageStartDate(

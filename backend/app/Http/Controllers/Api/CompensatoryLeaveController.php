@@ -2,18 +2,21 @@
 
 namespace App\Http\Controllers\Api;
 
-use App\Domain\CompensatoryLeave\Commands\ApproveCompensatoryLeaveRequest as ApproveCompensatoryLeaveRequestCommand;
 use App\Domain\CompensatoryLeave\Commands\CancelCompensatoryLeaveRequest;
 use App\Domain\CompensatoryLeave\Commands\RequestCompensatoryLeave;
 use App\Domain\CompensatoryLeaveAccount\Aggregates\CompensatoryLeaveAccountAggregate;
 use App\Domain\CompensatoryLeaveAccount\Commands\ApproveCompensatoryLeaveGrantCancellation;
 use App\Domain\CompensatoryLeaveAccount\Commands\GrantCompensatoryLeave;
+use App\Domain\CompensatoryLeaveAccount\Commands\GrantCompensatoryLeaveToUsers;
 use App\Domain\CompensatoryLeaveAccount\Commands\RequestCompensatoryLeaveGrantCancellation;
 use App\Domain\CompensatoryLeaveAccount\Commands\RevokeCompensatoryLeaveAccountGrant;
 use App\Domain\EventSourcing\CommandBus;
+use App\Domain\Leave\Support\LeaveRequestDates;
 use App\Domain\EventSourcing\Exceptions\DomainRuleException;
+use App\Domain\EventSourcing\ManualGrantId;
 use App\Domain\Leave\Support\LeaveHistoryQuery;
 use App\Domain\LeaveRequestLink\LeaveRequestWorkflowLinks;
+use App\Domain\UserManagement\Services\GroupMemberExpander;
 use App\Domain\Workflow\Commands\ApproveWorkflowRequest;
 use App\Domain\Workflow\Commands\DraftWorkflowRequest;
 use App\Domain\Workflow\Commands\ReturnWorkflowRequest;
@@ -35,7 +38,6 @@ use App\Models\SystemSetting;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use OpenApi\Attributes as OA;
@@ -99,7 +101,7 @@ class CompensatoryLeaveController extends Controller
         operationId: 'compensatoryLeave.grants.store',
         summary: '代休を手動付与する',
         tags: ['代休'],
-        requestBody: new OA\RequestBody(required: true, content: new OA\JsonContent(required: ['user_id', 'work_date'], properties: [new OA\Property(property: 'user_id', type: 'string', format: 'uuid'), new OA\Property(property: 'work_date', type: 'string', format: 'date', description: '実際に休日出勤した日'), new OA\Property(property: 'expires_on', type: 'string', format: 'date', nullable: true), new OA\Property(property: 'grant_reason', type: 'string', nullable: true)])),
+        requestBody: new OA\RequestBody(required: true, content: new OA\JsonContent(required: ['user_id', 'work_date'], properties: [new OA\Property(property: 'user_id', type: 'string', format: 'uuid'), new OA\Property(property: 'work_date', type: 'string', format: 'date', description: '実際に休日出勤した日'), new OA\Property(property: 'expires_on', type: 'string', format: 'date', nullable: true), new OA\Property(property: 'grant_reason', type: 'string', nullable: true), new OA\Property(property: 'request_id', type: 'string', format: 'uuid', nullable: true, description: '再送を二重付与にしないための識別子(付与IDを request_id と user_id から決める)')])),
         responses: [new OA\Response(response: 201, description: 'Created'), new OA\Response(response: 401, description: 'Unauthenticated'), new OA\Response(response: 422, description: 'Validation error')],
     )]
     public function grant(Request $request, CommandBus $commandBus): JsonResponse
@@ -109,9 +111,14 @@ class CompensatoryLeaveController extends Controller
             'work_date' => ['required', 'date'],
             'expires_on' => ['nullable', 'date', 'after:work_date'],
             'grant_reason' => ['nullable', 'string'],
+            'request_id' => ['nullable', 'uuid'],
         ]);
 
-        $grantId = (string) Str::uuid();
+        // request_idがあれば付与IDを request_id と利用者IDから決め、同じ request_id の再送は何もせず成功にする(無ければ採番)。
+        $requestId = $data['request_id'] ?? null;
+        $grantId = $requestId !== null
+            ? ManualGrantId::for('compensatory_leave', $requestId, $data['user_id'])
+            : (string) Str::uuid();
 
         $commandBus->dispatch(new GrantCompensatoryLeave(
             userId: $data['user_id'],
@@ -119,9 +126,50 @@ class CompensatoryLeaveController extends Controller
             grantId: $grantId,
             expiresOn: $data['expires_on'] ?? null,
             grantReason: $data['grant_reason'] ?? null,
+            idempotent: $requestId !== null,
         ));
 
         return (new CompensatoryLeaveGrantResource(CompensatoryLeaveGrant::query()->findOrFail($grantId)))->response()->setStatusCode(201);
+    }
+
+    /**
+     * 代休を複数の利用者へ手動付与する(1つのCommand。全部か無しか: 1人でも付与できなければ何も記録せず、
+     * 422(code: bulk_operation_rejected)で失敗した利用者と理由を返す)。対象は個人の指定(`user_ids`)だけ
+     * (休日出勤の実績が利用者ごとに要るため、グループの指定は無い)。同じ`request_id`の再送は二重にならず成功する。
+     */
+    #[OA\Post(
+        path: '/compensatory-leave/grants/bulk',
+        operationId: 'compensatoryLeave.grants.bulkStore',
+        summary: '代休を複数の利用者へ手動付与する(全部か無しか)',
+        tags: ['代休'],
+        requestBody: new OA\RequestBody(required: true, content: new OA\JsonContent(required: ['request_id', 'user_ids', 'work_date'], properties: [new OA\Property(property: 'request_id', type: 'string', format: 'uuid'), new OA\Property(property: 'user_ids', type: 'array', items: new OA\Items(type: 'string', format: 'uuid')), new OA\Property(property: 'work_date', type: 'string', format: 'date', description: '実際に休日出勤した日'), new OA\Property(property: 'expires_on', type: 'string', format: 'date', nullable: true), new OA\Property(property: 'grant_reason', type: 'string', nullable: true)])),
+        responses: [new OA\Response(response: 200, description: 'Successful response(全員に付与)'), new OA\Response(response: 401, description: 'Unauthenticated'), new OA\Response(response: 403, description: 'Forbidden'), new OA\Response(response: 422, description: 'Validation error/付与できない利用者がいる(何も記録しない。code: bulk_operation_rejected)')],
+    )]
+    public function bulkGrant(Request $request, CommandBus $commandBus, GroupMemberExpander $groupMembers): JsonResponse
+    {
+        $data = $request->validate([
+            'request_id' => ['required', 'uuid'],
+            'user_ids' => ['required', 'array', 'min:1', 'max:500'],
+            'user_ids.*' => ['string', 'distinct', 'exists:users,id'],
+            'work_date' => ['required', 'date'],
+            'expires_on' => ['nullable', 'date', 'after:work_date'],
+            'grant_reason' => ['nullable', 'string'],
+        ]);
+
+        $labels = $groupMembers->resolveTargets($request->user(), null, $data['user_ids'], 500);
+
+        $commandBus->dispatch(new GrantCompensatoryLeaveToUsers(
+            requestId: $data['request_id'],
+            userIds: array_keys($labels),
+            workDate: $data['work_date'],
+            expiresOn: $data['expires_on'] ?? null,
+            grantReason: $data['grant_reason'] ?? null,
+            userLabels: $labels,
+        ));
+
+        return response()->json([
+            'data' => array_map(fn (string $userId) => ['user_id' => $userId, 'user_name' => $labels[$userId]], array_keys($labels)),
+        ]);
     }
 
     /**
@@ -153,85 +201,35 @@ class CompensatoryLeaveController extends Controller
         return new CompensatoryLeaveGrantResource($grant->refresh());
     }
 
+    /**
+     * 代休を消化申請する(承認不要の申請)。`RequestCompensatoryLeave`を1つdispatchするだけで、承認の要否は読まない。
+     * 承認が必要な設定ではHandlerが422で拒否する(承認が必要な申請は POST /compensatory-leave/requests/workflow)。
+     */
     #[OA\Post(
         path: '/compensatory-leave/requests',
         operationId: 'compensatoryLeave.requests.store',
-        summary: '代休を消化申請する',
+        summary: '代休を消化申請する(承認不要の設定)',
+        description: '承認不要の設定(公開設定のcompensatory_leave_requires_approval=false)のときに使う。承認が必要な設定では422(承認が必要です)になるため、POST /compensatory-leave/requests/workflow を使う。',
         tags: ['代休'],
-        requestBody: new OA\RequestBody(required: true, content: new OA\JsonContent(required: ['target_date', 'leave_type'], properties: [new OA\Property(property: 'target_date', type: 'string', format: 'date'), new OA\Property(property: 'leave_type', type: 'string'), new OA\Property(property: 'hours', type: 'number', nullable: true), new OA\Property(property: 'approver_user_id', type: 'string', format: 'uuid', nullable: true), new OA\Property(property: 'reason', type: 'string', nullable: true)])),
+        requestBody: new OA\RequestBody(required: true, content: new OA\JsonContent(required: ['leave_type'], properties: [new OA\Property(property: 'dates', type: 'array', items: new OA\Items(type: 'string', format: 'date'), description: '申請する日(Y-m-d、1日以上。2日以上は全日のみ。勤務予定日でない日・重複した日は422。1つでも拒否されると全体が申請されない)'), new OA\Property(property: 'target_date', type: 'string', format: 'date', description: '互換用(1日)。datesがあればdatesを使う'), new OA\Property(property: 'leave_type', type: 'string'), new OA\Property(property: 'hours', type: 'number', nullable: true), new OA\Property(property: 'approver_user_id', type: 'string', format: 'uuid', nullable: true), new OA\Property(property: 'reason', type: 'string', nullable: true), new OA\Property(property: 'request_group_id', type: 'string', format: 'uuid', nullable: true, description: '無視される(互換のために受け付ける。期間・複数日はdatesで1つの申請にする)')])),
         responses: [new OA\Response(response: 201, description: 'Created'), new OA\Response(response: 401, description: 'Unauthenticated'), new OA\Response(response: 422, description: 'Validation error')],
     )]
     public function storeRequest(Request $request, CommandBus $commandBus, LeaveRequestWorkflowLinks $links): JsonResponse
     {
-        // system_settings.compensatory_leave_requires_approval=falseの場合、承認ワークフローを
-        // 経由せずその場で申請→承認不要のまま(消化)まで完結させる(SpecialLeaveController::
-        // storeRequestと同じ考え方)。
-        $requiresApproval = SystemSetting::current()->compensatory_leave_requires_approval;
+        $data = $this->validateStoreRequest($request, approverRequired: false);
 
-        $data = $request->validate([
-            'target_date' => ['required', 'date'],
-            'leave_type' => ['required', Rule::in(PaidLeaveType::values())],
-            'hours' => ['nullable', 'numeric', 'min:0.5'],
-            'approver_user_id' => [$requiresApproval ? 'required' : 'nullable', 'string', 'exists:users,id'],
-            'reason' => ['nullable', 'string'],
-            // 期間指定でまとめて申請した複数日分(1日1リクエスト)を束ねるID。frontend側が
-            // 同一の申請操作内で生成した同じ値を全日分に渡す(単日申請では省略)。
-            'request_group_id' => ['nullable', 'string', 'uuid'],
-        ]);
-
-        if ($requiresApproval) {
-            // UC-P004相当: 代休申請はworkflow_requestの下書き作成を起点にする。
-            // CompensatoryLeaveRequest集約へのRequestCompensatoryLeaveは
-            // CompensatoryLeaveRequestOnWorkflowRequestDraftedReactorが発行する
-            // (ルートCLAUDE.md「操作経路と業務ロジックを分離する」)。
-            $requestId = (string) Str::uuid();
-
-            $commandBus->dispatch(new DraftWorkflowRequest(
-                requestTypeCode: null,
-                applicantUserId: $request->user()->id,
-                title: $data['target_date'].' の代休申請',
-                formData: [
-                    'target_date' => $data['target_date'],
-                    'leave_type' => $data['leave_type'],
-                    'hours' => $data['hours'] ?? null,
-                    'reason' => $data['reason'] ?? null,
-                    'request_group_id' => $data['request_group_id'] ?? null,
-                ],
-                approverUserId: $data['approver_user_id'],
-                subjectType: WorkflowRequestNotificationContent::COMPENSATORY_LEAVE_REQUEST,
-                subjectId: $requestId,
-            ));
-
-            $compensatoryLeaveRequest = CompensatoryLeaveRequest::query()->findOrFail($requestId);
-            $links->attachWorkflowRequestIds(LeaveRequestWorkflowLink::KIND_COMPENSATORY, [$compensatoryLeaveRequest]);
-
-            return (new CompensatoryLeaveRequestResource($compensatoryLeaveRequest->load('user', 'approver')))->response()->setStatusCode(201);
-        }
-
-        // 承認不要設定: workflow_requestを作らず、RequestCompensatoryLeave→
-        // ApproveCompensatoryLeaveRequest(approvedByUserId: null)を同一トランザクションで発行し、
-        // その場で消化まで確定させる(SpecialLeaveController::storeRequestと同様)。
         $requestId = (string) Str::uuid();
-        $approverUserId = $data['approver_user_id'] ?? $request->user()->id;
 
-        DB::transaction(function () use ($commandBus, $data, $requestId, $approverUserId, $request) {
-            $commandBus->dispatch(new RequestCompensatoryLeave(
-                userId: $request->user()->id,
-                targetDate: $data['target_date'],
-                leaveType: $data['leave_type'],
-                hours: $data['hours'] ?? null,
-                approverUserId: $approverUserId,
-                reason: $data['reason'] ?? null,
-                workflowRequestId: null,
-                requestId: $requestId,
-                requestGroupId: $data['request_group_id'] ?? null,
-            ));
-
-            $commandBus->dispatch(new ApproveCompensatoryLeaveRequestCommand(
-                compensatoryLeaveRequestId: $requestId,
-                approvedByUserId: null,
-            ));
-        });
+        $commandBus->dispatch(new RequestCompensatoryLeave(
+            userId: $request->user()->id,
+            dates: LeaveRequestDates::fromInput($data),
+            leaveType: $data['leave_type'],
+            hours: $data['hours'] ?? null,
+            approverUserId: $data['approver_user_id'] ?? null,
+            reason: $data['reason'] ?? null,
+            workflowRequestId: null,
+            requestId: $requestId,
+        ));
 
         $compensatoryLeaveRequest = CompensatoryLeaveRequest::query()->findOrFail($requestId);
         $links->attachWorkflowRequestIds(LeaveRequestWorkflowLink::KIND_COMPENSATORY, [$compensatoryLeaveRequest]);
@@ -239,15 +237,86 @@ class CompensatoryLeaveController extends Controller
         return (new CompensatoryLeaveRequestResource($compensatoryLeaveRequest->load('user', 'approver')))->response()->setStatusCode(201);
     }
 
+    /**
+     * 代休を消化申請する(承認が必要な申請)。`DraftWorkflowRequest`を1つdispatchするだけで、承認の要否は読まない。
+     * 承認不要の設定ではワークフローの下書きのHandlerが422で拒否する(POST /compensatory-leave/requests を使う)。
+     */
+    #[OA\Post(
+        path: '/compensatory-leave/requests/workflow',
+        operationId: 'compensatoryLeave.requests.storeWorkflow',
+        summary: '代休を消化申請する(承認が必要な設定。承認者を指定してワークフローを作る)',
+        description: '承認が必要な設定(公開設定のcompensatory_leave_requires_approval=true)のときに使う。承認不要の設定では422(承認が不要です)になるため、POST /compensatory-leave/requests を使う。',
+        tags: ['代休'],
+        requestBody: new OA\RequestBody(required: true, content: new OA\JsonContent(required: ['leave_type', 'approver_user_id'], properties: [new OA\Property(property: 'dates', type: 'array', items: new OA\Items(type: 'string', format: 'date'), description: '申請する日(Y-m-d、1日以上。2日以上は全日のみ。勤務予定日でない日・重複した日は422。1つでも拒否されると全体が申請されない)'), new OA\Property(property: 'target_date', type: 'string', format: 'date', description: '互換用(1日)。datesがあればdatesを使う'), new OA\Property(property: 'leave_type', type: 'string'), new OA\Property(property: 'hours', type: 'number', nullable: true), new OA\Property(property: 'approver_user_id', type: 'string', format: 'uuid'), new OA\Property(property: 'reason', type: 'string', nullable: true), new OA\Property(property: 'request_group_id', type: 'string', format: 'uuid', nullable: true, description: '無視される(互換のために受け付ける。期間・複数日はdatesで1つの申請にする)'), new OA\Property(property: 'resubmission_of', type: 'string', format: 'uuid', nullable: true, description: '「申請し直す」の元の(差戻しされた)申請のワークフローID')])),
+        responses: [new OA\Response(response: 201, description: 'Created'), new OA\Response(response: 401, description: 'Unauthenticated'), new OA\Response(response: 422, description: 'Validation error')],
+    )]
+    public function storeWorkflowRequest(Request $request, CommandBus $commandBus, LeaveRequestWorkflowLinks $links): JsonResponse
+    {
+        $data = $this->validateStoreRequest($request, approverRequired: true);
+
+        // UC-P004相当: 代休申請はworkflow_requestの下書き作成を起点にする。
+        // CompensatoryLeaveRequest集約へのRequestCompensatoryLeaveは
+        // CompensatoryLeaveRequestOnWorkflowRequestReactorが発行する
+        // (ルートCLAUDE.md「操作経路と業務ロジックを分離する」)。
+        $requestId = (string) Str::uuid();
+        $dates = LeaveRequestDates::fromInput($data);
+        sort($dates);
+
+        $commandBus->dispatch(new DraftWorkflowRequest(
+            requestTypeCode: null,
+            applicantUserId: $request->user()->id,
+            title: LeaveRequestDates::label($dates).' の代休申請',
+            formData: [
+                'dates' => $dates,
+                'target_date' => $dates[0],
+                'leave_type' => $data['leave_type'],
+                'hours' => $data['hours'] ?? null,
+                'reason' => $data['reason'] ?? null,
+            ],
+            approverUserId: $data['approver_user_id'],
+            subjectType: WorkflowRequestNotificationContent::COMPENSATORY_LEAVE_REQUEST,
+            subjectId: $requestId,
+            resubmissionOf: $data['resubmission_of'] ?? null,
+        ));
+
+        $compensatoryLeaveRequest = CompensatoryLeaveRequest::query()->findOrFail($requestId);
+        $links->attachWorkflowRequestIds(LeaveRequestWorkflowLink::KIND_COMPENSATORY, [$compensatoryLeaveRequest]);
+
+        return (new CompensatoryLeaveRequestResource($compensatoryLeaveRequest->load('user', 'approver')))->response()->setStatusCode(201);
+    }
+
+    /**
+     * 代休申請の入力の検証(形式のみ)。承認者の指定は、承認が必要な入口でだけ必須にする(承認の要否は読まない)。
+     *
+     * @return array<string, mixed>
+     */
+    private function validateStoreRequest(Request $request, bool $approverRequired): array
+    {
+        return $request->validate([
+            // 申請する日(1日以上)。互換のため`target_date`(1日)も受け、datesが無ければ[target_date]として扱う。
+            'dates' => ['required_without:target_date', 'array', 'min:1'],
+            'dates.*' => ['required', 'date_format:Y-m-d'],
+            'target_date' => ['required_without:dates', 'date'],
+            'leave_type' => ['required', Rule::in(PaidLeaveType::values())],
+            'hours' => ['nullable', 'numeric', 'min:0.5'],
+            'approver_user_id' => [$approverRequired ? 'required' : 'nullable', 'string', 'exists:users,id'],
+            'reason' => ['nullable', 'string'],
+            // 無視する(互換のために受け付ける)。期間・複数日はdatesで1つの申請にし、兄弟の申請は作らない。
+            'request_group_id' => ['nullable', 'string', 'uuid'],
+            // 「申請し直す」の元(差戻しされたワークフローID)。承認が必要な入口(ワークフローを作る経路)だけが使う。
+            'resubmission_of' => ['nullable', 'string', 'exists:workflow_requests,id'],
+        ]);
+    }
+
     #[OA\Get(
         path: '/compensatory-leave/requests/mine',
         operationId: 'compensatoryLeave.requests.mine',
         summary: '自分の代休申請一覧を取得する(対象日の降順・20件ずつ)',
-        description: '本人の代休申請を対象日(target_date)の降順、同じ日はidの降順で20件ずつ返す。応答は{ data, links, meta }のページング形式。target_dateを指定するとその日の申請だけを返す。',
+        description: '本人の代休申請を対象日(target_date。日の一覧の最初の日)の降順、同じ日はidの降順で20件ずつ返す。応答は{ data, links, meta }のページング形式。target_dateを指定するとその日を含む申請だけを返す。',
         tags: ['代休'],
         parameters: [
             new OA\Parameter(name: 'page', in: 'query', required: false, description: 'ページ番号(1以上、既定1)', schema: new OA\Schema(type: 'integer', minimum: 1)),
-            new OA\Parameter(name: 'target_date', in: 'query', required: false, description: '対象日(Y-m-d)。指定するとその日の申請だけを返す', schema: new OA\Schema(type: 'string', format: 'date')),
+            new OA\Parameter(name: 'target_date', in: 'query', required: false, description: '対象日(Y-m-d)。指定するとその日を含む申請だけを返す', schema: new OA\Schema(type: 'string', format: 'date')),
         ],
         responses: [new OA\Response(response: 200, description: 'Successful response'), new OA\Response(response: 401, description: 'Unauthenticated')],
     )]
@@ -259,9 +328,9 @@ class CompensatoryLeaveController extends Controller
         ]);
 
         $requests = CompensatoryLeaveRequest::query()
-            ->with('user', 'approver')
+            ->with('user', 'approver', 'days')
             ->where('user_id', $request->user()->id)
-            ->when(isset($data['target_date']), fn ($query) => $query->whereDate('target_date', $data['target_date']))
+            ->when(isset($data['target_date']), fn ($query) => $query->whereHas('days', fn ($days) => $days->whereDate('work_date', $data['target_date'])))
             ->orderByDesc('target_date')
             ->orderByDesc('id')
             ->paginate(20);
@@ -280,7 +349,7 @@ class CompensatoryLeaveController extends Controller
     public function requestsToApprove(Request $request, LeaveRequestWorkflowLinks $links): AnonymousResourceCollection
     {
         $requests = CompensatoryLeaveRequest::query()
-            ->with('user', 'approver')
+            ->with('user', 'approver', 'days')
             ->where('approver_user_id', $request->user()->id)
             ->where('status', CompensatoryLeaveRequestStatus::SUBMITTED)
             ->orderBy('target_date')
@@ -364,6 +433,54 @@ class CompensatoryLeaveController extends Controller
         $links->attachWorkflowRequestIds(LeaveRequestWorkflowLink::KIND_COMPENSATORY, [$compensatoryLeaveRequest]);
 
         return new CompensatoryLeaveRequestResource($compensatoryLeaveRequest);
+    }
+
+    /**
+     * 承認済みの代休の取消を申請する(承認が必要な設定)。`DraftWorkflowRequest`を1つdispatchするだけで、承認の要否は読まない
+     * (取消の申請のワークフローの下書きを代休の文脈のReactorが受けて取消の申請を開始し、提出する)。
+     * 承認不要の設定では下書きのHandlerが422で拒否する(直接の取消 POST /compensatory-leave/requests/{id}/cancel を使う)。
+     * 承認済みでない・他人の・取消の申請中・締められた日を含む代休申請は422。
+     */
+    #[OA\Post(
+        path: '/compensatory-leave/requests/{compensatoryLeaveRequest}/cancellation-requests',
+        operationId: 'compensatoryLeave.requests.cancellationRequests.store',
+        summary: '承認済みの代休の取消を申請する(承認が必要な設定。承認者を指定する)',
+        description: '承認が必要な設定のときに使う。承認不要の設定では422(承認が不要な休暇は直接取り消せます)になるため、POST /compensatory-leave/requests/{id}/cancel を使う。取消は申請の単位(期間全体)。承認で代休が取り消され、差戻し・取下げ(POST /workflow-requests/{id}/cancel)では承認済みのまま。応答の cancellation に取消の申請のワークフローIDと状態を含む。',
+        tags: ['代休'],
+        parameters: [new OA\Parameter(name: 'compensatoryLeaveRequest', in: 'path', required: true, schema: new OA\Schema(type: 'string', format: 'uuid'))],
+        requestBody: new OA\RequestBody(required: true, content: new OA\JsonContent(required: ['approver_user_id'], properties: [new OA\Property(property: 'approver_user_id', type: 'string', format: 'uuid'), new OA\Property(property: 'reason', type: 'string', nullable: true)])),
+        responses: [new OA\Response(response: 201, description: 'Created'), new OA\Response(response: 401, description: 'Unauthenticated'), new OA\Response(response: 422, description: 'Validation error')],
+    )]
+    public function storeCancellationRequest(Request $request, CompensatoryLeaveRequest $compensatoryLeaveRequest, CommandBus $commandBus, LeaveRequestWorkflowLinks $links): JsonResponse
+    {
+        $data = $request->validate([
+            'approver_user_id' => ['required', 'string', 'exists:users,id'],
+            'reason' => ['nullable', 'string'],
+        ]);
+
+        // 取消の申請は取消の申請のワークフロー(subject_type=compensatory_leave_cancellation。subject_idは元の代休申請のID)の下書きを起点にする。
+        // 代休申請の集約への取消の申請の開始は代休の文脈のReactorが発行する(原則9・15・17)。
+        $dates = $compensatoryLeaveRequest->days->map(fn ($day): string => substr((string) $day->work_date, 0, 10))->values()->all();
+
+        $commandBus->dispatch(new DraftWorkflowRequest(
+            requestTypeCode: null,
+            applicantUserId: $request->user()->id,
+            title: LeaveRequestDates::label($dates).' の代休の取消',
+            formData: [
+                'dates' => $dates,
+                'leave_type' => $compensatoryLeaveRequest->leave_type,
+                'requested_days' => (float) $compensatoryLeaveRequest->requested_days,
+                'reason' => $data['reason'] ?? null,
+            ],
+            approverUserId: $data['approver_user_id'],
+            subjectType: WorkflowRequestNotificationContent::COMPENSATORY_LEAVE_CANCELLATION,
+            subjectId: $compensatoryLeaveRequest->id,
+        ));
+
+        $compensatoryLeaveRequest = $compensatoryLeaveRequest->refresh()->load('user', 'approver');
+        $links->attachWorkflowRequestIds(LeaveRequestWorkflowLink::KIND_COMPENSATORY, [$compensatoryLeaveRequest]);
+
+        return (new CompensatoryLeaveRequestResource($compensatoryLeaveRequest))->response()->setStatusCode(201);
     }
 
     /**

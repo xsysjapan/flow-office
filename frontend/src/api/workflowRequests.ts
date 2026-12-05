@@ -1,5 +1,5 @@
 import { apiFetch } from './client'
-import type { Paginated, WorkflowRequest, WorkflowRequestHistoryEntry, WorkflowRequestStatus, WorkflowRequestSubjectType } from './types'
+import type { Paginated, WorkflowRequest, WorkflowRequestHistoryEntry, WorkflowRequestsToApproveResult, WorkflowRequestStatus, WorkflowRequestSubjectType } from './types'
 
 export interface FetchMyWorkflowRequestsOptions {
   status?: WorkflowRequestStatus | 'all'
@@ -31,7 +31,7 @@ export interface FetchWorkflowRequestsToApproveOptions {
 
 /** UC-W004: 承認待ち申請一覧。既定は承認待ち(submitted)のみだが、ステータス
  *  ('all'を渡すと絞り込みなし)・年月での絞り込みとページングに対応する。 */
-export function fetchWorkflowRequestsToApprove(options: FetchWorkflowRequestsToApproveOptions = {}): Promise<Paginated<WorkflowRequest>> {
+export function fetchWorkflowRequestsToApprove(options: FetchWorkflowRequestsToApproveOptions = {}): Promise<WorkflowRequestsToApproveResult> {
   const { status, yearMonth, page, perPage } = options
   return apiFetch('/workflow-requests/to-approve', {
     query: { status, year_month: yearMonth, page, per_page: perPage },
@@ -53,6 +53,11 @@ export function createWorkflowRequest(input: CreateWorkflowRequestInput): Promis
   return apiFetch('/workflow-requests', { method: 'POST', body: input })
 }
 
+/** 差し戻された汎用申請を「申請し直す」ための新しい下書きを作る(元のフォームの値・添付を複製する)。 */
+export function resubmitDraftWorkflowRequest(id: string): Promise<WorkflowRequest> {
+  return apiFetch(`/workflow-requests/${id}/resubmit-draft`, { method: 'POST' })
+}
+
 export function submitWorkflowRequest(id: string, approverUserId?: string): Promise<WorkflowRequest> {
   return apiFetch(`/workflow-requests/${id}/submit`, {
     method: 'POST',
@@ -62,6 +67,31 @@ export function submitWorkflowRequest(id: string, approverUserId?: string): Prom
 
 export function approveWorkflowRequest(id: string): Promise<WorkflowRequest> {
   return apiFetch(`/workflow-requests/${id}/approve`, { method: 'POST' })
+}
+
+/** 一括操作(全部か無しか)の成功の応答の1件。`skipped`は連鎖で既に済んでいて飛ばした件。 */
+export interface WorkflowBulkResultItem {
+  id: string
+  result: 'processed' | 'skipped'
+}
+
+/** 申請の一括承認(全部か無しか)。1件でも失敗すると422(`bulk_operation_rejected`)で何も承認しない。 */
+export function bulkApproveWorkflowRequests(workflowRequestIds: string[]): Promise<{ data: WorkflowBulkResultItem[] }> {
+  return apiFetch('/workflow-requests/bulk-approve', {
+    method: 'POST',
+    body: { workflow_request_ids: workflowRequestIds },
+  })
+}
+
+/** 自分の申請の一括取消(全部か無しか)。1件でも失敗すると422(`bulk_operation_rejected`)で何も取り消さない。 */
+export function bulkCancelWorkflowRequests(
+  workflowRequestIds: string[],
+  reason: string,
+): Promise<{ data: WorkflowBulkResultItem[] }> {
+  return apiFetch('/workflow-requests/bulk-cancel', {
+    method: 'POST',
+    body: { workflow_request_ids: workflowRequestIds, reason },
+  })
 }
 
 export function returnWorkflowRequest(id: string, comment: string): Promise<WorkflowRequest> {

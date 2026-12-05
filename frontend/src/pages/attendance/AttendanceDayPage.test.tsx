@@ -1,9 +1,10 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, waitFor } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import * as attendanceApi from '../../api/attendance'
+import { ApiError } from '../../api/client'
 import * as employeeShiftAssignmentsApi from '../../api/employeeShiftAssignments'
 import * as compensatoryLeaveApi from '../../api/compensatoryLeave'
 import * as paidLeaveApi from '../../api/paidLeave'
@@ -13,6 +14,7 @@ import * as usersApi from '../../api/users'
 import { notify } from '../../lib/notify'
 import type {
   AttendanceDay,
+  AttendanceDayLeave,
   AttendanceMonth,
   AttendanceMonthlyCalculationTotals,
   AttendancePunch,
@@ -20,7 +22,6 @@ import type {
   PaidLeaveRequest,
   Paginated,
   ShiftSwapRequest,
-  SpecialLeaveRequest,
   User,
 } from '../../api/types'
 import { AppSettingsContext } from '../../contexts/AppSettingsContext'
@@ -106,13 +107,9 @@ const recordedDay: AttendanceDay = {
     prescribed_holiday_work_minutes: 0,
     late_night_legal_holiday_work_minutes: 0,
     late_night_prescribed_holiday_work_minutes: 0,
-    core_time_violation: false,
+    has_core_time_violation: false,
     is_manually_adjusted: false,
   },
-}
-
-function leavePage<T>(data: T[]) {
-  return { data, meta: { current_page: 1, last_page: 1, total: data.length } }
 }
 
 function LocationProbe() {
@@ -125,7 +122,14 @@ function LocationProbe() {
   )
 }
 
-function renderPage(days: AttendanceDay[] = [recordedDay], routeDate = date, shiftSwapRequiresApproval = true, initialState?: unknown) {
+/** leaveRequiresApproval: 有給・特別休暇・代休の承認の設定(既定は承認不要=承認済みの休暇は直接取り消す)。 */
+function renderPage(
+  days: AttendanceDay[] = [recordedDay],
+  routeDate = date,
+  shiftSwapRequiresApproval = true,
+  initialState?: unknown,
+  leaveRequiresApproval = false,
+) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   vi.spyOn(attendanceApi, 'fetchWeek').mockResolvedValue(days)
   vi.spyOn(employeeShiftAssignmentsApi, 'fetchShiftAssignments').mockResolvedValue([])
@@ -135,12 +139,12 @@ function renderPage(days: AttendanceDay[] = [recordedDay], routeDate = date, shi
       <AppSettingsContext.Provider
         value={{
           systemSettings: {
-            paid_leave_requires_approval: true,
-            special_leave_requires_approval: true,
+            paid_leave_requires_approval: leaveRequiresApproval,
+            special_leave_requires_approval: leaveRequiresApproval,
             shift_swap_requires_approval: shiftSwapRequiresApproval,
             attendance_requires_approval: true,
             expense_claim_requires_approval: true,
-            compensatory_leave_requires_approval: true,
+            compensatory_leave_requires_approval: leaveRequiresApproval,
             default_timezone: 'Asia/Tokyo',
             default_work_style_id: null,
             default_work_style: null,
@@ -176,7 +180,7 @@ describe('AttendanceDayPage', () => {
     vi.spyOn(attendanceApi, 'fetchPunches').mockResolvedValue([])
     renderPage([recordedDay])
 
-    expect(await screen.findByText('日次勤怠')).toBeInTheDocument()
+    expect(await screen.findByText('7月6日の勤怠')).toBeInTheDocument()
     expect(screen.getByText(`${date}(月)`)).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: '日別の内訳' })).toBeInTheDocument()
     expect(screen.getByText('退勤済み')).toBeInTheDocument()
@@ -188,7 +192,7 @@ describe('AttendanceDayPage', () => {
     vi.spyOn(attendanceApi, 'fetchPunches').mockResolvedValue([])
     renderPage([recordedDay])
 
-    await screen.findByText('日次勤怠')
+    await screen.findByText('7月6日の勤怠')
 
     expect(screen.getByRole('link', { name: '前日' })).toHaveAttribute('href', '/attendance/days/2026-07-05')
     expect(screen.getByRole('link', { name: '翌日' })).toHaveAttribute('href', '/attendance/days/2026-07-07')
@@ -200,7 +204,8 @@ describe('AttendanceDayPage', () => {
     const today = formatDate(new Date())
     renderPage([], today)
 
-    await screen.findByText('日次勤怠')
+    const [, month, day] = today.split('-').map(Number)
+    await screen.findByText(`${month}月${day}日の勤怠`)
     expect(screen.getByRole('button', { name: '今日' })).toBeDisabled()
   })
 
@@ -210,8 +215,8 @@ describe('AttendanceDayPage', () => {
     renderPage([recordedDay])
 
     await userEvent.click(await screen.findByRole('button', { name: '編集' }))
-    await userEvent.type(screen.getByLabelText('修正理由(必須)'), '打刻ミスの修正')
-    await userEvent.click(screen.getByRole('button', { name: '保存する' }))
+    await userEvent.type(screen.getByLabelText('修正理由'), '打刻ミスの修正')
+    await userEvent.click(screen.getByRole('button', { name: '保存' }))
 
     await waitFor(() =>
       expect(attendanceApi.updateAttendanceDay).toHaveBeenCalledWith('day-1', expect.objectContaining({ reason: '打刻ミスの修正' })),
@@ -234,7 +239,7 @@ describe('AttendanceDayPage', () => {
   it('shows no back link when opened from the menu (no origin)', async () => {
     renderPage([recordedDay])
 
-    await screen.findByText('日次勤怠')
+    await screen.findByText('7月6日の勤怠')
     expect(screen.queryByRole('link', { name: /に戻る$/ })).not.toBeInTheDocument()
   })
 
@@ -423,8 +428,8 @@ describe('AttendanceDayPage', () => {
 
     expect(await screen.findByText('この日の勤怠記録はまだありません。実績を入力して作成できます。')).toBeInTheDocument()
 
-    await userEvent.type(screen.getByLabelText('作成理由(必須)'), '実績の入力漏れ')
-    await userEvent.click(screen.getByRole('button', { name: '作成する' }))
+    await userEvent.type(screen.getByLabelText('作成理由'), '実績の入力漏れ')
+    await userEvent.click(screen.getByRole('button', { name: '作成' }))
 
     await waitFor(() =>
       expect(attendanceApi.createAttendanceDay).toHaveBeenCalledWith(
@@ -498,8 +503,8 @@ describe('AttendanceDayPage', () => {
 
     expect(await screen.findByText(/休憩が60分未満です/)).toBeInTheDocument()
 
-    await userEvent.type(screen.getByLabelText('作成理由(必須)'), '休憩なしで退勤した')
-    expect(screen.getByRole('button', { name: '作成する' })).not.toBeDisabled()
+    await userEvent.type(screen.getByLabelText('作成理由'), '休憩なしで退勤した')
+    expect(screen.getByRole('button', { name: '作成' })).not.toBeDisabled()
   })
 
   it('adjusts the calculated breakdown after registering, without touching the raw punch data (manual override)', async () => {
@@ -514,8 +519,8 @@ describe('AttendanceDayPage', () => {
     const overtimeInput = screen.getByLabelText('法定内残業時間(分)')
     await userEvent.clear(overtimeInput)
     await userEvent.type(overtimeInput, '30')
-    await userEvent.type(screen.getByLabelText('補正理由(必須)'), '休憩の取り方を考慮して補正')
-    await userEvent.click(screen.getByRole('button', { name: '補正を保存する' }))
+    await userEvent.type(screen.getByLabelText('補正理由'), '休憩の取り方を考慮して補正')
+    await userEvent.click(screen.getByRole('button', { name: '補正を保存' }))
 
     await waitFor(() =>
       expect(attendanceApi.adjustAttendanceDailyCalculation).toHaveBeenCalledWith(
@@ -537,8 +542,8 @@ describe('AttendanceDayPage', () => {
     const payrollInput = screen.getByLabelText('給与計算上の労働時間(分)(みなし時間等)')
     await userEvent.clear(payrollInput)
     await userEvent.type(payrollInput, '540')
-    await userEvent.type(screen.getByLabelText('補正理由(必須)'), 'みなし時間の個別補正')
-    await userEvent.click(screen.getByRole('button', { name: '補正を保存する' }))
+    await userEvent.type(screen.getByLabelText('補正理由'), 'みなし時間の個別補正')
+    await userEvent.click(screen.getByRole('button', { name: '補正を保存' }))
 
     await waitFor(() =>
       expect(attendanceApi.adjustAttendanceDailyCalculation).toHaveBeenCalledWith(
@@ -583,8 +588,8 @@ describe('AttendanceDayPage', () => {
     await userEvent.click(screen.getByRole('button', { name: '遅刻・早退を追加' }))
     await pickDateTime(userEvent.setup(), '遅刻・早退開始(日付)', '遅刻・早退開始(時刻)', `${date}T09:00`)
     await pickDateTime(userEvent.setup(), '遅刻・早退終了(日付)', '遅刻・早退終了(時刻)', `${date}T11:00`)
-    await userEvent.type(screen.getByLabelText('作成理由(必須)'), '午前は欠勤')
-    await userEvent.click(screen.getByRole('button', { name: '作成する' }))
+    await userEvent.type(screen.getByLabelText('作成理由'), '午前は欠勤')
+    await userEvent.click(screen.getByRole('button', { name: '作成' }))
 
     await waitFor(() =>
       expect(attendanceApi.createAttendanceDay).toHaveBeenCalledWith(
@@ -621,7 +626,7 @@ describe('AttendanceDayPage', () => {
     })
     renderPage([recordedDay])
 
-    expect(await screen.findByText('日次勤怠')).toBeInTheDocument()
+    expect(await screen.findByText('7月6日の勤怠')).toBeInTheDocument()
     expect(await screen.findAllByText(/提出済みのため、この日は編集できません/)).not.toHaveLength(0)
     expect(screen.queryByRole('button', { name: '編集' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '削除' })).not.toBeInTheDocument()
@@ -639,7 +644,7 @@ describe('AttendanceDayPage', () => {
     })
     renderPage([])
 
-    expect(await screen.findByText('日次勤怠')).toBeInTheDocument()
+    expect(await screen.findByText('7月6日の勤怠')).toBeInTheDocument()
     expect(screen.queryByText('この日の勤怠記録はまだありません。実績を入力して作成できます。')).not.toBeInTheDocument()
     expect(await screen.findAllByText(/提出済みのため、この日は編集できません/)).not.toHaveLength(0)
   })
@@ -648,7 +653,7 @@ describe('AttendanceDayPage', () => {
     vi.spyOn(attendanceApi, 'fetchPunches').mockResolvedValue([])
     renderPage([{ ...recordedDay, is_locked: true }])
 
-    expect(await screen.findByText('日次勤怠')).toBeInTheDocument()
+    expect(await screen.findByText('7月6日の勤怠')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '編集' })).not.toBeInTheDocument()
   })
 
@@ -704,7 +709,7 @@ describe('AttendanceDayPage', () => {
       vi.spyOn(attendanceApi, 'fetchPunches').mockResolvedValue([])
       renderPage([recordedDay])
 
-      await screen.findByText('日次勤怠')
+      await screen.findByText('7月6日の勤怠')
       await userEvent.click(screen.getByRole('button', { name: 'この日の操作' }))
       expect(screen.queryByRole('menuitem', { name: '振替休日を申請する' })).not.toBeInTheDocument()
       expect(await screen.findByRole('menuitem', { name: 'この日を振替休日にする' })).toBeInTheDocument()
@@ -712,9 +717,12 @@ describe('AttendanceDayPage', () => {
 
     it('links to the paid-leave, special-leave, and compensatory-leave request pages with the current date', async () => {
       vi.spyOn(attendanceApi, 'fetchPunches').mockResolvedValue([])
+      vi.spyOn(specialLeaveApi, 'fetchSpecialLeaveTypes').mockResolvedValue([
+        { id: '0196a5c4-1111-7000-8000-000000000001', name: '慶弔', is_active: true, requires_grant: false },
+      ])
       renderPage([recordedDay])
 
-      await screen.findByText('日次勤怠')
+      await screen.findByText('7月6日の勤怠')
       await userEvent.click(screen.getByRole('button', { name: 'この日の操作' }))
 
       expect(await screen.findByRole('menuitem', { name: '有給休暇を申請する' })).toHaveAttribute(
@@ -735,18 +743,18 @@ describe('AttendanceDayPage', () => {
       vi.spyOn(attendanceApi, 'fetchPunches').mockResolvedValue([])
       renderPage([holidayDay])
 
-      await screen.findByText('日次勤怠')
+      await screen.findByText('7月6日の勤怠')
       await userEvent.click(screen.getByRole('button', { name: 'この日の操作' }))
       expect(await screen.findByRole('menuitem', { name: '振替休日を申請する' })).toBeInTheDocument()
     })
 
-    it('submits a shift swap request with a substitute date and approver', async () => {
+    it('submits a shift swap request through the workflow entry with a substitute date and approver', async () => {
       vi.spyOn(attendanceApi, 'fetchPunches').mockResolvedValue([])
       vi.spyOn(usersApi, 'searchUsers').mockResolvedValue(approverSearchResult)
-      vi.spyOn(shiftSwapApi, 'createShiftSwapRequest').mockResolvedValue(createdRequest)
+      vi.spyOn(shiftSwapApi, 'createShiftSwapWorkflowRequest').mockResolvedValue(createdRequest)
       renderPage([holidayDay])
 
-      await screen.findByText('日次勤怠')
+      await screen.findByText('7月6日の勤怠')
       await userEvent.click(screen.getByRole('button', { name: 'この日の操作' }))
       await userEvent.click(await screen.findByRole('menuitem', { name: '振替休日を申請する' }))
       await pickDate(userEvent.setup(), '振替先日(休みになる日)', '2026-07-13')
@@ -756,7 +764,7 @@ describe('AttendanceDayPage', () => {
       await userEvent.click(screen.getByRole('button', { name: '申請する' }))
 
       await waitFor(() =>
-        expect(shiftSwapApi.createShiftSwapRequest).toHaveBeenCalledWith({
+        expect(shiftSwapApi.createShiftSwapWorkflowRequest).toHaveBeenCalledWith({
           target_date: date,
           substitute_date: '2026-07-13',
           approver_user_id: approver.id,
@@ -769,9 +777,10 @@ describe('AttendanceDayPage', () => {
     it('allows submitting without an approver when approval is not required', async () => {
       vi.spyOn(attendanceApi, 'fetchPunches').mockResolvedValue([])
       vi.spyOn(shiftSwapApi, 'createShiftSwapRequest').mockResolvedValue(createdRequest)
+      vi.spyOn(shiftSwapApi, 'createShiftSwapWorkflowRequest')
       renderPage([holidayDay], date, false)
 
-      await screen.findByText('日次勤怠')
+      await screen.findByText('7月6日の勤怠')
       await userEvent.click(screen.getByRole('button', { name: 'この日の操作' }))
       await userEvent.click(await screen.findByRole('menuitem', { name: '振替休日を申請する' }))
       expect(screen.queryByText('承認者')).not.toBeInTheDocument()
@@ -788,254 +797,578 @@ describe('AttendanceDayPage', () => {
           reason: undefined,
         }),
       )
+      // 承認不要の設定では直接の申請の入口を呼び、ワークフローの入口は呼ばない。
+      expect(shiftSwapApi.createShiftSwapWorkflowRequest).not.toHaveBeenCalled()
     })
   })
 
-  describe('承認済み休暇の取消', () => {
-    const approvedPaidLeaveRequest: PaidLeaveRequest = {
-      id: 'paid-leave-request-1',
-      user_id: 'user-1',
-      status: 'approved',
-      leave_type: 'full',
-      target_date: date,
+  describe('この日の操作の休暇の取消', () => {
+    const paidLeave = (overrides: Partial<AttendanceDayLeave> = {}): AttendanceDayLeave => ({
+      leave_kind: 'paid',
+      unit: 'am_half',
       hours: null,
-      requested_days: 1,
-      reason: null,
-      submitted_at: '2026-07-01T00:00:00+09:00',
-      approved_at: '2026-07-02T00:00:00+09:00',
-      returned_at: null,
-      cancelled_at: null,
-      workflow_request_id: null,
-    }
-
-    const approvedSpecialLeaveRequest: SpecialLeaveRequest = {
-      id: 'special-leave-request-1',
-      user_id: 'user-1',
-      special_leave_type_id: 1,
-      special_leave_type_name: '慶弔休暇',
-      status: 'approved',
-      leave_type: 'full',
-      target_date: date,
+      minutes: null,
+      special_leave_type_id: null,
+      request_id: 'paid-request-1',
+      workflow_request_id: 'workflow-1',
+      request_status: 'approved',
+      ...overrides,
+    })
+    const compensatoryLeave = (overrides: Partial<AttendanceDayLeave> = {}): AttendanceDayLeave => ({
+      leave_kind: 'compensatory',
+      unit: 'pm_half',
       hours: null,
-      requested_days: 1,
-      reason: null,
-      submitted_at: '2026-07-01T00:00:00+09:00',
-      approved_at: '2026-07-02T00:00:00+09:00',
-      returned_at: null,
-      cancelled_at: null,
-      workflow_request_id: null,
-    }
-
-    const approvedCompensatoryLeaveRequest: CompensatoryLeaveRequest = {
-      id: 'compensatory-leave-request-1',
-      user_id: 'user-1',
-      status: 'approved',
-      leave_type: 'full',
-      target_date: date,
+      minutes: null,
+      special_leave_type_id: null,
+      request_id: 'compensatory-request-1',
+      workflow_request_id: 'workflow-2',
+      request_status: 'approved',
+      ...overrides,
+    })
+    const specialLeave = (overrides: Partial<AttendanceDayLeave> = {}): AttendanceDayLeave => ({
+      leave_kind: 'special',
+      unit: 'full',
       hours: null,
-      requested_days: 1,
-      requested_minutes: null,
-      reason: null,
-      submitted_at: '2026-07-01T00:00:00+09:00',
-      approved_at: '2026-07-02T00:00:00+09:00',
-      returned_at: null,
-      cancelled_at: null,
-      workflow_request_id: null,
-    }
+      minutes: null,
+      special_leave_type_id: '0196a5c4-1111-7000-8000-000000000001',
+      request_id: 'special-request-1',
+      workflow_request_id: 'workflow-3',
+      request_status: 'approved',
+      ...overrides,
+    })
+    const dayWith = (...leaves: AttendanceDayLeave[]): AttendanceDay => ({ ...recordedDay, leaves })
+    const cancelledRequest = { status: 'cancelled' } as PaidLeaveRequest
 
-    it('does not show a cancel item when there is no approved leave on this day', async () => {
+    beforeEach(() => {
+      vi.mocked(notify.success).mockClear()
       vi.spyOn(attendanceApi, 'fetchPunches').mockResolvedValue([])
-      vi.spyOn(paidLeaveApi, 'fetchMyPaidLeaveRequests').mockResolvedValue(leavePage([]))
-      vi.spyOn(specialLeaveApi, 'fetchMySpecialLeaveRequests').mockResolvedValue(leavePage([]))
-      vi.spyOn(compensatoryLeaveApi, 'fetchMyCompensatoryLeaveRequests').mockResolvedValue(leavePage([]))
-      renderPage([recordedDay])
-
-      await screen.findByText('日次勤怠')
-      await userEvent.click(screen.getByRole('button', { name: 'この日の操作' }))
-
-      expect(screen.queryByRole('menuitem', { name: '有給休暇の承認を取り消す' })).not.toBeInTheDocument()
-      expect(screen.queryByRole('menuitem', { name: '特別休暇の承認を取り消す' })).not.toBeInTheDocument()
-      expect(screen.queryByRole('menuitem', { name: '代休の承認を取り消す' })).not.toBeInTheDocument()
+      vi.spyOn(specialLeaveApi, 'fetchSpecialLeaveTypes').mockResolvedValue([
+        { id: '0196a5c4-1111-7000-8000-000000000001', name: '慶弔', is_active: true, requires_grant: false },
+      ])
     })
 
-    it('reads the leave requests of the displayed day only', async () => {
-      vi.spyOn(attendanceApi, 'fetchPunches').mockResolvedValue([])
-      const paidSpy = vi.spyOn(paidLeaveApi, 'fetchMyPaidLeaveRequests').mockResolvedValue(leavePage([]))
-      const specialSpy = vi.spyOn(specialLeaveApi, 'fetchMySpecialLeaveRequests').mockResolvedValue(leavePage([]))
-      const compensatorySpy = vi.spyOn(compensatoryLeaveApi, 'fetchMyCompensatoryLeaveRequests').mockResolvedValue(leavePage([]))
+    async function openMenu() {
+      await screen.findByText('7月6日の勤怠')
+      await userEvent.click(screen.getByRole('button', { name: 'この日の操作' }))
+    }
+
+    it('shows no cancel item when the day has no leave, and never shows the approval-cancel wording', async () => {
       renderPage([recordedDay])
+      await openMenu()
 
-      await screen.findByText('日次勤怠')
-
-      expect(paidSpy).toHaveBeenCalledWith({ targetDate: date })
-      expect(specialSpy).toHaveBeenCalledWith({ targetDate: date })
-      expect(compensatorySpy).toHaveBeenCalledWith({ targetDate: date })
+      expect(await screen.findByRole('menuitem', { name: '有給休暇を申請する' })).toBeInTheDocument()
+      expect(screen.queryByRole('menuitem', { name: /を取り消す/ })).not.toBeInTheDocument()
+      expect(screen.queryByText(/承認を取り消す/)).not.toBeInTheDocument()
     })
 
-    it('cancels an approved paid leave request from the kebab menu', async () => {
-      vi.spyOn(attendanceApi, 'fetchPunches').mockResolvedValue([])
-      vi.spyOn(paidLeaveApi, 'fetchMyPaidLeaveRequests').mockResolvedValue(leavePage([approvedPaidLeaveRequest]))
-      vi.spyOn(specialLeaveApi, 'fetchMySpecialLeaveRequests').mockResolvedValue(leavePage([]))
-      vi.spyOn(compensatoryLeaveApi, 'fetchMyCompensatoryLeaveRequests').mockResolvedValue(leavePage([]))
-      vi.spyOn(paidLeaveApi, 'cancelPaidLeaveRequest').mockResolvedValue({ ...approvedPaidLeaveRequest, status: 'cancelled' })
-      renderPage([recordedDay])
+    it('shows one cancel item for each of two leaves on the same day, without the approval-cancel wording', async () => {
+      renderPage([dayWith(paidLeave(), compensatoryLeave())])
+      await openMenu()
 
-      await screen.findByText('日次勤怠')
-      await userEvent.click(screen.getByRole('button', { name: 'この日の操作' }))
-      await userEvent.click(await screen.findByRole('menuitem', { name: '有給休暇の承認を取り消す' }))
+      expect(await screen.findByRole('menuitem', { name: '有給休暇(午前半休)を取り消す' })).toBeEnabled()
+      expect(screen.getByRole('menuitem', { name: '代休(午後半休)を取り消す' })).toBeEnabled()
+      expect(screen.queryByText(/承認を取り消す/)).not.toBeInTheDocument()
+    })
 
-      expect(await screen.findByText('有給休暇の承認を取り消しますか?')).toBeInTheDocument()
+    it('includes the special leave type name in the item', async () => {
+      renderPage([dayWith(specialLeave())])
+      await openMenu()
+
+      expect(await screen.findByRole('menuitem', { name: '特別休暇(慶弔・全休)を取り消す' })).toBeInTheDocument()
+    })
+
+    it('cancels an approved leave with one API call after confirming', async () => {
+      vi.spyOn(paidLeaveApi, 'cancelPaidLeaveRequest').mockResolvedValue(cancelledRequest)
+      renderPage([dayWith(paidLeave())])
+      await openMenu()
+      await userEvent.click(await screen.findByRole('menuitem', { name: '有給休暇(午前半休)を取り消す' }))
+
+      expect(await screen.findByText('有給休暇(午前半休)を取り消しますか?')).toBeInTheDocument()
+      expect(screen.getByText('取り消すと、消化した残数が戻ります。')).toBeInTheDocument()
       await userEvent.click(screen.getByRole('button', { name: '取り消す' }))
 
-      await waitFor(() => expect(paidLeaveApi.cancelPaidLeaveRequest).toHaveBeenCalledWith(approvedPaidLeaveRequest.id))
-      await waitFor(() => expect(screen.queryByText('有給休暇の承認を取り消しますか?')).not.toBeInTheDocument())
+      await waitFor(() => expect(paidLeaveApi.cancelPaidLeaveRequest).toHaveBeenCalledTimes(1))
+      expect(paidLeaveApi.cancelPaidLeaveRequest).toHaveBeenCalledWith('paid-request-1')
+      expect(notify.success).toHaveBeenCalledWith('有給休暇(午前半休)を取り消しました')
+      await waitFor(() => expect(screen.queryByText('有給休暇(午前半休)を取り消しますか?')).not.toBeInTheDocument())
     })
 
-    it('shows cancel items for approved special-leave and compensatory-leave requests on the same day', async () => {
-      vi.spyOn(attendanceApi, 'fetchPunches').mockResolvedValue([])
-      vi.spyOn(paidLeaveApi, 'fetchMyPaidLeaveRequests').mockResolvedValue(leavePage([]))
-      vi.spyOn(specialLeaveApi, 'fetchMySpecialLeaveRequests').mockResolvedValue(leavePage([approvedSpecialLeaveRequest]))
-      vi.spyOn(compensatoryLeaveApi, 'fetchMyCompensatoryLeaveRequests').mockResolvedValue(leavePage([approvedCompensatoryLeaveRequest]))
-      renderPage([recordedDay])
+    it('shows the whole period in the confirmation when the request spans several days', async () => {
+      vi.spyOn(paidLeaveApi, 'cancelPaidLeaveRequest').mockResolvedValue(cancelledRequest)
+      renderPage([dayWith(paidLeave({ unit: 'full', request_dates: ['2026-08-10', '2026-08-11', '2026-08-12'] }))])
+      await openMenu()
+      await userEvent.click(await screen.findByRole('menuitem', { name: '有給休暇(全休)を取り消す' }))
 
-      await screen.findByText('日次勤怠')
+      expect(await screen.findByText('2026-08-10〜2026-08-12(3日)の有給休暇(全休)を取り消しますか?')).toBeInTheDocument()
+      await userEvent.click(screen.getByRole('button', { name: '取り消す' }))
+
+      await waitFor(() => expect(paidLeaveApi.cancelPaidLeaveRequest).toHaveBeenCalledWith('paid-request-1'))
+    })
+
+    it('cancels a submitted (pending) leave and explains that the approval request is cancelled too', async () => {
+      vi.spyOn(compensatoryLeaveApi, 'cancelCompensatoryLeaveRequest').mockResolvedValue({
+        status: 'cancelled',
+      } as CompensatoryLeaveRequest)
+      renderPage([dayWith(compensatoryLeave({ request_status: 'submitted' }))])
+      await openMenu()
+      await userEvent.click(await screen.findByRole('menuitem', { name: '代休(午後半休)を取り消す' }))
+
+      expect(await screen.findByText('取り消すと、承認の依頼も取り消されます。')).toBeInTheDocument()
+      await userEvent.click(screen.getByRole('button', { name: '取り消す' }))
+
+      await waitFor(() => expect(compensatoryLeaveApi.cancelCompensatoryLeaveRequest).toHaveBeenCalledTimes(1))
+      expect(compensatoryLeaveApi.cancelCompensatoryLeaveRequest).toHaveBeenCalledWith('compensatory-request-1')
+    })
+
+    it('shows a 422 from the cancel in the dialog and keeps it open', async () => {
+      vi.spyOn(specialLeaveApi, 'cancelSpecialLeaveRequest').mockRejectedValue(
+        new ApiError(422, '締め済みの月の休暇は取り消せません。', {}),
+      )
+      renderPage([dayWith(specialLeave())])
+      await openMenu()
+      await userEvent.click(await screen.findByRole('menuitem', { name: '特別休暇(慶弔・全休)を取り消す' }))
+      await userEvent.click(await screen.findByRole('button', { name: '取り消す' }))
+
+      const dialog = await screen.findByRole('dialog')
+      expect(await within(dialog).findByText(/締め済みの月の休暇は取り消せません。/)).toBeInTheDocument()
+      expect(notify.success).not.toHaveBeenCalled()
+    })
+
+    it('disables the cancel items with a reason while the edit form is open', async () => {
+      renderPage([dayWith(paidLeave())])
+      await userEvent.click(await screen.findByRole('button', { name: '編集' }))
       await userEvent.click(screen.getByRole('button', { name: 'この日の操作' }))
 
-      expect(await screen.findByRole('menuitem', { name: '特別休暇の承認を取り消す' })).toBeInTheDocument()
-      expect(screen.getByRole('menuitem', { name: '代休の承認を取り消す' })).toBeInTheDocument()
+      const item = await screen.findByRole('menuitem', { name: '有給休暇(午前半休)を取り消す' })
+      expect(item).toHaveAttribute('data-disabled')
+      expect(screen.getByText('編集を保存するか、キャンセルしてから取り消してください。')).toBeInTheDocument()
+    })
+
+    it('disables the cancel items with a reason on a locked day', async () => {
+      renderPage([{ ...dayWith(paidLeave()), is_locked: true }])
+      await openMenu()
+
+      const item = await screen.findByRole('menuitem', { name: '有給休暇(午前半休)を取り消す' })
+      expect(item).toHaveAttribute('data-disabled')
+      expect(screen.getByText('月次勤怠が提出済みのため、この日は取り消せません。')).toBeInTheDocument()
+    })
+
+    describe('承認が必要な設定の承認済みの休暇は取消の申請にする', () => {
+      const approver: User = {
+        id: 'approver-1',
+        name: '承認者花子',
+        email: 'hanako@example.com',
+        department: null,
+        job_title: null,
+        employment_status: 'active',
+        last_login_at: null,
+      }
+      const approverSearchResult: Paginated<User> = {
+        data: [approver],
+        meta: { current_page: 1, last_page: 1, total: 1 },
+        links: { next: null, prev: null },
+      }
+      const requestedLeave = { id: 'paid-request-1' } as PaidLeaveRequest
+
+      async function pickApprover() {
+        await userEvent.click(screen.getByLabelText('承認者'))
+        await userEvent.type(screen.getByPlaceholderText('氏名またはメールアドレスで検索'), '承認者')
+        await userEvent.click(await screen.findByRole('option', { name: '承認者花子(hanako@example.com)' }))
+      }
+
+      beforeEach(() => {
+        vi.spyOn(usersApi, 'searchUsers').mockResolvedValue(approverSearchResult)
+      })
+
+      it('shows the request-cancellation item instead of the direct cancel item', async () => {
+        renderPage([dayWith(paidLeave())], date, true, undefined, true)
+        await openMenu()
+
+        expect(await screen.findByRole('menuitem', { name: '有給休暇(午前半休)の取消を申請する' })).toBeEnabled()
+        expect(screen.queryByRole('menuitem', { name: '有給休暇(午前半休)を取り消す' })).not.toBeInTheDocument()
+      })
+
+      it('picks an approver and calls the cancellation-requests entry once, never the direct cancel', async () => {
+        vi.spyOn(paidLeaveApi, 'requestPaidLeaveCancellation').mockResolvedValue(requestedLeave)
+        vi.spyOn(paidLeaveApi, 'cancelPaidLeaveRequest')
+        renderPage([dayWith(paidLeave())], date, true, undefined, true)
+        await openMenu()
+        await userEvent.click(await screen.findByRole('menuitem', { name: '有給休暇(午前半休)の取消を申請する' }))
+
+        expect(await screen.findByText('有給休暇(午前半休)の取消を申請します。')).toBeInTheDocument()
+        expect(screen.getByText('承認されると休暇が取り消され、消化した残数が戻ります。')).toBeInTheDocument()
+        // 承認者を選ぶまでは申請できず、理由を出す。
+        expect(screen.getByRole('button', { name: '取消を申請する' })).toBeDisabled()
+        expect(screen.getByText('承認者を選択してください。')).toBeInTheDocument()
+
+        await pickApprover()
+        await userEvent.click(screen.getByRole('button', { name: '取消を申請する' }))
+
+        await waitFor(() => expect(paidLeaveApi.requestPaidLeaveCancellation).toHaveBeenCalledTimes(1))
+        expect(paidLeaveApi.requestPaidLeaveCancellation).toHaveBeenCalledWith('paid-request-1', {
+          approver_user_id: 'approver-1',
+          reason: undefined,
+        })
+        expect(paidLeaveApi.cancelPaidLeaveRequest).not.toHaveBeenCalled()
+        expect(notify.success).toHaveBeenCalledWith('有給休暇(午前半休)の取消を申請しました')
+      })
+
+      it('shows a 422 from the cancellation request in the dialog and keeps it open', async () => {
+        vi.spyOn(specialLeaveApi, 'requestSpecialLeaveCancellation').mockRejectedValue(
+          new ApiError(422, '締められた日を含む休暇の取消は申請できません。', {}),
+        )
+        renderPage([dayWith(specialLeave())], date, true, undefined, true)
+        await openMenu()
+        await userEvent.click(await screen.findByRole('menuitem', { name: '特別休暇(慶弔・全休)の取消を申請する' }))
+        await pickApprover()
+        await userEvent.click(screen.getByRole('button', { name: '取消を申請する' }))
+
+        const dialog = await screen.findByRole('dialog')
+        expect(await within(dialog).findByText(/締められた日を含む休暇の取消は申請できません。/)).toBeInTheDocument()
+        expect(notify.success).not.toHaveBeenCalled()
+      })
+
+      it('disables the item with the reason while a cancellation request is pending', async () => {
+        renderPage([dayWith(paidLeave({ cancellation_status: 'submitted' }))], date, true, undefined, true)
+        await openMenu()
+
+        const item = await screen.findByRole('menuitem', { name: '有給休暇(午前半休)の取消を申請する' })
+        expect(item).toHaveAttribute('data-disabled')
+        expect(screen.getByText('取消の申請中です。')).toBeInTheDocument()
+      })
+
+      it('keeps the withdraw wording for a submitted (pending) leave even when approval is required', async () => {
+        renderPage([dayWith(compensatoryLeave({ request_status: 'submitted' }))], date, true, undefined, true)
+        await openMenu()
+
+        expect(await screen.findByRole('menuitem', { name: '代休(午後半休)を取り消す' })).toBeEnabled()
+      })
+    })
+
+    it('hides the special-leave request item when there is no active special leave type', async () => {
+      vi.spyOn(specialLeaveApi, 'fetchSpecialLeaveTypes').mockResolvedValue([
+        { id: '0196a5c4-1111-7000-8000-000000000001', name: '慶弔', is_active: false, requires_grant: false },
+      ])
+      renderPage([recordedDay])
+      await openMenu()
+
+      expect(await screen.findByRole('menuitem', { name: '有給休暇を申請する' })).toBeInTheDocument()
+      expect(screen.queryByRole('menuitem', { name: '特別休暇を申請する' })).not.toBeInTheDocument()
+      expect(screen.getByRole('menuitem', { name: '代休を申請する' })).toBeInTheDocument()
     })
   })
 
-  describe('勤怠編集画面での休暇設定', () => {
-    const approver: User = {
-      id: 'approver-1',
-      name: '承認者花子',
-      email: 'hanako@example.com',
-      department: null,
-      job_title: null,
-      employment_status: 'active',
-      last_login_at: null,
-    }
-    const approverSearchResult: Paginated<User> = {
-      data: [approver],
-      meta: { current_page: 1, last_page: 1, total: 1 },
-      links: { next: null, prev: null },
+  describe('勤怠の保存は休暇を扱わない', () => {
+    const leaveApiSpies = () => ({
+      paidFetch: vi.spyOn(paidLeaveApi, 'fetchMyPaidLeaveRequests'),
+      specialFetch: vi.spyOn(specialLeaveApi, 'fetchMySpecialLeaveRequests'),
+      compensatoryFetch: vi.spyOn(compensatoryLeaveApi, 'fetchMyCompensatoryLeaveRequests'),
+      paidCancel: vi.spyOn(paidLeaveApi, 'cancelPaidLeaveRequest'),
+      specialCancel: vi.spyOn(specialLeaveApi, 'cancelSpecialLeaveRequest'),
+      compensatoryCancel: vi.spyOn(compensatoryLeaveApi, 'cancelCompensatoryLeaveRequest'),
+      paidCreate: vi.spyOn(paidLeaveApi, 'createPaidLeaveRequest'),
+      specialCreate: vi.spyOn(specialLeaveApi, 'createSpecialLeaveRequest'),
+      compensatoryCreate: vi.spyOn(compensatoryLeaveApi, 'createCompensatoryLeaveRequest'),
+      paidCreateWorkflow: vi.spyOn(paidLeaveApi, 'createPaidLeaveWorkflowRequest'),
+      specialCreateWorkflow: vi.spyOn(specialLeaveApi, 'createSpecialLeaveWorkflowRequest'),
+      compensatoryCreateWorkflow: vi.spyOn(compensatoryLeaveApi, 'createCompensatoryLeaveWorkflowRequest'),
+    })
+    const specialLeaveDay: AttendanceDay = {
+      ...recordedDay,
+      leaves: [
+        {
+          leave_kind: 'special',
+          unit: 'hourly',
+          hours: 2,
+          minutes: 120,
+          special_leave_type_id: '0196a5c4-1111-7000-8000-000000000001',
+          request_id: 'special-request-1',
+          workflow_request_id: 'workflow-3',
+          request_status: 'approved',
+        },
+      ],
     }
 
-    it('does not show the duplicated inline leave field and keeps leave requests in the kebab menu', async () => {
+    beforeEach(() => {
+      vi.mocked(notify.success).mockClear()
+    })
+
+    it('does not read or change leave requests when saving a day edit, even for a day with an approved leave', async () => {
       vi.spyOn(attendanceApi, 'fetchPunches').mockResolvedValue([])
-      vi.spyOn(paidLeaveApi, 'fetchMyPaidLeaveRequests').mockResolvedValue(leavePage([]))
-      vi.spyOn(specialLeaveApi, 'fetchMySpecialLeaveRequests').mockResolvedValue(leavePage([]))
-      vi.spyOn(compensatoryLeaveApi, 'fetchMyCompensatoryLeaveRequests').mockResolvedValue(leavePage([]))
+      vi.spyOn(attendanceApi, 'updateAttendanceDay').mockResolvedValue(specialLeaveDay)
+      const spies = leaveApiSpies()
+      renderPage([specialLeaveDay])
+
+      await userEvent.click(await screen.findByRole('button', { name: '編集' }))
+      await userEvent.type(screen.getByLabelText('修正理由'), '打刻ミスの修正')
+      await userEvent.click(screen.getByRole('button', { name: '保存' }))
+
+      await waitFor(() => expect(attendanceApi.updateAttendanceDay).toHaveBeenCalledTimes(1))
+      await waitFor(() => expect(notify.success).toHaveBeenCalledWith('7月6日の勤怠を保存しました'))
+      for (const spy of Object.values(spies)) expect(spy).not.toHaveBeenCalled()
+    })
+
+    it('does not call leave APIs when creating a day', async () => {
+      vi.spyOn(attendanceApi, 'fetchPunches').mockResolvedValue([])
+      vi.spyOn(attendanceApi, 'createAttendanceDay').mockResolvedValue(recordedDay)
+      const spies = leaveApiSpies()
+      renderPage([])
+
+      await userEvent.type(await screen.findByLabelText('作成理由'), '打刻漏れ')
+      await userEvent.click(screen.getByRole('button', { name: '作成' }))
+
+      await waitFor(() => expect(attendanceApi.createAttendanceDay).toHaveBeenCalledTimes(1))
+      for (const spy of Object.values(spies)) expect(spy).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('422の項目エラー', () => {
+    const SERVER_MESSAGE = 'サーバーの最初のエラー文'
+    const HEADING = '入力内容を確認してください。'
+    const activePunch: AttendancePunch = {
+      id: 'punch-10',
+      user_id: 'user-1',
+      work_date: date,
+      punch_type: 'clock_in',
+      punched_at: `${date}T09:30:00+09:00`,
+      source: 'web',
+      note: null,
+      status: 'active',
+      correction_reason: null,
+      corrected_by_user_id: null,
+      corrected_at: null,
+      superseded_by_punch_id: null,
+      created_at: null,
+    }
+
+    /** `keys`と未知のキー1つを含む422。メッセージはキーごとに一意。 */
+    function unprocessable(keys: string[]) {
+      return new ApiError(
+        422,
+        SERVER_MESSAGE,
+        Object.fromEntries([...keys, 'unknown_key'].map((key) => [key, [`msg:${key}`]])),
+      )
+    }
+
+    function expectEachMessageOnce(keys: string[]) {
+      for (const key of [...keys, 'unknown_key']) {
+        expect(screen.getAllByText(`msg:${key}`)).toHaveLength(1)
+      }
+      expect(screen.getByText(HEADING)).toBeInTheDocument()
+      expect(screen.queryByText(SERVER_MESSAGE)).not.toBeInTheDocument()
+    }
+
+    const dayKeys = [
+      'actual_start_at',
+      'actual_end_at',
+      'work_type',
+      'work_location_type',
+      'note',
+      'reason',
+      'breaks.0.start',
+      'breaks.0.end',
+      'leave_segments.0.start',
+      'leave_segments.0.end',
+      'leave_segments.0.note',
+    ]
+
+    async function addLeaveSegment() {
+      await userEvent.click(screen.getByRole('button', { name: '遅刻・早退を追加' }))
+      await pickDateTime(userEvent.setup(), '遅刻・早退開始(日付)', '遅刻・早退開始(時刻)', `${date}T09:00`)
+      await pickDateTime(userEvent.setup(), '遅刻・早退終了(日付)', '遅刻・早退終了(時刻)', `${date}T11:00`)
+    }
+
+    it('shows each field error of the day edit form once, under its field or row', async () => {
+      vi.spyOn(attendanceApi, 'fetchPunches').mockResolvedValue([])
+      vi.spyOn(attendanceApi, 'updateAttendanceDay').mockRejectedValue(unprocessable(dayKeys))
       renderPage([recordedDay])
 
       await userEvent.click(await screen.findByRole('button', { name: '編集' }))
-      expect(screen.queryByLabelText('休暇')).not.toBeInTheDocument()
+      await addLeaveSegment()
+      await userEvent.type(screen.getByLabelText('修正理由'), '打刻ミスの修正')
+      await userEvent.click(screen.getByRole('button', { name: '保存' }))
 
-      await userEvent.click(screen.getByRole('button', { name: 'キャンセル' }))
-      await userEvent.click(screen.getByRole('button', { name: 'この日の操作' }))
-      expect(await screen.findByRole('menuitem', { name: '有給休暇を申請する' })).toBeInTheDocument()
-      expect(screen.getByRole('menuitem', { name: '特別休暇を申請する' })).toBeInTheDocument()
-      expect(screen.getByRole('menuitem', { name: '代休を申請する' })).toBeInTheDocument()
+      await screen.findByText(HEADING)
+      expectEachMessageOnce(dayKeys)
+      expect(screen.getByLabelText('修正理由')).toHaveAccessibleDescription('msg:reason')
     })
 
-    it.skip('applies for paid leave as part of saving the day edit, without a free-text work_type', async () => {
+    it('shows each field error of the day create form once, under its field or row', async () => {
       vi.spyOn(attendanceApi, 'fetchPunches').mockResolvedValue([])
-      vi.spyOn(paidLeaveApi, 'fetchMyPaidLeaveRequests').mockResolvedValue(leavePage([]))
-      vi.spyOn(specialLeaveApi, 'fetchMySpecialLeaveRequests').mockResolvedValue(leavePage([]))
-      vi.spyOn(compensatoryLeaveApi, 'fetchMyCompensatoryLeaveRequests').mockResolvedValue(leavePage([]))
-      vi.spyOn(attendanceApi, 'updateAttendanceDay').mockResolvedValue(recordedDay)
-      const createdPaidLeaveRequest: PaidLeaveRequest = {
-        id: 'paid-leave-request-2',
-        user_id: 'user-1',
-        status: 'submitted',
-        leave_type: 'full',
-        target_date: date,
-        hours: null,
-        requested_days: 1,
-        reason: '私用のため',
-        submitted_at: `${date}T00:00:00+09:00`,
-        approved_at: null,
-        returned_at: null,
-        cancelled_at: null,
-        workflow_request_id: null,
-      }
-      vi.spyOn(paidLeaveApi, 'createPaidLeaveRequest').mockResolvedValue(createdPaidLeaveRequest)
-      vi.spyOn(usersApi, 'searchUsers').mockResolvedValue(approverSearchResult)
+      vi.spyOn(attendanceApi, 'fetchAttendanceDayDefaults').mockResolvedValue({
+        source: 'none',
+        actual_start_at: null,
+        actual_end_at: null,
+        breaks: [],
+      })
+      vi.spyOn(attendanceApi, 'createAttendanceDay').mockRejectedValue(unprocessable(dayKeys))
+      renderPage([])
+
+      await screen.findByText('この日の勤怠記録はまだありません。実績を入力して作成できます。')
+      await userEvent.click(screen.getByRole('button', { name: '休憩を追加' }))
+      await pickDateTime(userEvent.setup(), '休憩開始(日付)', '休憩開始(時刻)', `${date}T12:00`)
+      await addLeaveSegment()
+      await userEvent.type(screen.getByLabelText('作成理由'), '実績の入力漏れ')
+      await userEvent.click(screen.getByRole('button', { name: '作成' }))
+
+      await screen.findByText(HEADING)
+      expectEachMessageOnce(dayKeys)
+    })
+
+    it('shows each field error of the calculation adjust form once', async () => {
+      const keys = [
+        'prescribed_work_minutes',
+        'statutory_within_overtime_minutes',
+        'statutory_excess_overtime_minutes',
+        'legal_holiday_work_minutes',
+        'prescribed_holiday_work_minutes',
+        'payroll_work_minutes',
+        'late_night_prescribed_work_minutes',
+        'late_night_statutory_within_overtime_minutes',
+        'late_night_statutory_excess_overtime_minutes',
+        'late_night_legal_holiday_work_minutes',
+        'late_night_prescribed_holiday_work_minutes',
+        'reason',
+      ]
+      vi.spyOn(attendanceApi, 'fetchPunches').mockResolvedValue([])
+      vi.spyOn(attendanceApi, 'adjustAttendanceDailyCalculation').mockRejectedValue(unprocessable(keys))
       renderPage([recordedDay])
 
-      await userEvent.click(await screen.findByRole('button', { name: '編集' }))
-      await userEvent.selectOptions(screen.getByLabelText('休暇'), '有給休暇')
-      await userEvent.click(screen.getByLabelText('承認者'))
-      await userEvent.type(screen.getByPlaceholderText('氏名またはメールアドレスで検索'), '承認者')
-      await userEvent.click(await screen.findByRole('option', { name: '承認者花子(hanako@example.com)' }))
-      await userEvent.type(screen.getByLabelText('休暇の理由'), '私用のため')
-      await userEvent.type(screen.getByLabelText('修正理由(必須)'), '休暇を設定')
-      await userEvent.click(screen.getByRole('button', { name: '保存する' }))
+      await userEvent.click(await screen.findByRole('button', { name: '集計値を修正' }))
+      await userEvent.type(screen.getByLabelText('補正理由'), '補正')
+      await userEvent.click(screen.getByRole('button', { name: '補正を保存' }))
 
-      await waitFor(() =>
-        expect(attendanceApi.updateAttendanceDay).toHaveBeenCalledWith('day-1', expect.objectContaining({ work_type: null })),
-      )
-      await waitFor(() =>
-        expect(paidLeaveApi.createPaidLeaveRequest).toHaveBeenCalledWith({
-          target_date: date,
-          leave_type: 'full',
-          hours: undefined,
-          approver_user_id: approver.id,
-          reason: '私用のため',
-        }),
-      )
+      await screen.findByText(HEADING)
+      expectEachMessageOnce(keys)
     })
 
-    it.skip('cancels an approved paid leave by switching the day back to no leave designation', async () => {
-      const approvedPaidLeaveRequest: PaidLeaveRequest = {
-        id: 'paid-leave-request-3',
-        user_id: 'user-1',
-        status: 'approved',
-        leave_type: 'full',
-        target_date: date,
-        hours: null,
-        requested_days: 1,
-        reason: null,
-        submitted_at: '2026-07-01T00:00:00+09:00',
-        approved_at: '2026-07-02T00:00:00+09:00',
-        returned_at: null,
-        cancelled_at: null,
-        workflow_request_id: null,
-      }
-      const paidLeaveDay: AttendanceDay = {
-        ...recordedDay,
-        leaves: [
-          {
-            leave_kind: 'paid',
-            unit: 'full',
-            hours: null,
-            minutes: null,
-            special_leave_type_id: null,
-            request_id: approvedPaidLeaveRequest.id,
-            workflow_request_id: 'workflow-1',
-            request_status: 'approved',
-          },
-        ],
-      }
+    it('shows a missing delete reason under the reason field only after submitting', async () => {
       vi.spyOn(attendanceApi, 'fetchPunches').mockResolvedValue([])
-      vi.spyOn(paidLeaveApi, 'fetchMyPaidLeaveRequests').mockResolvedValue(leavePage([approvedPaidLeaveRequest]))
-      vi.spyOn(specialLeaveApi, 'fetchMySpecialLeaveRequests').mockResolvedValue(leavePage([]))
-      vi.spyOn(compensatoryLeaveApi, 'fetchMyCompensatoryLeaveRequests').mockResolvedValue(leavePage([]))
-      vi.spyOn(attendanceApi, 'updateAttendanceDay').mockResolvedValue({ ...paidLeaveDay, leaves: [] })
-      vi.spyOn(paidLeaveApi, 'cancelPaidLeaveRequest').mockResolvedValue({ ...approvedPaidLeaveRequest, status: 'cancelled' })
-      const createPaidLeaveRequestSpy = vi.spyOn(paidLeaveApi, 'createPaidLeaveRequest')
-      renderPage([paidLeaveDay])
+      const deleteSpy = vi.spyOn(attendanceApi, 'deleteAttendanceDay').mockResolvedValue({ deleted: true })
+      renderPage([recordedDay])
 
-      await userEvent.click(await screen.findByRole('button', { name: '編集' }))
-      expect(screen.getByLabelText('休暇')).toHaveValue('paid')
+      await userEvent.click(await screen.findByRole('button', { name: '削除' }))
+      expect(screen.queryByText('削除理由を入力してください。')).not.toBeInTheDocument()
+      await userEvent.click(screen.getByRole('button', { name: '削除する' }))
 
-      await userEvent.selectOptions(screen.getByLabelText('休暇'), '休暇なし')
-      await userEvent.type(screen.getByLabelText('修正理由(必須)'), '出勤できることになったので取消')
-      await userEvent.click(screen.getByRole('button', { name: '保存する' }))
+      expect(await screen.findAllByText('削除理由を入力してください。')).toHaveLength(1)
+      expect(screen.getByLabelText('削除理由', { selector: 'input' })).toHaveAccessibleDescription('削除理由を入力してください。')
+      expect(deleteSpy).not.toHaveBeenCalled()
+    })
 
-      await waitFor(() => expect(paidLeaveApi.cancelPaidLeaveRequest).toHaveBeenCalledWith(approvedPaidLeaveRequest.id))
-      expect(createPaidLeaveRequestSpy).not.toHaveBeenCalled()
+    it('shows each field error of the day delete dialog once', async () => {
+      const keys = ['reason', 'punch_log_action']
+      vi.spyOn(attendanceApi, 'fetchPunches').mockResolvedValue([])
+      vi.spyOn(attendanceApi, 'deleteAttendanceDay').mockRejectedValue(unprocessable(keys))
+      renderPage([recordedDay])
+
+      await userEvent.click(await screen.findByRole('button', { name: '削除' }))
+      await userEvent.type(screen.getByLabelText('削除理由'), '二重入力')
+      await userEvent.click(screen.getByRole('button', { name: '削除する' }))
+
+      await screen.findByText(HEADING)
+      expectEachMessageOnce(keys)
+    })
+
+    it('shows each field error of the punch add form once', async () => {
+      const keys = ['punch_type', 'punched_at']
+      vi.spyOn(attendanceApi, 'fetchPunches').mockResolvedValue([])
+      vi.spyOn(attendanceApi, 'createPunch').mockRejectedValue(unprocessable(keys))
+      renderPage([recordedDay])
+
+      await userEvent.click(await screen.findByRole('button', { name: 'ログを編集' }))
+      await pickDateTime(userEvent.setup(), '追加する日時(日付)', '追加する日時(時刻)', `${date}T18:00`)
+      await userEvent.click(screen.getByRole('button', { name: '打刻を追加' }))
+
+      await screen.findByText(HEADING)
+      expectEachMessageOnce(keys)
+    })
+
+    it('shows each field error of the punch correct form once', async () => {
+      const keys = ['punch_type', 'punched_at', 'reason']
+      vi.spyOn(attendanceApi, 'fetchPunches').mockResolvedValue([activePunch])
+      vi.spyOn(attendanceApi, 'correctPunch').mockRejectedValue(unprocessable(keys))
+      renderPage([recordedDay])
+
+      await userEvent.click(await screen.findByRole('button', { name: 'ログを編集' }))
+      await userEvent.click(screen.getByRole('button', { name: '訂正' }))
+      await userEvent.type(screen.getByLabelText('訂正理由'), '訂正')
+      await userEvent.click(screen.getByRole('button', { name: '訂正を保存' }))
+
+      await screen.findByText(HEADING)
+      expectEachMessageOnce(keys)
+    })
+
+    it('shows the reason error of the punch delete dialog once', async () => {
+      const keys = ['reason']
+      vi.spyOn(attendanceApi, 'fetchPunches').mockResolvedValue([activePunch])
+      vi.spyOn(attendanceApi, 'deletePunch').mockRejectedValue(unprocessable(keys))
+      renderPage([recordedDay])
+
+      await userEvent.click(await screen.findByRole('button', { name: 'ログを編集' }))
+      await userEvent.click(screen.getAllByRole('button', { name: '削除' }).at(-1)!)
+      await userEvent.type(screen.getByLabelText('削除理由', { selector: 'input[placeholder="削除理由(必須)"]' }), '誤打刻')
+      await userEvent.click(screen.getByRole('button', { name: '削除する' }))
+
+      await screen.findByText(HEADING)
+      expectEachMessageOnce(keys)
+    })
+
+    describe('振替休日申請', () => {
+      const holidayDay: AttendanceDay = { ...recordedDay, day_classification: 'legal_holiday' }
+      const approver: User = {
+        id: 'approver-1',
+        name: '承認者花子',
+        email: 'hanako@example.com',
+        department: null,
+        job_title: null,
+        employment_status: 'active',
+        last_login_at: null,
+      }
+
+      async function openAndSubmit(withApprover: boolean) {
+        await screen.findByText('7月6日の勤怠')
+        await userEvent.click(screen.getByRole('button', { name: 'この日の操作' }))
+        await userEvent.click(await screen.findByRole('menuitem', { name: '振替休日を申請する' }))
+        await pickDate(userEvent.setup(), '振替先日(休みになる日)', '2026-07-13')
+        if (withApprover) {
+          await userEvent.click(screen.getByLabelText('承認者'))
+          await userEvent.type(screen.getByPlaceholderText('氏名またはメールアドレスで検索'), '承認者')
+          await userEvent.click(await screen.findByRole('option', { name: '承認者花子(hanako@example.com)' }))
+        }
+        await userEvent.click(screen.getByRole('button', { name: '申請する' }))
+      }
+
+      beforeEach(() => {
+        vi.spyOn(attendanceApi, 'fetchPunches').mockResolvedValue([])
+        vi.spyOn(usersApi, 'searchUsers').mockResolvedValue({
+          data: [approver],
+          meta: { current_page: 1, last_page: 1, total: 1 },
+          links: { next: null, prev: null },
+        })
+      })
+
+      it('shows each field error once when approval is required', async () => {
+        const keys = ['substitute_date', 'approver_user_id', 'reason']
+        vi.spyOn(shiftSwapApi, 'createShiftSwapWorkflowRequest').mockRejectedValue(unprocessable(keys))
+        renderPage([holidayDay], date, true)
+
+        await openAndSubmit(true)
+
+        await screen.findByText(HEADING)
+        expectEachMessageOnce(keys)
+      })
+
+      it('keeps the approver error in the summary when the approver field is not shown', async () => {
+        const keys = ['substitute_date', 'reason']
+        vi.spyOn(shiftSwapApi, 'createShiftSwapRequest').mockRejectedValue(unprocessable([...keys, 'approver_user_id']))
+        renderPage([holidayDay], date, false)
+
+        await openAndSubmit(false)
+
+        await screen.findByText(HEADING)
+        expectEachMessageOnce([...keys, 'approver_user_id'])
+      })
     })
   })
 })

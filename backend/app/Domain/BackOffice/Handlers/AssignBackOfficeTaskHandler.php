@@ -27,8 +27,8 @@ class AssignBackOfficeTaskHandler implements CommandHandler
     {
         assert($command instanceof AssignBackOfficeTask);
 
-        // sourceは遷移の許可判定(BackOfficeTaskTransitionPolicy)で使うため読み込む。
-        $task = BackOfficeTask::query()->with('source')->findOrFail($command->backOfficeTaskId);
+        // 遷移の許可判定(BackOfficeTaskTransitionPolicy)は申請時点の遷移マスタを使うため、発生源は読まない。
+        $task = BackOfficeTask::query()->findOrFail($command->backOfficeTaskId);
 
         $decision = new BackOfficeTaskAssignmentDecision;
         if ($decision->decide($task->assigned_user_id, $task->status, $command->assignedUserId) === BackOfficeTaskAssignmentDecision::NOOP) {

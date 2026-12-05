@@ -3,30 +3,32 @@
 namespace App\Domain\BackOffice\Support;
 
 use App\Models\BackOfficeTask;
-use App\Models\WorkflowRequest;
+use App\Models\BackOfficeWorkflowTaskSetting;
 
 /**
  * バックオフィスタスクのステータス遷移の許可判定(例外を投げない)。
- * 遷移の許可は発生源(`workflow_requests.request_type_id`)の`allowed_status_transitions`マスタで定義する
- * (docs/11-usecases-backoffice.md「実装上のポイント」)。未設定(null)の申請種別、または
- * workflow_request以外が発生源のタスクは制限なしとする。
+ * 遷移の許可は申請時点の遷移マスタ(backoffice_workflow_task_settings.allowed_status_transitions)で定義する
+ * (docs/11-usecases-backoffice.md「実装上のポイント」)。発生源がワークフローの申請で、対応する行が無い・遷移マスタが null の場合、
+ * および workflow_request 以外が発生源のタスクは制限なしとする。
+ *
+ * 申請種別マスタ(request_types)と workflow_requests は読まない(原則15)。
  */
 class BackOfficeTaskTransitionPolicy
 {
-    /**
-     * `$task->source` は呼び出し元で `with('source')` 読み込み済みであること。
-     */
     public function isAllowed(BackOfficeTask $task, string $newStatus): bool
     {
         if ($task->status === $newStatus) {
             return true;
         }
 
-        if (! $task->source instanceof WorkflowRequest) {
+        if ($task->source_type !== 'workflow_request') {
             return true;
         }
 
-        $transitions = $task->source->requestType?->allowed_status_transitions;
+        $transitions = BackOfficeWorkflowTaskSetting::query()
+            ->whereKey($task->source_id)
+            ->first()
+            ?->allowed_status_transitions;
         if ($transitions === null) {
             return true;
         }

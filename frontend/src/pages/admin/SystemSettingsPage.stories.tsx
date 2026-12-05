@@ -1,4 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { MemoryRouter } from 'react-router-dom'
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import type { SystemSettings } from '../../api/types'
 import { SystemSettingsPage } from './SystemSettingsPage'
@@ -20,7 +21,7 @@ const settings: SystemSettings = {
   shift_swap_requires_approval: true,
   attendance_requires_approval: true,
   expense_claim_requires_approval: true,
-  prohibit_self_privileged_role_assignment: false,
+  prohibits_self_privileged_role_assignment: false,
   compensatory_leave_requires_approval: true,
 }
 
@@ -31,7 +32,9 @@ function withSeeded() {
   return function Decorator() {
     return (
       <QueryClientProvider client={queryClient}>
+        <MemoryRouter initialEntries={['/admin/system-settings']}>
         <SystemSettingsPage />
+      </MemoryRouter>
       </QueryClientProvider>
     )
   }

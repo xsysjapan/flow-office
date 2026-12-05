@@ -10,7 +10,10 @@ import type {
   PaidLeaveGrantRuleTargetUser,
   PaidLeaveProportionalGrantPolicyStep,
   PaidLeaveRequest,
+  RequestLeaveCancellationInput,
   PaidLeaveScheduleAssessmentRunStatus,
+  ManualBulkGrantResponse,
+  ManualGrantTargetInput,
   PaidLeaveScheduleBulkGrantResponse,
   PaidLeaveScheduleEntry,
   PaidLeaveScheduleEntryDetail,
@@ -48,14 +51,14 @@ export function createPaidLeaveGrantRule(input: CreatePaidLeaveGrantRuleInput): 
 
 /** spec.md 論点15-1: ルール内容の編集(steps含む全置換)。 */
 export function updatePaidLeaveGrantRule(
-  id: number,
+  id: string,
   input: CreatePaidLeaveGrantRuleInput,
 ): Promise<PaidLeaveGrantRule> {
   return apiFetch(`/paid-leave/grant-rules/${id}`, { method: 'PUT', body: input })
 }
 
 /** 無効化済み(is_active=false)のルールのみ削除できる(バックエンド側で強制)。 */
-export function deletePaidLeaveGrantRule(id: number): Promise<void> {
+export function deletePaidLeaveGrantRule(id: string): Promise<void> {
   return apiFetch(`/paid-leave/grant-rules/${id}`, { method: 'DELETE' })
 }
 
@@ -85,7 +88,7 @@ export function createPaidLeaveProportionalGrantPolicyVersion(
 }
 
 /** ルールの対象条件(雇用形態/勤務体系)にマッチする社員の軽量一覧を取得する(対象社員セクション用)。 */
-export function fetchPaidLeaveGrantRuleTargetUsers(ruleId: number): Promise<PaidLeaveGrantRuleTargetUser[]> {
+export function fetchPaidLeaveGrantRuleTargetUsers(ruleId: string): Promise<PaidLeaveGrantRuleTargetUser[]> {
   return apiFetch(`/paid-leave/grant-rules/${ruleId}/target-users`)
 }
 
@@ -99,6 +102,20 @@ export interface GrantPaidLeaveInput {
 
 export function grantPaidLeave(input: GrantPaidLeaveInput): Promise<PaidLeaveGrant> {
   return apiFetch('/paid-leave/grants', { method: 'POST', body: input })
+}
+
+export type BulkGrantPaidLeaveInput = ManualGrantTargetInput & {
+  /** 再送を二重付与にしない識別子(UUID)。付与IDはこの値と利用者IDから決まる。 */
+  request_id: string
+  granted_on: string
+  expires_on: string
+  granted_days: number
+  grant_reason?: string
+}
+
+/** 有給の手動付与の一括(全部か無しか)。1人でも付与できないと422(`bulk_operation_rejected`)で何も付与しない。 */
+export function bulkGrantPaidLeave(input: BulkGrantPaidLeaveInput): Promise<ManualBulkGrantResponse> {
+  return apiFetch('/paid-leave/grants/bulk', { method: 'POST', body: input })
 }
 
 /** 最新の非取消付与の付与日数を変更する(最新でない・充当済みを下回る場合は422)。 */
@@ -123,24 +140,34 @@ export function fetchMyPaidLeaveRequests(params: FetchMyPaidLeaveRequestsParams 
 }
 
 export interface CreatePaidLeaveRequestInput {
-  target_date: string
+  /** 申請する日(Y-m-d、1日以上、昇順)。2日以上は取得単位が全休だけで、1回の送信が1つの申請になる。 */
+  dates: string[]
   leave_type: PaidLeaveType
   hours?: number
   /** system_settings.paid_leave_requires_approval が false の場合は省略可(承認不要)。 */
   approver_user_id?: string
   reason?: string
-  /** 複数日をまとめて申請する場合、同一の申請操作内で生成した同じ値を全日分に渡す
-   *  (承認者は対応するworkflow_requestのいずれか1件を承認するだけで、この値を共有する
-   *  他の申請もまとめて承認できるようになる)。単日申請では省略する。 */
-  request_group_id?: string
+  /** 「申請し直す」の元の(差戻しされた)申請のワークフローID(承認が必要な設定の申請だけが使う)。 */
+  resubmission_of?: string
 }
 
+/** 承認不要の設定(paid_leave_requires_approval=false)の直接の申請。承認が必要な設定では422になる。 */
 export function createPaidLeaveRequest(input: CreatePaidLeaveRequestInput): Promise<PaidLeaveRequest> {
   return apiFetch('/paid-leave/requests', { method: 'POST', body: input })
 }
 
+/** 承認が必要な設定(paid_leave_requires_approval=true)の申請(承認者を指定してワークフローを作る)。承認不要の設定では422になる。 */
+export function createPaidLeaveWorkflowRequest(input: CreatePaidLeaveRequestInput): Promise<PaidLeaveRequest> {
+  return apiFetch('/paid-leave/requests/workflow', { method: 'POST', body: input })
+}
+
 export function cancelPaidLeaveRequest(id: string): Promise<PaidLeaveRequest> {
   return apiFetch(`/paid-leave/requests/${id}/cancel`, { method: 'POST' })
+}
+
+/** 承認が必要な設定の承認済みの休暇の取消の申請(承認者を指定)。承認不要の設定・取消の申請中・締められた日を含む休暇は422。応答は元の休暇の申請(cancellation付き)。 */
+export function requestPaidLeaveCancellation(id: string, input: RequestLeaveCancellationInput): Promise<PaidLeaveRequest> {
+  return apiFetch(`/paid-leave/requests/${id}/cancellation-requests`, { method: 'POST', body: input })
 }
 
 /** 管理者・人事担当者が対象社員の有給消化記録(usage)一覧を取得する(使用日の新しい順)。 */
@@ -233,7 +260,7 @@ export function editPaidLeaveScheduleEntry(
   }).then((res) => res.data)
 }
 
-/** 選択したEligibleエントリを一括付与する(spec.md論点15-6、既存ManualGrantCardのResultSummaryパターンを踏襲)。 */
+/** 選択したEligibleエントリを一括付与する(全部か無しか)。1件でも付与できないと422(`bulk_operation_rejected`)で何も付与しない。 */
 export function bulkGrantPaidLeaveScheduleEntries(scheduleEntryIds: string[]): Promise<PaidLeaveScheduleBulkGrantResponse> {
   return apiFetch('/paid-leave/schedule-entries/bulk-grant', {
     method: 'POST',

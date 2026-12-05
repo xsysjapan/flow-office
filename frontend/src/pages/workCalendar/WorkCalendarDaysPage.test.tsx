@@ -3,6 +3,7 @@ import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { ApiError } from '../../api/client'
 import * as workCalendarsApi from '../../api/workCalendars'
 import type { WorkCalendar, WorkCalendarDay, WorkCalendarYear } from '../../api/types'
 import { notify } from '../../lib/notify'
@@ -28,7 +29,7 @@ const calendar: WorkCalendar = {
     '6': 'company_holiday',
     '7': 'legal_holiday',
   },
-  allow_daily_holiday_override: true,
+  allows_daily_holiday_override: true,
 }
 
 const year: WorkCalendarYear = {
@@ -119,8 +120,8 @@ describe('WorkCalendarDaysPage', () => {
 
     renderPage()
 
-    expect(await screen.findByText('2026年度')).toBeInTheDocument()
-    expect(screen.getByText('2026-04-01〜2026-04-30')).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { level: 1, name: '2026年度の日別設定' })).toBeInTheDocument()
+    expect(await screen.findByText('2026-04-01〜2026-04-30')).toBeInTheDocument()
 
     const workCell = await screen.findByRole('button', { name: '2026-04-01 勤務日' })
     expect(workCell).toBeInTheDocument()
@@ -151,7 +152,7 @@ describe('WorkCalendarDaysPage', () => {
     expect(await screen.findByText('29日')).toBeInTheDocument()
     expect(screen.getByText('232時間')).toBeInTheDocument()
 
-    await user.click(screen.getByRole('button', { name: '保存する' }))
+    await user.click(screen.getByRole('button', { name: '保存' }))
 
     await waitFor(() => expect(workCalendarsApi.putWorkCalendarDays).toHaveBeenCalled())
     const [, savedDays] = vi.mocked(workCalendarsApi.putWorkCalendarDays).mock.calls[0]
@@ -167,6 +168,25 @@ describe('WorkCalendarDaysPage', () => {
       public_holiday_name: 'こどもの日',
       note: undefined,
     })
+  })
+
+  it('shows the day save 422 messages once, under the heading above the save button', async () => {
+    vi.spyOn(workCalendarsApi, 'fetchCompanyCalendarYearDays').mockResolvedValue(buildAprilDays())
+    vi.spyOn(workCalendarsApi, 'putWorkCalendarDays').mockRejectedValue(
+      new ApiError(422, '最初のエラーの文です。', {
+        'days.0.day_type': ['日の区分のエラー'],
+        unknown_key: ['その他のエラー'],
+      }),
+    )
+    renderPage()
+    await screen.findByRole('button', { name: '2026-04-05 勤務日' })
+
+    await userEvent.click(screen.getByRole('button', { name: '保存' }))
+
+    expect(await screen.findAllByText('日の区分のエラー')).toHaveLength(1)
+    expect(screen.getAllByText('その他のエラー')).toHaveLength(1)
+    expect(screen.getAllByText('入力内容を確認してください。')).toHaveLength(1)
+    expect(screen.queryByText('最初のエラーの文です。')).not.toBeInTheDocument()
   })
 
   it('warns before leaving the tab once a day is edited, and stops warning after saving', async () => {
@@ -200,7 +220,7 @@ describe('WorkCalendarDaysPage', () => {
         : d,
     )
     vi.spyOn(workCalendarsApi, 'fetchCompanyCalendarYearDays').mockResolvedValue(editedDays)
-    await user.click(screen.getByRole('button', { name: '保存する' }))
+    await user.click(screen.getByRole('button', { name: '保存' }))
     await waitFor(() => expect(workCalendarsApi.putWorkCalendarDays).toHaveBeenCalled())
     await waitFor(() => expect(screen.getByRole('button', { name: '2026-04-05 所定休日' })).toBeInTheDocument())
 
@@ -208,7 +228,7 @@ describe('WorkCalendarDaysPage', () => {
   })
 
   it('shows the classification read-only and hints at the lock when the calendar disallows daily override', async () => {
-    const lockedCalendar: WorkCalendar = { ...calendar, allow_daily_holiday_override: false }
+    const lockedCalendar: WorkCalendar = { ...calendar, allows_daily_holiday_override: false }
     vi.spyOn(workCalendarsApi, 'fetchWorkCalendars').mockResolvedValue([lockedCalendar])
     vi.spyOn(workCalendarsApi, 'fetchWorkCalendarYears').mockResolvedValue([year])
     vi.spyOn(workCalendarsApi, 'fetchCompanyCalendarYearDays').mockResolvedValue(buildAprilDays())
@@ -459,7 +479,7 @@ describe('WorkCalendarDaysPage', () => {
     /**
      * 同期はサーバ側の日別データ(祝日フラグ・祝日名)を書き換えるため、同期後はグリッドが
      * 再読み込みされて同期結果を反映していなければならない。これが無いと、画面には同期前の
-     * 内容が残ったままになり、その状態で「保存する」を押すと同期結果を古い内容で
+     * 内容が残ったままになり、その状態で「保存」を押すと同期結果を古い内容で
      * 上書きしてしまう(データ消失)。
      */
     it('reloads the grid from the server after a sync so the synced holidays are not overwritten on save', async () => {
@@ -506,7 +526,7 @@ describe('WorkCalendarDaysPage', () => {
       expect(fetchDays.mock.calls.length).toBeGreaterThan(1)
 
       // その状態で保存すると、同期結果(祝日)が保持されたまま送信される。
-      await userEvent.click(screen.getByRole('button', { name: '保存する' }))
+      await userEvent.click(screen.getByRole('button', { name: '保存' }))
 
       await waitFor(() => expect(workCalendarsApi.putWorkCalendarDays).toHaveBeenCalled())
 

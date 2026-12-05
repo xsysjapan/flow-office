@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from 'react'
+import { formatLeavePeriod } from '../../utils/leaveDates'
+import { Fragment, useEffect, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { CalendarRange, ChevronLeft, ChevronRight, MoreVertical } from 'lucide-react'
-import { Link, useNavigate, useParams } from 'react-router-dom'
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { BackLink } from '../../components/BackLink/BackLink'
 import { useBackTarget, useForwardState, useKeepBackState } from '../../navigation/backState'
 import { useAuth } from '../../auth/useAuth'
@@ -9,17 +10,18 @@ import { AttendanceCalculationSummary } from '../../components/AttendanceCalcula
 import { Badge } from '../../components/Badge/Badge'
 import { Button } from '../../components/Button/Button'
 import { Card } from '../../components/Card/Card'
-import {
-  CancelApprovedLeaveDialog,
-  type ApprovedLeaveTarget,
-} from '../../components/CancelApprovedLeaveDialog/CancelApprovedLeaveDialog'
 import { ConfirmActionDialog } from '../../components/ConfirmActionDialog/ConfirmActionDialog'
+import { LeaveCancelDialog } from '../../components/LeaveCancelDialog/LeaveCancelDialog'
+import { leaveCancelMode } from '../../utils/leaveCancel'
 import { DatePicker } from '../../components/DatePicker/DatePicker'
 import { Duration } from '../../components/Duration/Duration'
 import { EmptyState } from '../../components/EmptyState/EmptyState'
 import { ErrorMessage } from '../../components/ErrorMessage/ErrorMessage'
 import { DateTimePicker } from '../../components/DateTimePicker/DateTimePicker'
+import { FormActions } from '../../components/FormActions/FormActions'
 import { FormField } from '../../components/FormField/FormField'
+import { FormLayout } from '../../components/FormLayout/FormLayout'
+import { FormRow } from '../../components/FormRow/FormRow'
 import { LoadingState } from '../../components/LoadingState/LoadingState'
 import {
   Dialog,
@@ -44,22 +46,14 @@ import type {
   AttendanceDayDefaults,
   AttendancePunch,
   AttendanceDayLeave,
-  CompensatoryLeaveRequest,
-  PaidLeaveRequest,
-  PaidLeaveType,
   PunchType,
-  SpecialLeaveRequest,
   WorkLocationType,
 } from '../../api/types'
 import type { AttendanceDayPunchLogAction } from '../../api/attendance'
 import { useAppSettings } from '../../contexts/useAppSettings'
-import {
-  useCancelCompensatoryLeaveRequest,
-  useCreateCompensatoryLeaveRequest,
-  useMyCompensatoryLeaveRequests,
-} from '../../hooks/useCompensatoryLeave'
 import { useEditableRows } from '../../hooks/useEditableRows'
 import { useUnsavedChangesGuard } from '../../hooks/useUnsavedChangesGuard'
+import { isCalculationAdjustDirty, isDayFormDirty } from './attendanceDayDirty'
 import {
   useAdjustAttendanceDailyCalculation,
   useAttendanceDayDefaults,
@@ -74,15 +68,14 @@ import {
   useWeek,
 } from '../../hooks/useAttendance'
 import { useShiftAssignments } from '../../hooks/useEmployeeShiftAssignments'
-import { useCancelPaidLeaveRequest, useCreatePaidLeaveRequest, useMyPaidLeaveRequests } from '../../hooks/usePaidLeave'
+import { RESUBMISSION_OF_PARAM } from '../../utils/resubmission'
 import { useCreateShiftSwapRequest } from '../../hooks/useShiftSwap'
 import {
-  useCancelSpecialLeaveRequest,
-  useCreateSpecialLeaveRequest,
-  useMySpecialLeaveRequests,
   useSpecialLeaveTypeNames,
+  useSpecialLeaveTypes,
 } from '../../hooks/useSpecialLeave'
 import { notify } from '../../lib/notify'
+import { fieldErrors, type FieldErrors } from '../../utils/fieldErrors'
 import { breakShortfallWarning } from '../../utils/attendanceDayWarnings'
 import { specialLeaveTypeBreakdown } from '../../utils/attendanceWeeklyTotals'
 import {
@@ -95,6 +88,7 @@ import {
 } from '../../utils/offsetDateTime'
 import {
   attendanceDayDisplayLabel,
+  attendanceDayLeaveLabels,
   punchStatusLabel,
   punchTypeLabel,
   WORK_LOCATION_TYPE_OPTIONS,
@@ -169,9 +163,40 @@ function useBreakShortfallWarning(actualStartAt: string, actualEndAt: string, ro
   return breakShortfallWarning(workedMinutes, breakMinutes)
 }
 
+/** 送信本文は空の行を省くので、422の行の添字(本文側)を画面の行ごとのメッセージに戻す。 */
+function rowMessages<T>(
+  rows: T[],
+  included: (row: T) => boolean,
+  ofRow: FieldErrors<string>['ofRow'],
+  prefix: string,
+  keys: string[],
+): string[][] {
+  let payloadIndex = 0
+  return rows.map((row) => {
+    if (!included(row)) return []
+    const index = payloadIndex++
+    return keys.flatMap((key) => ofRow(prefix, index, key) ?? [])
+  })
+}
+
+function RowErrors({ messages }: { messages: (string | undefined)[] | undefined }) {
+  return (
+    <>
+      {messages
+        ?.filter((message): message is string => Boolean(message))
+        .map((message) => (
+          <p key={message} className="text-xs text-destructive">
+            {message}
+          </p>
+        ))}
+    </>
+  )
+}
+
 function BreakRowsEditor({
   date,
   rows,
+  rowErrors,
   onAdd,
   onUpdate,
   onRemove,
@@ -179,30 +204,35 @@ function BreakRowsEditor({
   /** 新規追加行の初期カレンダー表示に使う対象日("YYYY-MM-DD")。 */
   date: string
   rows: ReturnType<typeof useEditableRows<BreakRowData>>['rows']
+  /** 行ごとの項目エラー(rowsと同じ並び)。 */
+  rowErrors?: string[][]
   onAdd: () => void
   onUpdate: (rowId: number, patch: Partial<BreakRowData>) => void
   onRemove: (rowId: number) => void
 }) {
   return (
     <div className="flex flex-col gap-2">
-      <span className="text-xs font-medium text-muted-foreground">休憩</span>
-      {rows.map((row) => (
-        <div key={row.rowId} className="flex flex-wrap items-center gap-2">
-          <DateTimePicker
-            aria-label="休憩開始"
-            value={row.start || undefined}
-            defaultDate={date}
-            onChange={(value) => onUpdate(row.rowId, { start: value ?? '' })}
-          />
-          <DateTimePicker
-            aria-label="休憩終了"
-            value={row.end || undefined}
-            defaultDate={date}
-            onChange={(value) => onUpdate(row.rowId, { end: value ?? '' })}
-          />
-          <Button variant="danger" onClick={() => onRemove(row.rowId)}>
-            削除
-          </Button>
+      <span className="text-sm font-medium text-foreground">休憩</span>
+      {rows.map((row, i) => (
+        <div key={row.rowId} className="flex flex-col gap-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <DateTimePicker
+              aria-label="休憩開始"
+              value={row.start || undefined}
+              defaultDate={date}
+              onChange={(value) => onUpdate(row.rowId, { start: value ?? '' })}
+            />
+            <DateTimePicker
+              aria-label="休憩終了"
+              value={row.end || undefined}
+              defaultDate={date}
+              onChange={(value) => onUpdate(row.rowId, { end: value ?? '' })}
+            />
+            <Button variant="danger" onClick={() => onRemove(row.rowId)}>
+              削除
+            </Button>
+          </div>
+          <RowErrors messages={rowErrors?.[i]} />
         </div>
       ))}
       <Button variant="secondary" className="self-start" onClick={onAdd}>
@@ -236,6 +266,7 @@ function buildLeaveSegmentsPayload(rows: LeaveSegmentRowData[], offset: string) 
 function LeaveSegmentsEditor({
   date,
   rows,
+  rowErrors,
   onAdd,
   onUpdate,
   onRemove,
@@ -243,37 +274,42 @@ function LeaveSegmentsEditor({
   /** 新規追加行の初期カレンダー表示に使う対象日("YYYY-MM-DD")。 */
   date: string
   rows: ReturnType<typeof useEditableRows<LeaveSegmentRowData>>['rows']
+  /** 行ごとの項目エラー(rowsと同じ並び)。 */
+  rowErrors?: string[][]
   onAdd: () => void
   onUpdate: (rowId: number, patch: Partial<LeaveSegmentRowData>) => void
   onRemove: (rowId: number) => void
 }) {
   return (
     <div className="flex flex-col gap-2">
-      <span className="text-xs font-medium text-muted-foreground">遅刻・早退</span>
-      {rows.map((row) => (
-        <div key={row.rowId} className="flex flex-wrap items-center gap-2">
-          <DateTimePicker
-            aria-label="遅刻・早退開始"
-            value={row.start || undefined}
-            defaultDate={date}
-            onChange={(value) => onUpdate(row.rowId, { start: value ?? '' })}
-          />
-          <DateTimePicker
-            aria-label="遅刻・早退終了"
-            value={row.end || undefined}
-            defaultDate={date}
-            onChange={(value) => onUpdate(row.rowId, { end: value ?? '' })}
-          />
-          <Input
-            aria-label="遅刻・早退の備考"
-            placeholder="備考"
-            className="w-auto"
-            value={row.note}
-            onChange={(e) => onUpdate(row.rowId, { note: e.target.value })}
-          />
-          <Button variant="danger" onClick={() => onRemove(row.rowId)}>
-            削除
-          </Button>
+      <span className="text-sm font-medium text-foreground">遅刻・早退</span>
+      {rows.map((row, i) => (
+        <div key={row.rowId} className="flex flex-col gap-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <DateTimePicker
+              aria-label="遅刻・早退開始"
+              value={row.start || undefined}
+              defaultDate={date}
+              onChange={(value) => onUpdate(row.rowId, { start: value ?? '' })}
+            />
+            <DateTimePicker
+              aria-label="遅刻・早退終了"
+              value={row.end || undefined}
+              defaultDate={date}
+              onChange={(value) => onUpdate(row.rowId, { end: value ?? '' })}
+            />
+            <Input
+              aria-label="遅刻・早退の備考"
+              placeholder="備考"
+              className="w-auto"
+              value={row.note}
+              onChange={(e) => onUpdate(row.rowId, { note: e.target.value })}
+            />
+            <Button variant="danger" onClick={() => onRemove(row.rowId)}>
+              削除
+            </Button>
+          </div>
+          <RowErrors messages={rowErrors?.[i]} />
         </div>
       ))}
       <Button variant="secondary" className="self-start" onClick={onAdd}>
@@ -292,6 +328,8 @@ function PunchLogRow({ punch, isEdited, isEditing }: { punch: AttendancePunch; i
   const [reason, setReason] = useState('')
   const correctPunch = useCorrectPunch()
   const deletePunch = useDeletePunch()
+  const correctErrors = fieldErrors(correctPunch.error, ['punch_type', 'punched_at', 'reason'] as const)
+  const deleteErrors = fieldErrors(deletePunch.error, ['reason'] as const)
   const { label, tone } = punchStatusLabel(punch.status)
 
   useEffect(() => {
@@ -355,7 +393,7 @@ function PunchLogRow({ punch, isEdited, isEditing }: { punch: AttendancePunch; i
 
       {mode === 'correct' && (
         <div className="flex flex-col gap-2 rounded-md border border-border p-2">
-          {correctPunch.error && <ErrorMessage error={correctPunch.error} />}
+          {correctPunch.error && <ErrorMessage error={correctErrors.rest} />}
           <div className="flex flex-wrap items-center gap-2">
             <NativeSelect
               aria-label="打刻種別"
@@ -378,12 +416,14 @@ function PunchLogRow({ punch, isEdited, isEditing }: { punch: AttendancePunch; i
               onChange={(e) => setOffset(e.target.value)}
             />
           </div>
+          <RowErrors messages={[correctErrors.of('punch_type'), correctErrors.of('punched_at')]} />
           <Input
             aria-label="訂正理由"
             placeholder="訂正理由(必須)"
             value={reason}
             onChange={(e) => setReason(e.target.value)}
           />
+          <RowErrors messages={[correctErrors.of('reason')]} />
           <div className="flex gap-2">
             <Button variant="secondary" onClick={() => setMode('view')}>
               キャンセル
@@ -405,7 +445,7 @@ function PunchLogRow({ punch, isEdited, isEditing }: { punch: AttendancePunch; i
         confirmLabel="削除する"
         confirmDisabled={!reason}
         isPending={deletePunch.isPending}
-        error={deletePunch.error}
+        error={deleteErrors.rest}
         onConfirm={handleDelete}
       >
         <Input
@@ -414,6 +454,7 @@ function PunchLogRow({ punch, isEdited, isEditing }: { punch: AttendancePunch; i
           value={reason}
           onChange={(e) => setReason(e.target.value)}
         />
+        <RowErrors messages={[deleteErrors.of('reason')]} />
       </ConfirmActionDialog>
     </li>
   )
@@ -430,6 +471,7 @@ function PunchAddForm({ date }: { date: string }) {
   const [punchedAt, setPunchedAt] = useState('')
   const [offset, setOffset] = useState(browserOffsetString())
   const createPunch = useCreatePunch()
+  const createErrors = fieldErrors(createPunch.error, ['punch_type', 'punched_at'] as const)
 
   const handleSubmit = () => {
     const combined = combineDatetimeLocalWithOffset(punchedAt, offset)
@@ -447,7 +489,7 @@ function PunchAddForm({ date }: { date: string }) {
 
   return (
     <div className="flex flex-col gap-2 border-t border-border pt-3">
-      {createPunch.error && <ErrorMessage error={createPunch.error} />}
+      {createPunch.error && <ErrorMessage error={createErrors.rest} />}
       <div className="flex flex-wrap items-center gap-2">
         <NativeSelect
           aria-label="追加する打刻種別"
@@ -478,6 +520,7 @@ function PunchAddForm({ date }: { date: string }) {
           打刻を追加
         </Button>
       </div>
+      <RowErrors messages={[createErrors.of('punch_type'), createErrors.of('punched_at')]} />
     </div>
   )
 }
@@ -529,8 +572,9 @@ function PunchLogCard({ date, locked }: { date: string; locked: boolean }) {
 function DeleteDayDialog({ day, onDeleted }: { day: AttendanceDay; onDeleted: (punchLogAction: AttendanceDayPunchLogAction) => void }) {
   const [reason, setReason] = useState('')
   const [punchLogAction, setPunchLogAction] = useState<AttendanceDayPunchLogAction>('leave_punches')
-  const [validationError, setValidationError] = useState<Error | null>(null)
+  const [reasonMissing, setReasonMissing] = useState(false)
   const deleteDay = useDeleteAttendanceDay()
+  const deleteErrors = fieldErrors(deleteDay.error, ['reason', 'punch_log_action'] as const)
 
   return (
     <ConfirmActionDialog
@@ -540,169 +584,84 @@ function DeleteDayDialog({ day, onDeleted }: { day: AttendanceDay; onDeleted: (p
       description={`${day.work_date} の日次勤怠を削除します。この操作は元に戻せません。承認済みの月次に含まれる場合は削除できません。`}
       confirmLabel="削除する"
       isPending={deleteDay.isPending}
-      error={deleteDay.error ?? validationError ?? undefined}
+      error={deleteDay.error ? deleteErrors.rest : undefined}
       onOpenChange={(open) => {
         if (open) {
           setReason('')
           setPunchLogAction('leave_punches')
-          setValidationError(null)
+          setReasonMissing(false)
           deleteDay.reset()
         }
       }}
       onConfirm={async () => {
         if (!reason) {
-          setValidationError(new Error('削除理由を入力してください。'))
+          setReasonMissing(true)
           throw new Error('削除理由を入力してください。')
         }
-        setValidationError(null)
+        setReasonMissing(false)
         await deleteDay.mutateAsync({ id: day.id, input: { reason, punch_log_action: punchLogAction } })
         notify.success(`${monthDayLabel(day.work_date)}の勤怠を削除しました`)
         onDeleted(punchLogAction)
       }}
     >
-      <Input
-        aria-label="削除理由"
-        placeholder="削除理由(必須)"
-        value={reason}
-        onChange={(e) => setReason(e.target.value)}
-      />
-      <NativeSelect
-        aria-label="打刻ログの扱い"
-        value={punchLogAction}
-        onChange={(e) => setPunchLogAction(e.target.value as AttendanceDayPunchLogAction)}
+      <FormField
+        label="削除理由"
+        htmlFor="delete-day-reason"
+        required
+        error={deleteErrors.of('reason') ?? (reasonMissing && !reason ? '削除理由を入力してください。' : undefined)}
       >
-        <option value="leave_punches">打刻ログはそのまま残す</option>
-        <option value="delete_punches">有効な打刻ログも削除する</option>
-        <option value="recreate_from_punches">打刻ログに合わせて日次勤怠を再作成する</option>
-      </NativeSelect>
+        <Input
+          id="delete-day-reason"
+          placeholder="削除理由(必須)"
+          value={reason}
+          onChange={(e) => setReason(e.target.value)}
+        />
+      </FormField>
+      <FormField label="打刻ログの扱い" htmlFor="delete-day-punch-log-action" error={deleteErrors.of('punch_log_action')}>
+        <NativeSelect
+          id="delete-day-punch-log-action"
+          value={punchLogAction}
+          onChange={(e) => setPunchLogAction(e.target.value as AttendanceDayPunchLogAction)}
+        >
+          <option value="leave_punches">打刻ログはそのまま残す</option>
+          <option value="delete_punches">有効な打刻ログも削除する</option>
+          <option value="recreate_from_punches">打刻ログに合わせて日次勤怠を再作成する</option>
+        </NativeSelect>
+      </FormField>
     </ConfirmActionDialog>
   )
 }
 
-type LeaveKind = 'none' | 'paid' | 'special' | 'compensatory'
+const DAY_FORM_FIELDS = [
+  'actual_start_at',
+  'actual_end_at',
+  'work_type',
+  'work_location_type',
+  'note',
+  'reason',
+  'breaks.*.start',
+  'breaks.*.end',
+  'leave_segments.*.start',
+  'leave_segments.*.end',
+  'leave_segments.*.note',
+] as const
 
-/**
- * 勤怠日の休暇ビュー(`leaves`)から、休暇欄の初期値(現在の休暇の種類と取得単位)を判定する。
- * 休暇は作業内容(work_type)では表さない。複数ある場合は先頭の休暇を初期値にする。
- */
-function detectLeaveDesignation(leaves: AttendanceDayLeave[] | undefined): { kind: LeaveKind; unit: PaidLeaveType | null } {
-  const leave = leaves?.[0]
-  if (!leave) return { kind: 'none', unit: null }
-  return { kind: leave.leave_kind, unit: leave.unit }
-}
-
-function findLeaveRequestForDate<T extends { target_date: string; status: string }>(
-  requests: T[] | undefined,
-  date: string,
-): T | undefined {
-  return requests?.find((r) => r.target_date === date && (r.status === 'submitted' || r.status === 'approved'))
-}
-
-interface LeaveDesignationLists {
-  paidLeaveRequests: PaidLeaveRequest[] | undefined
-  specialLeaveRequests: SpecialLeaveRequest[] | undefined
-  compensatoryLeaveRequests: CompensatoryLeaveRequest[] | undefined
-}
-
-/**
- * 日次勤怠編集画面での「休暇」欄の状態と保存処理をまとめたフック。
- *
- * 実績本体(EditAttendanceDay/CreateAttendanceDay)の保存とは別に、休暇の種類が
- * 選択されている場合はRequest{Paid,Special,Compensatory}Leaveを、休暇なしへ変更した
- * 場合(元々休暇が設定されていた日に限る)はCancel{...}LeaveRequestを呼ぶ
- * (勤怠編集の一部として休暇の申請・取消を行うという設計方針。root CLAUDE.md
- * 「休暇の考え方」参照)。
- */
-function useLeaveDesignationController(date: string, initialLeaves: AttendanceDayLeave[] | undefined, lists: LeaveDesignationLists) {
-  const initial = detectLeaveDesignation(initialLeaves)
-  const existingPaid = findLeaveRequestForDate(lists.paidLeaveRequests, date)
-  const existingSpecial = findLeaveRequestForDate(lists.specialLeaveRequests, date)
-  const existingCompensatory = findLeaveRequestForDate(lists.compensatoryLeaveRequests, date)
-  const existingHours = existingPaid?.hours ?? existingSpecial?.hours ?? existingCompensatory?.hours ?? null
-
-  const [kind, setKind] = useState<LeaveKind>(initial.kind)
-  const [unit, setUnit] = useState<PaidLeaveType>(initial.unit ?? 'full')
-  const [hours, setHours] = useState(existingHours !== null ? String(existingHours) : '')
-  const [specialLeaveTypeId, setSpecialLeaveTypeId] = useState<number | undefined>(existingSpecial?.special_leave_type_id)
-  const [approverUserId, setApproverUserId] = useState<string | undefined>(
-    existingPaid?.approver?.id ?? existingSpecial?.approver?.id ?? existingCompensatory?.approver?.id,
-  )
-  const [leaveReason, setLeaveReason] = useState('')
-
-  const createPaidLeave = useCreatePaidLeaveRequest()
-  const cancelPaidLeave = useCancelPaidLeaveRequest()
-  const createSpecialLeave = useCreateSpecialLeaveRequest()
-  const cancelSpecialLeave = useCancelSpecialLeaveRequest()
-  const createCompensatoryLeave = useCreateCompensatoryLeaveRequest()
-  const cancelCompensatoryLeave = useCancelCompensatoryLeaveRequest()
-
-  const isPending =
-    createPaidLeave.isPending ||
-    cancelPaidLeave.isPending ||
-    createSpecialLeave.isPending ||
-    cancelSpecialLeave.isPending ||
-    createCompensatoryLeave.isPending ||
-    cancelCompensatoryLeave.isPending
-
-  const hasChanged =
-    kind !== initial.kind ||
-    (kind !== 'none' &&
-      (unit !== (initial.unit ?? 'full') ||
-        (kind === 'special' && specialLeaveTypeId !== existingSpecial?.special_leave_type_id) ||
-        (unit === 'hourly' && Number(hours) !== existingHours)))
-
-  /** 休暇なしへ変更する場合、元の休暇種別に対応するCancel{...}LeaveRequestを呼ぶ。 */
-  async function cancelExisting() {
-    if (initial.kind === 'paid' && existingPaid) await cancelPaidLeave.mutateAsync(existingPaid.id)
-    if (initial.kind === 'special' && existingSpecial) await cancelSpecialLeave.mutateAsync(existingSpecial.id)
-    if (initial.kind === 'compensatory' && existingCompensatory) await cancelCompensatoryLeave.mutateAsync(existingCompensatory.id)
+function DayEditForm({ day, onDone }: { day: AttendanceDay; onDone: () => void }) {
+  const initialValues = {
+    actualStartAt: toDatetimeLocal(day.actual_start_at),
+    actualEndAt: toDatetimeLocal(day.actual_end_at),
+    offset: typeof day.utc_offset_minutes === 'number' ? offsetMinutesToString(day.utc_offset_minutes) : browserOffsetString(),
+    workType: day.work_type ?? '',
+    workLocationType: day.work_location_type ?? '',
+    note: day.note ?? '',
+    breaks: day.breaks.map((b) => ({ start: toDatetimeLocal(b.break_start_at), end: toDatetimeLocal(b.break_end_at) })),
+    leaveSegments: (day.leave_segments ?? []).map((segment) => ({
+      start: toDatetimeLocal(segment.start_at),
+      end: toDatetimeLocal(segment.end_at),
+      note: segment.note ?? '',
+    })),
   }
-
-  /** 変更があれば取消・申請を行う。変更が無ければ何もしない(既存の申請に触れない)。 */
-  async function apply() {
-    if (!hasChanged) return
-
-    if (initial.kind !== 'none') {
-      await cancelExisting()
-    }
-
-    if (kind === 'none') return
-
-    const common = {
-      target_date: date,
-      leave_type: unit,
-      hours: unit === 'hourly' ? Number(hours) : undefined,
-      approver_user_id: approverUserId || undefined,
-      reason: leaveReason || undefined,
-    }
-
-    if (kind === 'paid') await createPaidLeave.mutateAsync(common)
-    if (kind === 'special') {
-      if (!specialLeaveTypeId) throw new Error('特別休暇の種別を選択してください。')
-      await createSpecialLeave.mutateAsync({ ...common, special_leave_type_id: specialLeaveTypeId })
-    }
-    if (kind === 'compensatory') await createCompensatoryLeave.mutateAsync(common)
-  }
-
-  return {
-    kind,
-    setKind,
-    unit,
-    setUnit,
-    hours,
-    setHours,
-    specialLeaveTypeId,
-    setSpecialLeaveTypeId,
-    approverUserId,
-    setApproverUserId,
-    leaveReason,
-    setLeaveReason,
-    apply,
-    isPending,
-  }
-}
-
-function DayEditForm({ day, onDone, leaveLists }: { day: AttendanceDay; onDone: () => void; leaveLists: LeaveDesignationLists }) {
+  const [baseInitial] = useState(initialValues)
   const [actualStartAt, setActualStartAt] = useState(toDatetimeLocal(day.actual_start_at))
   const [actualEndAt, setActualEndAt] = useState(toDatetimeLocal(day.actual_end_at))
   const [offset, setOffset] = useState(
@@ -728,13 +687,30 @@ function DayEditForm({ day, onDone, leaveLists }: { day: AttendanceDay; onDone: 
     })),
   )
   const updateDay = useUpdateAttendanceDay()
+  const dayErrors = fieldErrors(updateDay.error, DAY_FORM_FIELDS)
   const breakWarning = useBreakShortfallWarning(actualStartAt, actualEndAt, rows)
-  const leaveController = useLeaveDesignationController(day.work_date, day.leaves, leaveLists)
-  const [leaveError, setLeaveError] = useState<Error | null>(null)
-  useUnsavedChangesGuard(true)
+  const { confirmDiscard } = useUnsavedChangesGuard(
+    isDayFormDirty(
+      { ...baseInitial, reason: '' },
+      {
+        actualStartAt,
+        actualEndAt,
+        offset,
+        workType,
+        workLocationType,
+        note,
+        reason,
+        breaks: rows,
+        leaveSegments: leaveSegmentRows,
+      },
+    ),
+  )
+
+  const handleCancel = async () => {
+    if (await confirmDiscard()) onDone()
+  }
 
   const handleSave = () => {
-    setLeaveError(null)
     updateDay.mutate(
       {
         id: day.id,
@@ -750,101 +726,99 @@ function DayEditForm({ day, onDone, leaveLists }: { day: AttendanceDay; onDone: 
         },
       },
       {
-        onSuccess: async () => {
-          try {
-            await leaveController.apply()
-            notify.success(`${monthDayLabel(day.work_date)}の勤怠を保存しました`)
-            onDone()
-          } catch (error) {
-            setLeaveError(error as Error)
-          }
+        onSuccess: () => {
+          notify.success(`${monthDayLabel(day.work_date)}の勤怠を保存しました`)
+          onDone()
         },
       },
     )
   }
 
   return (
-    <div className="flex flex-col gap-3">
-      {updateDay.error && <ErrorMessage error={updateDay.error} />}
-      {leaveError && <ErrorMessage error={leaveError} />}
+    <div className="flex flex-col gap-4">
+      <FormLayout>
+        <FormRow>
+          <FormField label="出勤" htmlFor="day-edit-actual-start" error={dayErrors.of('actual_start_at')}>
+            <DateTimePicker
+              id="day-edit-actual-start"
+              aria-label="出勤"
+              value={actualStartAt || undefined}
+              defaultDate={day.work_date}
+              onChange={(value) => setActualStartAt(value ?? '')}
+            />
+          </FormField>
+          <FormField label="退勤" htmlFor="day-edit-actual-end" error={dayErrors.of('actual_end_at')}>
+            <DateTimePicker
+              id="day-edit-actual-end"
+              aria-label="退勤"
+              value={actualEndAt || undefined}
+              defaultDate={day.work_date}
+              onChange={(value) => setActualEndAt(value ?? '')}
+            />
+          </FormField>
+        </FormRow>
+        <FormField label="現地時刻オフセット(海外出張時などに変更)" htmlFor="day-edit-offset">
+          <Input id="day-edit-offset" value={offset} placeholder="+09:00" pattern="^[+-]\d{2}:\d{2}$" onChange={(e) => setOffset(e.target.value)} />
+        </FormField>
+        <FormField label="作業内容" htmlFor="day-edit-work-type" error={dayErrors.of('work_type')}>
+          <Input id="day-edit-work-type" value={workType} onChange={(e) => setWorkType(e.target.value)} />
+        </FormField>
+        <FormField label="勤務形態区分" htmlFor="day-edit-work-location-type" error={dayErrors.of('work_location_type')}>
+          <NativeSelect
+            id="day-edit-work-location-type"
+            value={workLocationType}
+            onChange={(e) => setWorkLocationType(e.target.value as WorkLocationType | '')}
+          >
+            <option value="">未設定</option>
+            {WORK_LOCATION_TYPE_OPTIONS.map((option) => (
+              <option key={option.value} value={option.value}>
+                {option.label}
+              </option>
+            ))}
+          </NativeSelect>
+        </FormField>
+        <FormField label="備考" htmlFor="day-edit-note" error={dayErrors.of('note')}>
+          <Input id="day-edit-note" value={note} onChange={(e) => setNote(e.target.value)} />
+        </FormField>
+      </FormLayout>
 
-      <div className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
-        出勤
-        <DateTimePicker
-          aria-label="出勤"
-          value={actualStartAt || undefined}
-          defaultDate={day.work_date}
-          onChange={(value) => setActualStartAt(value ?? '')}
-        />
-      </div>
-      <div className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
-        退勤
-        <DateTimePicker
-          aria-label="退勤"
-          value={actualEndAt || undefined}
-          defaultDate={day.work_date}
-          onChange={(value) => setActualEndAt(value ?? '')}
-        />
-      </div>
-      <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
-        現地時刻オフセット(海外出張時などに変更)
-        <Input value={offset} placeholder="+09:00" pattern="^[+-]\d{2}:\d{2}$" onChange={(e) => setOffset(e.target.value)} />
-      </label>
-
-      <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
-        作業内容
-        <Input value={workType} onChange={(e) => setWorkType(e.target.value)} />
-      </label>
-      <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
-        勤務形態区分
-        <NativeSelect
-          value={workLocationType}
-          onChange={(e) => setWorkLocationType(e.target.value as WorkLocationType | '')}
-        >
-          <option value="">未設定</option>
-          {WORK_LOCATION_TYPE_OPTIONS.map((option) => (
-            <option key={option.value} value={option.value}>
-              {option.label}
-            </option>
-          ))}
-        </NativeSelect>
-      </label>
-      <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
-        備考
-        <Input value={note} onChange={(e) => setNote(e.target.value)} />
-      </label>
-
-      <BreakRowsEditor date={day.work_date} rows={rows} onAdd={() => addRow({ start: '', end: '' })} onUpdate={updateRow} onRemove={removeRow} />
-
-      {breakWarning && <p className="text-sm text-warning">{breakWarning}</p>}
+      <BreakRowsEditor
+        date={day.work_date}
+        rows={rows}
+        rowErrors={rowMessages(rows, (r) => Boolean(r.start), dayErrors.ofRow, 'breaks', ['start', 'end'])}
+        onAdd={() => addRow({ start: '', end: '' })} onUpdate={updateRow} onRemove={removeRow} />
 
       <LeaveSegmentsEditor
         date={day.work_date}
         rows={leaveSegmentRows}
+        rowErrors={rowMessages(leaveSegmentRows, (r) => Boolean(r.start && r.end), dayErrors.ofRow, 'leave_segments', ['start', 'end', 'note'])}
         onAdd={() => addLeaveSegmentRow({ start: '', end: '', note: '' })}
         onUpdate={updateLeaveSegmentRow}
         onRemove={removeLeaveSegmentRow}
       />
 
-      <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
-        修正理由(必須)
-        <Input value={reason} onChange={(e) => setReason(e.target.value)} />
-      </label>
+      <FormLayout>
+        <FormField label="修正理由" htmlFor="day-edit-reason" required error={dayErrors.of('reason')}>
+          <Input id="day-edit-reason" value={reason} onChange={(e) => setReason(e.target.value)} />
+        </FormField>
 
-      <div className="flex gap-2 pt-1">
-        <Button variant="secondary" onClick={onDone}>
-          キャンセル
-        </Button>
-        <Button isLoading={updateDay.isPending || leaveController.isPending} disabled={!reason} onClick={handleSave}>
-          保存する
-        </Button>
-      </div>
+        {breakWarning && <p className="mb-2 text-sm text-warning">{breakWarning}</p>}
+        {updateDay.error && <ErrorMessage error={dayErrors.rest} />}
+        <FormActions>
+          <Button variant="secondary" onClick={handleCancel}>
+            キャンセル
+          </Button>
+          <Button isLoading={updateDay.isPending} disabled={!reason} onClick={handleSave}>
+            保存
+          </Button>
+        </FormActions>
+      </FormLayout>
     </div>
   )
 }
 
 /** UC-A016: 出勤日を新規作成する。打刻の有無にかかわらず、月が締められるまではいつでも作成できる。 */
-function DayCreateForm({ date, leaveLists }: { date: string; leaveLists: LeaveDesignationLists }) {
+function DayCreateForm({ date }: { date: string }) {
   const { user } = useAuth()
   const [actualStartAt, setActualStartAt] = useState('')
   const [actualEndAt, setActualEndAt] = useState('')
@@ -861,8 +835,16 @@ function DayCreateForm({ date, leaveLists }: { date: string; leaveLists: LeaveDe
     removeRow: removeLeaveSegmentRow,
   } = useEditableRows<LeaveSegmentRowData>([])
   const createDay = useCreateAttendanceDay()
+  const dayErrors = fieldErrors(createDay.error, DAY_FORM_FIELDS)
   const { data: defaults } = useAttendanceDayDefaults(user?.id, date)
   const appliedDefaultsDateRef = useRef<string | null>(null)
+  // 離脱警告の比べる元。提案値が入ったら、入った値に更新する(提案値だけでは変更ありにしない)。
+  const [baseInput, setBaseInput] = useState(() => ({
+    actualStartAt: '',
+    actualEndAt: '',
+    offset: browserOffsetString(),
+    breaks: [] as BreakRowData[],
+  }))
 
   // 日付が変わったら前日の入力状態を破棄する。同じ週の前日・翌日へ遷移した場合も
   // コンポーネントの再マウント有無に依存せず、遷移先の日付の初期値を表示する。
@@ -876,6 +858,7 @@ function DayCreateForm({ date, leaveLists }: { date: string; leaveLists: LeaveDe
     setNote('')
     setReason('')
     resetRows([])
+    setBaseInput({ actualStartAt: '', actualEndAt: '', offset: browserOffsetString(), breaks: [] })
   }, [date, resetRows])
 
   // 打刻→勤務予定(休憩を含む)→システムの初期設定の優先順位で提案された値を
@@ -886,23 +869,48 @@ function DayCreateForm({ date, leaveLists }: { date: string; leaveLists: LeaveDe
     if (defaults.source === 'none') return
 
     const referenceOffset = isoToOffsetString(defaults.actual_start_at ?? defaults.breaks[0]?.start)
+    const defaultBreaks = defaults.breaks.map((b) => ({ start: toDatetimeLocal(b.start), end: toDatetimeLocal(b.end) }))
     setOffset(referenceOffset)
     setActualStartAt(toDatetimeLocal(defaults.actual_start_at))
     setActualEndAt(toDatetimeLocal(defaults.actual_end_at))
-    resetRows(defaults.breaks.map((b) => ({ start: toDatetimeLocal(b.start), end: toDatetimeLocal(b.end) })))
+    resetRows(defaultBreaks)
+    setBaseInput({
+      actualStartAt: toDatetimeLocal(defaults.actual_start_at),
+      actualEndAt: toDatetimeLocal(defaults.actual_end_at),
+      offset: referenceOffset,
+      breaks: defaultBreaks,
+    })
   }, [date, defaults, resetRows])
 
   const breakWarning = useBreakShortfallWarning(actualStartAt, actualEndAt, rows)
-  const leaveController = useLeaveDesignationController(date, undefined, leaveLists)
-  const [leaveError, setLeaveError] = useState<Error | null>(null)
-  const isDirty = Boolean(
-    actualStartAt || actualEndAt || note || workType || reason || rows.some((r) => r.start || r.end) || leaveController.kind !== 'none',
+  const isDirty = isDayFormDirty(
+    {
+      actualStartAt: baseInput.actualStartAt,
+      actualEndAt: baseInput.actualEndAt,
+      offset: baseInput.offset,
+      workType: '',
+      workLocationType: '',
+      note: '',
+      reason: '',
+      breaks: baseInput.breaks,
+      leaveSegments: [],
+    },
+    {
+      actualStartAt,
+      actualEndAt,
+      offset,
+      workType,
+      workLocationType,
+      note,
+      reason,
+      breaks: rows,
+      leaveSegments: leaveSegmentRows,
+    },
   )
   useUnsavedChangesGuard(isDirty)
 
   const handleCreate = () => {
     if (!user) return
-    setLeaveError(null)
     createDay.mutate(
       {
         user_id: user.id,
@@ -917,98 +925,93 @@ function DayCreateForm({ date, leaveLists }: { date: string; leaveLists: LeaveDe
         reason,
       },
       {
-        onSuccess: async () => {
+        onSuccess: () => {
           notify.success(`${monthDayLabel(date)}の実績を作成しました`)
-          try {
-            await leaveController.apply()
-          } catch (error) {
-            setLeaveError(error as Error)
-          }
         },
       },
     )
   }
 
   return (
-    <div className="flex flex-col gap-3">
-      <p className="text-sm text-muted-foreground">この日の勤怠記録はまだありません。実績を入力して作成できます。</p>
-      {createDay.error && <ErrorMessage error={createDay.error} />}
-      {leaveError && <ErrorMessage error={leaveError} />}
-      {defaults && DAY_DEFAULTS_SOURCE_LABEL[defaults.source] && (
-        <p className="text-sm text-info">{DAY_DEFAULTS_SOURCE_LABEL[defaults.source]}</p>
-      )}
+    <div className="flex flex-col gap-4">
+      <FormLayout>
+        <FormRow>
+          <FormField label="出勤" htmlFor="day-create-actual-start" error={dayErrors.of('actual_start_at')}>
+            <DateTimePicker
+              id="day-create-actual-start"
+              aria-label="出勤"
+              value={actualStartAt || undefined}
+              defaultDate={date}
+              onChange={(value) => setActualStartAt(value ?? '')}
+            />
+          </FormField>
+          <FormField label="退勤" htmlFor="day-create-actual-end" error={dayErrors.of('actual_end_at')}>
+            <DateTimePicker
+              id="day-create-actual-end"
+              aria-label="退勤"
+              value={actualEndAt || undefined}
+              defaultDate={date}
+              onChange={(value) => setActualEndAt(value ?? '')}
+            />
+          </FormField>
+        </FormRow>
+        <FormField label="現地時刻オフセット(海外出張時などに変更)" htmlFor="day-create-offset">
+          <Input id="day-create-offset" value={offset} placeholder="+09:00" pattern="^[+-]\d{2}:\d{2}$" onChange={(e) => setOffset(e.target.value)} />
+        </FormField>
+        <FormField label="作業内容" htmlFor="day-create-work-type" error={dayErrors.of('work_type')}>
+          <Input id="day-create-work-type" value={workType} onChange={(e) => setWorkType(e.target.value)} />
+        </FormField>
+        <FormField label="勤務形態区分" htmlFor="day-create-work-location-type" error={dayErrors.of('work_location_type')}>
+          <NativeSelect
+            id="day-create-work-location-type"
+            value={workLocationType}
+            onChange={(e) => setWorkLocationType(e.target.value as WorkLocationType | '')}
+          >
+            <option value="">未設定</option>
+            {WORK_LOCATION_TYPE_OPTIONS.map((option) => (
+              <option key={option.value} value={option.value}>
+                {option.label}
+              </option>
+            ))}
+          </NativeSelect>
+        </FormField>
+        <FormField label="備考" htmlFor="day-create-note" error={dayErrors.of('note')}>
+          <Input id="day-create-note" value={note} onChange={(e) => setNote(e.target.value)} />
+        </FormField>
+      </FormLayout>
 
-      <div className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
-        出勤
-        <DateTimePicker
-          aria-label="出勤"
-          value={actualStartAt || undefined}
-          defaultDate={date}
-          onChange={(value) => setActualStartAt(value ?? '')}
-        />
-      </div>
-      <div className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
-        退勤
-        <DateTimePicker
-          aria-label="退勤"
-          value={actualEndAt || undefined}
-          defaultDate={date}
-          onChange={(value) => setActualEndAt(value ?? '')}
-        />
-      </div>
-      <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
-        現地時刻オフセット(海外出張時などに変更)
-        <Input value={offset} placeholder="+09:00" pattern="^[+-]\d{2}:\d{2}$" onChange={(e) => setOffset(e.target.value)} />
-      </label>
-
-      <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
-        作業内容
-        <Input value={workType} onChange={(e) => setWorkType(e.target.value)} />
-      </label>
-      <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
-        勤務形態区分
-        <NativeSelect
-          value={workLocationType}
-          onChange={(e) => setWorkLocationType(e.target.value as WorkLocationType | '')}
-        >
-          <option value="">未設定</option>
-          {WORK_LOCATION_TYPE_OPTIONS.map((option) => (
-            <option key={option.value} value={option.value}>
-              {option.label}
-            </option>
-          ))}
-        </NativeSelect>
-      </label>
-      <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
-        備考
-        <Input value={note} onChange={(e) => setNote(e.target.value)} />
-      </label>
-
-      <BreakRowsEditor date={date} rows={rows} onAdd={() => addRow({ start: '', end: '' })} onUpdate={updateRow} onRemove={removeRow} />
-
-      {breakWarning && <p className="text-sm text-warning">{breakWarning}</p>}
+      <BreakRowsEditor
+        date={date}
+        rows={rows}
+        rowErrors={rowMessages(rows, (r) => Boolean(r.start), dayErrors.ofRow, 'breaks', ['start', 'end'])}
+        onAdd={() => addRow({ start: '', end: '' })} onUpdate={updateRow} onRemove={removeRow} />
 
       <LeaveSegmentsEditor
         date={date}
         rows={leaveSegmentRows}
+        rowErrors={rowMessages(leaveSegmentRows, (r) => Boolean(r.start && r.end), dayErrors.ofRow, 'leave_segments', ['start', 'end', 'note'])}
         onAdd={() => addLeaveSegmentRow({ start: '', end: '', note: '' })}
         onUpdate={updateLeaveSegmentRow}
         onRemove={removeLeaveSegmentRow}
       />
 
-      <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
-        作成理由(必須)
-        <Input value={reason} onChange={(e) => setReason(e.target.value)} />
-      </label>
+      <FormLayout>
+        <FormField label="作成理由" htmlFor="day-create-reason" required error={dayErrors.of('reason')}>
+          <Input id="day-create-reason" value={reason} onChange={(e) => setReason(e.target.value)} />
+        </FormField>
 
-      <Button
-        className="self-start"
-        isLoading={createDay.isPending || leaveController.isPending}
-        disabled={!reason}
-        onClick={handleCreate}
-      >
-        作成する
-      </Button>
+        <p className="mb-2 text-sm text-muted-foreground">この日の勤怠記録はまだありません。実績を入力して作成できます。</p>
+        {defaults && DAY_DEFAULTS_SOURCE_LABEL[defaults.source] && (
+          <p className="mb-2 text-sm text-info">{DAY_DEFAULTS_SOURCE_LABEL[defaults.source]}</p>
+        )}
+        {breakWarning && <p className="mb-2 text-sm text-warning">{breakWarning}</p>}
+        {createDay.error && <ErrorMessage error={dayErrors.rest} />}
+        <FormActions>
+          <Button isLoading={createDay.isPending} disabled={!reason} onClick={handleCreate}>
+            作成
+          </Button>
+        </FormActions>
+      </FormLayout>
     </div>
   )
 }
@@ -1044,6 +1047,21 @@ function adjustmentFieldsFrom(day: AttendanceDay): AdjustmentFields {
   }
 }
 
+const ADJUST_FIELDS = [
+  'prescribed_work_minutes',
+  'statutory_within_overtime_minutes',
+  'statutory_excess_overtime_minutes',
+  'legal_holiday_work_minutes',
+  'prescribed_holiday_work_minutes',
+  'payroll_work_minutes',
+  'late_night_prescribed_work_minutes',
+  'late_night_statutory_within_overtime_minutes',
+  'late_night_statutory_excess_overtime_minutes',
+  'late_night_legal_holiday_work_minutes',
+  'late_night_prescribed_holiday_work_minutes',
+  'reason',
+] as const
+
 /**
  * 日次登録後、区分ごとの時間(所定労働・残業・深夜・休日労働)を手動で補正するフォーム。
  * 実績(出勤・退勤・休憩)が再編集され再計算されると、この補正は解除される。
@@ -1052,7 +1070,15 @@ function CalculationAdjustForm({ day, onDone }: { day: AttendanceDay; onDone: ()
   const [fields, setFields] = useState<AdjustmentFields>(adjustmentFieldsFrom(day))
   const [reason, setReason] = useState('')
   const adjustCalculation = useAdjustAttendanceDailyCalculation()
-  useUnsavedChangesGuard(true)
+  const adjustErrors = fieldErrors(adjustCalculation.error, ADJUST_FIELDS)
+  const [baseFields] = useState<AdjustmentFields>(() => adjustmentFieldsFrom(day))
+  const { confirmDiscard } = useUnsavedChangesGuard(
+    isCalculationAdjustDirty({ fields: { ...baseFields }, reason: '' }, { fields: { ...fields }, reason }),
+  )
+
+  const handleCancel = async () => {
+    if (await confirmDiscard()) onDone()
+  }
 
   const updateField = (key: keyof AdjustmentFields, value: string) => setFields((prev) => ({ ...prev, [key]: value }))
 
@@ -1099,37 +1125,33 @@ function CalculationAdjustForm({ day, onDone }: { day: AttendanceDay; onDone: ()
   ]
 
   return (
-    <div className="flex flex-col gap-3 rounded-md border border-border p-3">
-      {adjustCalculation.error && <ErrorMessage error={adjustCalculation.error} />}
+    <FormLayout>
+      {fieldLabels.map(({ key, label }) => (
+        <FormField key={key} label={label} htmlFor={`day-adjust-${key}`} error={adjustErrors.of(key)}>
+          <Input
+            id={`day-adjust-${key}`}
+            type="number"
+            min={0}
+            value={fields[key]}
+            onChange={(e) => updateField(key, e.target.value)}
+          />
+        </FormField>
+      ))}
 
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-        {fieldLabels.map(({ key, label }) => (
-          <label key={key} className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
-            {label}
-            <Input
-              type="number"
-              min={0}
-              value={fields[key]}
-              onChange={(e) => updateField(key, e.target.value)}
-            />
-          </label>
-        ))}
-      </div>
+      <FormField label="補正理由" htmlFor="day-adjust-reason" required error={adjustErrors.of('reason')}>
+        <Input id="day-adjust-reason" value={reason} onChange={(e) => setReason(e.target.value)} />
+      </FormField>
 
-      <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
-        補正理由(必須)
-        <Input value={reason} onChange={(e) => setReason(e.target.value)} />
-      </label>
-
-      <div className="flex gap-2">
-        <Button variant="secondary" onClick={onDone}>
+      {adjustCalculation.error && <ErrorMessage error={adjustErrors.rest} />}
+      <FormActions>
+        <Button variant="secondary" onClick={handleCancel}>
           キャンセル
         </Button>
         <Button isLoading={adjustCalculation.isPending} disabled={!reason} onClick={handleSave}>
-          補正を保存する
+          補正を保存
         </Button>
-      </div>
-    </div>
+      </FormActions>
+    </FormLayout>
   )
 }
 
@@ -1143,19 +1165,29 @@ function ShiftSwapRequestDialog({
   targetIsHoliday,
   open,
   onOpenChange,
+  prefill,
 }: {
   targetDate: string
   targetIsHoliday: boolean
   open: boolean
   onOpenChange: (open: boolean) => void
+  /** 「申請し直す」から来たときの元の内容(開き直すと破棄する)。 */
+  prefill?: { substituteDate?: string; reason: string; approverUserId?: string; resubmissionOf?: string }
 }) {
   const { systemSettings } = useAppSettings()
   const approvalRequired = systemSettings.shift_swap_requires_approval
 
-  const [substituteDate, setSubstituteDate] = useState<string | undefined>(undefined)
-  const [approverUserId, setApproverUserId] = useState<string | undefined>(undefined)
-  const [reason, setReason] = useState('')
-  const createRequest = useCreateShiftSwapRequest()
+  const [substituteDate, setSubstituteDate] = useState<string | undefined>(prefill?.substituteDate)
+  const [approverUserId, setApproverUserId] = useState<string | undefined>(prefill?.approverUserId)
+  const [reason, setReason] = useState(prefill?.reason ?? '')
+  const [resubmissionOf, setResubmissionOf] = useState<string | undefined>(prefill?.resubmissionOf)
+  const createRequest = useCreateShiftSwapRequest(approvalRequired)
+  const swapErrors = fieldErrors(
+    createRequest.error,
+    approvalRequired
+      ? (['substitute_date', 'approver_user_id', 'reason'] as const)
+      : (['substitute_date', 'reason'] as const),
+  )
 
   const canSubmit = Boolean(substituteDate) && (!approvalRequired || Boolean(approverUserId))
 
@@ -1169,6 +1201,7 @@ function ShiftSwapRequestDialog({
         substitute_date: substituteDate,
         approver_user_id: approverUserId || undefined,
         reason: reason || undefined,
+        resubmission_of: resubmissionOf,
       },
       {
         onSuccess: () => {
@@ -1189,6 +1222,7 @@ function ShiftSwapRequestDialog({
             setSubstituteDate(undefined)
             setApproverUserId(undefined)
             setReason('')
+            setResubmissionOf(undefined)
             createRequest.reset()
           }
         }}
@@ -1204,12 +1238,12 @@ function ShiftSwapRequestDialog({
             </DialogDescription>
           </DialogHeader>
 
-          {createRequest.error && <ErrorMessage error={createRequest.error} />}
-
+          <div>
           <FormField
             label={targetIsHoliday ? '振替先日(休みになる日)' : '振替先日(出勤する日)'}
             htmlFor="shift-swap-substitute-date"
             required
+            error={swapErrors.of('substitute_date')}
           >
             <DatePicker
               id="shift-swap-substitute-date"
@@ -1219,19 +1253,23 @@ function ShiftSwapRequestDialog({
             />
           </FormField>
 
-          {approvalRequired ? (
-            <FormField label="承認者" htmlFor="shift-swap-approver" required>
+          {approvalRequired && (
+            <FormField label="承認者" htmlFor="shift-swap-approver" required error={swapErrors.of('approver_user_id')}>
               <UserPicker id="shift-swap-approver" value={approverUserId} onChange={setApproverUserId} />
             </FormField>
-          ) : (
+          )}
+
+          <FormField label="理由(任意)" htmlFor="shift-swap-reason" error={swapErrors.of('reason')}>
+            <Input id="shift-swap-reason" value={reason} onChange={(e) => setReason(e.target.value)} />
+          </FormField>
+
+          {!approvalRequired && (
             <p className="text-xs text-muted-foreground">
               現在の設定では振替休日申請に承認は不要です。申請すると同時に確定します。
             </p>
           )}
-
-          <FormField label="理由(任意)" htmlFor="shift-swap-reason">
-            <Input id="shift-swap-reason" value={reason} onChange={(e) => setReason(e.target.value)} />
-          </FormField>
+          </div>
+          {createRequest.error && <ErrorMessage error={swapErrors.rest} />}
 
           <DialogFooter>
             <Button variant="secondary" onClick={() => onOpenChange(false)}>
@@ -1247,12 +1285,72 @@ function ShiftSwapRequestDialog({
   )
 }
 
+/** 取消の項目・確認に出す休暇の名前(種類と単位。特別休暇は種類の名前を含める)。 */
+function leaveCancelName(leave: AttendanceDayLeave, specialLeaveTypeNames: ReadonlyMap<string, string>): string {
+  const label = attendanceDayLeaveLabels([leave])[0]
+  const typeName = leave.special_leave_type_id !== null ? specialLeaveTypeNames.get(leave.special_leave_type_id) : undefined
+  return leave.leave_kind === 'special' && typeName ? label.replace('特別休暇(', `特別休暇(${typeName}・`) : label
+}
+
+/** 休暇の種類の承認の設定(公開の設定の *_requires_approval)。 */
+function leaveApprovalRequired(
+  leave: AttendanceDayLeave,
+  settings: { paid_leave_requires_approval: boolean; special_leave_requires_approval: boolean; compensatory_leave_requires_approval: boolean },
+): boolean {
+  return leave.leave_kind === 'special'
+    ? settings.special_leave_requires_approval
+    : leave.leave_kind === 'compensatory'
+      ? settings.compensatory_leave_requires_approval
+      : settings.paid_leave_requires_approval
+}
+
+/**
+ * 「この日の操作」のメニューから、その日の休暇を1件取り消す確認(1回の操作=1つのCommand)。
+ * 申請中は取り下げ、承認済みは承認の設定に従って直接の取消(承認不要)か取消の申請(承認が必要。承認者を選ぶ)。
+ */
+function CancelLeaveDialog({
+  target,
+  name,
+  approvalRequired,
+  onOpenChange,
+  onCancelled,
+}: {
+  target: AttendanceDayLeave | null
+  name: string
+  approvalRequired: boolean
+  onOpenChange: (open: boolean) => void
+  onCancelled: () => void
+}) {
+  if (!target) return null
+  // 2日以上の申請は申請の単位(日の一覧全体)で取り消すので、確認文に期間を出す。
+  const requestDates = target.request_dates ?? []
+
+  return (
+    <LeaveCancelDialog
+      kind={target.leave_kind}
+      requestId={target.request_id}
+      mode={leaveCancelMode(target.request_status, approvalRequired)}
+      periodLabel={requestDates.length > 1 ? formatLeavePeriod(requestDates) : undefined}
+      leaveName={name}
+      open
+      onOpenChange={onOpenChange}
+      onDone={onCancelled}
+    />
+  )
+}
+
 /**
  * 日次勤怠画面。週次・月次画面から対象の日を選んで遷移する(オブジェクト指向UI)。
  * 実績の作成(UC-A016)・編集(UC-A005)・削除(UC-A015)と、当日の打刻履歴(UC-A012〜A014)を
  * 1画面にまとめ、任意の勤務日の実績を直接入力できるようにする。
  */
 export function AttendanceDayPage() {
+  const { date } = useParams<{ date: string }>()
+  // 前日・翌日へ移っても同じ部品が使い回されるので、日付をキーにして編集中の state を作り直す。
+  return <AttendanceDayContent key={date} />
+}
+
+function AttendanceDayContent() {
   const { date } = useParams<{ date: string }>()
   const navigate = useNavigate()
   const forwardState = useForwardState()
@@ -1261,21 +1359,32 @@ export function AttendanceDayPage() {
   const queryClient = useQueryClient()
   const [isEditing, setIsEditing] = useState(false)
   const [isAdjustingCalculation, setIsAdjustingCalculation] = useState(false)
-  const [isShiftSwapOpen, setIsShiftSwapOpen] = useState(false)
-  const [cancelTarget, setCancelTarget] = useState<ApprovedLeaveTarget | null>(null)
+  // 差し戻された振替休日の「申請し直す」から来たとき(元の内容を入れて振替の申請を開く)。
+  const [searchParams] = useSearchParams()
+  const [shiftSwapPrefill] = useState(() =>
+    searchParams.get('shiftSwap') === '1'
+      ? {
+          substituteDate: searchParams.get('substitute') ?? undefined,
+          reason: searchParams.get('reason') ?? '',
+          approverUserId: searchParams.get('approver') ?? undefined,
+          resubmissionOf: searchParams.get(RESUBMISSION_OF_PARAM) ?? undefined,
+        }
+      : undefined,
+  )
+  const [isShiftSwapOpen, setIsShiftSwapOpen] = useState(shiftSwapPrefill !== undefined)
+  const [cancelTarget, setCancelTarget] = useState<AttendanceDayLeave | null>(null)
   const specialLeaveTypeNames = useSpecialLeaveTypeNames()
+  const { systemSettings } = useAppSettings()
 
   const monday = date ? formatDate(mondayOf(new Date(`${date}T00:00:00`))) : ''
   const { data: weekDays, isLoading, error } = useWeek(monday)
   const { user } = useAuth()
   const { data: scheduleDays } = useShiftAssignments(user?.id ?? '', monday, addDays(monday, 6))
   const monthLocked = useMonthLocked(date ?? '')
-  const { data: paidLeaveRequestsPage } = useMyPaidLeaveRequests({ targetDate: date })
-  const paidLeaveRequests = paidLeaveRequestsPage?.data
-  const { data: specialLeaveRequestsPage } = useMySpecialLeaveRequests({ targetDate: date })
-  const specialLeaveRequests = specialLeaveRequestsPage?.data
-  const { data: compensatoryLeaveRequestsPage } = useMyCompensatoryLeaveRequests({ targetDate: date })
-  const compensatoryLeaveRequests = compensatoryLeaveRequestsPage?.data
+  const { data: specialLeaveTypes } = useSpecialLeaveTypes(
+    user?.effective_features === undefined || user.effective_features.includes('paid_leave.requests'),
+  )
+  const hasSpecialLeaveTypes = (specialLeaveTypes ?? []).some((type) => type.is_active)
 
   if (!date) return null
   if (isLoading) return <LoadingState />
@@ -1297,17 +1406,20 @@ export function AttendanceDayPage() {
   const absenceDays = day?.calculation && day.calculation.prescribed_work_minutes > 0 && (day.calculation.absence_minutes ?? 0) >= day.calculation.prescribed_work_minutes
     ? 1
     : 0
-  const approvedPaidLeave = paidLeaveRequests?.find((r) => r.target_date === date && r.status === 'approved')
-  const approvedSpecialLeave = specialLeaveRequests?.find((r) => r.target_date === date && r.status === 'approved')
-  const approvedCompensatoryLeave = compensatoryLeaveRequests?.find((r) => r.target_date === date && r.status === 'approved')
-  const hasApprovedLeaveToCancel = !!approvedPaidLeave || !!approvedSpecialLeave || !!approvedCompensatoryLeave
-  const leaveLists: LeaveDesignationLists = { paidLeaveRequests, specialLeaveRequests, compensatoryLeaveRequests }
+  const cancellableLeaves = (day?.leaves ?? []).filter(
+    (leave) => leave.request_status === 'submitted' || leave.request_status === 'approved',
+  )
+  const cancelDisabledReason = isEditing
+    ? '編集を保存するか、キャンセルしてから取り消してください。'
+    : locked
+      ? '月次勤怠が提出済みのため、この日は取り消せません。'
+      : null
 
   return (
     <div className="flex flex-col gap-6">
       <BackLink />
       <Card
-        title="日次勤怠"
+        title={`${Number(date?.split('-')[1])}月${Number(date?.split('-')[2])}日の勤怠`}
         actions={
           <span className="flex items-center gap-1.5">
             {!!day?.calculation?.absence_minutes && <Badge tone="warning">欠勤あり</Badge>}
@@ -1356,35 +1468,33 @@ export function AttendanceDayPage() {
                 <DropdownMenuItem asChild>
                   <Link to={`/paid-leave?date=${date}`} state={forwardState}>有給休暇を申請する</Link>
                 </DropdownMenuItem>
-                <DropdownMenuItem asChild>
-                  <Link to={`/special-leave?date=${date}`} state={forwardState}>特別休暇を申請する</Link>
-                </DropdownMenuItem>
+                {hasSpecialLeaveTypes && (
+                  <DropdownMenuItem asChild>
+                    <Link to={`/special-leave?date=${date}`} state={forwardState}>特別休暇を申請する</Link>
+                  </DropdownMenuItem>
+                )}
                 <DropdownMenuItem asChild>
                   <Link to={`/compensatory-leave?date=${date}`} state={forwardState}>代休を申請する</Link>
                 </DropdownMenuItem>
-                {hasApprovedLeaveToCancel && <DropdownMenuSeparator />}
-                {approvedPaidLeave && (
-                  <DropdownMenuItem
-                    onSelect={() => setCancelTarget({ kind: 'paid', id: approvedPaidLeave.id, label: '有給休暇' })}
-                  >
-                    有給休暇の承認を取り消す
-                  </DropdownMenuItem>
-                )}
-                {approvedSpecialLeave && (
-                  <DropdownMenuItem
-                    onSelect={() => setCancelTarget({ kind: 'special', id: approvedSpecialLeave.id, label: '特別休暇' })}
-                  >
-                    特別休暇の承認を取り消す
-                  </DropdownMenuItem>
-                )}
-                {approvedCompensatoryLeave && (
-                  <DropdownMenuItem
-                    onSelect={() =>
-                      setCancelTarget({ kind: 'compensatory', id: approvedCompensatoryLeave.id, label: '代休' })
-                    }
-                  >
-                    代休の承認を取り消す
-                  </DropdownMenuItem>
+                {cancellableLeaves.length > 0 && <DropdownMenuSeparator />}
+                {cancellableLeaves.map((leave) => {
+                  const name = leaveCancelName(leave, specialLeaveTypeNames)
+                  const cancelling = leave.cancellation_status === 'submitted'
+                  const mode = leaveCancelMode(leave.request_status, leaveApprovalRequired(leave, systemSettings))
+                  return (
+                    <Fragment key={leave.request_id}>
+                      <DropdownMenuItem
+                        disabled={cancelDisabledReason !== null || cancelling}
+                        onSelect={() => setCancelTarget(leave)}
+                      >
+                        {mode === 'request' ? `${name}の取消を申請する` : `${name}を取り消す`}
+                      </DropdownMenuItem>
+                      {cancelling && <p className="px-2 py-1.5 text-xs text-muted-foreground">取消の申請中です。</p>}
+                    </Fragment>
+                  )
+                })}
+                {cancellableLeaves.length > 0 && cancelDisabledReason && (
+                  <p className="px-2 py-1.5 text-xs text-muted-foreground">{cancelDisabledReason}</p>
                 )}
               </DropdownMenuContent>
             </DropdownMenu>
@@ -1398,10 +1508,13 @@ export function AttendanceDayPage() {
           targetIsHoliday={isHoliday}
           open={isShiftSwapOpen}
           onOpenChange={setIsShiftSwapOpen}
+          prefill={shiftSwapPrefill}
         />
 
-        <CancelApprovedLeaveDialog
+        <CancelLeaveDialog
           target={cancelTarget}
+          name={cancelTarget ? leaveCancelName(cancelTarget, specialLeaveTypeNames) : ''}
+          approvalRequired={cancelTarget ? leaveApprovalRequired(cancelTarget, systemSettings) : false}
           onOpenChange={(open) => !open && setCancelTarget(null)}
           onCancelled={() => {
             setCancelTarget(null)
@@ -1535,7 +1648,7 @@ export function AttendanceDayPage() {
           </div>
         )}
 
-        {day && isEditing && <DayEditForm day={day} onDone={() => setIsEditing(false)} leaveLists={leaveLists} />}
+        {day && isEditing && <DayEditForm day={day} onDone={() => setIsEditing(false)} />}
 
         {!day && locked && (
           <div className="flex flex-col gap-2">
@@ -1543,7 +1656,7 @@ export function AttendanceDayPage() {
           </div>
         )}
 
-        {!day && !locked && <DayCreateForm date={date} leaveLists={leaveLists} />}
+        {!day && !locked && <DayCreateForm date={date} />}
       </Card>
 
       <PunchLogCard date={date} locked={locked} />

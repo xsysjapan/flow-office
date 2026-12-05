@@ -11,6 +11,7 @@ use App\Domain\Workflow\Commands\ApproveWorkflowRequest;
 use App\Domain\Workflow\Commands\CancelWorkflowRequest;
 use App\Domain\Workflow\Commands\DraftWorkflowRequest;
 use App\Domain\Workflow\Commands\RejectWorkflowRequest;
+use App\Domain\Workflow\Commands\ReturnWorkflowRequest;
 use App\Domain\Workflow\Commands\SubmitWorkflowRequest;
 use App\Models\Asset;
 use App\Models\AssetLendingMethod;
@@ -59,7 +60,7 @@ class AssetLoanRequestTest extends TestCase
             'role_id' => $role->id,
             'scope_type' => 'global',
             'scope_group_id' => null,
-            'include_descendants' => false,
+            'includes_descendants' => false,
             'status' => 'active',
             'assigned_by' => $user->id,
         ]);
@@ -288,5 +289,52 @@ class AssetLoanRequestTest extends TestCase
 
         $this->expectException(DomainRuleException::class);
         $this->bus()->dispatch(new DeleteAsset($asset->id, $backoffice->id));
+    }
+
+    /** 差戻しで貸出の申請も終わる(差戻し=終わり)。備品の削除は妨げず、同じワークフローは提出も取消もできない。 */
+    public function test_returning_ends_the_loan_request_and_no_longer_blocks_the_asset_guard(): void
+    {
+        ['applicant' => $applicant, 'approver' => $approver, 'asset' => $asset, 'workflowRequestId' => $id] = $this->submitLoanRequest();
+        $this->bus()->dispatch(new ReturnWorkflowRequest($id, $approver->id, '目的を詳しく書いてください'));
+
+        $this->assertSame(AssetLoanRequestStatus::RETURNED, AssetLoanRequest::query()->findOrFail($id)->status);
+
+        // 差戻しの後は提出も取消もできない。
+        try {
+            $this->bus()->dispatch(new SubmitWorkflowRequest($id, $applicant->id, $approver->id));
+            $this->fail('差戻しからの提出は拒否される');
+        } catch (DomainRuleException) {
+            $this->addToAssertionCount(1);
+        }
+        try {
+            $this->bus()->dispatch(new CancelWorkflowRequest($id, $applicant->id, 'やめる'));
+            $this->fail('差戻しの取消は拒否される');
+        } catch (DomainRuleException) {
+            $this->addToAssertionCount(1);
+        }
+        $this->assertSame(AssetLoanRequestStatus::RETURNED, AssetLoanRequest::query()->findOrFail($id)->status);
+
+        // 進行中の貸出申請が無いので、削除可否のガード(削除・管理区分の変更)を通る。
+        $guard = app(\App\Domain\Asset\Guards\AssetActiveBusinessGuard::class);
+        $guard->assertDeletable($asset->refresh());
+        $guard->assertManagementTypeChangeable($asset);
+    }
+
+    public function test_a_returned_loan_request_can_be_resubmitted_as_a_new_workflow_with_the_same_content(): void
+    {
+        ['applicant' => $applicant, 'approver' => $approver, 'asset' => $asset, 'workflowRequestId' => $id] = $this->submitLoanRequest('元の目的');
+        $this->bus()->dispatch(new ReturnWorkflowRequest($id, $approver->id, '目的を詳しく書いてください'));
+
+        $draft = $this->actingAs($applicant)->postJson("/api/workflow-requests/{$id}/resubmit-draft")
+            ->assertCreated()
+            ->assertJsonPath('resubmission_of', $id)
+            ->assertJsonPath('form_data.asset_id', $asset->id)
+            ->assertJsonPath('form_data.purpose', '元の目的');
+        $newId = $draft->json('id');
+
+        $this->actingAs($applicant)->postJson("/api/workflow-requests/{$newId}/submit", ['approver_user_id' => $approver->id])->assertOk();
+
+        $this->assertSame(AssetLoanRequestStatus::PENDING, AssetLoanRequest::query()->findOrFail($newId)->status);
+        $this->assertSame(AssetLoanRequestStatus::RETURNED, AssetLoanRequest::query()->findOrFail($id)->status);
     }
 }

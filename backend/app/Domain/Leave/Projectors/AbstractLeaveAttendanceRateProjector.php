@@ -42,7 +42,7 @@ use Spatie\EventSourcing\EventHandlers\Projectors\Projector;
  * - 分母: employee_calendar_entry.assigned のisWorkingDay(同じ利用者・日付は後に処理したもの)。
  * - 出勤: 勤怠日の status が clocked_out(synced_from_punches は退勤済み)。勤怠日IDから利用者・日付を保持する。
  * - 休暇: 休暇申請のイベント(有給は`paid_leave_request.*`、特別休暇・代休は各文脈のイベント)。申請中・承認済みを
- *   有効とし、差戻し・取消は行を残して状態を変える。
+ *   有効とし、差戻し・取消は行を残して状態を変える。行のキーは(leave_kind, leave_request_id, work_date)で、期間・複数日の申請は日ごとに1行。
  *
  * 行の存在を前提にしない(再生の順序に依存させない)。全て upsert/update で書くため再処理しても結果は同じ。
  * 日単位の判定結果(全休・部分休暇)は LeaveAttendanceRateJudgement が求め、ビューに保存する。
@@ -138,9 +138,8 @@ abstract class AbstractLeaveAttendanceRateProjector extends Projector
 
     public function onPaidLeaveRequestLifecycleRequested(PaidLeaveRequestLifecycleRequested $event): void
     {
-        $this->createLeave(J::KIND_PAID, $event->aggregateRootUuid(), [
+        $this->createLeave(J::KIND_PAID, $event->aggregateRootUuid(), $event->days(), [
             'user_id' => $event->userId,
-            'work_date' => $event->targetDate,
             'unit' => $event->leaveType,
             'workflow_request_id' => $event->workflowRequestId,
             'request_status' => J::STATUS_SUBMITTED,
@@ -176,9 +175,8 @@ abstract class AbstractLeaveAttendanceRateProjector extends Projector
 
     public function onSpecialLeaveRequested(SpecialLeaveRequested $event): void
     {
-        $this->createLeave(J::KIND_SPECIAL, $event->aggregateRootUuid(), [
+        $this->createLeave(J::KIND_SPECIAL, $event->aggregateRootUuid(), $event->days(), [
             'user_id' => $event->userId,
-            'work_date' => $event->targetDate,
             'unit' => $event->leaveType,
             'request_status' => J::STATUS_SUBMITTED,
         ]);
@@ -214,9 +212,8 @@ abstract class AbstractLeaveAttendanceRateProjector extends Projector
 
     public function onCompensatoryLeaveRequested(CompensatoryLeaveRequested $event): void
     {
-        $this->createLeave(J::KIND_COMPENSATORY, $event->aggregateRootUuid(), [
+        $this->createLeave(J::KIND_COMPENSATORY, $event->aggregateRootUuid(), $event->days(), [
             'user_id' => $event->userId,
-            'work_date' => $event->targetDate,
             'unit' => $event->leaveType,
             'request_status' => J::STATUS_SUBMITTED,
         ]);
@@ -259,7 +256,7 @@ abstract class AbstractLeaveAttendanceRateProjector extends Projector
 
         $this->attendanceDayQuery()->updateOrCreate(
             ['id' => $attendanceDayId],
-            ['user_id' => $userId, 'work_date' => $workDate, 'clocked_out' => $clockedOut],
+            ['user_id' => $userId, 'work_date' => $workDate, 'has_clocked_out' => $clockedOut],
         );
 
         if ($previous !== null && ($previous->user_id !== $userId || $previous->work_date !== $workDate)) {
@@ -270,48 +267,50 @@ abstract class AbstractLeaveAttendanceRateProjector extends Projector
     }
 
     /**
-     * 休暇の行を作る(既存行があれば全項目を上書きする)。申請IDが無いイベントは無視する。
+     * 休暇の行を日ごとに作る(同じ(種類, 申請ID, 日)の既存行があれば全項目を上書きする)。申請IDが無いイベントは無視する。
      *
+     * @param  list<string>  $dates
      * @param  array<string, mixed>  $attributes
      */
-    private function createLeave(string $leaveKind, ?string $leaveRequestId, array $attributes): void
+    private function createLeave(string $leaveKind, ?string $leaveRequestId, array $dates, array $attributes): void
     {
         if ($leaveRequestId === null) {
             return;
         }
 
-        $existing = $this->findLeave($leaveKind, $leaveRequestId);
+        foreach ($dates as $date) {
+            $existing = $this->findLeave($leaveKind, $leaveRequestId, $date);
 
-        $leave = $this->leaveQuery()->updateOrCreate(
-            ['leave_kind' => $leaveKind, 'leave_request_id' => $leaveRequestId],
-            $attributes,
-        );
+            $leave = $this->leaveQuery()->updateOrCreate(
+                ['leave_kind' => $leaveKind, 'leave_request_id' => $leaveRequestId, 'work_date' => $date],
+                $attributes,
+            );
 
-        if ($existing !== null && ($existing->user_id !== $leave->user_id || $existing->work_date !== $leave->work_date)) {
-            $this->refresh($existing->user_id, $existing->work_date);
+            if ($existing !== null && $existing->user_id !== $leave->user_id) {
+                $this->refresh($existing->user_id, $existing->work_date);
+            }
+
+            $this->refresh($leave->user_id, $leave->work_date);
         }
-
-        $this->refresh($leave->user_id, $leave->work_date);
     }
 
     /**
-     * 既存行の状態を更新する。行が無ければ何もしない。onlyFrom を指定したときは、その状態の行だけを更新する
-     * (再提出は差戻しの行だけ)。
+     * 申請の全行(期間・複数日の申請は日ごとの行)の状態を更新する。行が無ければ何もしない。onlyFrom を指定したときは、
+     * その状態の行だけを更新する(再提出は差戻しの行だけ)。
      *
      * @param  array<string, mixed>  $attributes
      */
     private function transitionLeave(string $leaveKind, string $leaveRequestId, array $attributes, ?string $onlyFrom = null): void
     {
-        $leave = $this->findLeave($leaveKind, $leaveRequestId);
-        if ($leave === null) {
-            return;
-        }
+        $leaves = $this->leaveQuery()
+            ->where('leave_kind', $leaveKind)
+            ->where('leave_request_id', $leaveRequestId)
+            ->when($onlyFrom !== null, fn (Builder $query) => $query->where('request_status', $onlyFrom))
+            ->get();
 
-        if ($onlyFrom !== null && $leave->request_status !== $onlyFrom) {
-            return;
+        foreach ($leaves as $leave) {
+            $this->updateLeave($leave, $attributes);
         }
-
-        $this->updateLeave($leave, $attributes);
     }
 
     /** @param  array<string, mixed>  $attributes */
@@ -321,11 +320,12 @@ abstract class AbstractLeaveAttendanceRateProjector extends Projector
         $this->refresh($leave->user_id, $leave->work_date);
     }
 
-    private function findLeave(string $leaveKind, string $leaveRequestId): ?Model
+    private function findLeave(string $leaveKind, string $leaveRequestId, string $workDate): ?Model
     {
         return $this->leaveQuery()
             ->where('leave_kind', $leaveKind)
             ->where('leave_request_id', $leaveRequestId)
+            ->whereDate('work_date', $workDate)
             ->first();
     }
 
@@ -346,7 +346,7 @@ abstract class AbstractLeaveAttendanceRateProjector extends Projector
         $attended = $this->attendanceDayQuery()
             ->where('user_id', $userId)
             ->whereDate('work_date', $workDate)
-            ->where('clocked_out', true)
+            ->where('has_clocked_out', true)
             ->exists();
 
         $coverage = J::coverage($activeLeaves);
@@ -354,7 +354,7 @@ abstract class AbstractLeaveAttendanceRateProjector extends Projector
         $this->dayQuery()->updateOrCreate(
             ['user_id' => $userId, 'work_date' => $workDate],
             [
-                'attended' => $attended,
+                'has_attended' => $attended,
                 'full_leave_kinds' => $coverage['full'],
                 'partial_leave_kinds' => $coverage['partial'],
             ],

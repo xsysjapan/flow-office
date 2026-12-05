@@ -5,11 +5,11 @@ namespace Tests\Feature\SpecialLeave;
 use App\Models\CompanyCalendar;
 use App\Models\EmployeeCalendarEntry;
 use App\Models\Role;
-use App\Models\SpecialLeaveType;
 use App\Models\User;
 use App\Models\WorkStyle;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
+use Tests\Support\CreatesSpecialLeaveTypes;
 
 /**
  * 特別休暇履歴を確認する。stored_events(EventStore)を正として、付与・申請・承認・消化の
@@ -17,6 +17,8 @@ use Tests\TestCase;
  */
 class SpecialLeaveHistoryTest extends TestCase
 {
+    use CreatesSpecialLeaveTypes;
+
     use RefreshDatabase;
 
     private function createWorkingDayShift(User $user, string $date): void
@@ -44,7 +46,7 @@ class SpecialLeaveHistoryTest extends TestCase
         $hr = User::factory()->create();
         $this->assignRole($hr, Role::query()->create(['code' => Role::HR_STAFF, 'name' => '人事担当者']));
         $this->createWorkingDayShift($employee, '2026-08-10');
-        $type = SpecialLeaveType::query()->create(['name' => '誕生日休暇', 'is_active' => true]);
+        $type = $this->createSpecialLeaveType(['name' => '誕生日休暇', 'is_active' => true]);
 
         $this->actingAs($hr)->postJson('/api/special-leave/grants', [
             'user_id' => $employee->id,
@@ -54,7 +56,7 @@ class SpecialLeaveHistoryTest extends TestCase
             'grant_reason' => '誕生月付与',
         ])->assertCreated();
 
-        $requestId = $this->actingAs($employee)->postJson('/api/special-leave/requests', [
+        $requestId = $this->actingAs($employee)->postJson('/api/special-leave/requests/workflow', [
             'special_leave_type_id' => $type->id,
             'target_date' => '2026-08-10',
             'leave_type' => 'full',
@@ -87,7 +89,7 @@ class SpecialLeaveHistoryTest extends TestCase
         $other = User::factory()->create();
         $hr = User::factory()->create();
         $this->assignRole($hr, Role::query()->create(['code' => Role::HR_STAFF, 'name' => '人事担当者']));
-        $type = SpecialLeaveType::query()->create(['name' => '誕生日休暇', 'is_active' => true]);
+        $type = $this->createSpecialLeaveType(['name' => '誕生日休暇', 'is_active' => true]);
 
         $this->actingAs($hr)->postJson('/api/special-leave/grants', [
             'user_id' => $employee->id, 'special_leave_type_id' => $type->id,

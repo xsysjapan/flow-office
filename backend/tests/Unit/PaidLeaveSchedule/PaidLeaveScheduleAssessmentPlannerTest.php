@@ -14,6 +14,7 @@ use App\Models\UserWorkStyleMonthlyAssignment;
 use App\Models\WorkStyle;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
+use Tests\Support\CreatesPaidLeaveGrants;
 use Tests\TestCase;
 
 /**
@@ -23,6 +24,7 @@ use Tests\TestCase;
  */
 class PaidLeaveScheduleAssessmentPlannerTest extends TestCase
 {
+    use CreatesPaidLeaveGrants;
     use RefreshDatabase;
 
     private function planner(): PaidLeaveScheduleAssessmentPlanner
@@ -35,9 +37,9 @@ class PaidLeaveScheduleAssessmentPlannerTest extends TestCase
      */
     private function globalRule(float $minRate = 80, int $firstAfter = 6, int $cycle = 12): PaidLeaveGrantRule
     {
-        PaidLeaveGrantRule::query()->update(['is_active' => false]);
+        $this->deactivatePaidLeaveGrantRules();
 
-        return PaidLeaveGrantRule::query()->create([
+        $ruleId = $this->createPaidLeaveGrantRule([
             'name' => 'テスト全社ルール',
             'work_style_id' => null,
             'min_attendance_rate' => $minRate,
@@ -46,6 +48,8 @@ class PaidLeaveScheduleAssessmentPlannerTest extends TestCase
             'grant_cycle_type' => PaidLeaveGrantRule::CYCLE_TYPE_MASS_GRANT_MONTH,
             'is_active' => true,
         ]);
+
+        return PaidLeaveGrantRule::query()->findOrFail($ruleId);
     }
 
     private function user(?string $hireDate, ?string $usageStartDate = null): User
@@ -76,7 +80,7 @@ class PaidLeaveScheduleAssessmentPlannerTest extends TestCase
                 'user_id' => $user->id,
                 'work_date' => $date->toDateString(),
                 'is_working_day' => true,
-                'attended' => $i < $attended,
+                'has_attended' => $i < $attended,
                 'full_leave_kinds' => [],
                 'partial_leave_kinds' => [],
             ]);
@@ -332,7 +336,7 @@ class PaidLeaveScheduleAssessmentPlannerTest extends TestCase
 
     public function test_it_defaults_to_80_percent_when_no_rule_applies(): void
     {
-        PaidLeaveGrantRule::query()->update(['is_active' => false]);
+        $this->deactivatePaidLeaveGrantRules();
         $user = $this->user('2025-10-01');
         $entry = $this->entry($user, '2026-04-01', 6);
         $this->workingDays($user, '2025-10-01', 10, 8);

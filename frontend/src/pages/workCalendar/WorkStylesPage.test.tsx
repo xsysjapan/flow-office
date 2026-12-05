@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { pickYearMonth } from '../../test-support/pickerInteractions'
 import { MemoryRouter, useLocation } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { ApiError } from '../../api/client'
 import * as employeeShiftAssignmentsApi from '../../api/employeeShiftAssignments'
 import * as userWorkStyleMonthlyAssignmentsApi from '../../api/userWorkStyleMonthlyAssignments'
 import * as usersApi from '../../api/users'
@@ -26,7 +27,7 @@ const calendar: WorkCalendar = {
   is_default: true,
   status: 'active',
   weekday_holiday_pattern: { '1': 'working', '2': 'working', '3': 'working', '4': 'working', '5': 'working', '6': 'company_holiday', '7': 'legal_holiday' },
-  allow_daily_holiday_override: true,
+  allows_daily_holiday_override: true,
 }
 
 const workStyle: WorkStyle = {
@@ -48,7 +49,7 @@ const workStyle: WorkStyle = {
   company_calendar_id: 'calendar-1',
   is_shift_based: false,
   is_default: true,
-  system_generated: true,
+  is_system_generated: true,
   legal_holiday_rule: 'weekly',
   four_week_period_start_date: null,
   max_consecutive_work_days: null,
@@ -165,7 +166,7 @@ describe('WorkStylesPage', () => {
     const nameInput = screen.getByLabelText('名称')
     await userEvent.clear(nameInput)
     await userEvent.type(nameInput, '標準勤務(編集済み)')
-    await userEvent.click(screen.getByRole('button', { name: '保存して開始する' }))
+    await userEvent.click(screen.getByRole('button', { name: '保存して開始' }))
 
     await waitFor(() =>
       expect(workStylesApi.createDefaultWorkStyle).toHaveBeenCalledWith({
@@ -184,7 +185,7 @@ describe('WorkStylesPage', () => {
       code: 'flex',
       name: 'フレックス標準',
       is_default: false,
-      system_generated: false,
+      is_system_generated: false,
     }
     vi.spyOn(workStylesApi, 'setDefaultWorkStyle').mockResolvedValue({ ...otherWorkStyle, is_default: true })
     renderPage({ workStyles: [workStyle, otherWorkStyle] })
@@ -208,7 +209,7 @@ describe('WorkStylesPage', () => {
     expect(nameField).toHaveValue('標準勤務')
     await userEvent.clear(nameField)
     await userEvent.type(nameField, '標準勤務(改)')
-    await userEvent.click(screen.getByRole('button', { name: '更新する' }))
+    await userEvent.click(screen.getByRole('button', { name: '保存' }))
 
     await waitFor(() =>
       expect(workStylesApi.updateWorkStyle).toHaveBeenCalledWith(
@@ -223,7 +224,7 @@ describe('WorkStylesPage', () => {
     renderPage()
 
     await userEvent.click(await screen.findByRole('button', { name: '新規作成' }))
-    expect(await screen.findByRole('heading', { name: '勤務形態を登録' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '勤務形態を作成' })).toBeInTheDocument()
 
     await userEvent.type(screen.getByLabelText('コード'), 'discretionary')
     await userEvent.type(screen.getByLabelText('名称'), '裁量労働制勤務')
@@ -232,7 +233,7 @@ describe('WorkStylesPage', () => {
     await userEvent.type(screen.getByLabelText('所定労働時間(分/週)'), '2400')
     await userEvent.type(screen.getByLabelText('みなし労働時間(分/日)'), '540')
     await userEvent.selectOptions(screen.getByLabelText('カレンダー'), '2026年度カレンダー')
-    await userEvent.click(screen.getByRole('button', { name: '登録する' }))
+    await userEvent.click(screen.getByRole('button', { name: '作成' }))
 
     await waitFor(() =>
       expect(workStylesApi.createWorkStyle).toHaveBeenCalledWith(expect.objectContaining({
@@ -272,7 +273,7 @@ describe('WorkStylesPage', () => {
     await userEvent.click(screen.getByLabelText('シフト制'))
     await userEvent.selectOptions(screen.getByLabelText('法定休日の与え方'), '4週4日以上(変形休日制)')
     await pickDate(userEvent.setup(), '4週間の起算日', '2026-06-01')
-    await userEvent.click(screen.getByRole('button', { name: '登録する' }))
+    await userEvent.click(screen.getByRole('button', { name: '作成' }))
 
     await waitFor(() =>
       expect(workStylesApi.createWorkStyle).toHaveBeenCalledWith(
@@ -301,7 +302,7 @@ describe('WorkStylesPage', () => {
     await userEvent.click(screen.getByLabelText('コアタイムあり'))
     await pickTime(userEvent.setup(), 'コアタイム開始時刻', '10:00')
     await pickTime(userEvent.setup(), 'コアタイム終了時刻', '15:00')
-    await userEvent.click(screen.getByRole('button', { name: '登録する' }))
+    await userEvent.click(screen.getByRole('button', { name: '作成' }))
 
     await waitFor(() =>
       expect(workStylesApi.createWorkStyle).toHaveBeenCalledWith(
@@ -405,7 +406,7 @@ describe('WorkStylesPage', () => {
         assigned_by_user_id: 'admin-1',
       },
     ])
-    await userEvent.click(screen.getByRole('button', { name: 'この内容で保存する' }))
+    await userEvent.click(screen.getByRole('button', { name: 'この内容で保存' }))
 
     await waitFor(() =>
       expect(userWorkStyleMonthlyAssignmentsApi.assignUserWorkStyleForMonth).toHaveBeenCalledWith({
@@ -482,7 +483,7 @@ describe('WorkStylesPage', () => {
     await userEvent.selectOptions(screen.getByLabelText('働き方'), '標準勤務')
     await userEvent.click(screen.getByRole('button', { name: '変更内容を確認する' }))
     await userEvent.click(await screen.findByLabelText(/この働き方をもとに2026-11の勤務予定を自動生成する/))
-    await userEvent.click(screen.getByRole('button', { name: 'この内容で保存する' }))
+    await userEvent.click(screen.getByRole('button', { name: 'この内容で保存' }))
 
     await waitFor(() =>
       expect(employeeShiftAssignmentsApi.generateShiftAssignments).toHaveBeenCalledWith({
@@ -492,5 +493,137 @@ describe('WorkStylesPage', () => {
         to: '2026-11-30',
       }),
     )
+  })
+
+  describe('422 field errors', () => {
+    async function expectEachOnce(messages: string[]) {
+      for (const message of messages) {
+        expect(await screen.findAllByText(message)).toHaveLength(1)
+      }
+      expect(screen.getAllByText('入力内容を確認してください。')).toHaveLength(1)
+      expect(screen.queryByText('最初のエラーの文です。')).not.toBeInTheDocument()
+    }
+
+    async function fillMonthlyForm() {
+      vi.spyOn(usersApi, 'searchUsers').mockResolvedValue({
+        data: [targetUser],
+        meta: { current_page: 1, last_page: 1, total: 1 },
+        links: { next: null, prev: null },
+      })
+      vi.spyOn(usersApi, 'fetchUser').mockResolvedValue(targetUser)
+      await screen.findByText('標準勤務', { selector: 'strong, td' })
+      await userEvent.click(screen.getByRole('combobox', { name: '働き方の対象社員' }))
+      await userEvent.type(screen.getByPlaceholderText('氏名またはメールアドレスで検索'), '対象')
+      await userEvent.click(await screen.findByRole('option', { name: '対象社員(taisho@example.com)' }))
+      await pickYearMonth(userEvent.setup(), '対象年月', '2026-11')
+      await userEvent.selectOptions(screen.getByLabelText('働き方'), '標準勤務')
+      await userEvent.click(screen.getByRole('button', { name: '変更内容を確認する' }))
+    }
+
+    it('shows the onboarding edit errors under each field', async () => {
+      vi.spyOn(workStylesApi, 'createDefaultWorkStyle').mockRejectedValue(
+        new ApiError(422, '最初のエラーの文です。', {
+          name: ['名称のエラー'],
+          default_break_minutes: ['休憩のエラー'],
+          default_start_time: ['始業のエラー'],
+          default_end_time: ['終業のエラー'],
+          unknown_key: ['その他のエラー'],
+        }),
+      )
+      renderPage({ workStyles: [] })
+
+      await userEvent.click(await screen.findByRole('button', { name: '内容を変更する' }))
+      await userEvent.click(screen.getByRole('button', { name: '保存して開始' }))
+
+      await expectEachOnce(['名称のエラー', '休憩のエラー', '始業のエラー', '終業のエラー', 'その他のエラー'])
+    })
+
+    it('shows the monthly assignment errors under each field', async () => {
+      vi.spyOn(userWorkStyleMonthlyAssignmentsApi, 'assignUserWorkStyleForMonth').mockRejectedValue(
+        new ApiError(422, '最初のエラーの文です。', {
+          user_id: ['社員のエラー'],
+          year_month: ['年月のエラー'],
+          work_style_id: ['働き方のエラー'],
+          unknown_key: ['その他のエラー'],
+        }),
+      )
+      renderPage()
+      await fillMonthlyForm()
+      await userEvent.click(screen.getByRole('button', { name: 'この内容で保存' }))
+
+      await expectEachOnce(['社員のエラー', '年月のエラー', '働き方のエラー', 'その他のエラー'])
+    })
+
+    const assigned = {
+      id: 'monthly-assignment-3',
+      user_id: 'user-5',
+      year_month: '2026-11',
+      work_style_id: 'work-style-1',
+      work_style: { id: 'work-style-1', code: 'standard', name: '標準勤務' },
+      assigned_by_user_id: 'admin-1',
+    }
+    const generateFailedText = '働き方は保存しましたが、勤務予定の自動生成に失敗しました。'
+
+    async function saveWithGenerate() {
+      await userEvent.click(await screen.findByLabelText(/この働き方をもとに2026-11の勤務予定を自動生成する/))
+      await userEvent.click(screen.getByRole('button', { name: 'この内容で保存' }))
+    }
+
+    it('shows a generation error without a field key outside the confirmation, and clears it when the year month changes', async () => {
+      vi.spyOn(userWorkStyleMonthlyAssignmentsApi, 'assignUserWorkStyleForMonth').mockResolvedValue(assigned)
+      vi.spyOn(employeeShiftAssignmentsApi, 'generateShiftAssignments').mockRejectedValue(
+        new ApiError(422, '生成のエラーの文です。', { rest: ['キー無しの生成エラー'] }),
+      )
+      renderPage()
+      await fillMonthlyForm()
+      await saveWithGenerate()
+
+      expect(await screen.findByText(generateFailedText)).toBeInTheDocument()
+      expect(screen.getAllByText('キー無しの生成エラー')).toHaveLength(1)
+      expect(screen.queryByText('変更内容の確認')).not.toBeInTheDocument()
+
+      await pickYearMonth(userEvent.setup(), '対象年月', '2026-12')
+      await waitFor(() => expect(screen.queryByText(generateFailedText)).not.toBeInTheDocument())
+      expect(screen.queryByText('キー無しの生成エラー')).not.toBeInTheDocument()
+    })
+
+    it('shows a keyed generation error (from) once in the whole error, not under the fields', async () => {
+      vi.spyOn(userWorkStyleMonthlyAssignmentsApi, 'assignUserWorkStyleForMonth').mockResolvedValue(assigned)
+      vi.spyOn(employeeShiftAssignmentsApi, 'generateShiftAssignments').mockRejectedValue(
+        new ApiError(422, '最初のエラーの文です。', {
+          user_id: ['社員のエラー'],
+          work_style_id: ['働き方のエラー'],
+          from: ['開始のエラー'],
+          unknown_key: ['その他のエラー'],
+        }),
+      )
+      renderPage()
+      await fillMonthlyForm()
+      await saveWithGenerate()
+
+      expect(await screen.findByText(generateFailedText)).toBeInTheDocument()
+      // 項目の下にも出ると2件になる。エラー全体の1件だけであること。
+      for (const message of ['社員のエラー', '働き方のエラー', '開始のエラー', 'その他のエラー']) {
+        expect(screen.getAllByText(message)).toHaveLength(1)
+      }
+      expect(screen.queryByText('変更内容の確認')).not.toBeInTheDocument()
+    })
+
+    it('shows a generating message while the shift generation is pending', async () => {
+      vi.spyOn(userWorkStyleMonthlyAssignmentsApi, 'assignUserWorkStyleForMonth').mockResolvedValue(assigned)
+      let resolveGenerate: (value: never[]) => void = () => undefined
+      vi.spyOn(employeeShiftAssignmentsApi, 'generateShiftAssignments').mockReturnValue(
+        new Promise((resolve) => {
+          resolveGenerate = resolve
+        }),
+      )
+      renderPage()
+      await fillMonthlyForm()
+      await saveWithGenerate()
+
+      expect(await screen.findByText('勤務予定を生成しています。')).toBeInTheDocument()
+      resolveGenerate([])
+      await waitFor(() => expect(screen.queryByText('勤務予定を生成しています。')).not.toBeInTheDocument())
+    })
   })
 })

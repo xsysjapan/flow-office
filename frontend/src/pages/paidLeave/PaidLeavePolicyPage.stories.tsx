@@ -13,7 +13,7 @@ import { PaidLeavePolicyPage } from './PaidLeavePolicyPage'
 
 const rules: PaidLeaveGrantRule[] = [
   {
-    id: 1,
+    id: '1',
     name: '正社員標準ルール',
     work_style_id: null,
     min_attendance_rate: 0.8,
@@ -52,7 +52,7 @@ const defaultCalendar: WorkCalendar = {
   is_default: true,
   status: 'active',
   weekday_holiday_pattern: { '1': 'working', '2': 'working', '3': 'working', '4': 'working', '5': 'working', '6': 'legal_holiday', '7': 'legal_holiday' },
-  allow_daily_holiday_override: false,
+  allows_daily_holiday_override: false,
 }
 
 const paginatedUsers: Paginated<User> = {
@@ -86,7 +86,7 @@ function withSeeded(seedRules: PaidLeaveGrantRule[], overdue: PaidLeaveScheduleE
   return function Decorator() {
     return (
       <QueryClientProvider client={queryClient}>
-        <MemoryRouter>
+        <MemoryRouter initialEntries={['/admin/paid-leave']}>
           <PaidLeavePolicyPage />
         </MemoryRouter>
       </QueryClientProvider>

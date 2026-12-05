@@ -11,6 +11,7 @@ import type {
   PaidLeaveScheduleEntry,
   PaidLeaveScheduleEntryDetail,
 } from '../../api/types'
+import { BULK_REJECTED_NOTICE } from '../../components/BulkActionDialog/BulkActionDialog'
 import { notify } from '../../lib/notify'
 import { PaidLeaveSchedulePage } from './PaidLeaveSchedulePage'
 
@@ -210,13 +211,36 @@ describe('PaidLeaveSchedulePage', () => {
     expect(screen.queryByRole('checkbox', { name: '田中次郎を選択' })).not.toBeInTheDocument()
   })
 
+  it('renders no selection column (header and cells) when no row is selectable', async () => {
+    renderPage({ entries: [needsReviewEntry] })
+
+    await screen.findByText('田中次郎')
+    expect(screen.queryByRole('checkbox')).not.toBeInTheDocument()
+    const headerCount = document.querySelectorAll('thead th').length
+    expect(document.querySelectorAll('tbody tr:first-child td')).toHaveLength(headerCount)
+    expect(document.querySelector('thead th:first-child')).toHaveTextContent('社員')
+  })
+
+  it('renders the selection column (header and cells) when at least one row is selectable', async () => {
+    const { unmount } = renderPage({ entries: [needsReviewEntry] })
+    await screen.findByText('田中次郎')
+    const withoutSelection = document.querySelectorAll('thead th').length
+    unmount()
+
+    renderPage({ entries: [eligibleEntry, needsReviewEntry] })
+    await screen.findByText('田中次郎')
+    expect(document.querySelectorAll('thead th')).toHaveLength(withoutSelection + 1)
+    expect(document.querySelectorAll('tbody tr:first-child td')).toHaveLength(withoutSelection + 1)
+    expect(screen.getByRole('checkbox', { name: '鈴木一郎を選択' })).toBeInTheDocument()
+  })
+
   it('changes the URL and the API filter when the status select changes', async () => {
     renderPage()
     await screen.findByText('鈴木一郎')
 
     await userEvent.selectOptions(screen.getByLabelText('状態'), 'needs_review')
 
-    await waitFor(() => expect(currentLocation()).toContain('filter=needs_review'))
+    await waitFor(() => expect(currentLocation()).toContain('status=needs_review'))
     expect(paidLeaveApi.fetchPaidLeaveScheduleEntries).toHaveBeenLastCalledWith(expect.objectContaining({ filter: 'needs_review' }))
   })
 
@@ -226,8 +250,34 @@ describe('PaidLeaveSchedulePage', () => {
 
     await userEvent.type(screen.getByLabelText('社員名'), '田中{Enter}')
 
-    await waitFor(() => expect(currentLocation()).toContain('user_name=%E7%94%B0%E4%B8%AD'))
+    await waitFor(() => expect(currentLocation()).toContain('q=%E7%94%B0%E4%B8%AD'))
     expect(paidLeaveApi.fetchPaidLeaveScheduleEntries).toHaveBeenLastCalledWith(expect.objectContaining({ user_name: '田中' }))
+  })
+
+  it('applies the user name filter automatically after the debounce without Enter', async () => {
+    renderPage()
+    await screen.findByText('鈴木一郎')
+
+    await userEvent.type(screen.getByLabelText('社員名'), '田中')
+
+    await waitFor(() => expect(currentLocation()).toContain('q=%E7%94%B0%E4%B8%AD'))
+    await waitFor(() =>
+      expect(paidLeaveApi.fetchPaidLeaveScheduleEntries).toHaveBeenLastCalledWith(expect.objectContaining({ user_name: '田中' })),
+    )
+  })
+
+  it('clears status, q and the date range with the inline clear button', async () => {
+    renderPage({
+      initialPath: '/admin/paid-leave/schedule?status=eligible&q=%E9%88%B4%E6%9C%A8&scheduled_on_from=2026-10-01&scheduled_on_to=2026-10-31',
+    })
+    await screen.findByText('鈴木一郎')
+
+    await userEvent.click(screen.getByRole('button', { name: '検索条件をクリア' }))
+
+    await waitFor(() => expect(currentLocation()).toBe('/admin/paid-leave/schedule'))
+    expect(screen.getByLabelText('社員名')).toHaveValue('')
+    expect(screen.getByLabelText('状態')).toHaveValue('all')
+    expect(screen.queryByRole('button', { name: '検索条件をクリア' })).not.toBeInTheDocument()
   })
 
   it('changes the URL and the API params when the scheduled date range is picked', async () => {
@@ -247,7 +297,7 @@ describe('PaidLeaveSchedulePage', () => {
 
   it('reads the filters from the URL and passes them all to the API', async () => {
     renderPage({
-      initialPath: '/admin/paid-leave/schedule?filter=eligible&user_name=%E9%88%B4%E6%9C%A8&scheduled_on_from=2026-10-01&scheduled_on_to=2026-10-31',
+      initialPath: '/admin/paid-leave/schedule?status=eligible&q=%E9%88%B4%E6%9C%A8&scheduled_on_from=2026-10-01&scheduled_on_to=2026-10-31',
     })
     await screen.findByText('鈴木一郎')
 
@@ -267,10 +317,11 @@ describe('PaidLeaveSchedulePage', () => {
   })
 
   it('shows the filtered empty message with a clear button that removes the URL conditions', async () => {
-    renderPage({ entries: [], initialPath: '/admin/paid-leave/schedule?filter=eligible&user_name=%E9%88%B4%E6%9C%A8' })
+    renderPage({ entries: [], initialPath: '/admin/paid-leave/schedule?status=eligible&q=%E9%88%B4%E6%9C%A8' })
 
     expect(await screen.findByText('条件に一致する付与予定はありません。')).toBeInTheDocument()
-    await userEvent.click(screen.getByRole('button', { name: '検索条件をクリア' }))
+    const clearButtons = screen.getAllByRole('button', { name: '検索条件をクリア' })
+    await userEvent.click(clearButtons[clearButtons.length - 1])
 
     await waitFor(() => expect(currentLocation()).toBe('/admin/paid-leave/schedule'))
     expect(paidLeaveApi.fetchPaidLeaveScheduleEntries).toHaveBeenLastCalledWith(expect.objectContaining({ filter: 'all', user_name: undefined }))
@@ -284,7 +335,7 @@ describe('PaidLeaveSchedulePage', () => {
 
     await userEvent.click(within(alert).getByRole('button', { name: '表示する' }))
 
-    await waitFor(() => expect(currentLocation()).toContain('filter=overdue'))
+    await waitFor(() => expect(currentLocation()).toContain('status=overdue'))
     expect(paidLeaveApi.fetchPaidLeaveScheduleEntries).toHaveBeenLastCalledWith(expect.objectContaining({ filter: 'overdue' }))
   })
 
@@ -296,9 +347,7 @@ describe('PaidLeaveSchedulePage', () => {
 
   it('shows the bulk grant bar only when eligible rows are selected, and submits the selected ids after confirmation', async () => {
     const bulkResult: PaidLeaveScheduleBulkGrantResponse = {
-      success_count: 1,
-      failure_count: 0,
-      results: [{ schedule_entry_id: 'entry-1', success: true, message: null, grant_id: 'grant-1' }],
+      data: [{ schedule_entry_id: 'entry-1', grant_id: 'grant-1' }],
     }
     const bulkSpy = vi.spyOn(paidLeaveApi, 'bulkGrantPaidLeaveScheduleEntries').mockResolvedValue(bulkResult)
 
@@ -325,15 +374,17 @@ describe('PaidLeaveSchedulePage', () => {
     await waitFor(() => expect(screen.queryByText('1件を選択中')).not.toBeInTheDocument())
   })
 
-  it('shows the failures in the result and keeps only the failed entries selected', async () => {
-    vi.spyOn(paidLeaveApi, 'bulkGrantPaidLeaveScheduleEntries').mockResolvedValue({
-      success_count: 1,
-      failure_count: 1,
-      results: [
-        { schedule_entry_id: 'entry-1', success: true, message: null, grant_id: 'grant-1' },
-        { schedule_entry_id: 'entry-5', success: false, message: '既に付与済みです。', grant_id: null },
-      ],
-    } satisfies PaidLeaveScheduleBulkGrantResponse)
+  it('shows the rejected entries with a notice that nothing was granted, and keeps every selection', async () => {
+    vi.mocked(notify.success).mockClear()
+    vi.spyOn(paidLeaveApi, 'bulkGrantPaidLeaveScheduleEntries').mockRejectedValue(
+      new ApiError(
+        422,
+        '選んだ対象のうち、処理できないものがあります。',
+        { 'items.entry-5': ['既に付与済みです。'] },
+        'bulk_operation_rejected',
+        [{ id: 'entry-5', message: '既に付与済みです。' }],
+      ),
+    )
 
     renderPage({ entries: [eligibleEntry, futureEntry] })
     await screen.findByText('山田花子')
@@ -344,14 +395,15 @@ describe('PaidLeaveSchedulePage', () => {
     await userEvent.click(within(dialog).getByRole('button', { name: '2件を付与する' }))
 
     expect(await within(dialog).findByText('一括付与の結果')).toBeInTheDocument()
+    expect(within(dialog).getByText(BULK_REJECTED_NOTICE)).toBeInTheDocument()
     expect(within(dialog).getByText('山田花子(2026-10-25): 既に付与済みです。')).toBeInTheDocument()
     await userEvent.click(within(dialog).getAllByRole('button', { name: '閉じる' }).at(-1)!)
-    expect(notify.success).toHaveBeenCalledWith('1件の有給を付与しました')
-    expect(await screen.findByText('1件を選択中')).toBeInTheDocument()
-    expect(screen.getByRole('checkbox', { name: '鈴木一郎を選択' })).not.toBeChecked()
+    expect(notify.success).not.toHaveBeenCalled()
+    // 何も付与されていないので、選択はそのまま残る。
+    expect(await screen.findByText('2件を選択中')).toBeInTheDocument()
+    expect(screen.getByRole('checkbox', { name: '鈴木一郎を選択' })).toBeChecked()
     expect(screen.getByRole('checkbox', { name: '山田花子を選択' })).toBeChecked()
   })
-
   it('does not call the bulk grant API when the confirmation is cancelled', async () => {
     const bulkSpy = vi.spyOn(paidLeaveApi, 'bulkGrantPaidLeaveScheduleEntries')
 
@@ -556,11 +608,9 @@ describe('PaidLeaveSchedulePage', () => {
 
   it('counts a selected pair as two entries in the bulk grant confirmation and submits both ids', async () => {
     const bulkSpy = vi.spyOn(paidLeaveApi, 'bulkGrantPaidLeaveScheduleEntries').mockResolvedValue({
-      success_count: 2,
-      failure_count: 0,
-      results: [
-        { schedule_entry_id: 'pair-6', success: true, message: null, grant_id: 'g1' },
-        { schedule_entry_id: 'pair-18', success: true, message: null, grant_id: 'g2' },
+      data: [
+        { schedule_entry_id: 'pair-6', grant_id: 'g1' },
+        { schedule_entry_id: 'pair-18', grant_id: 'g2' },
       ],
     } satisfies PaidLeaveScheduleBulkGrantResponse)
 
@@ -578,10 +628,10 @@ describe('PaidLeaveSchedulePage', () => {
   })
 
   it('removes an invalid filter and invalid dates from the URL', async () => {
-    renderPage({ initialPath: '/admin/paid-leave/schedule?filter=bogus&scheduled_on_from=2026-02-30&scheduled_on_to=abc&user_name=taro' })
+    renderPage({ initialPath: '/admin/paid-leave/schedule?status=bogus&scheduled_on_from=2026-02-30&scheduled_on_to=abc&q=taro' })
 
-    await waitFor(() => expect(currentLocation()).toBe('/admin/paid-leave/schedule?user_name=taro'))
-    expect(currentLocation()).not.toContain('filter')
+    await waitFor(() => expect(currentLocation()).toBe('/admin/paid-leave/schedule?q=taro'))
+    expect(currentLocation()).not.toContain('status')
     expect(currentLocation()).not.toContain('scheduled_on')
   })
 

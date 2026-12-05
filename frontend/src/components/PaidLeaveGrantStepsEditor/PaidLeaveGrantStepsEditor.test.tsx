@@ -31,6 +31,12 @@ describe('PaidLeaveGrantStepsEditor', () => {
     expect(screen.queryByLabelText('週4日 継続勤務6か月の付与日数')).not.toBeInTheDocument()
   })
 
+  it('wraps the category tabs instead of overflowing', () => {
+    render(<PaidLeaveGrantStepsEditor steps={steps} onChange={vi.fn()} statutory={statutory} />)
+
+    expect(screen.getByRole('tablist')).toHaveClass('h-auto', 'flex-wrap')
+  })
+
   it('switches to a proportional tab and shows only that category rows', async () => {
     render(<PaidLeaveGrantStepsEditor steps={steps} onChange={vi.fn()} statutory={statutory} />)
 
@@ -100,7 +106,7 @@ describe('PaidLeaveGrantStepsEditor', () => {
         steps={steps}
         onChange={vi.fn()}
         statutory={statutory}
-        fieldErrors={{ 'steps.2.grant_days': ['週4日の法定最低日数は7日です。'] }}
+        rowErrors={(index) => (index === 2 ? ['週4日の法定最低日数は7日です。'] : [])}
       />,
     )
 

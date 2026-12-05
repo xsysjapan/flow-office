@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
@@ -66,6 +66,16 @@ describe("AdminLayout", () => {
     );
   });
 
+  it("switches between the menu button and the sidebar at the xl breakpoint", () => {
+    const { container } = renderLayout();
+
+    const root = container.querySelector(".xl\\:flex-row");
+    expect(root).not.toBeNull();
+    expect(container.querySelector(".xl\\:hidden")).not.toBeNull();
+    expect(container.querySelector("aside")).toHaveClass("hidden", "xl:block");
+    expect(container.innerHTML).not.toMatch(/\bsm:(flex-row|hidden|block)\b/);
+  });
+
   it("shows the routed content and sidebar links for an admin user", () => {
     renderLayout();
 
@@ -106,6 +116,18 @@ describe("AdminLayout", () => {
     expect(
       screen.queryByRole("link", { name: "監査ログ" }),
     ).not.toBeInTheDocument();
+  });
+
+  it("shows 採番ルール設定 for a user with only the asset.manage permission (no asset feature)", () => {
+    renderLayout({ ...mockUser, effective_features: ["attendance.entry"], effective_permissions: ["asset.manage"] });
+
+    expect(screen.getByRole("link", { name: "採番ルール設定" })).toBeInTheDocument();
+  });
+
+  it("hides 採番ルール設定 without the asset.manage permission", () => {
+    renderLayout({ ...mockUser, effective_features: ["attendance.entry"], effective_permissions: ["user.view"] });
+
+    expect(screen.queryByRole("link", { name: "採番ルール設定" })).not.toBeInTheDocument();
   });
 
   it("keeps 有給休暇 active on the paid-leave schedule page while other items stay inactive", () => {
@@ -153,5 +175,31 @@ describe("AdminLayout", () => {
     expect(
       screen.queryByRole("dialog", { name: "管理メニュー" }),
     ).not.toBeInTheDocument();
+  });
+
+  it("shows the 管理メニュー heading only once inside the mobile sheet", async () => {
+    const user = userEvent.setup();
+    renderLayout();
+
+    await user.click(
+      screen.getByRole("button", { name: "管理メニューを開く" }),
+    );
+
+    const dialog = screen.getByRole("dialog");
+    expect(within(dialog).getAllByText("管理メニュー")).toHaveLength(1);
+  });
+
+  it("makes the sheet title a link to the 管理メニュー top page", async () => {
+    const user = userEvent.setup();
+    renderLayout();
+
+    await user.click(
+      screen.getByRole("button", { name: "管理メニューを開く" }),
+    );
+
+    const dialog = screen.getByRole("dialog", { name: "管理メニュー" });
+    expect(
+      within(dialog).getByRole("link", { name: "管理メニュー" }),
+    ).toHaveAttribute("href", "/admin");
   });
 });

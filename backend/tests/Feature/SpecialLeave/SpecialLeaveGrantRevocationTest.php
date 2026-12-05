@@ -12,17 +12,20 @@ use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Str;
 use Tests\TestCase;
+use Tests\Support\CreatesSpecialLeaveTypes;
 
 /**
  * 管理者による特別休暇付与の取消。PaidLeaveGrantRevocationTestと同じ考え方。
  */
 class SpecialLeaveGrantRevocationTest extends TestCase
 {
+    use CreatesSpecialLeaveTypes;
+
     use RefreshDatabase;
 
     private function grantFor(User $hr, User $employee): string
     {
-        $type = SpecialLeaveType::query()->create(['name' => '慶弔休暇', 'is_active' => true, 'requires_grant' => true]);
+        $type = $this->createSpecialLeaveType(['name' => '慶弔休暇', 'is_active' => true, 'requires_grant' => true]);
 
         return $this->actingAs($hr)->postJson('/api/special-leave/grants', [
             'user_id' => $employee->id,
@@ -71,7 +74,7 @@ class SpecialLeaveGrantRevocationTest extends TestCase
         $hr = User::factory()->create();
         $this->assignRole($hr, Role::query()->create(['code' => Role::HR_STAFF, 'name' => '人事担当者']));
         $employee = User::factory()->create();
-        $type = SpecialLeaveType::query()->create(['name' => '慶弔休暇', 'is_active' => true, 'requires_grant' => true]);
+        $type = $this->createSpecialLeaveType(['name' => '慶弔休暇', 'is_active' => true, 'requires_grant' => true]);
 
         $grant = fn (string $grantedOn): string => $this->actingAs($hr)->postJson('/api/special-leave/grants', [
             'user_id' => $employee->id,
@@ -101,7 +104,7 @@ class SpecialLeaveGrantRevocationTest extends TestCase
         $hr = User::factory()->create();
         $this->assignRole($hr, Role::query()->create(['code' => Role::HR_STAFF, 'name' => '人事担当者']));
         $employee = User::factory()->create();
-        $type = SpecialLeaveType::query()->create(['name' => '慶弔休暇', 'is_active' => true, 'requires_grant' => true]);
+        $type = $this->createSpecialLeaveType(['name' => '慶弔休暇', 'is_active' => true, 'requires_grant' => true]);
 
         $grant = fn (string $grantedOn): string => $this->actingAs($hr)->postJson('/api/special-leave/grants', [
             'user_id' => $employee->id,
@@ -130,7 +133,7 @@ class SpecialLeaveGrantRevocationTest extends TestCase
 
         // 1日消化する(申請に対応する消化記録を作り、付与へ充当する。特別休暇口座のコマンドで記録する)。
         $requestId = (string) Str::uuid();
-        $typeId = (int) SpecialLeaveType::query()->value('id');
+        $typeId = (string) SpecialLeaveType::query()->value('id');
         $commandBus = app(CommandBus::class);
         $commandBus->dispatch(new DesignateSpecialLeaveUsage(
             userId: (string) $employee->id,

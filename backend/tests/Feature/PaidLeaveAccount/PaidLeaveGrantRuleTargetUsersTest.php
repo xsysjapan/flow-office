@@ -4,7 +4,6 @@ namespace Tests\Feature\PaidLeaveAccount;
 
 use App\Models\CompanyCalendar;
 use App\Models\EmployeeCalendarEntry;
-use App\Models\PaidLeaveGrantRule;
 use App\Models\User;
 use App\Models\WorkStyle;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -16,6 +15,7 @@ use Tests\TestCase;
  */
 class PaidLeaveGrantRuleTargetUsersTest extends TestCase
 {
+    use \Tests\Support\CreatesPaidLeaveGrants;
     use RefreshDatabase;
 
     private function createWorkStyle(string $name = '通常勤務'): WorkStyle
@@ -33,7 +33,7 @@ class PaidLeaveGrantRuleTargetUsersTest extends TestCase
 
     public function test_returns_all_users_with_hire_date_when_rule_has_no_work_style_restriction(): void
     {
-        $rule = PaidLeaveGrantRule::query()->create([
+        $rule = $this->createPaidLeaveGrantRuleModel([
             'name' => '全社員', 'work_style_id' => null, 'min_attendance_rate' => 80,
             'first_grant_after_months' => 6, 'grant_cycle_months' => 12, 'is_active' => true,
         ]);
@@ -56,7 +56,7 @@ class PaidLeaveGrantRuleTargetUsersTest extends TestCase
         try {
             $workStyle = $this->createWorkStyle('シフト勤務');
             $otherWorkStyle = $this->createWorkStyle('通常勤務');
-            $rule = PaidLeaveGrantRule::query()->create([
+            $rule = $this->createPaidLeaveGrantRuleModel([
                 'name' => 'シフト勤務者向け', 'work_style_id' => $workStyle->id, 'min_attendance_rate' => 80,
                 'first_grant_after_months' => 6, 'grant_cycle_months' => 12, 'is_active' => true,
             ]);

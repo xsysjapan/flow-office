@@ -1,19 +1,21 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { AuthContext, type AuthContextValue } from '../../auth/AuthContext'
 import type { Meta, StoryObj } from '@storybook/react-vite'
+import { fn } from 'storybook/test'
 import { MemoryRouter } from 'react-router-dom'
 import type { Paginated, SpecialLeaveGrant, SpecialLeaveRequest, SpecialLeaveType, User } from '../../api/types'
 import { MySpecialLeavePage } from './MySpecialLeavePage'
 
 const types: SpecialLeaveType[] = [
-  { id: 1, name: '誕生日休暇', is_active: true, requires_grant: true },
-  { id: 2, name: 'リフレッシュ休暇', is_active: true, requires_grant: true },
+  { id: '0196a5c4-1111-7000-8000-000000000001', name: '誕生日休暇', is_active: true, requires_grant: true },
+  { id: '0196a5c4-2222-7000-8000-000000000002', name: 'リフレッシュ休暇', is_active: true, requires_grant: true },
 ]
 
 const grants: SpecialLeaveGrant[] = [
   {
     id: 'grant-1',
     user_id: '11111111-1111-1111-1111-111111111111',
-    special_leave_type_id: 1,
+    special_leave_type_id: '0196a5c4-1111-7000-8000-000000000001',
     special_leave_type_name: '誕生日休暇',
     granted_on: '2026-07-01',
     expires_on: '2026-12-31',
@@ -29,7 +31,7 @@ const grants: SpecialLeaveGrant[] = [
   {
     id: 'grant-2',
     user_id: '11111111-1111-1111-1111-111111111111',
-    special_leave_type_id: 2,
+    special_leave_type_id: '0196a5c4-2222-7000-8000-000000000002',
     special_leave_type_name: 'リフレッシュ休暇',
     granted_on: '2026-04-01',
     expires_on: null,
@@ -48,11 +50,12 @@ const requests: SpecialLeaveRequest[] = [
   {
     id: 'request-1',
     user_id: '11111111-1111-1111-1111-111111111111',
-    special_leave_type_id: 1,
+    special_leave_type_id: '0196a5c4-1111-7000-8000-000000000001',
     special_leave_type_name: '誕生日休暇',
     status: 'submitted',
     leave_type: 'full',
     target_date: '2026-08-10',
+    dates: ['2026-08-10'],
     hours: null,
     requested_days: 1,
     reason: '誕生日のため',
@@ -70,6 +73,23 @@ const emptyUsers: Paginated<User> = {
   links: { next: null, prev: null },
 }
 
+const authValue: AuthContextValue = {
+  user: {
+    id: '11111111-1111-1111-1111-111111111111',
+    name: '本人太郎',
+    email: 'taro@example.com',
+    department: null,
+    job_title: null,
+    employment_status: 'active',
+    last_login_at: null,
+  },
+  status: 'authenticated',
+  login: fn(),
+  completeLogin: fn(),
+  applySession: fn(),
+  logout: fn(),
+}
+
 function withSeeded(typeData: SpecialLeaveType[], grantData: SpecialLeaveGrant[], requestData: SpecialLeaveRequest[]) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } })
   queryClient.setQueryData(['special-leave', 'types'], typeData)
@@ -80,9 +100,11 @@ function withSeeded(typeData: SpecialLeaveType[], grantData: SpecialLeaveGrant[]
   return function Decorator() {
     return (
       <QueryClientProvider client={queryClient}>
-        <MemoryRouter>
-          <MySpecialLeavePage />
-        </MemoryRouter>
+        <AuthContext.Provider value={authValue}>
+          <MemoryRouter>
+            <MySpecialLeavePage />
+          </MemoryRouter>
+        </AuthContext.Provider>
       </QueryClientProvider>
     )
   }

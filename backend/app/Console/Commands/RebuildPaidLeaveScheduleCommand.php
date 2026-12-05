@@ -22,7 +22,7 @@ use Illuminate\Support\Carbon;
 #[AdminExecutable(
     label: '有給休暇付与予定の再作成',
     rules: [
-        'rule-id' => ['nullable', 'integer', 'exists:paid_leave_grant_rules,id'],
+        'rule-id' => ['nullable', 'string', 'exists:paid_leave_grant_rules,id'],
         'from' => ['nullable', 'date_format:Y-m-d'],
         'to' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:from'],
         'reason' => ['required', 'string', 'max:255'],
@@ -46,7 +46,7 @@ final class RebuildPaidLeaveScheduleCommand extends Command
 
     public function handle(CommandBus $commandBus, ScheduleCandidateGenerator $generator, PaidLeaveGrantRuleResolver $ruleResolver): int
     {
-        $ruleId = $this->option('rule-id') ? (int) $this->option('rule-id') : null;
+        $ruleId = $this->option('rule-id') ? (string) $this->option('rule-id') : null;
         $from = $this->option('from') ? Carbon::parse($this->option('from')) : null;
         $to = $this->option('to') ? Carbon::parse($this->option('to')) : null;
         $reason = $this->option('reason');

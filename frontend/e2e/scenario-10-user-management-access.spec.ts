@@ -10,6 +10,11 @@ const groupName = "E2EチームAlpha";
 const roleCode = "e2e_system_settings_reader";
 const roleName = "E2Eシステム設定閲覧";
 
+/** 管理画面の見出し(PageHeader)の範囲。画面名は h1 で、region の名前になる。 */
+function pageHeader(page: Page, title: string) {
+  return page.getByRole("region", { name: title, exact: true });
+}
+
 function card(page: Page, title: string) {
   return page
     .getByRole("heading", { name: title, exact: true })
@@ -70,7 +75,7 @@ async function ensureAccessScenarioGroup(page: Page): Promise<string> {
         code: groupTypeCode,
         name: groupTypeName,
         membership_limit_type: "unlimited",
-        primary_membership_required: false,
+        requires_primary_membership: false,
       },
     });
   }
@@ -194,10 +199,11 @@ test("ユーザー管理を中心にグループ種別・グループ・所属�
   await loginAs(page, SCENARIO_USERS.admin);
   await page.goto("/admin/group-types");
   await expect(
-    page.getByRole("heading", { name: "グループ種別管理" }).first(),
+    page.getByRole("heading", { name: "グループ種別", level: 1 }),
   ).toBeVisible();
 
-  const groupTypeCard = card(page, "グループ種別管理");
+  // グループ種別の Card は title を持たない(画面名は PageHeader)。画面内で一意な要素で絞る。
+  const groupTypeCard = page;
   await groupTypeCard
     .getByPlaceholder("新規グループ種別コード")
     .fill(groupTypeCode);
@@ -213,26 +219,35 @@ test("ユーザー管理を中心にグループ種別・グループ・所属�
 
   await page.goto("/admin/groups");
   await expect(
-    page.getByRole("heading", { name: "グループ管理" }).first(),
+    page.getByRole("heading", { name: "グループ", level: 1, exact: true }),
   ).toBeVisible();
-  await page.getByRole("link", { name: "新規グループ" }).click();
-  await page
+  await pageHeader(page, "グループ")
+    .getByRole("link", { name: "新規作成" })
+    .click();
+  // 遷移を待ってから入力する。一覧の絞り込みにも同じ「グループ種別」ラベルがあり、
+  // 遷移前に入力すると一覧側に当たるため、作成フォーム(基本情報の Card)に限定する。
+  await expect(page).toHaveURL(/\/admin\/groups\/new$/);
+  await expect(
+    page.getByRole("heading", { name: "グループを作成", level: 1 }),
+  ).toBeVisible();
+  const groupForm = card(page, "基本情報");
+  await groupForm
     .getByLabel("グループ種別", { exact: true })
     .selectOption({ label: groupTypeName });
-  await page.getByLabel("名称", { exact: true }).fill(groupName);
-  await page.getByRole("button", { name: "作成する" }).click();
+  await groupForm.getByLabel("名称", { exact: true }).fill(groupName);
+  await groupForm.getByRole("button", { name: "作成", exact: true }).click();
   // 作成後は一覧ではなく作成されたグループ自身の詳細画面へ遷移する(更新時に同ページへ
   // 留まる挙動と揃える)。
   await expect(
-    page.getByRole("heading", { name: `${groupName}の詳細` }),
+    page.getByRole("heading", { name: groupName, exact: true }),
   ).toBeVisible();
   await expect(
     page.getByRole("heading", { name: "所属メンバー" }),
   ).toBeVisible();
 
   await page.goto("/admin/groups");
-  const groupCard = card(page, "グループ一覧");
-  const groupRow = groupCard.getByRole("row").filter({ hasText: groupName });
+  // グループ一覧の Card は title を持たない。画面内の表の行で絞る。
+  const groupRow = page.getByRole("row").filter({ hasText: groupName });
   await expect(groupRow).not.toContainText(groupCode);
   await expect(groupRow.getByText("0人", { exact: true })).toBeVisible();
   await expect(groupRow.getByRole("link", { name: /所属を管理/ })).toHaveCount(
@@ -244,7 +259,7 @@ test("ユーザー管理を中心にグループ種別・グループ・所属�
 
   await groupRow.getByRole("link", { name: groupName }).click();
   await expect(
-    page.getByRole("heading", { name: `${groupName}の詳細` }),
+    page.getByRole("heading", { name: groupName, exact: true }),
   ).toBeVisible();
   await page.getByRole("button", { name: "所属を追加" }).click();
   await page
@@ -322,8 +337,11 @@ test("ユーザー管理を中心にグループ種別・グループ・所属�
   ).toBeVisible();
 
   await page.goto("/admin/membership-changes");
-  const changeCard = card(page, "所属変更一覧");
-  await changeCard.getByRole("button", { name: "変更予約作成" }).click();
+  // 所属変更の Card は title を持たない。「新規作成」は PageHeader の範囲で押し、表は画面全体で探す。
+  const changeCard = page;
+  await pageHeader(page, "所属変更")
+    .getByRole("button", { name: "新規作成" })
+    .click();
   const changeDialog = page.getByRole("dialog", { name: "変更予約作成" });
   await expect(changeDialog).toBeVisible();
   const tomorrow = new Date(Date.now() + 24 * 60 * 60 * 1000);
@@ -368,6 +386,7 @@ test("ユーザー管理を中心にグループ種別・グループ・所属�
 
   await page.goto("/admin/audit-log");
   await page.getByLabel("イベント種別").fill("group.created");
+  await page.getByLabel("イベント種別").press("Enter");
   await expect(page.getByText("group.created").first()).toBeVisible();
 });
 
@@ -417,27 +436,17 @@ test("Role定義のFeature構成保存でグループへFeatureが自動同期�
       .filter({ hasText: "system_settings" })
       .getByRole("checkbox", { name: "read" })
       .check();
-    await Promise.all([
-      adminPage.waitForResponse(
-        (response) =>
-          /\/access-control\/roles\/\d+\/permissions$/.test(response.url()) &&
-          response.request().method() === "PUT" &&
-          response.ok(),
-      ),
-      roleCard.getByRole("button", { name: "Permissionを保存" }).click(),
-    ]);
-
     await roleCard
       .getByRole("checkbox", { name: "管理", exact: true })
       .check();
     await Promise.all([
       adminPage.waitForResponse(
         (response) =>
-          /\/access-control\/roles\/\d+\/features$/.test(response.url()) &&
+          /\/access-control\/roles\/\d+\/definition$/.test(response.url()) &&
           response.request().method() === "PUT" &&
           response.ok(),
       ),
-      roleCard.getByRole("button", { name: "Feature構成を保存" }).click(),
+      roleCard.getByRole("button", { name: "保存", exact: true }).click(),
     ]);
 
     // ロール管理ページの「割当グループ」セクション(同じ画面内)で、対象グループにこの
@@ -480,6 +489,12 @@ test("Role定義のFeature構成保存でグループへFeatureが自動同期�
   }
 });
 
+// 画面の項目名(userFieldKeyLabel)。APIのキーはそのまま使う。
+const FIELD_KEY_LABELS: Record<string, string> = {
+  display_name: "氏名",
+  email: "メールアドレス",
+};
+
 test("外部HR CSVの差分確認と取込を画面から実行できる", async ({ page }) => {
   test.setTimeout(180000);
   await loginAs(page, SCENARIO_USERS.admin);
@@ -489,7 +504,7 @@ test("外部HR CSVの差分確認と取込を画面から実行できる", async
   for (const field of ["display_name", "email"]) {
     const fieldRow = identityCard
       .locator("div.rounded.border.p-2")
-      .filter({ hasText: field });
+      .filter({ hasText: FIELD_KEY_LABELS[field] });
     await Promise.all([
       page.waitForResponse(
         (response) =>
@@ -534,7 +549,7 @@ test("外部HR CSVの差分確認と取込を画面から実行できる", async
   for (const field of ["display_name", "email"]) {
     const fieldRow = refreshedIdentityCard
       .locator("div.rounded.border.p-2")
-      .filter({ hasText: field });
+      .filter({ hasText: FIELD_KEY_LABELS[field] });
     await Promise.all([
       page.waitForResponse(
         (response) =>
@@ -544,4 +559,24 @@ test("外部HR CSVの差分確認と取込を画面から実行できる", async
       fieldRow.locator("select").selectOption("LOCAL"),
     ]);
   }
+});
+
+test("社員一覧で「Microsoft未連携」を絞り込んでもエラーにならない", async ({
+  page,
+}) => {
+  await loginAs(page, SCENARIO_USERS.admin);
+  await page.goto("/admin/users");
+  await page.getByRole("button", { name: /^詳細条件/ }).click();
+
+  const [response] = await Promise.all([
+    page.waitForResponse(
+      (res) =>
+        /\/users\?/.test(res.url()) &&
+        res.url().includes("external_unlinked=1"),
+    ),
+    page.getByRole("checkbox", { name: "Microsoft未連携" }).click(),
+  ]);
+  expect(response.status()).toBe(200);
+  await expect(page.getByText(/must be true or false/)).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /^詳細条件/ })).toBeVisible();
 });

@@ -16,6 +16,8 @@ use App\Models\WorkStyle;
  */
 trait CompensatoryLeaveTestHelpers
 {
+    use \Tests\Support\DraftsLegacySiblingLeaveRequests;
+
     private function makeCompensatoryWorkStyle(int $prescribedDailyMinutes = 480): WorkStyle
     {
         $calendar = CompanyCalendar::query()->create(['name' => '2026年度', 'week_starts_on' => 1]);
@@ -103,7 +105,12 @@ trait CompensatoryLeaveTestHelpers
         $workStyle = WorkStyle::query()->firstOrFail();
         $this->makeCompensatoryWorkingDayShift($employee, $workStyle, $targetDate);
 
-        return $this->actingAs($employee)->postJson('/api/compensatory-leave/requests', array_merge([
+        // 期間でまとめて申請された日ごとの申請(兄弟)は旧い入口と同じ形で作る(新しい申請のAPIはrequest_group_idを無視する)。
+        if (isset($extra['request_group_id'])) {
+            return $this->draftLegacySiblingLeaveRequest('compensatory', $employee->id, $approver->id, $targetDate, $extra['request_group_id'], ['leave_type' => $leaveType, 'reason' => '代休消化']);
+        }
+
+        return $this->actingAs($employee)->postJson('/api/compensatory-leave/requests/workflow', array_merge([
             'target_date' => $targetDate,
             'leave_type' => $leaveType,
             'approver_user_id' => $approver->id,

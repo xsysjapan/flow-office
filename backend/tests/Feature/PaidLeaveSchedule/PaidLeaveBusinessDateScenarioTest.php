@@ -28,6 +28,7 @@ use Tests\TestCase;
  */
 class PaidLeaveBusinessDateScenarioTest extends TestCase
 {
+    use \Tests\Support\CreatesPaidLeaveGrants;
     use RefreshDatabase;
 
     protected function tearDown(): void
@@ -61,8 +62,8 @@ class PaidLeaveBusinessDateScenarioTest extends TestCase
         // UTCでは2026-10-20 16:00。Asia/Tokyoの今日は2026-10-21なので、再計算の対象は明日(10-22)以降。
         // UTCの日付で動くと、10-21の行が再計算の対象になり、候補に無いので取り消される。
         Carbon::setTestNow('2026-10-20 16:00:00');
-        PaidLeaveGrantRule::query()->update(['is_active' => false]);
-        PaidLeaveGrantRule::query()->create([
+        $this->deactivatePaidLeaveGrantRules();
+        $this->createPaidLeaveGrantRuleModel([
             'name' => 'テスト全社ルール', 'work_style_id' => null, 'min_attendance_rate' => 80,
             'first_grant_after_months' => 6, 'grant_cycle_months' => 12,
             'grant_cycle_type' => PaidLeaveGrantRule::CYCLE_TYPE_MASS_GRANT_MONTH, 'is_active' => true,
@@ -98,8 +99,8 @@ class PaidLeaveBusinessDateScenarioTest extends TestCase
     public function test_reapply_job_uses_the_default_timezone_today_as_the_start_date(): void
     {
         Carbon::setTestNow('2026-10-20 16:00:00');
-        PaidLeaveGrantRule::query()->update(['is_active' => false]);
-        PaidLeaveGrantRule::query()->create([
+        $this->deactivatePaidLeaveGrantRules();
+        $this->createPaidLeaveGrantRuleModel([
             'name' => 'テスト全社ルール', 'work_style_id' => null, 'min_attendance_rate' => 80,
             'first_grant_after_months' => 6, 'grant_cycle_months' => 12,
             'grant_cycle_type' => PaidLeaveGrantRule::CYCLE_TYPE_MASS_GRANT_MONTH, 'is_active' => true,

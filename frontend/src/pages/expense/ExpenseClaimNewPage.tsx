@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Link, useNavigate, useParams } from 'react-router-dom'
+import { Link, useParams } from 'react-router-dom'
 import { BackLink } from '../../components/BackLink/BackLink'
 import {
   useBackTarget,
@@ -15,7 +15,9 @@ import { ConfirmActionDialog } from '../../components/ConfirmActionDialog/Confir
 import { DatePicker } from '../../components/DatePicker/DatePicker'
 import { ErrorMessage } from '../../components/ErrorMessage/ErrorMessage'
 import { ExpenseItemsTable } from '../../components/ExpenseItemsTable/ExpenseItemsTable'
+import { FormActions } from '../../components/FormActions/FormActions'
 import { FormField } from '../../components/FormField/FormField'
+import { FormLayout } from '../../components/FormLayout/FormLayout'
 import { LoadingState } from '../../components/LoadingState/LoadingState'
 import { SingleExpenseItemForm } from '../../components/SingleExpenseItemForm/SingleExpenseItemForm'
 import { UserPicker } from '../../components/UserPicker/UserPicker'
@@ -26,6 +28,7 @@ import type { SaveExpenseItemInput } from '../../api/expenseClaims'
 import type { ExpenseCategory, ExpenseEntryPreset, ExpenseEntryPresetDefinitionItem } from '../../api/types'
 import { useAppSettings } from '../../contexts/useAppSettings'
 import { useWeek } from '../../hooks/useAttendance'
+import { fieldErrors } from '../../utils/fieldErrors'
 import {
   useAddExpenseItem,
   useAddExpenseItemsBulk,
@@ -40,7 +43,8 @@ import {
 import { useExpenseCategories } from '../../hooks/useExpenseCategories'
 import { useEditableRows } from '../../hooks/useEditableRows'
 import { useApplyExpenseEntryPreset, useExpenseEntryPresets } from '../../hooks/useExpenseEntryPresets'
-import { useUploadAttachment } from '../../hooks/useAttachments'
+import { useUnsavedChangesGuard } from '../../hooks/useUnsavedChangesGuard'
+import { EXPENSE_CLAIM_NEW_INITIAL, isExpenseClaimNewDirty } from './expenseClaimNewDirty'
 import { notify } from '../../lib/notify'
 import { mondayOf, formatDate } from '../../utils/weekDates'
 import { isExpenseClaimEditable, workLocationTypeLabel } from '../../utils/statusLabels'
@@ -287,12 +291,28 @@ function CategorySelectionStep({
 
 type ExpenseClaimEntryMode = 'individual' | 'bulk'
 
+/** まとめて登録の明細の項目のうち、行の下に出す422のキー(`items.{i}.{項目}`)。 */
+const BULK_ROW_ERROR_KEYS = [
+  'category_id',
+  'usage_date',
+  'description',
+  'amount',
+  'project_id',
+  'evidence_type',
+  'fact_reference_type',
+  'fact_reference_id',
+  'commuting_deduction_amount',
+  'payment_bearer',
+  'attributes',
+] as const
+const BULK_ROW_ERROR_FIELDS = [...BULK_ROW_ERROR_KEYS.map((key) => `items.*.${key}`), 'files.*', 'files.*.*']
+
 /** 経費精算を開始する最初の分岐。1件をすぐ登録したいのか(タイトルは登録内容から
  *  自動的に提案する)、複数件をまとめて1つの申請にしたいのか(先にタイトルを決める)を
  *  最初に選ばせる。 */
 function EntryModeSelectionStep({ onSelect }: { onSelect: (mode: ExpenseClaimEntryMode) => void }) {
   return (
-    <Card title="経費精算を始める">
+    <Card title="経費精算を作成">
       <p className="mb-3 text-sm text-muted-foreground">登録方法を選んでください。</p>
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <div className="flex flex-col gap-2 rounded-md border border-border p-4">
@@ -333,54 +353,70 @@ function BulkTitleStep({
   onBack,
   isSubmitting,
   error,
+  onDraftChange,
 }: {
+  onDraftChange: (title: string) => void
   onSubmit: (title: string) => void
-  onBack: () => void
+  /** 下書きを作った後(戻ると区分の選択へ進んでしまう)は渡さない。 */
+  onBack?: () => void
   isSubmitting: boolean
   error: unknown
 }) {
   const [title, setTitle] = useState('')
   const suggestions = suggestedBulkTitles()
+  const { of, rest } = fieldErrors(error, ['title'])
+
+  // 未確定のタイトル入力を離脱警告の判定へ伝える。この手順が閉じたら空に戻す。
+  useEffect(() => {
+    onDraftChange(title)
+  }, [title, onDraftChange])
+  useEffect(() => () => onDraftChange(''), [onDraftChange])
 
   return (
     <Card
       title="申請タイトルを入力"
       actions={
-        <Button variant="secondary" size="sm" onClick={onBack}>
-          登録方法の選択に戻る
-        </Button>
+        onBack ? (
+          <Button variant="secondary" size="sm" onClick={onBack}>
+            登録方法の選択に戻る
+          </Button>
+        ) : undefined
       }
     >
-      {error !== null && error !== undefined && <ErrorMessage error={error} />}
-      <p className="mb-3 text-sm text-muted-foreground">例: 2026年7月分交通費、大阪出張分</p>
+      <FormLayout>
+        <p className="mb-3 text-sm text-muted-foreground">例: 2026年7月分交通費、大阪出張分</p>
 
-      <div className="mb-3 flex flex-wrap gap-2">
-        {suggestions.map((suggestion) => (
-          <Button
-            key={suggestion}
-            type="button"
-            variant="secondary"
-            size="sm"
-            isLoading={isSubmitting}
-            onClick={() => onSubmit(suggestion)}
-          >
-            {suggestion}
+        <div className="mb-3 flex flex-wrap gap-2">
+          {suggestions.map((suggestion) => (
+            <Button
+              key={suggestion}
+              type="button"
+              variant="secondary"
+              size="sm"
+              isLoading={isSubmitting}
+              onClick={() => onSubmit(suggestion)}
+            >
+              {suggestion}
+            </Button>
+          ))}
+        </div>
+
+        <FormField label="タイトル" htmlFor="bulk-claim-title" required error={of('title')}>
+          <Input
+            id="bulk-claim-title"
+            placeholder="例: 2026年7月分交通費"
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+          />
+        </FormField>
+
+        {rest !== null && rest !== undefined && <ErrorMessage error={rest} />}
+        <FormActions>
+          <Button disabled={!title.trim()} isLoading={isSubmitting} onClick={() => onSubmit(title.trim())}>
+            次へ
           </Button>
-        ))}
-      </div>
-
-      <FormField label="タイトル" htmlFor="bulk-claim-title" required>
-        <Input
-          id="bulk-claim-title"
-          placeholder="例: 2026年7月分交通費"
-          value={title}
-          onChange={(e) => setTitle(e.target.value)}
-        />
-      </FormField>
-
-      <Button disabled={!title.trim()} isLoading={isSubmitting} onClick={() => onSubmit(title.trim())}>
-        次へ
-      </Button>
+        </FormActions>
+      </FormLayout>
     </Card>
   )
 }
@@ -411,10 +447,12 @@ function suggestIndividualTitle(categoryName: string | undefined, usageDate: str
  * 今回は見送っている(`known-gaps.md`参照)。
  */
 export function ExpenseClaimNewPage() {
+  const { id } = useParams<{ id?: string }>()
   return (
     <>
       <BackLink />
-      <ExpenseClaimNewContent />
+      {/* パスの変数(下書きID・新規)が変わったら入力を作り直す。 */}
+      <ExpenseClaimNewContent key={id ?? 'new'} />
     </>
   )
 }
@@ -422,9 +460,8 @@ export function ExpenseClaimNewPage() {
 function ExpenseClaimNewContent() {
   const { systemSettings } = useAppSettings()
   const approvalRequired = systemSettings.expense_claim_requires_approval
-  const navigate = useNavigate()
   const { id: routeClaimId } = useParams<{ id?: string }>()
-  const [searchParams, setSearchParams] = useSearchParamsKeepingBackState()
+  const [searchParams] = useSearchParamsKeepingBackState()
   const backTarget = useBackTarget()
   const keepBackState = useKeepBackState()
   const categoryCodeParam = searchParams.get('category')
@@ -439,6 +476,10 @@ function ExpenseClaimNewContent() {
   // トークンをインクリメントして渡し、区分を切り替えたら次の区分に持ち越さないよう破棄する。
   const [singlePresetItem, setSinglePresetItem] = useState<ExpenseEntryPresetDefinitionItem | null>(null)
   const [singlePresetToken, setSinglePresetToken] = useState(0)
+  const [bulkTitleDraft, setBulkTitleDraft] = useState('')
+  const [singleFormDirty, setSingleFormDirty] = useState(false)
+  // まとめて登録のタイトルを確定した(下書きの作成とタイトルの更新が成功した)か。
+  const [bulkTitleDone, setBulkTitleDone] = useState(false)
 
   const createClaim = useCreateExpenseClaim()
   const startClaimTitle = useUpdateExpenseClaimTitle()
@@ -475,30 +516,26 @@ function ExpenseClaimNewContent() {
    *  そもそも読み取り側もこのショートカットを使わないため、URLも書き換えない。claimIdが
    *  一度作成された後(保存済み明細がある状態)のURL化は、状態構造の見直しが必要になるため
    *  見送っている(`known-gaps.md`参照)。 */
-  function setCategoryParam(code: string | null) {
+  function writeStepParams(mutate: (params: URLSearchParams) => void) {
     if (routeClaimId) return
-    setSearchParams(
-      (prev) => {
-        const next = new URLSearchParams(prev)
-        if (code) next.set('category', code)
-        else next.delete('category')
-        return next
-      },
-      { replace: true },
-    )
+    const next = new URLSearchParams(searchParams)
+    mutate(next)
+    // blockerを通さず(確認済み・または入力を失わない移動)、同じパスのクエリだけを置き換える。
+    guardedNavigate({ search: next.toString() }, { replace: true, state: keepBackState })
+  }
+
+  function setCategoryParam(code: string | null) {
+    writeStepParams((params) => {
+      if (code) params.set('category', code)
+      else params.delete('category')
+    })
   }
 
   function setModeParam(mode: ExpenseClaimEntryMode | null) {
-    if (routeClaimId) return
-    setSearchParams(
-      (prev) => {
-        const next = new URLSearchParams(prev)
-        if (mode) next.set('mode', mode)
-        else next.delete('mode')
-        return next
-      },
-      { replace: true },
-    )
+    writeStepParams((params) => {
+      if (mode) params.set('mode', mode)
+      else params.delete('mode')
+    })
   }
 
   const { rows, addRow, updateRow, removeRow, duplicateRow, moveRow, appendRows, reset } =
@@ -513,7 +550,16 @@ function ExpenseClaimNewContent() {
   const deleteClaimMutation = useDeleteExpenseClaim()
   const deleteItem = useDeleteExpenseItem()
   const submitClaim = useSubmitExpenseClaim(claimId ?? '')
-  const uploadAttachment = useUploadAttachment()
+
+  // まだ保存されていない入力だけを比べる(保存済みの明細の追加・削除は即時にAPIへ保存される)。
+  const isDirty = isExpenseClaimNewDirty(EXPENSE_CLAIM_NEW_INITIAL, {
+    rows,
+    selectedFileCount: Object.values(rowFiles).filter((file) => file !== null).length,
+    bulkTitle: bulkTitleDraft,
+    approverUserId,
+  }) || singleFormDirty
+  // 手順を`?mode=`・`?category=`で持つので、クエリだけの移動も止める。
+  const { navigateAfterSave: guardedNavigate, confirmDiscard } = useUnsavedChangesGuard(isDirty, { blockOn: 'location' })
 
   if (isLoadingCategories) return <LoadingState />
   if (categoriesError) return <ErrorMessage error={categoriesError} fallback="経費区分の取得に失敗しました。" />
@@ -529,13 +575,23 @@ function ExpenseClaimNewContent() {
     return created.id
   }
 
+  /** 手順を戻す操作の前に、保存していない入力があれば確認する。やめる場合は入力を破棄する。 */
+  const confirmDiscardStep = async (): Promise<boolean> => {
+    if (!(await confirmDiscard())) return false
+    reset([])
+    setRowFiles({})
+    setApproverUserId(undefined)
+    return true
+  }
+
   const handleSelectEntryMode = (mode: ExpenseClaimEntryMode) => {
     setEntryMode(mode)
     setModeParam(mode)
   }
 
   /** 登録方法選択ステップへ戻る(まだ何も保存していない新規作成のみ)。 */
-  const handleClearEntryMode = () => {
+  const handleClearEntryMode = async () => {
+    if (!(await confirmDiscardStep())) return
     setEntryMode(undefined)
     setModeParam(null)
   }
@@ -544,6 +600,7 @@ function ExpenseClaimNewContent() {
   const handleStartBulkClaim = async (title: string) => {
     const id = await ensureClaimId()
     await startClaimTitle.mutateAsync({ claimId: id, title })
+    setBulkTitleDone(true)
     notify.success('経費精算を作成しました')
   }
 
@@ -554,7 +611,8 @@ function ExpenseClaimNewContent() {
 
   /** 区分選択ステップへ戻る(区分を変更する/別の区分の明細を追加する)。URLの`?category=`も
    *  合わせてクリアし、リロード・URL共有時に古い区分へ戻らないようにする。 */
-  const handleClearSelectedCategory = () => {
+  const handleClearSelectedCategory = async () => {
+    if (!(await confirmDiscardStep())) return
     setSelectedCategoryId(undefined)
     setCategoryParam(null)
   }
@@ -570,16 +628,17 @@ function ExpenseClaimNewContent() {
     })
     const wasNewClaim = !claimId
     const id = await ensureClaimId()
-    const createdItems = await addItemsBulk.mutateAsync({ claimId: id, items })
-    await Promise.all(
-      createdItems.map((item, index) => {
-        const file = rowFiles[validRows[index].rowId]
-        return file ? uploadAttachment.mutateAsync({ ownerType: 'expense_item', ownerId: item.id, file }) : undefined
-      }),
-    )
+    // 明細と添付は1回の送信で記録する(添付だけ失敗して明細が残る、がない)。
+    const filesByRow = validRows.map((row) => {
+      const file = rowFiles[row.rowId]
+      return file ? [file] : []
+    })
+    const createdItems = await addItemsBulk.mutateAsync({ claimId: id, items, filesByRow })
     if (wasNewClaim && entryMode === 'individual') {
       const categoryName = categories?.find((category) => category.id === items[0].category_id)?.name
-      void startClaimTitle.mutateAsync({ claimId: id, title: suggestIndividualTitle(categoryName, items[0].usage_date) })
+      void startClaimTitle
+        .mutateAsync({ claimId: id, title: suggestIndividualTitle(categoryName, items[0].usage_date) })
+        .catch(() => undefined)
     }
     notify.success(`${createdItems.length}件の明細を保存しました`)
     reset([])
@@ -589,13 +648,12 @@ function ExpenseClaimNewContent() {
   const handleSaveSingleItem = async (input: SaveExpenseItemInput, receiptFile: File | null) => {
     const wasNewClaim = !claimId
     const id = await ensureClaimId()
-    const createdItem = await addItem.mutateAsync({ claimId: id, input })
-    if (receiptFile) {
-      await uploadAttachment.mutateAsync({ ownerType: 'expense_item', ownerId: createdItem.id, file: receiptFile })
-    }
+    await addItem.mutateAsync({ claimId: id, input, files: receiptFile ? [receiptFile] : [] })
     if (wasNewClaim && entryMode === 'individual') {
       const categoryName = categories?.find((category) => category.id === input.category_id)?.name
-      void startClaimTitle.mutateAsync({ claimId: id, title: suggestIndividualTitle(categoryName, input.usage_date) })
+      void startClaimTitle
+        .mutateAsync({ claimId: id, title: suggestIndividualTitle(categoryName, input.usage_date) })
+        .catch(() => undefined)
     }
     notify.success('明細を保存しました')
   }
@@ -603,9 +661,9 @@ function ExpenseClaimNewContent() {
   // 保存後の遷移: 遷移先が戻り先と同じ画面なら戻り先(絞り込み付き)へ、違えば現在の遷移元を引き継ぐ。
   function navigateAfterSave(path: string) {
     if (backTarget && backTarget.to.split(/[?#]/)[0] === path) {
-      navigate(backTarget.to, { state: backTarget.state })
+      guardedNavigate(backTarget.to, { state: backTarget.state })
     } else {
-      navigate(path, { state: keepBackState })
+      guardedNavigate(path, { state: keepBackState })
     }
   }
 
@@ -615,15 +673,15 @@ function ExpenseClaimNewContent() {
     notify.success(`${claim?.title ?? '無題の下書き'}を削除しました`)
     const deletedDetailPath = claimId ? `/expenses/${claimId}` : undefined
     if (backTarget && backTarget.to.split(/[?#]/)[0] !== deletedDetailPath) {
-      navigate(backTarget.to, { state: backTarget.state, replace: true })
+      guardedNavigate(backTarget.to, { state: backTarget.state, replace: true })
     } else if (backTarget?.state?.backTo) {
       const backTo = backTarget.state.backTo
-      navigate(backTo.pathname + backTo.search + backTo.hash, {
+      guardedNavigate(backTo.pathname + backTo.search + backTo.hash, {
         state: backTo.backTo ? { backTo: backTo.backTo } : undefined,
         replace: true,
       })
     } else {
-      navigate('/expenses', { replace: true })
+      guardedNavigate('/expenses', { replace: true })
     }
   }
 
@@ -634,8 +692,12 @@ function ExpenseClaimNewContent() {
     navigateAfterSave(`/expenses/${claimId}`)
   }
 
-  if (claimId && isLoadingClaim) return <LoadingState />
-  if (claimId && claimError) return <ErrorMessage error={claimError} fallback="経費精算の取得に失敗しました。" />
+  // 全体を置き換えるのは、画面を開いたときに既存の下書きを読み込む間・失敗したときだけ。この画面で
+  // 下書きを作った後の読み込み・再取得の失敗では、入力の部分を残し、保存済みの明細の場所に出す。
+  if (routeClaimId && isLoadingClaim) return <LoadingState />
+  if (routeClaimId && !claim && claimError) {
+    return <ErrorMessage error={claimError} fallback="経費精算の取得に失敗しました。" />
+  }
 
   if (claimId && claim && !isExpenseClaimEditable(claim.status)) {
     return (
@@ -656,16 +718,41 @@ function ExpenseClaimNewContent() {
   }
 
   // 「まとめて経費登録」は明細入力の前に申請タイトルを確定させる。
-  if (!claimId && entryMode === 'bulk') {
+  if (!routeClaimId && entryMode === 'bulk' && !bulkTitleDone) {
     return (
       <BulkTitleStep
-        onBack={handleClearEntryMode}
-        onSubmit={(title) => void handleStartBulkClaim(title)}
+        onDraftChange={setBulkTitleDraft}
+        onBack={!claimId ? () => void handleClearEntryMode() : undefined}
+        onSubmit={(title) => void handleStartBulkClaim(title).catch(() => undefined)}
         isSubmitting={createClaim.isPending || startClaimTitle.isPending}
         error={createClaim.error ?? startClaimTitle.error}
       />
     )
   }
+
+  // 保存済みの明細の場所。この画面で下書きを作った後の読み込み中・取得の失敗はここに出し、入力の部分は外さない。
+  const savedItemsSection = (
+    <>
+      {claimId && !claim && isLoadingClaim && <LoadingState />}
+      {claimId && claimError && <ErrorMessage error={claimError} fallback="経費精算の取得に失敗しました。" />}
+      {claim && (
+        <SavedItemsAndSubmit
+          claim={claim}
+          approverUserId={approverUserId}
+          approvalRequired={approvalRequired}
+          onApproverChange={setApproverUserId}
+          updateItem={updateItem}
+          deleteItem={deleteItem}
+          onSubmit={() => void handleSubmit().catch(() => undefined)}
+          submitClaim={submitClaim}
+          onDeleteClaim={() => {
+            deleteClaimMutation.mutate(claim.id, { onSuccess: navigateAfterDelete })
+          }}
+          deleteClaimMutation={deleteClaimMutation}
+        />
+      )}
+    </>
+  )
 
   if (!selectedCategory) {
     return (
@@ -675,25 +762,10 @@ function ExpenseClaimNewContent() {
         <CategorySelectionStep
           categories={categories ?? []}
           onSelect={handleSelectCategory}
-          onBack={!claimId ? handleClearEntryMode : undefined}
+          onBack={!claimId ? () => void handleClearEntryMode() : undefined}
         />
 
-        {claim && (
-          <SavedItemsAndSubmit
-            claim={claim}
-            approverUserId={approverUserId}
-            approvalRequired={approvalRequired}
-            onApproverChange={setApproverUserId}
-            updateItem={updateItem}
-            deleteItem={deleteItem}
-            onSubmit={() => void handleSubmit()}
-            onDeleteClaim={() => {
-              deleteClaimMutation.mutate(claim.id, { onSuccess: navigateAfterDelete })
-            }}
-            deleteClaimMutation={deleteClaimMutation}
-            submitClaim={submitClaim}
-          />
-        )}
+        {savedItemsSection}
       </div>
     )
   }
@@ -704,12 +776,26 @@ function ExpenseClaimNewContent() {
   // entryModeが未確定の場合は、まとめて登録時と同じ表形式を既定にする)。
   const showBatchTable = selectedCategory.entry_mode === 'batch' && entryMode !== 'individual'
 
+  // 1件入力フォーム(batchの表形式ではない側)の項目エラー。フォームが描く項目と同じ条件で振り分ける。
+  const addItemErrors = fieldErrors(addItem.error, ['usage_date', 'amount', 'payment_bearer', 'files.*'])
+  // まとめて登録の422は`items.{i}.{項目}`。送信の本文は`handleSaveItems`が絞り込んだ行(日付と金額がある行)なので、
+  // 添字を画面の行(rowId)へ戻して、その行の下に出す。
+  const bulkErrors = fieldErrors(addItemsBulk.error, BULK_ROW_ERROR_FIELDS)
+  const bulkRowErrors: Record<number, string | undefined> = {}
+  rows
+    .filter((row) => row.usage_date && row.amount)
+    .forEach((row, index) => {
+      bulkRowErrors[row.rowId] = [...BULK_ROW_ERROR_KEYS.map((key) => bulkErrors.ofRow('items', index, key)), bulkErrors.ofAny(`files.${index}`)[0]].find(
+        (message) => message !== undefined,
+      )
+    })
+
   return (
     <div className="flex flex-col gap-6">
       <Card
         title={`${selectedCategory.name}の明細を入力`}
         actions={
-          <Button variant="secondary" size="sm" onClick={handleClearSelectedCategory}>
+          <Button variant="secondary" size="sm" onClick={() => void handleClearSelectedCategory()}>
             {(claim?.items.length ?? 0) > 0 ? '別の区分の明細を追加する' : '区分を変更する'}
           </Button>
         }
@@ -738,26 +824,29 @@ function ExpenseClaimNewContent() {
                 onPasteRows={appendRows}
                 rowFiles={rowFiles}
                 onRowFileChange={(rowId, file) => setRowFiles((prev) => ({ ...prev, [rowId]: file }))}
+                rowErrors={bulkRowErrors}
               />
             </div>
 
             {rows.length > 0 && (
               <div className="mt-4">
-                <Button
-                  isLoading={createClaim.isPending || addItemsBulk.isPending || uploadAttachment.isPending}
-                  onClick={() => void handleSaveItems()}
-                >
-                  明細を保存する({rows.length}件)
-                </Button>
-                {addItemsBulk.error && <ErrorMessage error={addItemsBulk.error} />}
-                {uploadAttachment.error && <ErrorMessage error={uploadAttachment.error} />}
+                <FormLayout>
+                  {bulkErrors.rest != null && <ErrorMessage error={bulkErrors.rest} />}
+                  <FormActions>
+                    <Button
+                      isLoading={createClaim.isPending || addItemsBulk.isPending}
+                      onClick={() => void handleSaveItems().catch(() => undefined)}
+                    >
+                      明細を保存({rows.length}件)
+                    </Button>
+                  </FormActions>
+                </FormLayout>
               </div>
             )}
           </>
         ) : (
           <>
-            {addItem.error && <ErrorMessage error={addItem.error} />}
-            {uploadAttachment.error && <ErrorMessage error={uploadAttachment.error} />}
+            {addItemErrors.rest != null && <ErrorMessage error={addItemErrors.rest} />}
 
             <div className="mb-4">
               <SinglePresetPicker
@@ -773,31 +862,23 @@ function ExpenseClaimNewContent() {
               fieldSet={fieldSetForCategory(selectedCategory)}
               categoryId={selectedCategory.id}
               fieldDefinitions={selectedCategory.field_definitions}
-              onSubmit={(input, receiptFile) => void handleSaveSingleItem(input, receiptFile)}
-              isSubmitting={createClaim.isPending || addItem.isPending || uploadAttachment.isPending}
+              onSubmit={handleSaveSingleItem}
+              isSubmitting={createClaim.isPending || addItem.isPending}
               presetItem={singlePresetItem}
               presetApplyToken={singlePresetToken}
+              onDirtyChange={setSingleFormDirty}
+              errors={{
+                usage_date: addItemErrors.of('usage_date'),
+                amount: addItemErrors.of('amount'),
+                payment_bearer: addItemErrors.of('payment_bearer'),
+                file: addItemErrors.ofAny('files')[0],
+              }}
             />
           </>
         )}
       </Card>
 
-      {claim && (
-        <SavedItemsAndSubmit
-          claim={claim}
-          approverUserId={approverUserId}
-          approvalRequired={approvalRequired}
-          onApproverChange={setApproverUserId}
-          updateItem={updateItem}
-          deleteItem={deleteItem}
-          onSubmit={() => void handleSubmit()}
-          submitClaim={submitClaim}
-          onDeleteClaim={() => {
-            deleteClaimMutation.mutate(claim.id, { onSuccess: navigateAfterDelete })
-          }}
-          deleteClaimMutation={deleteClaimMutation}
-        />
-      )}
+      {savedItemsSection}
     </div>
   )
 }
@@ -869,6 +950,10 @@ function SavedItemsAndSubmit({
   const period =
     claim.period_from && claim.period_to ? `${claim.period_from} 〜 ${claim.period_to}` : '対象期間未確定'
   const updateTitle = useUpdateExpenseClaimTitle()
+  const titleErrors = fieldErrors(updateTitle.error, ['title'])
+  const updateItemErrors = fieldErrors(updateItem.error, ['commuting_deduction_amount'])
+  // 承認者の入力は承認が必要な設定のときだけ描く。
+  const submitErrors = fieldErrors(submitClaim.error, approvalRequired ? ['approver_user_id'] : [])
   const [titleInput, setTitleInput] = useState(claim.title ?? '')
   // 「個別に経費登録」では明細保存後にタイトルが自動提案される。ユーザーが自分で編集を
   // 始めるまでは、そのバックグラウンド更新をこの入力欄に反映し続ける。
@@ -880,40 +965,43 @@ function SavedItemsAndSubmit({
   return (
     <>
       <Card title="申請タイトル(任意)">
-        {updateTitle.error && <ErrorMessage error={updateTitle.error} />}
-        <div className="flex items-center gap-2">
-          <Input
-            aria-label="申請タイトル"
-            placeholder="例: 7月分の立替経費、大阪出張分"
-            value={titleInput}
-            onChange={(e) => {
-              setTitleInput(e.target.value)
-              setTitleEditedByUser(true)
-            }}
-          />
-          <Button
-            variant="secondary"
-            isLoading={updateTitle.isPending}
-            disabled={titleInput === (claim.title ?? '')}
-            onClick={() =>
-              updateTitle.mutate(
-                { claimId: claim.id, title: titleInput || null },
-                {
-                  onSuccess: () => {
-                    setTitleEditedByUser(false)
-                    notify.success('申請タイトルを保存しました')
+        <FormLayout>
+          <FormField label="申請タイトル" htmlFor="claim-title" error={titleErrors.of('title')}>
+            <Input
+              id="claim-title"
+              placeholder="例: 7月分の立替経費、大阪出張分"
+              value={titleInput}
+              onChange={(e) => {
+                setTitleInput(e.target.value)
+                setTitleEditedByUser(true)
+              }}
+            />
+          </FormField>
+          {titleErrors.rest != null && <ErrorMessage error={titleErrors.rest} />}
+          <FormActions>
+            <Button
+              isLoading={updateTitle.isPending}
+              disabled={titleInput === (claim.title ?? '')}
+              onClick={() =>
+                updateTitle.mutate(
+                  { claimId: claim.id, title: titleInput || null },
+                  {
+                    onSuccess: () => {
+                      setTitleEditedByUser(false)
+                      notify.success('申請タイトルを保存しました')
+                    },
                   },
-                },
-              )
-            }
-          >
-            保存
-          </Button>
-        </div>
+                )
+              }
+            >
+              保存
+            </Button>
+          </FormActions>
+        </FormLayout>
       </Card>
 
       <Card title={`保存済みの明細(${claim.items.length}件・対象期間: ${period})`}>
-        {updateItem.error && <ErrorMessage error={updateItem.error} />}
+        {updateItemErrors.rest != null && <ErrorMessage error={updateItemErrors.rest} />}
         {deleteItem.error && <ErrorMessage error={deleteItem.error} />}
         {claim.items.length === 0 ? (
           <p className="text-sm text-muted-foreground">保存済みの明細はまだありません。上のフォームから追加してください。</p>
@@ -923,7 +1011,7 @@ function SavedItemsAndSubmit({
               <TableRow>
                 <TableHead>日付</TableHead>
                 <TableHead>経費区分</TableHead>
-                <TableHead>内容</TableHead>
+                <TableHead className="whitespace-normal min-w-48">内容</TableHead>
                 <TableHead>金額</TableHead>
                 <TableHead>定期区間控除</TableHead>
                 <TableHead>領収書</TableHead>
@@ -938,7 +1026,7 @@ function SavedItemsAndSubmit({
                   <TableRow key={item.id}>
                     <TableCell className="text-muted-foreground">{item.usage_date}</TableCell>
                     <TableCell className="text-muted-foreground">{item.category?.name}</TableCell>
-                    <TableCell className="text-muted-foreground">{item.description}</TableCell>
+                    <TableCell className="whitespace-normal min-w-48 text-muted-foreground">{item.description}</TableCell>
                     <TableCell className="text-muted-foreground">
                       {item.amount.toLocaleString()}円
                       {deductionAmount > 0 && (
@@ -995,6 +1083,9 @@ function SavedItemsAndSubmit({
                           }
                         />
                       )}
+                      {updateItem.variables?.itemId === item.id && updateItemErrors.of('commuting_deduction_amount') && (
+                        <p className="text-xs text-destructive">{updateItemErrors.of('commuting_deduction_amount')}</p>
+                      )}
                     </TableCell>
                     <TableCell>
                       <AttachmentPanel ownerType="expense_item" ownerId={item.id} required={requiresReceipt} compact />
@@ -1022,38 +1113,41 @@ function SavedItemsAndSubmit({
       </Card>
 
       <Card title="申請する">
-        {submitClaim.error && <ErrorMessage error={submitClaim.error} />}
-        {deleteClaimMutation.error && <ErrorMessage error={deleteClaimMutation.error} />}
-        {approvalRequired ? (
-          <FormField label="承認者" htmlFor="approver" required>
-            <UserPicker id="approver" value={approverUserId} onChange={onApproverChange} />
-          </FormField>
-        ) : (
-          <p className="mb-3 text-xs text-muted-foreground">
-            現在の設定では経費精算の申請に承認は不要です。申請すると同時に確定します。
-          </p>
-        )}
-        <div className="flex items-center gap-3">
-          <Button
-            isLoading={submitClaim.isPending}
-            disabled={(approvalRequired && !approverUserId) || claim.items.length === 0}
-            onClick={onSubmit}
-          >
-            申請する
-          </Button>
-          <Badge tone="neutral">下書き</Badge>
-          {claim.status === 'draft' && (
-            <ConfirmActionDialog
-              triggerLabel="この下書きを削除する"
-              triggerVariant="danger"
-              title="この経費精算を削除しますか?"
-              description="削除すると元に戻せません。保存済みの明細もすべて削除されます。"
-              confirmLabel="削除する"
-              isPending={deleteClaimMutation.isPending}
-              onConfirm={onDeleteClaim}
-            />
+        <FormLayout>
+          {approvalRequired && (
+            <FormField label="承認者" htmlFor="approver" required error={submitErrors.of('approver_user_id')}>
+              <UserPicker id="approver" value={approverUserId} onChange={onApproverChange} />
+            </FormField>
           )}
-        </div>
+          {!approvalRequired && (
+            <p className="mb-3 text-xs text-muted-foreground">
+              現在の設定では経費精算の申請に承認は不要です。申請すると同時に確定します。
+            </p>
+          )}
+          {submitErrors.rest != null && <ErrorMessage error={submitErrors.rest} />}
+          {deleteClaimMutation.error && <ErrorMessage error={deleteClaimMutation.error} />}
+          <div className="flex items-center gap-3">
+            <Button
+              isLoading={submitClaim.isPending}
+              disabled={(approvalRequired && !approverUserId) || claim.items.length === 0}
+              onClick={onSubmit}
+            >
+              申請する
+            </Button>
+            <Badge tone="neutral">下書き</Badge>
+            {claim.status === 'draft' && (
+              <ConfirmActionDialog
+                triggerLabel="この下書きを削除する"
+                triggerVariant="danger"
+                title="この経費精算を削除しますか?"
+                description="削除すると元に戻せません。保存済みの明細もすべて削除されます。"
+                confirmLabel="削除する"
+                isPending={deleteClaimMutation.isPending}
+                onConfirm={onDeleteClaim}
+              />
+            )}
+          </div>
+        </FormLayout>
       </Card>
     </>
   )

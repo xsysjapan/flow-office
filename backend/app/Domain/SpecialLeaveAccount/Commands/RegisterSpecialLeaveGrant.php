@@ -13,7 +13,7 @@ class RegisterSpecialLeaveGrant implements Command
     public function __construct(
         public readonly string $userId,
         public readonly string $grantId,
-        public readonly int $specialLeaveTypeId,
+        public readonly string $specialLeaveTypeId,
         public readonly string $grantedOn,
         public readonly ?string $expiresOn,
         public readonly float $grantedDays,

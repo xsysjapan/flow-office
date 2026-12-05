@@ -25,7 +25,9 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
+use Tests\Support\DraftsLegacySiblingLeaveRequests;
 use Tests\TestCase;
+use Tests\Support\CreatesSpecialLeaveTypes;
 
 /**
  * workflow_requestsを月次勤怠申請・経費精算申請の申請本体としても使えるようにする
@@ -46,6 +48,9 @@ use Tests\TestCase;
  */
 class WorkflowRequestSubjectTest extends TestCase
 {
+    use CreatesSpecialLeaveTypes;
+
+    use DraftsLegacySiblingLeaveRequests;
     use RefreshDatabase;
 
     /**
@@ -305,13 +310,15 @@ class WorkflowRequestSubjectTest extends TestCase
             app(CommandBus::class)->dispatch(new GrantPaidLeave($employee->id, '2025-07-01', '2027-06-30', 10.0, null));
         }
 
-        $requestId = $this->actingAs($employee)->postJson('/api/paid-leave/requests', [
-            'target_date' => $targetDate,
-            'leave_type' => 'full',
-            'approver_user_id' => $approver->id,
-            'reason' => '私用のため',
-            'request_group_id' => $requestGroupId,
-        ])->assertCreated()->json('id');
+        // 期間でまとめて申請された日ごとの申請(兄弟)は旧い入口と同じ形で作る(新しい申請のAPIはrequest_group_idを無視する)。
+        $requestId = $requestGroupId !== null
+            ? $this->draftLegacySiblingLeaveRequest('paid', $employee->id, $approver->id, $targetDate, $requestGroupId, ['reason' => '私用のため'])
+            : $this->actingAs($employee)->postJson('/api/paid-leave/requests/workflow', [
+                'target_date' => $targetDate,
+                'leave_type' => 'full',
+                'approver_user_id' => $approver->id,
+                'reason' => '私用のため',
+            ])->assertCreated()->json('id');
 
         $request = WorkflowRequest::query()
             ->where('subject_type', 'paid_leave_request')
@@ -329,14 +336,14 @@ class WorkflowRequestSubjectTest extends TestCase
     private function submitSpecialLeaveRequest(User $employee, User $approver, string $targetDate, ?SpecialLeaveType $type = null, ?string $requestGroupId = null): array
     {
         $this->createWorkingDayShift($employee, $targetDate);
-        $type ??= SpecialLeaveType::query()->create(['name' => '慶弔休暇', 'is_active' => true]);
+        $type ??= $this->createSpecialLeaveType(['name' => '慶弔休暇', 'is_active' => true]);
         // 特別休暇の付与は口座集約へコマンドで記録する(1種別・1日付につき1回だけ)。
         if (! SpecialLeaveGrant::query()->where('user_id', $employee->id)->where('special_leave_type_id', $type->id)
             ->whereDate('granted_on', '2026-07-01')->exists()) {
             app(CommandBus::class)->dispatch(new RegisterSpecialLeaveGrant(
                 userId: (string) $employee->id,
                 grantId: (string) Str::uuid(),
-                specialLeaveTypeId: (int) $type->id,
+                specialLeaveTypeId: (string) $type->id,
                 grantedOn: '2026-07-01',
                 expiresOn: null,
                 grantedDays: 5.0,
@@ -344,14 +351,15 @@ class WorkflowRequestSubjectTest extends TestCase
             ));
         }
 
-        $requestId = $this->actingAs($employee)->postJson('/api/special-leave/requests', [
-            'special_leave_type_id' => $type->id,
-            'target_date' => $targetDate,
-            'leave_type' => 'full',
-            'approver_user_id' => $approver->id,
-            'reason' => '結婚式のため',
-            'request_group_id' => $requestGroupId,
-        ])->assertCreated()->json('id');
+        $requestId = $requestGroupId !== null
+            ? $this->draftLegacySiblingLeaveRequest('special', $employee->id, $approver->id, $targetDate, $requestGroupId, ['special_leave_type_id' => $type->id, 'reason' => '結婚式のため'])
+            : $this->actingAs($employee)->postJson('/api/special-leave/requests/workflow', [
+                'special_leave_type_id' => $type->id,
+                'target_date' => $targetDate,
+                'leave_type' => 'full',
+                'approver_user_id' => $approver->id,
+                'reason' => '結婚式のため',
+            ])->assertCreated()->json('id');
 
         $request = WorkflowRequest::query()
             ->where('subject_type', 'special_leave_request')
@@ -511,7 +519,7 @@ class WorkflowRequestSubjectTest extends TestCase
     {
         $employee = User::factory()->create();
         $approver = User::factory()->create();
-        $type = SpecialLeaveType::query()->create(['name' => '慶弔休暇', 'is_active' => true]);
+        $type = $this->createSpecialLeaveType(['name' => '慶弔休暇', 'is_active' => true]);
         $groupId = (string) Str::uuid();
 
         [$firstWorkflowRequest, $firstRequestId] = $this->submitSpecialLeaveRequest($employee, $approver, '2026-08-10', $type, $groupId);
@@ -529,7 +537,7 @@ class WorkflowRequestSubjectTest extends TestCase
     {
         $employee = User::factory()->create();
         $approver = User::factory()->create();
-        $type = SpecialLeaveType::query()->create(['name' => '慶弔休暇', 'is_active' => true]);
+        $type = $this->createSpecialLeaveType(['name' => '慶弔休暇', 'is_active' => true]);
         $groupId = (string) Str::uuid();
 
         [$firstWorkflowRequest] = $this->submitSpecialLeaveRequest($employee, $approver, '2026-08-10', $type, $groupId);

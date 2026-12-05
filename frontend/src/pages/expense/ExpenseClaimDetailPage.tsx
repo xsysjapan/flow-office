@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { useAuth } from '../../auth/useAuth'
 import { BackLink } from '../../components/BackLink/BackLink'
 import { useForwardState } from '../../navigation/backState'
@@ -9,6 +9,7 @@ import { Button } from '../../components/Button/Button'
 import { Card } from '../../components/Card/Card'
 import { ConfirmActionDialog } from '../../components/ConfirmActionDialog/ConfirmActionDialog'
 import { ErrorMessage } from '../../components/ErrorMessage/ErrorMessage'
+import { FormField } from '../../components/FormField/FormField'
 import { LoadingState } from '../../components/LoadingState/LoadingState'
 import { UserPicker } from '../../components/UserPicker/UserPicker'
 import { Input } from '../../components/ui/input'
@@ -25,6 +26,7 @@ import {
   useSubmitExpenseClaim,
 } from '../../hooks/useExpenseClaims'
 import { notify } from '../../lib/notify'
+import { fieldErrors } from '../../utils/fieldErrors'
 import { mondayOf, formatDate } from '../../utils/weekDates'
 import {
   expenseClaimStatusLabel,
@@ -33,6 +35,7 @@ import {
   workLocationTypeLabel,
   workflowRequestHistoryActionLabel,
 } from '../../utils/statusLabels'
+import { RESUBMISSION_OF_PARAM } from '../../utils/resubmission'
 
 function formatDateTime(value: string): string {
   return new Date(value).toLocaleString('ja-JP', { dateStyle: 'medium', timeStyle: 'short' })
@@ -79,7 +82,9 @@ export function ExpenseClaimDetailPage() {
   const { data: claim, isLoading, error } = useExpenseClaim(claimId)
   const { data: history, isLoading: isLoadingHistory } = useExpenseClaimHistory(claimId)
 
-  const submitClaim = useSubmitExpenseClaim(claimId)
+  // 差し戻された経費の「申請し直す」から来たとき、元のワークフローIDを新しい申請に渡す。
+  const [searchParams] = useSearchParams()
+  const submitClaim = useSubmitExpenseClaim(claimId, searchParams.get(RESUBMISSION_OF_PARAM) ?? undefined)
   const approveClaim = useApproveExpenseClaim(claimId)
   const returnClaim = useReturnExpenseClaim(claimId)
   const cancelClaim = useCancelExpenseClaim(claimId)
@@ -87,7 +92,7 @@ export function ExpenseClaimDetailPage() {
   const [approverUserId, setApproverUserId] = useState<string | undefined>(undefined)
   const [comment, setComment] = useState('')
   const [reason, setReason] = useState('')
-  const [cancelValidationError, setCancelValidationError] = useState<Error | null>(null)
+  const [cancelReasonError, setCancelReasonError] = useState<string | null>(null)
   const [approveOpen, setApproveOpen] = useState(false)
 
   if (isLoading) return <LoadingState />
@@ -95,6 +100,9 @@ export function ExpenseClaimDetailPage() {
   if (!claim) return null
 
   const { label, tone } = expenseClaimStatusLabel(claim.status)
+  const submitErrors = fieldErrors(submitClaim.error, ['approver_user_id'])
+  const cancelErrors = fieldErrors(cancelClaim.error, ['reason'])
+  const returnErrors = fieldErrors(returnClaim.error, ['comment'])
   const isApplicant = user?.id === claim.employee_id
   const isApprover = user?.id === claim.approver_user_id
 
@@ -128,7 +136,7 @@ export function ExpenseClaimDetailPage() {
                   <TableRow>
                     <TableHead>日付</TableHead>
                     <TableHead>経費区分</TableHead>
-                    <TableHead>内容</TableHead>
+                    <TableHead className="whitespace-normal min-w-48">内容</TableHead>
                     <TableHead>金額</TableHead>
                     <TableHead>勤怠実績との突合せ</TableHead>
                     <TableHead>領収書</TableHead>
@@ -141,7 +149,7 @@ export function ExpenseClaimDetailPage() {
                       <TableRow key={item.id}>
                         <TableCell className="text-muted-foreground">{item.usage_date}</TableCell>
                         <TableCell className="text-muted-foreground">{item.category?.name}</TableCell>
-                        <TableCell className="text-muted-foreground">{item.description}</TableCell>
+                        <TableCell className="whitespace-normal min-w-48 text-muted-foreground">{item.description}</TableCell>
                         <TableCell className="text-muted-foreground">
                           {item.amount.toLocaleString()}円
                           {deductionAmount > 0 && (
@@ -215,10 +223,13 @@ export function ExpenseClaimDetailPage() {
                     申請する
                   </Button>
                 </div>
+                {submitErrors.of('approver_user_id') && (
+                  <p className="text-xs text-destructive">{submitErrors.of('approver_user_id')}</p>
+                )}
                 {!(approverUserId ?? claim.approver_user_id) && (
                   <p className="text-xs text-muted-foreground">承認者を選択してください</p>
                 )}
-                {submitClaim.error && <ErrorMessage error={submitClaim.error} />}
+                {submitErrors.rest != null && <ErrorMessage error={submitErrors.rest} />}
               </div>
             )}
 
@@ -229,30 +240,37 @@ export function ExpenseClaimDetailPage() {
                 description="取り消すと、この経費精算は取消済みの状態になり元に戻せません。再度申請する場合は最初から作成し直してください。"
                 confirmLabel="取り消しを確定する"
                 isPending={cancelClaim.isPending}
-                error={cancelValidationError ?? cancelClaim.error}
+                error={cancelErrors.rest}
                 onOpenChange={(open) => {
                   if (open) {
                     setReason('')
-                    setCancelValidationError(null)
+                    setCancelReasonError(null)
                     cancelClaim.reset()
                   }
                 }}
                 onConfirm={async () => {
                   if (!reason) {
-                    setCancelValidationError(new Error('取消理由を入力してください'))
+                    setCancelReasonError('取消理由を入力してください')
                     throw new Error('取消理由を入力してください')
                   }
-                  setCancelValidationError(null)
+                  setCancelReasonError(null)
                   await cancelClaim.mutateAsync(reason)
                   notify.success('経費精算を取り消しました')
                 }}
               >
-                <Input
-                  aria-label="取消理由"
-                  placeholder="取消理由"
-                  value={reason}
-                  onChange={(e) => setReason(e.target.value)}
-                />
+                <FormField
+                  label="取消理由"
+                  htmlFor="claim-cancel-reason"
+                  required
+                  error={cancelReasonError ?? cancelErrors.of('reason')}
+                >
+                  <Input
+                    id="claim-cancel-reason"
+                    placeholder="取消理由"
+                    value={reason}
+                    onChange={(e) => setReason(e.target.value)}
+                  />
+                </FormField>
               </ConfirmActionDialog>
             )}
 
@@ -290,8 +308,11 @@ export function ExpenseClaimDetailPage() {
                       差戻す
                     </Button>
                   </div>
+                  {returnErrors.of('comment') && (
+                    <p className="text-xs text-destructive">{returnErrors.of('comment')}</p>
+                  )}
                   {!comment && <p className="text-xs text-muted-foreground">差戻しコメントを入力してください</p>}
-                  {returnClaim.error && <ErrorMessage error={returnClaim.error} />}
+                  {returnErrors.rest != null && <ErrorMessage error={returnErrors.rest} />}
                 </div>
               </>
             )}

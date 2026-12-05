@@ -13,7 +13,7 @@ import {
   generateShiftAssignments,
   requestPaidLeave,
   submitAndApproveMonth,
-  submitApproveAndCloseCurrentMonth,
+  submitApproveAndCloseFixedMonth,
   submitMonth,
 } from './support/api'
 import { pickDate, pickUser } from './support/ui'
@@ -317,6 +317,12 @@ test('§5-15: 複数の労働時間制度が混在する月の月次締め', asy
   }
 })
 
+/**
+ * §5-16・§5-17専用の固定の過去月・勤務日(2026-09-01は火曜)。「今日」に依存せず、
+ * 当月を締めないため、日本時間の0時をまたいでも422にならない。他のspecでは使わない。
+ */
+const CLOSED_MONTH_FIXTURE = { yearMonth: '2026-09', workDate: '2026-09-01' }
+
 test('§5-17: 締め済み月次勤怠をバックオフィス詳細から引き続き確認できる', async ({ browser }) => {
   test.setTimeout(180000)
 
@@ -334,7 +340,7 @@ test('§5-17: 締め済み月次勤怠をバックオフィス詳細から引き
   await loginAs(adminPage, SCENARIO_USERS.admin)
   await loginAs(hrStaffPage, SCENARIO_USERS.hrStaff)
 
-  const { yearMonth } = await submitApproveAndCloseCurrentMonth(applicantPage, approverPage, adminPage)
+  const { yearMonth } = await submitApproveAndCloseFixedMonth(applicantPage, approverPage, adminPage, CLOSED_MONTH_FIXTURE)
   expect(await fetchMonthStatus(applicantPage, yearMonth)).toBe('closed')
 
   // 月次勤怠確認タスクの担当部署は人事部(CreateBackOfficeTaskFromAttendanceMonthApprovalHandler
@@ -346,8 +352,8 @@ test('§5-17: 締め済み月次勤怠をバックオフィス詳細から引き
   await hrStaffPage.goto('/backoffice-tasks')
   // 開発DBには他シナリオ実行分のバックオフィスタスクが蓄積しており、デフォルト一覧の
   // 1ページ目に収まらないことがあるため、タイトルで検索して絞り込む。
-  await hrStaffPage.getByLabel('タスクを検索').fill(attendanceTaskTitle)
-  await hrStaffPage.getByRole('button', { name: '検索' }).click()
+  await hrStaffPage.getByLabel('キーワード').fill(attendanceTaskTitle)
+  await hrStaffPage.getByLabel('キーワード').press('Enter')
   const attendanceTaskRow = hrStaffPage.getByRole('row', { name: attendanceTaskTitle })
   await expect(attendanceTaskRow).toBeVisible()
   await attendanceTaskRow.getByRole('link', { name: attendanceTaskTitle }).click()
@@ -386,9 +392,9 @@ test('§5-16: 月次締め後もバックオフィス処理(交通費精算・�
     await loginAs(generalAffairsPage, SCENARIO_USERS.generalAffairsStaff)
     await loginAs(adminPage, SCENARIO_USERS.admin)
 
-    // 当月の勤怠を提出〜承認〜締めまで進める(既に他のシナリオの実行で締め済みなら
+    // 固定の過去月の勤怠を提出〜承認〜締めまで進める(既に前回までの実行で締め済みなら
     // 冪等にスキップされる、UC-A008〜UC-A011)。
-    const { yearMonth } = await submitApproveAndCloseCurrentMonth(applicantPage, approverPage, adminPage)
+    const { yearMonth } = await submitApproveAndCloseFixedMonth(applicantPage, approverPage, adminPage, CLOSED_MONTH_FIXTURE)
     expect(await fetchMonthStatus(applicantPage, yearMonth)).toBe('closed')
 
     // 月次締め後も、同月内に発生した交通費精算の後処理(承認〜経理タスク完了)が
@@ -440,8 +446,8 @@ test('§5-16: 月次締め後もバックオフィス処理(交通費精算・�
     // 開発DBには他シナリオ実行分のバックオフィスタスクが蓄積しており、デフォルト一覧の
     // 1ページ目に収まらないことがあるため、担当者名で検索して絞り込む。
     await accountingPage.goto('/backoffice-tasks')
-    await accountingPage.getByLabel('タスクを検索').fill(SCENARIO_USERS.punchEmployee)
-    await accountingPage.getByRole('button', { name: '検索' }).click()
+    await accountingPage.getByLabel('キーワード').fill(SCENARIO_USERS.punchEmployee)
+    await accountingPage.getByLabel('キーワード').press('Enter')
     const expenseTaskRow = accountingPage.getByRole('row', { name: new RegExp(`経費精算.*高橋 健太.*${usageDateStr.slice(0, 7)}`) })
     await expect(expenseTaskRow).toBeVisible()
     await expenseTaskRow.getByRole('link').click()
@@ -458,8 +464,8 @@ test('§5-16: 月次締め後もバックオフィス処理(交通費精算・�
       { value: 'payment_scheduled', label: '支払予定' },
       { value: 'completed', label: '完了' },
     ]) {
-      await accountingPage.getByLabel('状態').selectOption(step.value)
-      await accountingPage.getByRole('button', { name: '更新する' }).click()
+      await accountingPage.getByLabel('状態', { exact: true }).selectOption(step.value)
+      await accountingPage.getByRole('button', { name: '状態を変更', exact: true }).click()
       await expect(accountingPage.getByRole('status', { name: step.label })).toBeVisible()
     }
 
@@ -484,8 +490,8 @@ test('§5-16: 月次締め後もバックオフィス処理(交通費精算・�
     await expect(approverPage.getByRole('status', { name: '承認済み' })).toBeVisible()
 
     await generalAffairsPage.goto('/backoffice-tasks')
-    await generalAffairsPage.getByLabel('タスクを検索').fill(cardTitle)
-    await generalAffairsPage.getByRole('button', { name: '検索' }).click()
+    await generalAffairsPage.getByLabel('キーワード').fill(cardTitle)
+    await generalAffairsPage.getByLabel('キーワード').press('Enter')
     const cardTaskRow = generalAffairsPage.getByRole('row', { name: cardTitle })
     await expect(cardTaskRow).toBeVisible()
     await cardTaskRow.getByRole('link', { name: cardTitle }).click()
@@ -503,8 +509,8 @@ test('§5-16: 月次締め後もバックオフィス処理(交通費精算・�
       { value: 'shipped', label: '発送済み' },
       { value: 'completed', label: '完了' },
     ]) {
-      await generalAffairsPage.getByLabel('状態').selectOption(step.value)
-      await generalAffairsPage.getByRole('button', { name: '更新する' }).click()
+      await generalAffairsPage.getByLabel('状態', { exact: true }).selectOption(step.value)
+      await generalAffairsPage.getByRole('button', { name: '状態を変更', exact: true }).click()
       await expect(generalAffairsPage.getByRole('status', { name: step.label })).toBeVisible()
     }
 

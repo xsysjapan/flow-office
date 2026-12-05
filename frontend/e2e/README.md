@@ -31,7 +31,7 @@ Dockerを一切使わずホストのPHP/Node/Composerだけで動かすことも
    `POST /dev/reset-database`もこのフラグがtrueの時のみ有効になる)。あわせて
    `MICROSOFT_CLIENT_ID=mock-client-id`・`MICROSOFT_CLIENT_SECRET=mock-client-secret`・
    `MICROSOFT_TENANT_ID=mock`・`MICROSOFT_REDIRECT_URI=http://localhost:8000/api/auth/microsoft/callback`
-   を設定する(`.devcontainer/post-create.sh`と同じ値。未設定だとSSO未設定扱いになりログイン画面に
+   を設定する。`MICROSOFT_MOCK_INTERNAL_BASE_URL`は`.env.example`ではDocker用の`http://mock-oidc:9000`なので、ホストで動かすときは`http://localhost:9000`にする(`.devcontainer/post-create.sh`と同じ値。未設定だとSSO未設定扱いになりログイン画面に
    「Microsoftでログイン」ボタンが出ず、全シナリオがログインで失敗する) →
    `php artisan migrate --seed` → `php artisan serve`(ポート8000)。
    (`db:seed --class=ScenarioSeeder`を手動実行しておく必要はない。E2E実行時の
@@ -88,6 +88,9 @@ Dockerを一切使わずホストのPHP/Node/Composerだけで動かすことも
   Permission・個別利用停止、有効アクセス、StoredEvent監査ログの統合確認
 - `scenario-16-paid-leave-grant-revocation.spec.ts` — 有給付与の取消(UC-P008)。新しい付与を取り消したあと、
   消化済みの古い付与も画面から取り消せること(小林 誠を使用。最新でない付与の取消ボタンは無効)
+- `scenario-17-special-leave.spec.ts` — 特別休暇の種類の作成・無効化/有効化(管理画面)と、
+  手動付与→従業員の申請→承認→申請一覧の承認済み・残数減少→申請し直し(`?typeId=`)での種類復元まで。
+  種類IDはUUID文字列で、画面から API までの契約を確かめる(対象社員は高橋 健太・承認者は渡辺 直樹)
 - `scenario-13-external-integration.spec.ts` — 外部連携(freee/マネーフォワード)の送信フロー。
   管理者が`/admin/external-integration-connections`にfreee(OAuth2)・マネーフォワード(APIキー)の
   接続情報を登録すると一覧・有効化トグルに反映されること、freee向けの勤怠確定データ送信

@@ -19,7 +19,6 @@ use App\Domain\UserManagement\Events\MembershipChangeSetUpdated;
 use App\Domain\UserManagement\Events\MembershipPrimaryChanged;
 use App\Domain\UserManagement\Events\MembershipRemoved;
 use App\Domain\UserManagement\Events\UserFieldAuthorityChanged;
-use App\Models\SystemSetting;
 use Illuminate\Support\Facades\DB;
 use Spatie\EventSourcing\EventHandlers\Projectors\Projector;
 
@@ -50,7 +49,7 @@ class UserManagementProjector extends Projector
                 DB::table('users')->where('id', $row['user_id'])->update($attributes);
             } else {
                 $attributes['id'] = $row['user_id'];
-                $attributes['timezone'] = SystemSetting::current()->default_timezone;
+                $attributes['timezone'] = $row['timezone'] ?? throw new \RuntimeException('external_hr.import_appliedの新規行にtimezoneが無い未補正のイベントです。補正するまで利用者の表示用データは作り直せません。');
                 $attributes['usage_start_date'] = $event->createdAt()->toDateString();
                 $attributes['created_at'] = $event->createdAt();
                 DB::table('users')->insert($attributes);
@@ -74,13 +73,13 @@ class UserManagementProjector extends Projector
     {
         DB::table('group_types')->updateOrInsert(
             ['id' => $event->groupTypeId],
-            ['code' => $event->code, 'name' => $event->name, 'display_order' => $event->displayOrder, 'is_system' => $event->isSystem, 'status' => 'active', 'membership_limit_type' => $event->membershipLimitType, 'max_memberships_per_user' => $event->maxMembershipsPerUser, 'primary_membership_required' => $event->primaryMembershipRequired, 'max_primary_memberships' => $event->maxPrimaryMemberships, 'created_at' => $event->createdAt(), 'updated_at' => $event->createdAt()],
+            ['code' => $event->code, 'name' => $event->name, 'display_order' => $event->displayOrder, 'is_system' => $event->isSystem, 'status' => 'active', 'membership_limit_type' => $event->membershipLimitType, 'max_memberships_per_user' => $event->maxMembershipsPerUser, 'requires_primary_membership' => $event->requiresPrimaryMembership, 'max_primary_memberships' => $event->maxPrimaryMemberships, 'created_at' => $event->createdAt(), 'updated_at' => $event->createdAt()],
         );
     }
 
     public function onGroupTypeUpdated(GroupTypeUpdated $event): void
     {
-        DB::table('group_types')->where('id', $event->groupTypeId)->update(['name' => $event->name, 'display_order' => $event->displayOrder, 'status' => $event->status, 'membership_limit_type' => $event->membershipLimitType, 'max_memberships_per_user' => $event->maxMembershipsPerUser, 'primary_membership_required' => $event->primaryMembershipRequired, 'max_primary_memberships' => $event->maxPrimaryMemberships, 'updated_at' => $event->createdAt()]);
+        DB::table('group_types')->where('id', $event->groupTypeId)->update(['name' => $event->name, 'display_order' => $event->displayOrder, 'status' => $event->status, 'membership_limit_type' => $event->membershipLimitType, 'max_memberships_per_user' => $event->maxMembershipsPerUser, 'requires_primary_membership' => $event->requiresPrimaryMembership, 'max_primary_memberships' => $event->maxPrimaryMemberships, 'updated_at' => $event->createdAt()]);
     }
 
     public function onGroupUpdated(GroupUpdated $event): void

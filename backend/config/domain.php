@@ -6,19 +6,25 @@ use App\Domain\AccessControl\Commands\AssignFeatureToGroup;
 use App\Domain\AccessControl\Commands\ChangeRoleFeatures;
 use App\Domain\AccessControl\Commands\ChangeRolePermissions;
 use App\Domain\AccessControl\Commands\CreateRole;
+use App\Domain\AccessControl\Commands\CloneRole;
 use App\Domain\AccessControl\Commands\CreateRoleAssignment;
 use App\Domain\AccessControl\Commands\RemoveFeatureFromGroup;
+use App\Domain\AccessControl\Commands\SyncGroupFeatures;
 use App\Domain\AccessControl\Commands\RemoveRoleAssignment;
 use App\Domain\AccessControl\Commands\RemoveUserFeatureSuspension;
 use App\Domain\AccessControl\Commands\SuspendUserFeature;
 use App\Domain\AccessControl\Commands\UpdateRole;
+use App\Domain\AccessControl\Commands\UpdateRoleDefinition;
 use App\Domain\AccessControl\Commands\UpdateRoleAssignment;
 use App\Domain\AccessControl\Handlers\AssignFeatureToGroupHandler;
 use App\Domain\AccessControl\Handlers\ChangeRoleFeaturesHandler;
 use App\Domain\AccessControl\Handlers\ChangeRolePermissionsHandler;
 use App\Domain\AccessControl\Handlers\CreateRoleAssignmentHandler;
+use App\Domain\AccessControl\Handlers\CloneRoleHandler;
 use App\Domain\AccessControl\Handlers\CreateRoleHandler;
+use App\Domain\AccessControl\Handlers\UpdateRoleDefinitionHandler;
 use App\Domain\AccessControl\Handlers\RemoveFeatureFromGroupHandler;
+use App\Domain\AccessControl\Handlers\SyncGroupFeaturesHandler;
 use App\Domain\AccessControl\Handlers\RemoveRoleAssignmentHandler;
 use App\Domain\AccessControl\Handlers\RemoveUserFeatureSuspensionHandler;
 use App\Domain\AccessControl\Handlers\SuspendUserFeatureHandler;
@@ -30,6 +36,7 @@ use App\Domain\Asset\Commands\CompleteAssetRepair;
 use App\Domain\Asset\Commands\DeleteAsset;
 use App\Domain\Asset\Commands\DisposeAsset;
 use App\Domain\Asset\Commands\InstallAsset;
+use App\Domain\Asset\Commands\ApplyAssetBulkOperation;
 use App\Domain\Asset\Commands\LendAsset;
 use App\Domain\Asset\Commands\RecoverAssetFromLost;
 use App\Domain\Asset\Commands\RegisterAsset;
@@ -47,6 +54,7 @@ use App\Domain\Asset\Handlers\CompleteAssetRepairHandler;
 use App\Domain\Asset\Handlers\DeleteAssetHandler;
 use App\Domain\Asset\Handlers\DisposeAssetHandler;
 use App\Domain\Asset\Handlers\InstallAssetHandler;
+use App\Domain\Asset\Handlers\ApplyAssetBulkOperationHandler;
 use App\Domain\Asset\Handlers\LendAssetHandler;
 use App\Domain\Asset\Handlers\RecoverAssetFromLostHandler;
 use App\Domain\Asset\Handlers\RegisterAssetHandler;
@@ -65,7 +73,7 @@ use App\Domain\AssetNumbering\Handlers\IssueAssetNumberHandler;
 use App\Domain\Attachment\Commands\UploadAttachment;
 use App\Domain\Attachment\Handlers\UploadAttachmentHandler;
 use App\Domain\Attendance\Commands\AdjustAttendanceDailyCalculation;
-use App\Domain\Attendance\Commands\AllocateAttendanceWeeklyOvertime;
+use App\Domain\Attendance\Commands\AllocateWeeklyOvertime;
 use App\Domain\Attendance\Commands\ApplyCalendarBulkOperation;
 use App\Domain\Attendance\Commands\ApplyLeaveToAttendanceDay;
 use App\Domain\Attendance\Commands\ApproveAttendanceMonth;
@@ -122,6 +130,7 @@ use App\Domain\Attendance\Commands\SetDefaultCompanyCalendar;
 use App\Domain\Attendance\Commands\SetDefaultWorkStyle;
 use App\Domain\Attendance\Commands\StartBreak;
 use App\Domain\Attendance\Commands\SubmitAttendanceMonth;
+use App\Domain\Attendance\Commands\RegenerateCompanyCalendarYear;
 use App\Domain\Attendance\Commands\SyncHolidayCalendarSource;
 use App\Domain\Attendance\Commands\UnpublishCompanyCalendarYear;
 use App\Domain\Attendance\Commands\UpdateCompanyCalendar;
@@ -132,7 +141,7 @@ use App\Domain\Attendance\Commands\UpdateWorkStyle;
 use App\Domain\Attendance\Commands\WarnMonthCloseDeadline;
 use App\Domain\Attendance\Commands\WarnUnsubmittedAttendance;
 use App\Domain\Attendance\Handlers\AdjustAttendanceDailyCalculationHandler;
-use App\Domain\Attendance\Handlers\AllocateAttendanceWeeklyOvertimeHandler;
+use App\Domain\Attendance\Handlers\AllocateWeeklyOvertimeHandler;
 use App\Domain\Attendance\Handlers\ApplyCalendarBulkOperationHandler;
 use App\Domain\Attendance\Handlers\ApplyLeaveToAttendanceDayHandler;
 use App\Domain\Attendance\Handlers\ApproveAttendanceMonthHandler;
@@ -189,6 +198,7 @@ use App\Domain\Attendance\Handlers\SetDefaultCompanyCalendarHandler;
 use App\Domain\Attendance\Handlers\SetDefaultWorkStyleHandler;
 use App\Domain\Attendance\Handlers\StartBreakHandler;
 use App\Domain\Attendance\Handlers\SubmitAttendanceMonthHandler;
+use App\Domain\Attendance\Handlers\RegenerateCompanyCalendarYearHandler;
 use App\Domain\Attendance\Handlers\SyncHolidayCalendarSourceHandler;
 use App\Domain\Attendance\Handlers\UnpublishCompanyCalendarYearHandler;
 use App\Domain\Attendance\Handlers\UpdateCompanyCalendarDaysHandler;
@@ -203,24 +213,30 @@ use App\Domain\AuthenticationKey\Commands\IssueAuthenticationKey;
 use App\Domain\AuthenticationKey\Handlers\DisableAuthenticationKeyHandler;
 use App\Domain\AuthenticationKey\Handlers\IssueAuthenticationKeyHandler;
 use App\Domain\BackOffice\Commands\AssignBackOfficeTask;
+use App\Domain\BackOffice\Commands\AssignBackOfficeTasks;
 use App\Domain\BackOffice\Commands\ChangeBackOfficeTaskStatus;
+use App\Domain\BackOffice\Commands\CompleteBackOfficeTasks;
 use App\Domain\BackOffice\Commands\CreateBackOfficeTaskFromApproval;
 use App\Domain\BackOffice\Commands\CreateBackOfficeTaskFromAttendanceMonthApproval;
 use App\Domain\BackOffice\Commands\CreateBackOfficeTaskFromExpenseClaimApproval;
 use App\Domain\BackOffice\Handlers\AssignBackOfficeTaskHandler;
+use App\Domain\BackOffice\Handlers\AssignBackOfficeTasksHandler;
 use App\Domain\BackOffice\Handlers\ChangeBackOfficeTaskStatusHandler;
+use App\Domain\BackOffice\Handlers\CompleteBackOfficeTasksHandler;
 use App\Domain\BackOffice\Handlers\CreateBackOfficeTaskFromApprovalHandler;
 use App\Domain\BackOffice\Handlers\CreateBackOfficeTaskFromAttendanceMonthApprovalHandler;
 use App\Domain\BackOffice\Handlers\CreateBackOfficeTaskFromExpenseClaimApprovalHandler;
 use App\Domain\CompensatoryLeave\Commands\ApproveCompensatoryLeaveRequest;
 use App\Domain\CompensatoryLeave\Commands\CancelCompensatoryLeaveRequest;
+use App\Domain\CompensatoryLeave\Commands\EndCompensatoryLeaveCancellationRequest;
+use App\Domain\CompensatoryLeave\Commands\RequestCompensatoryLeaveCancellation;
 use App\Domain\CompensatoryLeave\Commands\RequestCompensatoryLeave;
-use App\Domain\CompensatoryLeave\Commands\ResubmitCompensatoryLeaveRequest;
 use App\Domain\CompensatoryLeave\Commands\ReturnCompensatoryLeaveRequest;
 use App\Domain\CompensatoryLeave\Handlers\ApproveCompensatoryLeaveRequestHandler;
 use App\Domain\CompensatoryLeave\Handlers\CancelCompensatoryLeaveRequestHandler;
+use App\Domain\CompensatoryLeave\Handlers\EndCompensatoryLeaveCancellationRequestHandler;
+use App\Domain\CompensatoryLeave\Handlers\RequestCompensatoryLeaveCancellationHandler;
 use App\Domain\CompensatoryLeave\Handlers\RequestCompensatoryLeaveHandler;
-use App\Domain\CompensatoryLeave\Handlers\ResubmitCompensatoryLeaveRequestHandler;
 use App\Domain\CompensatoryLeave\Handlers\ReturnCompensatoryLeaveRequestHandler;
 use App\Domain\CompensatoryLeaveAccount\Commands\ApproveCompensatoryLeaveGrantCancellation;
 use App\Domain\CompensatoryLeaveAccount\Commands\CancelCompensatoryLeaveUsage;
@@ -228,6 +244,7 @@ use App\Domain\CompensatoryLeaveAccount\Commands\ConfirmCompensatoryLeaveGrantsF
 use App\Domain\CompensatoryLeaveAccount\Commands\ConfirmCompensatoryLeaveUsage;
 use App\Domain\CompensatoryLeaveAccount\Commands\DesignateCompensatoryLeaveUsage;
 use App\Domain\CompensatoryLeaveAccount\Commands\GrantCompensatoryLeave;
+use App\Domain\CompensatoryLeaveAccount\Commands\GrantCompensatoryLeaveToUsers;
 use App\Domain\CompensatoryLeaveAccount\Commands\RequestCompensatoryLeaveGrantCancellation;
 use App\Domain\CompensatoryLeaveAccount\Commands\RevokeCompensatoryLeaveAccountGrant;
 use App\Domain\CompensatoryLeaveAccount\Commands\SyncCompensatoryLeaveAccountGrant;
@@ -237,6 +254,7 @@ use App\Domain\CompensatoryLeaveAccount\Handlers\ConfirmCompensatoryLeaveGrantsF
 use App\Domain\CompensatoryLeaveAccount\Handlers\ConfirmCompensatoryLeaveUsageHandler;
 use App\Domain\CompensatoryLeaveAccount\Handlers\DesignateCompensatoryLeaveUsageHandler;
 use App\Domain\CompensatoryLeaveAccount\Handlers\GrantCompensatoryLeaveHandler;
+use App\Domain\CompensatoryLeaveAccount\Handlers\GrantCompensatoryLeaveToUsersHandler;
 use App\Domain\CompensatoryLeaveAccount\Handlers\RequestCompensatoryLeaveGrantCancellationHandler;
 use App\Domain\CompensatoryLeaveAccount\Handlers\RevokeCompensatoryLeaveAccountGrantHandler;
 use App\Domain\CompensatoryLeaveAccount\Handlers\SyncCompensatoryLeaveAccountGrantHandler;
@@ -269,6 +287,7 @@ use App\Domain\DeviceAdminSession\Handlers\EndDeviceAdminSessionHandler;
 use App\Domain\DeviceAdminSession\Handlers\StartDeviceAdminSessionBootstrapHandler;
 use App\Domain\DeviceAdminSession\Handlers\StartDeviceAdminSessionHandler;
 use App\Domain\ExpenseClaim\Commands\AddExpenseItem;
+use App\Domain\ExpenseClaim\Commands\AddExpenseItems;
 use App\Domain\ExpenseClaim\Commands\ApproveExpenseClaim;
 use App\Domain\ExpenseClaim\Commands\CancelExpenseClaim;
 use App\Domain\ExpenseClaim\Commands\DeleteExpenseClaim;
@@ -279,6 +298,7 @@ use App\Domain\ExpenseClaim\Commands\SubmitExpenseClaim;
 use App\Domain\ExpenseClaim\Commands\UpdateExpenseClaimTitle;
 use App\Domain\ExpenseClaim\Commands\UpdateExpenseItem;
 use App\Domain\ExpenseClaim\Handlers\AddExpenseItemHandler;
+use App\Domain\ExpenseClaim\Handlers\AddExpenseItemsHandler;
 use App\Domain\ExpenseClaim\Handlers\ApproveExpenseClaimHandler;
 use App\Domain\ExpenseClaim\Handlers\CancelExpenseClaimHandler;
 use App\Domain\ExpenseClaim\Handlers\DeleteExpenseClaimHandler;
@@ -298,15 +318,17 @@ use App\Domain\Notification\Commands\ConfirmNotification;
 use App\Domain\Notification\Handlers\ConfirmNotificationHandler;
 use App\Domain\PaidLeave\Commands\ApprovePaidLeaveRequest;
 use App\Domain\PaidLeave\Commands\CancelPaidLeaveRequest;
+use App\Domain\PaidLeave\Commands\EndPaidLeaveCancellationRequest;
+use App\Domain\PaidLeave\Commands\RequestPaidLeaveCancellation;
 use App\Domain\PaidLeave\Commands\RequestPaidLeave;
-use App\Domain\PaidLeave\Commands\ResubmitPaidLeaveRequest;
 use App\Domain\PaidLeave\Commands\ReturnPaidLeaveRequest;
 use App\Domain\PaidLeave\Commands\WarnExpiringPaidLeave;
 use App\Domain\PaidLeave\Commands\WarnFiveDayObligation;
 use App\Domain\PaidLeave\Handlers\ApprovePaidLeaveRequestHandler;
 use App\Domain\PaidLeave\Handlers\CancelPaidLeaveRequestHandler;
+use App\Domain\PaidLeave\Handlers\EndPaidLeaveCancellationRequestHandler;
+use App\Domain\PaidLeave\Handlers\RequestPaidLeaveCancellationHandler;
 use App\Domain\PaidLeave\Handlers\RequestPaidLeaveHandler;
-use App\Domain\PaidLeave\Handlers\ResubmitPaidLeaveRequestHandler;
 use App\Domain\PaidLeave\Handlers\ReturnPaidLeaveRequestHandler;
 use App\Domain\PaidLeave\Handlers\WarnExpiringPaidLeaveHandler;
 use App\Domain\PaidLeave\Handlers\WarnFiveDayObligationHandler;
@@ -319,6 +341,7 @@ use App\Domain\PaidLeaveAccount\Commands\ConfirmPaidLeaveUsage;
 use App\Domain\PaidLeaveAccount\Commands\DesignatePaidLeaveUsage;
 use App\Domain\PaidLeaveAccount\Commands\GrantPaidLeave;
 use App\Domain\PaidLeaveAccount\Commands\GrantPaidLeaves;
+use App\Domain\PaidLeaveAccount\Commands\GrantPaidLeaveToUsers;
 use App\Domain\PaidLeaveAccount\Commands\RaisePaidLeaveGrantWarning;
 use App\Domain\PaidLeaveAccount\Commands\RevokePaidLeaveGrant;
 use App\Domain\PaidLeaveAccount\Handlers\AllocateUnallocatedPaidLeaveUsagesHandler;
@@ -330,20 +353,35 @@ use App\Domain\PaidLeaveAccount\Handlers\ConfirmPaidLeaveUsageHandler;
 use App\Domain\PaidLeaveAccount\Handlers\DesignatePaidLeaveUsageHandler;
 use App\Domain\PaidLeaveAccount\Handlers\GrantPaidLeaveHandler as PaidLeaveAccountGrantPaidLeaveHandler;
 use App\Domain\PaidLeaveAccount\Handlers\GrantPaidLeavesHandler;
+use App\Domain\PaidLeaveAccount\Handlers\GrantPaidLeaveToUsersHandler;
 use App\Domain\PaidLeaveAccount\Handlers\RaisePaidLeaveGrantWarningHandler;
 use App\Domain\PaidLeaveAccount\Handlers\RevokePaidLeaveGrantHandler as PaidLeaveAccountRevokePaidLeaveGrantHandler;
 use App\Domain\PaidLeaveSchedule\Commands\ApplyScheduledGrants;
+use App\Domain\PaidLeaveSchedule\Commands\ApplyScheduledGrantsInBulk;
 use App\Domain\PaidLeaveSchedule\Commands\EnsureFutureScheduleGenerated;
 use App\Domain\PaidLeaveSchedule\Commands\ManuallyEditScheduleEntry;
 use App\Domain\PaidLeaveSchedule\Commands\OverrideScheduleAssessment;
 use App\Domain\PaidLeaveSchedule\Commands\RecalculateFutureSchedule;
+use App\Domain\PaidLeaveSchedule\Commands\ReassessScheduleEntry;
 use App\Domain\PaidLeaveSchedule\Commands\RunAttendanceRateAssessment;
+use App\Domain\PaidLeaveSchedule\Commands\CreatePaidLeaveGrantRule;
+use App\Domain\PaidLeaveSchedule\Commands\DeletePaidLeaveGrantRule;
+use App\Domain\PaidLeaveSchedule\Commands\PublishPaidLeaveGrantPolicyVersion;
+use App\Domain\PaidLeaveSchedule\Commands\PublishProportionalGrantPolicyVersion;
+use App\Domain\PaidLeaveSchedule\Commands\UpdatePaidLeaveGrantRule;
 use App\Domain\PaidLeaveSchedule\Handlers\ApplyScheduledGrantsHandler;
+use App\Domain\PaidLeaveSchedule\Handlers\ApplyScheduledGrantsInBulkHandler;
 use App\Domain\PaidLeaveSchedule\Handlers\EnsureFutureScheduleGeneratedHandler;
 use App\Domain\PaidLeaveSchedule\Handlers\ManuallyEditScheduleEntryHandler;
 use App\Domain\PaidLeaveSchedule\Handlers\OverrideScheduleAssessmentHandler;
 use App\Domain\PaidLeaveSchedule\Handlers\RecalculateFutureScheduleHandler;
+use App\Domain\PaidLeaveSchedule\Handlers\ReassessScheduleEntryHandler;
 use App\Domain\PaidLeaveSchedule\Handlers\RunAttendanceRateAssessmentHandler;
+use App\Domain\PaidLeaveSchedule\Handlers\CreatePaidLeaveGrantRuleHandler;
+use App\Domain\PaidLeaveSchedule\Handlers\DeletePaidLeaveGrantRuleHandler;
+use App\Domain\PaidLeaveSchedule\Handlers\PublishPaidLeaveGrantPolicyVersionHandler;
+use App\Domain\PaidLeaveSchedule\Handlers\PublishProportionalGrantPolicyVersionHandler;
+use App\Domain\PaidLeaveSchedule\Handlers\UpdatePaidLeaveGrantRuleHandler;
 use App\Domain\ShiftSwap\Commands\ApproveShiftSwapRequest;
 use App\Domain\ShiftSwap\Commands\CancelShiftSwapRequest;
 use App\Domain\ShiftSwap\Commands\RequestShiftSwap;
@@ -354,18 +392,28 @@ use App\Domain\ShiftSwap\Handlers\RequestShiftSwapHandler;
 use App\Domain\ShiftSwap\Handlers\ReturnShiftSwapRequestHandler;
 use App\Domain\SpecialLeave\Commands\ApproveSpecialLeaveRequest;
 use App\Domain\SpecialLeave\Commands\CancelSpecialLeaveRequest;
+use App\Domain\SpecialLeave\Commands\CreateSpecialLeaveGrantRule;
+use App\Domain\SpecialLeave\Commands\CreateSpecialLeaveType;
+use App\Domain\SpecialLeave\Commands\UpdateSpecialLeaveType;
+use App\Domain\SpecialLeave\Commands\EndSpecialLeaveCancellationRequest;
+use App\Domain\SpecialLeave\Commands\RequestSpecialLeaveCancellation;
 use App\Domain\SpecialLeave\Commands\GrantScheduledSpecialLeave;
 use App\Domain\SpecialLeave\Commands\GrantSpecialLeave;
+use App\Domain\SpecialLeave\Commands\GrantSpecialLeaveToUsers;
 use App\Domain\SpecialLeave\Commands\RequestSpecialLeave;
-use App\Domain\SpecialLeave\Commands\ResubmitSpecialLeaveRequest;
 use App\Domain\SpecialLeave\Commands\ReturnSpecialLeaveRequest;
 use App\Domain\SpecialLeave\Commands\RevokeSpecialLeaveGrant;
 use App\Domain\SpecialLeave\Handlers\ApproveSpecialLeaveRequestHandler;
 use App\Domain\SpecialLeave\Handlers\CancelSpecialLeaveRequestHandler;
+use App\Domain\SpecialLeave\Handlers\CreateSpecialLeaveGrantRuleHandler;
+use App\Domain\SpecialLeave\Handlers\CreateSpecialLeaveTypeHandler;
+use App\Domain\SpecialLeave\Handlers\UpdateSpecialLeaveTypeHandler;
+use App\Domain\SpecialLeave\Handlers\EndSpecialLeaveCancellationRequestHandler;
+use App\Domain\SpecialLeave\Handlers\RequestSpecialLeaveCancellationHandler;
 use App\Domain\SpecialLeave\Handlers\GrantScheduledSpecialLeaveHandler;
 use App\Domain\SpecialLeave\Handlers\GrantSpecialLeaveHandler;
+use App\Domain\SpecialLeave\Handlers\GrantSpecialLeaveToUsersHandler;
 use App\Domain\SpecialLeave\Handlers\RequestSpecialLeaveHandler;
-use App\Domain\SpecialLeave\Handlers\ResubmitSpecialLeaveRequestHandler;
 use App\Domain\SpecialLeave\Handlers\ReturnSpecialLeaveRequestHandler;
 use App\Domain\SpecialLeave\Handlers\RevokeSpecialLeaveGrantHandler;
 use App\Domain\SpecialLeaveAccount\Commands\CancelSpecialLeaveUsage;
@@ -410,6 +458,7 @@ use App\Domain\UserManagement\Commands\UnlinkExternalIdentity;
 use App\Domain\UserManagement\Commands\UpdateGroup;
 use App\Domain\UserManagement\Commands\UpdateGroupType;
 use App\Domain\UserManagement\Commands\UpdateMembershipChange;
+use App\Domain\UserManagement\Commands\UpdateUserDetails;
 use App\Domain\UserManagement\Commands\UpdateUserProfile;
 use App\Domain\UserManagement\Handlers\AddMembershipHandler;
 use App\Domain\UserManagement\Handlers\ApplyMembershipChangeHandler;
@@ -439,15 +488,20 @@ use App\Domain\UserManagement\Handlers\UnlinkExternalIdentityHandler;
 use App\Domain\UserManagement\Handlers\UpdateGroupHandler;
 use App\Domain\UserManagement\Handlers\UpdateGroupTypeHandler;
 use App\Domain\UserManagement\Handlers\UpdateMembershipChangeHandler;
+use App\Domain\UserManagement\Handlers\UpdateUserDetailsHandler;
 use App\Domain\UserManagement\Handlers\UpdateUserProfileHandler;
 use App\Domain\Workflow\Commands\ApproveWorkflowRequest;
+use App\Domain\Workflow\Commands\ApproveWorkflowRequests;
 use App\Domain\Workflow\Commands\CancelWorkflowRequest;
+use App\Domain\Workflow\Commands\CancelWorkflowRequests;
 use App\Domain\Workflow\Commands\DraftWorkflowRequest;
 use App\Domain\Workflow\Commands\RejectWorkflowRequest;
 use App\Domain\Workflow\Commands\ReturnWorkflowRequest;
 use App\Domain\Workflow\Commands\SubmitWorkflowRequest;
 use App\Domain\Workflow\Handlers\ApproveWorkflowRequestHandler;
+use App\Domain\Workflow\Handlers\ApproveWorkflowRequestsHandler;
 use App\Domain\Workflow\Handlers\CancelWorkflowRequestHandler;
+use App\Domain\Workflow\Handlers\CancelWorkflowRequestsHandler;
 use App\Domain\Workflow\Handlers\DraftWorkflowRequestHandler;
 use App\Domain\Workflow\Handlers\RejectWorkflowRequestHandler;
 use App\Domain\Workflow\Handlers\ReturnWorkflowRequestHandler;
@@ -469,6 +523,7 @@ return [
         CreateGroup::class => CreateGroupHandler::class,
         AddMembership::class => AddMembershipHandler::class,
         AssignFeatureToGroup::class => AssignFeatureToGroupHandler::class,
+        SyncGroupFeatures::class => SyncGroupFeaturesHandler::class,
         CreateRoleAssignment::class => CreateRoleAssignmentHandler::class,
         ScheduleMembershipChange::class => ScheduleMembershipChangeHandler::class,
         ApplyMembershipChange::class => ApplyMembershipChangeHandler::class,
@@ -486,6 +541,9 @@ return [
         UpdateGroup::class => UpdateGroupHandler::class,
         CreateGroupType::class => CreateGroupTypeHandler::class,
         CreateRole::class => CreateRoleHandler::class,
+        CloneRole::class => CloneRoleHandler::class,
+        UpdateRoleDefinition::class => UpdateRoleDefinitionHandler::class,
+        UpdateUserDetails::class => UpdateUserDetailsHandler::class,
         FailMembershipChange::class => FailMembershipChangeHandler::class,
         UpdateUserProfile::class => UpdateUserProfileHandler::class,
         CreateUser::class => CreateUserHandler::class,
@@ -507,6 +565,7 @@ return [
         SetAssetDefaultLocation::class => SetAssetDefaultLocationHandler::class,
         LendAsset::class => LendAssetHandler::class,
         ReturnAsset::class => ReturnAssetHandler::class,
+        ApplyAssetBulkOperation::class => ApplyAssetBulkOperationHandler::class,
         InstallAsset::class => InstallAssetHandler::class,
         RelocateAsset::class => RelocateAssetHandler::class,
         RemoveAssetFromInstallation::class => RemoveAssetFromInstallationHandler::class,
@@ -561,15 +620,20 @@ return [
         ReturnWorkflowRequest::class => ReturnWorkflowRequestHandler::class,
         CancelWorkflowRequest::class => CancelWorkflowRequestHandler::class,
         RejectWorkflowRequest::class => RejectWorkflowRequestHandler::class,
+        CancelWorkflowRequests::class => CancelWorkflowRequestsHandler::class,
+        ApproveWorkflowRequests::class => ApproveWorkflowRequestsHandler::class,
 
         CreateBackOfficeTaskFromApproval::class => CreateBackOfficeTaskFromApprovalHandler::class,
         CreateBackOfficeTaskFromExpenseClaimApproval::class => CreateBackOfficeTaskFromExpenseClaimApprovalHandler::class,
         CreateBackOfficeTaskFromAttendanceMonthApproval::class => CreateBackOfficeTaskFromAttendanceMonthApprovalHandler::class,
         AssignBackOfficeTask::class => AssignBackOfficeTaskHandler::class,
         ChangeBackOfficeTaskStatus::class => ChangeBackOfficeTaskStatusHandler::class,
+        CompleteBackOfficeTasks::class => CompleteBackOfficeTasksHandler::class,
+        AssignBackOfficeTasks::class => AssignBackOfficeTasksHandler::class,
 
         DraftExpenseClaim::class => DraftExpenseClaimHandler::class,
         AddExpenseItem::class => AddExpenseItemHandler::class,
+        AddExpenseItems::class => AddExpenseItemsHandler::class,
         UpdateExpenseItem::class => UpdateExpenseItemHandler::class,
         RemoveExpenseItem::class => RemoveExpenseItemHandler::class,
         SubmitExpenseClaim::class => SubmitExpenseClaimHandler::class,
@@ -586,7 +650,7 @@ return [
         CreateAttendanceDay::class => CreateAttendanceDayHandler::class,
         EditAttendanceDay::class => EditAttendanceDayHandler::class,
         AdjustAttendanceDailyCalculation::class => AdjustAttendanceDailyCalculationHandler::class,
-        AllocateAttendanceWeeklyOvertime::class => AllocateAttendanceWeeklyOvertimeHandler::class,
+        AllocateWeeklyOvertime::class => AllocateWeeklyOvertimeHandler::class,
         EditEmployeeCalendarEntry::class => EditEmployeeCalendarEntryHandler::class,
         DeleteAttendanceDay::class => DeleteAttendanceDayHandler::class,
         ApplyLeaveToAttendanceDay::class => ApplyLeaveToAttendanceDayHandler::class,
@@ -610,6 +674,7 @@ return [
         RegisterHolidayCalendarSource::class => RegisterHolidayCalendarSourceHandler::class,
         UpdateHolidayCalendarSource::class => UpdateHolidayCalendarSourceHandler::class,
         SyncHolidayCalendarSource::class => SyncHolidayCalendarSourceHandler::class,
+        RegenerateCompanyCalendarYear::class => RegenerateCompanyCalendarYearHandler::class,
         DisableHolidayCalendarSource::class => DisableHolidayCalendarSourceHandler::class,
         DeleteHolidayCalendarSource::class => DeleteHolidayCalendarSourceHandler::class,
         RevertLastHolidayCalendarSync::class => RevertLastHolidayCalendarSyncHandler::class,
@@ -659,10 +724,12 @@ return [
         ApprovePaidLeaveRequest::class => ApprovePaidLeaveRequestHandler::class,
         ReturnPaidLeaveRequest::class => ReturnPaidLeaveRequestHandler::class,
         CancelPaidLeaveRequest::class => CancelPaidLeaveRequestHandler::class,
-        ResubmitPaidLeaveRequest::class => ResubmitPaidLeaveRequestHandler::class,
+        RequestPaidLeaveCancellation::class => RequestPaidLeaveCancellationHandler::class,
+        EndPaidLeaveCancellationRequest::class => EndPaidLeaveCancellationRequestHandler::class,
 
         GrantPaidLeave::class => PaidLeaveAccountGrantPaidLeaveHandler::class,
         GrantPaidLeaves::class => GrantPaidLeavesHandler::class,
+        GrantPaidLeaveToUsers::class => GrantPaidLeaveToUsersHandler::class,
         ChangePaidLeaveGrantAmount::class => ChangePaidLeaveGrantAmountHandler::class,
         ChangePaidLeaveGrantDate::class => ChangePaidLeaveGrantDateHandler::class,
         ChangePaidLeaveGrantExpiry::class => ChangePaidLeaveGrantExpiryHandler::class,
@@ -678,18 +745,30 @@ return [
         EnsureFutureScheduleGenerated::class => EnsureFutureScheduleGeneratedHandler::class,
         RecalculateFutureSchedule::class => RecalculateFutureScheduleHandler::class,
         RunAttendanceRateAssessment::class => RunAttendanceRateAssessmentHandler::class,
+        CreatePaidLeaveGrantRule::class => CreatePaidLeaveGrantRuleHandler::class,
+        UpdatePaidLeaveGrantRule::class => UpdatePaidLeaveGrantRuleHandler::class,
+        DeletePaidLeaveGrantRule::class => DeletePaidLeaveGrantRuleHandler::class,
+        PublishPaidLeaveGrantPolicyVersion::class => PublishPaidLeaveGrantPolicyVersionHandler::class,
+        PublishProportionalGrantPolicyVersion::class => PublishProportionalGrantPolicyVersionHandler::class,
+        ReassessScheduleEntry::class => ReassessScheduleEntryHandler::class,
         OverrideScheduleAssessment::class => OverrideScheduleAssessmentHandler::class,
         ManuallyEditScheduleEntry::class => ManuallyEditScheduleEntryHandler::class,
         ApplyScheduledGrants::class => ApplyScheduledGrantsHandler::class,
+        ApplyScheduledGrantsInBulk::class => ApplyScheduledGrantsInBulkHandler::class,
 
         GrantSpecialLeave::class => GrantSpecialLeaveHandler::class,
+        GrantSpecialLeaveToUsers::class => GrantSpecialLeaveToUsersHandler::class,
         GrantScheduledSpecialLeave::class => GrantScheduledSpecialLeaveHandler::class,
         RequestSpecialLeave::class => RequestSpecialLeaveHandler::class,
         ApproveSpecialLeaveRequest::class => ApproveSpecialLeaveRequestHandler::class,
         ReturnSpecialLeaveRequest::class => ReturnSpecialLeaveRequestHandler::class,
         CancelSpecialLeaveRequest::class => CancelSpecialLeaveRequestHandler::class,
+        CreateSpecialLeaveType::class => CreateSpecialLeaveTypeHandler::class,
+        UpdateSpecialLeaveType::class => UpdateSpecialLeaveTypeHandler::class,
+        CreateSpecialLeaveGrantRule::class => CreateSpecialLeaveGrantRuleHandler::class,
+        RequestSpecialLeaveCancellation::class => RequestSpecialLeaveCancellationHandler::class,
+        EndSpecialLeaveCancellationRequest::class => EndSpecialLeaveCancellationRequestHandler::class,
         RevokeSpecialLeaveGrant::class => RevokeSpecialLeaveGrantHandler::class,
-        ResubmitSpecialLeaveRequest::class => ResubmitSpecialLeaveRequestHandler::class,
         RegisterSpecialLeaveGrant::class => RegisterSpecialLeaveGrantHandler::class,
         ChangeSpecialLeaveGrantAmount::class => ChangeSpecialLeaveGrantAmountHandler::class,
         RevokeSpecialLeaveAccountGrant::class => RevokeSpecialLeaveAccountGrantHandler::class,
@@ -706,10 +785,12 @@ return [
         ApproveCompensatoryLeaveRequest::class => ApproveCompensatoryLeaveRequestHandler::class,
         ReturnCompensatoryLeaveRequest::class => ReturnCompensatoryLeaveRequestHandler::class,
         CancelCompensatoryLeaveRequest::class => CancelCompensatoryLeaveRequestHandler::class,
-        ResubmitCompensatoryLeaveRequest::class => ResubmitCompensatoryLeaveRequestHandler::class,
+        RequestCompensatoryLeaveCancellation::class => RequestCompensatoryLeaveCancellationHandler::class,
+        EndCompensatoryLeaveCancellationRequest::class => EndCompensatoryLeaveCancellationRequestHandler::class,
 
         SyncCompensatoryLeaveAccountGrant::class => SyncCompensatoryLeaveAccountGrantHandler::class,
         GrantCompensatoryLeave::class => GrantCompensatoryLeaveHandler::class,
+        GrantCompensatoryLeaveToUsers::class => GrantCompensatoryLeaveToUsersHandler::class,
         ConfirmCompensatoryLeaveGrantsForPeriod::class => ConfirmCompensatoryLeaveGrantsForPeriodHandler::class,
         RevokeCompensatoryLeaveAccountGrant::class => RevokeCompensatoryLeaveAccountGrantHandler::class,
         RequestCompensatoryLeaveGrantCancellation::class => RequestCompensatoryLeaveGrantCancellationHandler::class,

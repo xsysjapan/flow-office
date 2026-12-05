@@ -1,4 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { MemoryRouter } from 'react-router-dom'
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import type { CalendarBulkOperation, WorkStyle } from '../../api/types'
 import { CalendarBulkOperationsPage } from './CalendarBulkOperationsPage'
@@ -31,7 +32,7 @@ const workStyle: WorkStyle = {
   flexible_time_start: null,
   flexible_time_end: null,
   is_default: true,
-  system_generated: false,
+  is_system_generated: false,
   applied_employee_count: 3,
   active_shift_pattern_count: null,
   configuration_warnings: [],
@@ -71,7 +72,9 @@ function withSeeded() {
   return function Decorator() {
     return (
       <QueryClientProvider client={queryClient}>
+        <MemoryRouter initialEntries={['/admin/calendar-bulk-operations']}>
         <CalendarBulkOperationsPage />
+      </MemoryRouter>
       </QueryClientProvider>
     )
   }

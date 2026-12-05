@@ -44,7 +44,7 @@
 
 ## UC-L02: 備品をセルフ返却する
 
-**アクター**: 一般社員(Permission不要。他人による返却も許容する)
+**アクター**: 一般社員(借用者本人はPermission不要。他人の貸出の返却は`asset.manage`が要る。UC-L04)
 
 1. 社員が「返す」を押す
 2. `POST /assets/{asset}/return`を呼ぶ(`loan_id`省略時は`assets.current_loan_id`を使う)
@@ -67,8 +67,9 @@
 
 **アクター**: `asset.manage`権限保有者、または借用者本人(UC-L02と同一操作)
 
-UC-L02と同じ`POST /assets/{asset}/return`を使う。Permission不要のため、バックオフィスが
-借用者に代わって返却処理することもできる。
+UC-L02と同じ`POST /assets/{asset}/return`を使う。借用者本人でなければ、全社の`asset.manage`を要する
+(`ReturnAssetHandler`が検査し、単件・一括の両方に効く。権限が無ければ403、一括では失敗した備品として422で返る)。
+バックオフィスが借用者に代わって返却処理するには`asset.manage`が要る。
 
 ## UC-L05: QRコードで一括セルフ貸出する
 
@@ -84,10 +85,12 @@ UC-L02と同じ`POST /assets/{asset}/return`を使う。Permission不要のた�
    トグルが常に表示・有効になっており、オンにすると1件読み取ってもリーダーを開いたまま
    次のスキャンを続けられる(オフの場合は1件読み取るとリーダー・ポップアップが閉じる)
 2. 「確定」を押すと`POST /assets/bulk`を`operation=self_loan`・`asset_ids`配列で1回呼ぶ
-3. `AssetBulkOperationController`がループで各`asset_id`に`LendAsset`を発行する
-   (`borrower_user_id`は常に呼び出し本人。`lending_method`が`self_service`でない備品は
-   その備品だけ失敗として扱う)
-4. 成功/失敗を備品ごとの配列で返す(部分成功を許容)
+3. `AssetBulkOperationController`は1つの`ApplyAssetBulkOperation`を発行し、Handlerが各`asset_id`に
+   `LendAsset`を発行する(`borrower_user_id`は常に呼び出し本人。`lending_method`が`self_service`でない備品は
+   その備品の失敗として集める)
+4. **全部か無しか**(変更セット`20261128-bulk-operations`): 1件でも処理できない備品があれば何も記録せず、
+   422(`code: bulk_operation_rejected`、`items`に失敗した備品と理由)を返す。全件成功なら200で`data`(処理した備品)を返す。
+   対象は上限200件・重複なし
 
 ## UC-L06: QRコードで一括返却する
 
@@ -154,6 +157,11 @@ UC-L05と同じ確定パターンで、`POST /assets/bulk`を`operation=self_ret
 
 既存の`workflow_requests`の汎用操作(`WithdrawWorkflowRequest`/`CancelWorkflowRequest`)を
 そのまま使う。`asset_loan_requests.status`はそれぞれ`withdrawn`/`cancelled`に更新される。
+
+差戻し(`workflow_request.returned`)は貸出申請も終える: `AssetLoanRequestOnWorkflowRequestReactor`が`pending`を
+`returned`にする(承認待ちのまま残って備品の削除・管理区分の変更を妨げ続けないため)。差戻しのワークフローは提出も取消もできず、
+申請者は申請詳細の「申請し直す」で元の内容(フォームの値・添付)を複製した新しい下書きを作って出し直す
+(10章 UC-W004)。
 
 ## UC-L11: 自分の貸与状況を確認する
 
@@ -222,14 +230,14 @@ UC-L05と同じ確定パターンで、`POST /assets/bulk`を`operation=relocate
 
 - 管理番号(`asset_no`)は手入力が原則だが、カテゴリごとの採番ルールを`asset_number_rules`
   マスタに登録しておくと、登録時にサーバー側が自動で払い出す。マスタは`prefix`
-  (例: `NPC`)・`digit_count`(ゼロパディング桁数、既定5)・`enabled`・`category`
+  (例: `NPC`)・`digit_count`(ゼロパディング桁数、既定5)・`is_active`・`category`
   (`NULL`の場合はデフォルトルール、最大1件)の列を持つ。区切り文字は固定で`-`
   (例: `NPC-00001`)。
 - 判定順序(`IssueAssetNumberHandler`): ①登録する`category`と完全一致し
-  `enabled=true`のルールがあればそれを使う→②無ければ`is_default=true`かつ
-  `enabled=true`のデフォルトルールを使う→③どちらも無ければ`asset_no`は手入力必須
+  `is_active=true`のルールがあればそれを使う→②無ければ`is_default=true`かつ
+  `is_active=true`のデフォルトルールを使う→③どちらも無ければ`asset_no`は手入力必須
   (＝ルールを1件も登録しなければ機能全体が実質OFFになる。専用のON/OFF設定は持たない)。
-  ①のルールが存在するが`enabled=false`の場合はデフォルトへフォールバックせず手入力に
+  ①のルールが存在するが`is_active=false`の場合はデフォルトへフォールバックせず手入力に
   なる(そのカテゴリだけ意図的に自動採番を止めたい場合の運用)。
 - 採番は`POST /assets`(登録)の1トランザクション内で、対象ルール行を`lockForUpdate()`
   してから`next_number`を払い出し・インクリメントする。欠番は許容するが、連番の重複は
@@ -321,7 +329,8 @@ UC-L05と同じ確定パターンで、`POST /assets/bulk`を`operation=relocate
   `stored/installed ⇄ repair`。`stored/installed → lost → stored`。`stored → disposed`。
 - 貸出申請`asset_loan_requests.status`(すべて`workflow_requests`側イベントの反映結果で、
   備品ドメイン自身のCommandでは発生しない): `pending → approved → lent`、
-  `pending → withdrawn`、`approved → cancelled`、`pending → rejected`。
+  `pending → withdrawn`、`approved → cancelled`、`pending → rejected`、`pending → returned`
+  (承認者の差戻し。差戻しは終わりで、再申請は新しいワークフロー。既存の差し戻された行は補正しない)。
 
 ## 対象外
 

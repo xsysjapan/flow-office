@@ -46,11 +46,18 @@
 5. バックオフィスタスクが必要な申請種別ならタスクを作成する
 6. 申請者へ通知する
 
+承認一覧からの「まとめて承認」は、選んだワークフローの申請のIDを一括承認のAPI(`POST /workflow-requests/bulk-approve`。
+上限100件・IDの重複不可・`approval.execute`)へ1回送り、1つのCommand(`ApproveWorkflowRequests`)が各件を`ApproveWorkflowRequest`で
+承認する。業務側(月次勤怠・経費・休暇・振替休日・備品)の承認は、今までどおりワークフローの承認イベントを受けるReactorの連鎖で行う。
+全部か無しか: 1件でも承認できないと何も承認せず、422(`code: bulk_operation_rejected`)で失敗した対象と理由の一覧を返す。
+開始時点で提出済みだった申請が、同じ一括の前の件の連鎖(まとめ申請の兄弟)で承認済みになっていたら成功として飛ばす。
+
 ## UC-W003-2: 承認者が申請を却下する
 
 `workflow_requests`本体が持つ汎用機能(全申請種別で共通利用可能。
 `changesets/20260830-equipment-management/spec.md`論点2-2)。編集・再提出不可の終端状態
-`REJECTED`へ遷移する点で、修正の上で再提出できる差戻し(UC-W004)とは異なる。
+`REJECTED`へ遷移する点で、「申請し直す」で新しい申請を作れる差戻し(UC-W004)とは異なる(却下は申請し直さない。
+どちらも終わりの状態で、同じワークフローは提出も取消もできない)。
 
 1. 承認者が申請詳細を開く
 2. 却下理由を入力する
@@ -71,29 +78,59 @@ Command/Event自体は全申請種別で汎用的に使えるが、却下ボタ�
 2. コメントを入力する
 3. 差戻しする(`workflow_request.returned`)
 4. 申請者へ通知する(通知は申請・承認文脈が出す)
-5. 申請者は修正して再申請する
+5. 申請者は「申請し直す」で新しい申請を作る
 
-差戻しされると、ワークフローは申請前の状態(差戻しのメッセージ付き)に戻り、申請者は申請詳細の「提出する」で
-再提出できる(`workflow_request.submitted`。同じ申請を提出し直す)。業務側を持つ申請では、差戻しに連動して
-業務の申請も差し戻された状態になる(休暇の場合は未確定の消化記録を取り消し、再提出で新しい消化記録を作る。
-変更セット論点5・8。docs/09-usecases-paid-leave.md「差戻し・再申請・取消(休暇の共通ルール)」参照)。
+差戻しは申請(ワークフロー)の**最終の結果**で、承認・却下・取消と同じ終わりの状態になる(変更セット
+`20261128-returned-is-final`)。差戻しのワークフローは提出も取消もできない(`SubmitWorkflowRequestHandler`が拒否し、
+`WorkflowRequestStatus::cancellable()`に差戻しを含めない)。再申請は**新しいワークフロー**を始める。新しい申請は
+`workflow_request.drafted`の`resubmissionOf`(任意項目)で元の差戻しの申請を指す。検証は、同じ申請者・元が差戻し・
+同じ種類(汎用は申請種別、それ以外は`subject_type`)。新しい申請の応答に、元の差戻しの理由(`resubmission_returned`:
+コメント・差し戻した人・日時)を含める(元と違う承認者は元の申請を開けないため)。
+
+種類ごとの「申請し直す」:
+
+| 種類 | 動き |
+|---|---|
+| 休暇3種(有給・特別休暇・代休) | 休暇の画面を、元の内容(日・取得単位・時間・理由・承認者)を入れて開く。送ると新しい休暇の申請とワークフロー(`resubmission_of`を受ける) |
+| 月次勤怠・経費精算 | 業務の画面へ移る。業務側は差戻しで編集できる状態に戻っており、業務の画面から提出し直すと新しいワークフロー(提出のAPIが`resubmission_of`を受ける) |
+| 振替休日 | 振替の申請の画面を、元の内容を入れて開く |
+| 汎用の申請種別・備品の貸出 | 元の内容(フォームの値・添付)を複製した新しい下書きを作る(`POST /workflow-requests/{id}/resubmit-draft`)。添付は添付の文脈のReactorが複製する(添付が必須の判定に通るように) |
+
+業務側を持つ申請では、差戻しに連動して業務の申請も差し戻された状態になる。休暇・振替休日・備品の貸出は差戻しで業務の申請も
+終わる(休暇は未確定の消化記録を取り消す。備品の貸出は`asset_loan_requests.status`を`returned`にする。既存の差し戻された行は補正しない)。
+月次勤怠・経費は差戻しで業務の対象が編集できる状態に戻る。過去の「差戻し→同じワークフローで再提出」の履歴(旧イベント)は
+Projectorと集約が今までどおり読む(作り直しで同じ状態になる)。docs/09-usecases-paid-leave.md「差戻し・再申請・取消(休暇の共通ルール)」参照。
+申請の画面の「提出する」は下書きにだけ出し、差戻しには「申請し直す」を出す。ホームの「対応待ち」に差戻しは数えない。
 
 ## UC-W005: 申請者が申請を取り消す
 
 1. 申請者が自分の申請を開く
 2. 取消可能なステータスであることを確認する
 3. 取消理由を入力する
-4. 取り消す(申請中・差戻し中のワークフローが取り消される。承認済みのワークフローは取り消せない。
+4. 取り消す(下書き・申請中のワークフローが取り消される。差戻し・承認済み・却下のワークフローは取り消せない。
    `WorkflowRequestStatus::cancellable()`に従い、承認は取り消さない(設計原則13))
 5. 承認者へ通知する
 
 業務側を持つ申請の取消は、業務側(休暇の申請など)から行う。業務側の取消が申請中のワークフローを
 取り消す(`CancelWorkflowRequestOn{PaidLeave,SpecialLeave,CompensatoryLeave}RequestCancelledReactor`。
 `viaReactor`のため申請者本人の確認は行わず、取消済み・承認済みのワークフローは何もしない)。
-逆に、申請中・差戻し中のワークフローが取り消されると、業務側の申請も取り消す。
+逆に、下書き・申請中のワークフローが取り消されると、業務側の申請も取り消す(休暇・備品・月次勤怠に加え、
+経費精算は`CancelExpenseClaimOnWorkflowRequestCancelledReactor`、振替休日は
+`CancelShiftSwapRequestOnWorkflowRequestCancelledReactor`が`viaReactor`で取り消す。取消済み・取消不可の業務側は何もしない)。
+
+申請一覧からの「まとめて取消」は一括取消のAPI(`POST /workflow-requests/bulk-cancel`。上限100件・IDの重複不可)へ1回送り、
+1つのCommand(`CancelWorkflowRequests`)が各件を`CancelWorkflowRequest`(申請者本人の確認を含む)で取り消す。
+全部か無しか: 1件でも取り消せないと何も取り消さず、422(`bulk_operation_rejected`)で失敗した対象と理由の一覧を返す。
+同じ一括の連鎖で既に取消済みになった件は成功として飛ばす。
 
 ## 実装上のポイント
 
+- **取消の申請の種類(`subject_type`)**: 承認済みの休暇の取消の申請は、休暇の種類ごとの`paid_leave_cancellation`・
+  `special_leave_cancellation`・`compensatory_leave_cancellation`(`subject_id`は元の休暇の申請ID。変更セット
+  `20261128-leave-cancellation-request`)。休暇の申請自身(`*_leave_request`)とは別のワークフローで、承認の設定が
+  承認不要なら下書きを拒否する(「承認が不要な休暇は直接取り消せます。」)。詳細の応答の`subject`・`subject_summary`は
+  元の休暇の申請の内容(期間・種類・日数)で、`subject.type`は取消の申請の`subject_type`。承認で休暇が取り消され、差戻し・取下げでは
+  休暇は承認済みのまま。休暇側のReactorは対応表の用途(`cancellation`)で取消の申請のワークフローを特定する(docs/09)。
 - **「申請(ワークフロー)」と「業務」を分離する**: `workflow_requests`が扱うのは
   誰が・何を・いつ申請し誰が承認するかという進行状況のみで、各ドメイン固有の未確定
   ステート・金額計算・残高計算・確定処理などの業務ロジックは専用ドメイン
@@ -113,6 +150,8 @@ Command/Event自体は全申請種別で汎用的に使えるが、却下ボタ�
   レスポンス形状は共通の`WorkflowRequestResource`を使い、両APIでフロントエンドが
   同じ形として扱える。`subject_type`を持つ行には`subject_summary`として各ドメインの
   要約が付与される)。
+  承認者視点の`to-approve`は、状態別件数`meta.status_counts`(submitted/approved/returned/cancelled/all。
+  `year_month`を適用し`status`は適用しない)を返す。`status=all`は下書き(draft)を除く(承認一覧画面の件数付きタブに使う)。
 - 申請種別 (`request_types`) はマスタ化し、フォーム項目は `form_schema` (JSON) で動的に定義する。
   新しい申請種別を追加する際にコード変更を必要最小限にする
   (スキル [add-workflow-request-type](../.claude/skills/add-workflow-request-type/SKILL.md) 参照)。
@@ -121,6 +160,8 @@ Command/Event自体は全申請種別で汎用的に使えるが、却下ボタ�
   に許可する。承認者候補にはこのPermissionを持つ有効なUserだけを表示する。
 - `requires_backoffice_task` が true の申請種別は、最終承認時に
   [11章 バックオフィス処理](./11-usecases-backoffice.md) の UC-B001 でタスクを自動生成する。
+  タスクの処理区分・担当部署・題名・遷移マスタは、**起票の時点**の申請種別マスタの値を起票イベント(`workflow_request.drafted`の`backofficeTaskSettings`)に
+  入れたものを使う。承認の時点でマスタを変えても、既に起票された申請のタスクは変わらない(変更セット `20261129-workflow-link-tables` 論点3)。
 - 添付ファイルは [12章](./12-usecases-attachment.md) の仕組みを共通利用する。
 - 申請詳細画面 (`WorkflowRequestDetailPage`) は、`subject_type`を持つ申請(有給・代休・
   特別休暇・振替休日・経費精算・月次勤怠)については`GET /api/workflow-requests/{id}`が
@@ -136,7 +177,10 @@ Command/Event自体は全申請種別で汎用的に使えるが、却下ボタ�
   申請時に検証する。ただし両方とも休日、または両方とも労働日の組み合わせは拒否する)。
   承認時に対象日・振替先日の `employee_calendar_entries` を丸ごと入れ替える。
   `system_settings.shift_swap_requires_approval` が false の場合は承認ワークフローを経由せず
-  即時確定する(`special_leave_requires_approval` と同じ考え方)。
+  即時確定する(`special_leave_requires_approval` と同じ考え方)。申請の入口は設定で分かれ、承認が必要なら
+  `POST /shift-swap/requests/workflow`(`DraftWorkflowRequest`)、不要なら`POST /shift-swap/requests`(`RequestShiftSwap`が
+  申請と承認を記録)を呼び、設定と違う入口は422で拒否される(有給・特別休暇・代休も同じ。
+  [9章](./09-usecases-paid-leave.md)の「申請の入口は承認の要否の設定で分かれる」)。
 - 有給休暇・特別休暇・振替休日申請と同様、代休申請 (`App\Domain\CompensatoryLeave`) も承認と
   バックオフィス処理を別ステータス系列で管理する専用申請ドメインとして実装し、
   `subject_type: 'compensatory_leave_request'` で `workflow_requests` と連携する。代休の付与
@@ -153,6 +197,7 @@ Command/Event自体は全申請種別で汎用的に使えるが、却下ボタ�
   `workflow_requests`本体で完結し、`App\Domain\Asset`側は`asset_loan_requests`という読み取り
   専用Projectionで`workflow_requests`側のイベント(`workflow_request.submitted`/`.approved`/
   `.rejected`/`.withdrawn`/`.cancelled`)と`asset.loaned`(`loanRequestId`あり)を購読して
-  反映するのみで、備品ドメイン固有の申請用Command/Eventは一切持たない。承認者候補は
+  反映するのみで、備品ドメイン固有の申請用Command/Eventは一切持たない。提出のときの資産ID・申請者・用途は、起票の時点に作られる
+対応表`asset_loan_workflow_links`から読み、`workflow_requests`・`request_types`は読まない(変更セット `20261129-workflow-link-tables`)。承認者候補は
   `asset.manage`Permission保有者に絞る。詳細は[34章 備品管理](./34-usecases-asset-management.md)、
   `changesets/20260830-equipment-management/spec.md`論点1・論点2を参照。

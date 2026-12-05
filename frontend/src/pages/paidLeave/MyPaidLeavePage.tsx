@@ -1,5 +1,4 @@
 import { useEffect, useState } from 'react'
-import { X } from 'lucide-react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { BackLink } from '../../components/BackLink/BackLink'
 import { useForwardState, useSearchParamsKeepingBackState } from '../../navigation/backState'
@@ -7,10 +6,14 @@ import { Badge } from '../../components/Badge/Badge'
 import { Button } from '../../components/Button/Button'
 import { Card } from '../../components/Card/Card'
 import { ConfirmActionDialog } from '../../components/ConfirmActionDialog/ConfirmActionDialog'
+import { RESUBMISSION_OF_PARAM } from '../../utils/resubmission'
+import { LeaveCancelAction } from '../../components/LeaveCancelAction/LeaveCancelAction'
 import { LeaveReturnedNotice } from '../../components/LeaveReturnedNotice/LeaveReturnedNotice'
 import { DatePicker } from '../../components/DatePicker/DatePicker'
+import { LeaveTargetDates } from '../../components/LeaveTargetDates/LeaveTargetDates'
 import { DateRangePicker, type DateRangeValue } from '../../components/DateRangePicker/DateRangePicker'
 import { EmptyState } from '../../components/EmptyState/EmptyState'
+import { fieldErrors } from '../../utils/fieldErrors'
 import { ErrorMessage } from '../../components/ErrorMessage/ErrorMessage'
 import { FormField } from '../../components/FormField/FormField'
 import { LoadingState } from '../../components/LoadingState/LoadingState'
@@ -27,10 +30,11 @@ import {
   useMyPaidLeaveGrants,
   useMyPaidLeaveRequests,
 } from '../../hooks/usePaidLeave'
+import { useLeaveNonWorkingDates } from '../../hooks/useLeaveNonWorkingDates'
 import { notify } from '../../lib/notify'
 import { isValidPageParam } from '../../utils/searchParamValidators'
 import { paidLeaveRequestStatusLabel, paidLeaveTypeLabel } from '../../utils/statusLabels'
-import { addDays } from '../../utils/weekDates'
+import { enumerateDates, formatLeavePeriod, leaveDatesOf } from '../../utils/leaveDates'
 
 const LEAVE_TYPE_OPTIONS: Array<{ value: PaidLeaveType; label: string }> = [
   { value: 'full', label: '全休' },
@@ -43,17 +47,17 @@ type TargetDateMode = 'dates' | 'range'
 
 const ISO_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/
 
+const PAID_LEAVE_TYPE_VALUES: readonly PaidLeaveType[] = ['full', 'am_half', 'pm_half', 'hourly']
+
+/** 「申請し直す」から来たとき、元の取得単位を初期値にする(不正な値は全休)。 */
+function initialLeaveType(value: string | null): PaidLeaveType {
+  return PAID_LEAVE_TYPE_VALUES.find((v) => v === value) ?? 'full'
+}
+
 /** 期間指定(from〜to)を暦日1日ずつの"YYYY-MM-DD"配列に列挙する(両端含む)。 */
 function enumerateRange(range: DateRangeValue | undefined): string[] {
   if (!range?.from) return []
-  const to = range.to ?? range.from
-  const dates: string[] = []
-  let cursor = range.from
-  while (cursor <= to) {
-    dates.push(cursor)
-    cursor = addDays(cursor, 1)
-  }
-  return dates
+  return enumerateDates(range.from, range.to ?? range.from)
 }
 
 function PaidLeaveRequestForm() {
@@ -77,30 +81,51 @@ function PaidLeaveRequestForm() {
   const [targetMode, setTargetMode] = useState<TargetDateMode>('dates')
   const [selectedDates, setSelectedDates] = useState<string[]>(() => initialDates)
   const [range, setRange] = useState<DateRangeValue | undefined>(undefined)
-  const [leaveType, setLeaveType] = useState<PaidLeaveType>('full')
-  const [hours, setHours] = useState('')
-  const [approverUserId, setApproverUserId] = useState<string | undefined>(undefined)
-  const [reason, setReason] = useState('')
+  const [leaveType, setLeaveType] = useState<PaidLeaveType>(() => initialLeaveType(searchParams.get('leaveType')))
+  const [hours, setHours] = useState(() => searchParams.get('hours') ?? '')
+  const [approverUserId, setApproverUserId] = useState<string | undefined>(() => searchParams.get('approver') ?? undefined)
+  const [reason, setReason] = useState(() => searchParams.get('reason') ?? '')
+  // 差し戻された申請の「申請し直す」から来たときの元のワークフローID(新しい申請に元への参照として渡す)。
+  const [resubmissionOf, setResubmissionOf] = useState<string | undefined>(
+    () => searchParams.get(RESUBMISSION_OF_PARAM) ?? undefined,
+  )
 
-  const createRequest = useCreatePaidLeaveRequest()
+  const createRequest = useCreatePaidLeaveRequest(approvalRequired)
 
   const targetDates = targetMode === 'range' ? enumerateRange(range) : selectedDates
+  const nonWorkingDates = useLeaveNonWorkingDates(targetDates)
   const isMultiDay = targetDates.length > 1
   const effectiveLeaveType: PaidLeaveType = isMultiDay ? 'full' : leaveType
 
+  // 描く項目と同じ条件で、項目の下に出す422のキーを組み立てる(複数日は取得単位・時間の入力を描かない)。
+  const { of, ofAny, rest } = fieldErrors(createRequest.error, [
+    'dates',
+    'dates.*',
+    'target_date',
+    'reason',
+    ...(!isMultiDay ? (['leave_type'] as const) : []),
+    ...(!isMultiDay && leaveType === 'hourly' ? (['hours'] as const) : []),
+    ...(approvalRequired ? (['approver_user_id'] as const) : []),
+  ] as const)
+
+  const datesError = ofAny('dates')[0] ?? of('target_date')
+
   const canSubmit =
     targetDates.length > 0 &&
+    nonWorkingDates.length === 0 &&
     (!approvalRequired || approverUserId) &&
     (isMultiDay || effectiveLeaveType !== 'hourly' || Number(hours) > 0)
 
   const disabledReason =
     targetDates.length === 0
       ? '対象日を1つ以上選択してください。'
-      : approvalRequired && !approverUserId
-        ? '承認者を選択してください。'
-        : !isMultiDay && effectiveLeaveType === 'hourly' && !(Number(hours) > 0)
-          ? '取得時間を入力してください。'
-          : null
+      : nonWorkingDates.length > 0
+        ? '勤務予定日ではない日を外してください。'
+        : approvalRequired && !approverUserId
+          ? '承認者を選択してください。'
+          : !isMultiDay && effectiveLeaveType === 'hourly' && !(Number(hours) > 0)
+            ? '取得時間を入力してください。'
+            : null
 
   /** 日付を選ぶと即座に対象日一覧へ加える(重複は無視し、日付順に並べる)。 */
   const addDate = (value: string | undefined) => {
@@ -117,41 +142,35 @@ function PaidLeaveRequestForm() {
     setHours('')
     setApproverUserId(undefined)
     setReason('')
+    setResubmissionOf(undefined)
   }
 
   const handleSubmit = async () => {
     if (approvalRequired && !approverUserId) return
     if (targetDates.length === 0) return
+    if (nonWorkingDates.length > 0) return
 
-    // 複数日をまとめて申請する場合、承認者が1回の操作でまとめて承認できるよう
-    // 同じrequest_group_idを全日分に渡す(単日申請では付与しない)。
-    const requestGroupId = isMultiDay ? crypto.randomUUID() : undefined
-
-    let successCount = 0
-    for (const targetDate of targetDates) {
-      try {
-        // eslint-disable-next-line no-await-in-loop
-        await createRequest.mutateAsync({
-          target_date: targetDate,
-          leave_type: effectiveLeaveType,
-          hours: effectiveLeaveType === 'hourly' ? Number(hours) : undefined,
-          approver_user_id: approverUserId || undefined,
-          reason: reason || undefined,
-          request_group_id: requestGroupId,
-        })
-        successCount++
-      } catch {
-        break
-      }
+    // 選んだ日は1回の送信(dates)で1つの申請にする。どれか1日でも拒否されると全体が拒否される(何も申請されない)。
+    try {
+      await createRequest.mutateAsync({
+        dates: targetDates,
+        leave_type: effectiveLeaveType,
+        hours: effectiveLeaveType === 'hourly' ? Number(hours) : undefined,
+        approver_user_id: approverUserId || undefined,
+        reason: reason || undefined,
+        resubmission_of: resubmissionOf,
+      })
+    } catch {
+      return
     }
 
-    if (successCount > 0) notify.success(`${successCount}日分の有給申請を送信しました`)
-    if (successCount === targetDates.length) resetForm()
+    notify.success(`${targetDates.length}日分の有給申請を送信しました`)
+    resetForm()
   }
 
   return (
     <div className="flex flex-col gap-4">
-      {createRequest.error && <ErrorMessage error={createRequest.error} />}
+      {rest != null && <ErrorMessage error={rest} />}
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <FormField label="対象日の指定方法" htmlFor="paid-leave-target-mode">
@@ -166,34 +185,18 @@ function PaidLeaveRequestForm() {
         </FormField>
 
         {targetMode === 'dates' ? (
-          <FormField label="対象日" htmlFor="paid-leave-target-date" required>
+          <FormField label="対象日" htmlFor="paid-leave-target-date" required error={datesError}>
             <div className="flex flex-col gap-2">
               <DatePicker id="paid-leave-target-date" value={undefined} onChange={addDate} />
-              {selectedDates.length > 0 && (
-                <ul className="flex flex-wrap gap-1.5">
-                  {selectedDates.map((selectedDate) => (
-                    <li
-                      key={selectedDate}
-                      className="inline-flex items-center gap-1 rounded-md border border-border bg-muted/30 py-1 pr-1 pl-2 text-sm text-foreground"
-                    >
-                      {selectedDate}
-                      <button
-                        type="button"
-                        aria-label={`${selectedDate}を削除`}
-                        className="rounded-sm p-0.5 text-muted-foreground hover:bg-accent hover:text-foreground"
-                        onClick={() => removeDate(selectedDate)}
-                      >
-                        <X className="size-3.5" aria-hidden="true" />
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              )}
+              <LeaveTargetDates dates={selectedDates} nonWorkingDates={nonWorkingDates} onRemove={removeDate} />
             </div>
           </FormField>
         ) : (
-          <FormField label="対象日(期間)" htmlFor="paid-leave-target-range" required>
-            <DateRangePicker id="paid-leave-target-range" value={range} onChange={setRange} />
+          <FormField label="対象日(期間)" htmlFor="paid-leave-target-range" required error={datesError}>
+            <div className="flex flex-col gap-2">
+              <DateRangePicker id="paid-leave-target-range" value={range} onChange={setRange} />
+              <LeaveTargetDates dates={targetDates} nonWorkingDates={nonWorkingDates} />
+            </div>
           </FormField>
         )}
 
@@ -202,7 +205,7 @@ function PaidLeaveRequestForm() {
             複数日をまとめて申請する場合、取得単位は全休固定になります。
           </p>
         ) : (
-          <FormField label="取得単位" htmlFor="paid-leave-type" required>
+          <FormField label="取得単位" htmlFor="paid-leave-type" required error={of('leave_type')}>
             <NativeSelect
               id="paid-leave-type"
               value={leaveType}
@@ -218,7 +221,7 @@ function PaidLeaveRequestForm() {
         )}
 
         {!isMultiDay && leaveType === 'hourly' && (
-          <FormField label="取得時間" htmlFor="paid-leave-hours" required>
+          <FormField label="取得時間" htmlFor="paid-leave-hours" required error={of('hours')}>
             <Input
               id="paid-leave-hours"
               type="number"
@@ -231,7 +234,7 @@ function PaidLeaveRequestForm() {
         )}
 
         {approvalRequired ? (
-          <FormField label="承認者" htmlFor="paid-leave-approver" required>
+          <FormField label="承認者" htmlFor="paid-leave-approver" required error={of('approver_user_id')}>
             <UserPicker id="paid-leave-approver" value={approverUserId} onChange={setApproverUserId} />
           </FormField>
         ) : (
@@ -240,7 +243,7 @@ function PaidLeaveRequestForm() {
           </p>
         )}
 
-        <FormField label="理由(任意)" htmlFor="paid-leave-reason">
+        <FormField label="理由(任意)" htmlFor="paid-leave-reason" error={of('reason')}>
           <Input id="paid-leave-reason" value={reason} onChange={(e) => setReason(e.target.value)} />
         </FormField>
       </div>
@@ -256,6 +259,8 @@ function PaidLeaveRequestForm() {
 }
 
 function MyPaidLeaveRequestList() {
+  const { systemSettings } = useAppSettings()
+  const approvalRequired = systemSettings.paid_leave_requires_approval
   const [searchParams, setSearchParams] = useSearchParamsKeepingBackState()
   const requestPageParam = searchParams.get('requestPage')
   const requestPage = isValidPageParam(requestPageParam) ? Number(requestPageParam) : 1
@@ -303,7 +308,7 @@ function MyPaidLeaveRequestList() {
           return (
             <li key={req.id} className="flex items-center justify-between gap-3 py-3">
               <div className="flex items-center gap-4 text-sm">
-                <span className="text-foreground">{req.target_date}</span>
+                <span className="text-foreground">{formatLeavePeriod(leaveDatesOf(req))}</span>
                 <span className="text-muted-foreground">{paidLeaveTypeLabel(req.leave_type)}</span>
                 <span className="text-muted-foreground">{req.requested_days}日</span>
                 <Badge tone={tone}>{label}</Badge>
@@ -311,20 +316,31 @@ function MyPaidLeaveRequestList() {
               <div className="flex flex-col items-end gap-2">
                 {req.status === 'returned' && <LeaveReturnedNotice workflowRequestId={req.workflow_request_id} />}
                 {/* 取消は元に戻せない操作(SKILL.md §2.12)のため、ConfirmActionDialogで結果を確認させる
-                    (WorkflowRequestDetailPageの取消確認と同じ扱い)。差し戻された申請も取消できる。 */}
-                {(req.status === 'submitted' || req.status === 'returned') && (
+                    (WorkflowRequestDetailPageの取消確認と同じ扱い)。差戻しは終わりの結果なので取消できない。 */}
+                {req.status === 'submitted' && (
                   <ConfirmActionDialog
                     triggerLabel="取消"
                     triggerVariant="secondary"
-                    title={`${req.target_date}の有給申請を取り消しますか?`}
+                    title={`${formatLeavePeriod(leaveDatesOf(req))}の有給申請を取り消しますか?`}
                     description="この操作は元に戻せません。申請は取消状態になります。"
                     confirmLabel="取消する"
                     isPending={cancelRequest.isPending && cancelRequest.variables === req.id}
                     error={cancelRequest.variables === req.id ? cancelRequest.error : undefined}
                     onConfirm={async () => {
                       await cancelRequest.mutateAsync(req.id)
-                      notify.success(`${req.target_date}の有給申請を取り消しました`)
+                      notify.success(`${formatLeavePeriod(leaveDatesOf(req))}の有給申請を取り消しました`)
                     }}
+                  />
+                )}
+                {/* 承認済みの休暇の取消は、その休暇の種類の承認の設定に従う(承認不要: 直接取り消す、承認が必要: 取消を申請する)。 */}
+                {req.status === 'approved' && (
+                  <LeaveCancelAction
+                    kind="paid"
+                    requestId={req.id}
+                    periodLabel={formatLeavePeriod(leaveDatesOf(req))}
+                    leaveName={'有給休暇'}
+                    approvalRequired={approvalRequired}
+                    cancellation={req.cancellation}
                   />
                 )}
               </div>
@@ -362,7 +378,7 @@ export function MyPaidLeavePage() {
     <div className="flex flex-col gap-6">
       <BackLink />
       <Card
-        title="自分の有給"
+        title="有給"
         actions={
           <Button asChild variant="secondary">
             <Link to="/paid-leave/history" state={forwardState}>履歴を見る</Link>
@@ -384,7 +400,7 @@ export function MyPaidLeavePage() {
                 <TableHead>付与日数</TableHead>
                 <TableHead>使用日数</TableHead>
                 <TableHead>残日数</TableHead>
-                <TableHead>付与理由</TableHead>
+                <TableHead className="whitespace-normal min-w-48">付与理由</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -395,7 +411,7 @@ export function MyPaidLeavePage() {
                   <TableCell>{grant.granted_days}</TableCell>
                   <TableCell>{grant.used_days}</TableCell>
                   <TableCell>{grant.remaining_days}</TableCell>
-                  <TableCell className="text-muted-foreground">
+                  <TableCell className="whitespace-normal min-w-48 text-muted-foreground">
                     {grant.source === 'carried_over' ? '繰越(システム外からの持ち込み)' : (grant.grant_reason ?? '-')}
                   </TableCell>
                 </TableRow>
@@ -409,7 +425,7 @@ export function MyPaidLeavePage() {
         <PaidLeaveRequestForm />
       </Card>
 
-      <Card title="自分の有給申請">
+      <Card title="有給申請">
         <MyPaidLeaveRequestList />
       </Card>
     </div>

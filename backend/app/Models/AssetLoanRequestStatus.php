@@ -19,6 +19,9 @@ final class AssetLoanRequestStatus
 
     public const CANCELLED = 'cancelled';
 
+    /** 承認者の差戻し(終わり。再申請は新しいワークフロー)。 */
+    public const RETURNED = 'returned';
+
     public const LENT = 'lent';
 
     /**

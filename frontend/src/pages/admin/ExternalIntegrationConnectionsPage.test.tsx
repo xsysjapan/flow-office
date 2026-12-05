@@ -3,6 +3,7 @@ import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { ApiError } from '../../api/client'
 import * as connectionsApi from '../../api/externalIntegrationConnections'
 import type { ExternalIntegrationConnection } from '../../api/types'
 import { notify } from '../../lib/notify'
@@ -17,7 +18,7 @@ const connections: ExternalIntegrationConnection[] = [
     name: 'freee本社経理',
     auth_type: 'oauth2',
     status: 'connected',
-    enabled: true,
+    publishing_enabled: true,
     external_office_id: '12345',
     custom_settings: null,
     has_client_id: true,
@@ -36,7 +37,7 @@ const connections: ExternalIntegrationConnection[] = [
     name: 'マネーフォワード大阪支店',
     auth_type: 'api_key',
     status: 'unconfigured',
-    enabled: false,
+    publishing_enabled: false,
     external_office_id: null,
     custom_settings: null,
     has_client_id: false,
@@ -57,7 +58,7 @@ function renderPage(data: ExternalIntegrationConnection[] = connections) {
 
   return render(
     <QueryClientProvider client={queryClient}>
-      <MemoryRouter>
+      <MemoryRouter initialEntries={['/admin/external-integration-connections']}>
         <ExternalIntegrationConnectionsPage />
       </MemoryRouter>
     </QueryClientProvider>,
@@ -83,7 +84,9 @@ describe('ExternalIntegrationConnectionsPage', () => {
   it('shows an empty state when there are no connections registered', async () => {
     renderPage([])
 
-    expect(await screen.findByText('登録済みの外部連携はまだありません。')).toBeInTheDocument()
+    expect(await screen.findByText('外部連携はまだありません。')).toBeInTheDocument()
+    expect(screen.getByText('「新規登録」からfreee・マネーフォワード等の接続を登録できます。')).toBeInTheDocument()
+    expect(screen.getAllByRole('button', { name: '新規登録' })).toHaveLength(2)
   })
 
   it('disables the create button until required fields for oauth2 are filled', async () => {
@@ -154,14 +157,14 @@ describe('ExternalIntegrationConnectionsPage', () => {
     const user = userEvent.setup()
     const updateSpy = vi
       .spyOn(connectionsApi, 'updateExternalIntegrationConnection')
-      .mockResolvedValue({ ...connections[1], enabled: true })
+      .mockResolvedValue({ ...connections[1], publishing_enabled: true })
     renderPage()
 
     await screen.findByText('マネーフォワード大阪支店')
     await user.click(screen.getByRole('button', { name: 'マネーフォワード大阪支店の操作' }))
     await user.click(await screen.findByRole('menuitem', { name: '有効にする' }))
 
-    expect(updateSpy).toHaveBeenCalledWith('conn-2', { enabled: true })
+    expect(updateSpy).toHaveBeenCalledWith('conn-2', { publishing_enabled: true })
     await vi.waitFor(() => {
       expect(notify.success).toHaveBeenCalledWith('マネーフォワード大阪支店を有効にしました')
     })
@@ -239,5 +242,77 @@ describe('ExternalIntegrationConnectionsPage', () => {
 
     await screen.findByText('freee本社経理')
     expect(screen.getByRole('button', { name: 'freeeと連携する' })).toBeDisabled()
+  })
+
+  it('shows 422 field errors of the create form (oauth2) under each field exactly once', async () => {
+    const user = userEvent.setup()
+    vi.spyOn(connectionsApi, 'createExternalIntegrationConnection').mockRejectedValue(
+      new ApiError(422, 'プロバイダエラー。', {
+        provider: ['プロバイダエラー。'],
+        name: ['名称エラー。'],
+        auth_type: ['認証方式エラー。'],
+        external_office_id: ['事業所IDエラー。'],
+        client_id: ['クライアントIDエラー。'],
+        client_secret: ['クライアントシークレットエラー。'],
+        custom_settings: ['カスタム設定エラー。'],
+        // oauth2では描かれない項目のキーは、まとめての表示に残る。
+        api_key: ['APIキーエラー(描かれない項目)。'],
+      }),
+    )
+    renderPage()
+
+    await screen.findByText('freee本社経理')
+    await user.click(screen.getByRole('button', { name: '新規登録' }))
+    await user.type(screen.getAllByLabelText('名称')[0], '新しい接続')
+    await user.type(screen.getByLabelText('クライアントID'), 'client-id-1')
+    await user.type(screen.getByLabelText('クライアントシークレット'), 'secret-1')
+    await user.click(screen.getByRole('button', { name: '作成' }))
+
+    for (const message of [
+      'プロバイダエラー。',
+      '名称エラー。',
+      '認証方式エラー。',
+      '事業所IDエラー。',
+      'クライアントIDエラー。',
+      'クライアントシークレットエラー。',
+      'カスタム設定エラー。',
+      'APIキーエラー(描かれない項目)。',
+    ]) {
+      expect(await screen.findByText(message)).toBeInTheDocument()
+    }
+    expect(screen.getByText('入力内容を確認してください。')).toBeInTheDocument()
+  })
+
+  it('shows 422 field errors of the edit dialog under each field exactly once', async () => {
+    const user = userEvent.setup()
+    vi.spyOn(connectionsApi, 'updateExternalIntegrationConnection').mockRejectedValue(
+      new ApiError(422, '名称エラー。', {
+        name: ['名称エラー。'],
+        external_office_id: ['事業所IDエラー。'],
+        client_id: ['クライアントIDエラー。'],
+        client_secret: ['クライアントシークレットエラー。'],
+        custom_settings: ['カスタム設定エラー。'],
+        api_key: ['APIキーエラー(描かれない項目)。'],
+      }),
+    )
+    renderPage()
+
+    await screen.findByText('freee本社経理')
+    await user.click(screen.getByRole('button', { name: 'freee本社経理の操作' }))
+    await user.click(await screen.findByRole('menuitem', { name: '編集' }))
+    await screen.findByText('外部連携を編集')
+    await user.click(screen.getByRole('button', { name: '保存' }))
+
+    for (const message of [
+      '名称エラー。',
+      '事業所IDエラー。',
+      'クライアントIDエラー。',
+      'クライアントシークレットエラー。',
+      'カスタム設定エラー。',
+      'APIキーエラー(描かれない項目)。',
+    ]) {
+      expect(await screen.findByText(message)).toBeInTheDocument()
+    }
+    expect(screen.getByText('入力内容を確認してください。')).toBeInTheDocument()
   })
 })

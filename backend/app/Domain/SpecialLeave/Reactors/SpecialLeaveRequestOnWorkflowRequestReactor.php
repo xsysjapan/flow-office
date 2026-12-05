@@ -3,15 +3,15 @@
 namespace App\Domain\SpecialLeave\Reactors;
 
 use App\Domain\EventSourcing\CommandBus;
+use App\Domain\EventSourcing\Exceptions\DomainRuleException;
+use App\Domain\Leave\Support\LeaveRequestDates;
 use App\Domain\LeaveRequestLink\LeaveRequestWorkflowLinks;
 use App\Domain\SpecialLeave\Commands\CancelSpecialLeaveRequest;
 use App\Domain\SpecialLeave\Commands\RequestSpecialLeave;
-use App\Domain\SpecialLeave\Commands\ResubmitSpecialLeaveRequest;
 use App\Domain\SpecialLeave\Commands\ReturnSpecialLeaveRequest;
 use App\Domain\Workflow\Events\WorkflowRequestCancelled;
 use App\Domain\Workflow\Events\WorkflowRequestDrafted;
 use App\Domain\Workflow\Events\WorkflowRequestReturned;
-use App\Domain\Workflow\Events\WorkflowRequestSubmitted;
 use App\Domain\Workflow\Support\WorkflowRequestNotificationContent;
 use App\Models\LeaveRequestWorkflowLink;
 use Spatie\EventSourcing\EventHandlers\Reactors\Reactor;
@@ -22,7 +22,7 @@ use Spatie\EventSourcing\EventHandlers\Reactors\Reactor;
  * workflow_requestsは読まない。
  *
  * - drafted: subject_type=special_leave_request の申請を、イベントの内容だけで申請する(`RequestSpecialLeave`)。
- * - submitted: 差戻し中の申請の再提出(`ResubmitSpecialLeaveRequest`。申請中なら何もしない)。
+ * - submitted: 使わない(差戻しは最終の結果で、同じワークフローの再提出は無い)。
  * - returned: 差戻し(`ReturnSpecialLeaveRequest`)。
  * - cancelled: 申請・承認文脈での取消(`CancelSpecialLeaveRequest`。既に取消済みなら何もしない)。
  *
@@ -46,10 +46,16 @@ class SpecialLeaveRequestOnWorkflowRequestReactor extends Reactor
 
         $formData = $event->formData;
 
+        // 種別IDは文字列(UUID)。空なら既定値に逃がさず拒否する(同じトランザクションの連鎖なので起票も取り消される)。
+        $specialLeaveTypeId = (string) ($formData['special_leave_type_id'] ?? '');
+        if ($specialLeaveTypeId === '') {
+            throw new DomainRuleException('特別休暇の種別が指定されていません。');
+        }
+
         $this->commandBus->dispatch(new RequestSpecialLeave(
             userId: $event->applicantUserId,
-            specialLeaveTypeId: (int) ($formData['special_leave_type_id'] ?? 0),
-            targetDate: (string) ($formData['target_date'] ?? ''),
+            specialLeaveTypeId: $specialLeaveTypeId,
+            dates: LeaveRequestDates::fromInput($formData),
             leaveType: (string) ($formData['leave_type'] ?? ''),
             hours: isset($formData['hours']) ? (float) $formData['hours'] : null,
             approverUserId: $event->approverUserId,
@@ -59,21 +65,6 @@ class SpecialLeaveRequestOnWorkflowRequestReactor extends Reactor
             requestGroupId: $formData['request_group_id'] ?? null,
             viaReactor: true,
             initiatedByUserId: $event->applicantUserId,
-        ));
-    }
-
-    public function onWorkflowRequestSubmitted(WorkflowRequestSubmitted $event): void
-    {
-        $specialLeaveRequestId = $this->specialLeaveRequestIdFor($event->aggregateRootUuid());
-        if ($specialLeaveRequestId === null) {
-            return;
-        }
-
-        $this->commandBus->dispatch(new ResubmitSpecialLeaveRequest(
-            specialLeaveRequestId: $specialLeaveRequestId,
-            resubmittedByUserId: $event->submittedByUserId,
-            viaReactor: true,
-            initiatedByUserId: $event->submittedByUserId,
         ));
     }
 

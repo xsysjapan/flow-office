@@ -7,8 +7,11 @@ import { ConfirmActionDialog } from "../../components/ConfirmActionDialog/Confir
 import { DateTimePicker } from "../../components/DateTimePicker/DateTimePicker";
 import { EmptyState } from "../../components/EmptyState/EmptyState";
 import { ErrorMessage } from "../../components/ErrorMessage/ErrorMessage";
+import { FormActions } from "../../components/FormActions/FormActions";
 import { FormField } from "../../components/FormField/FormField";
+import { FormLayout } from "../../components/FormLayout/FormLayout";
 import { notify } from "../../lib/notify";
+import { PageHeader } from "../../components/PageHeader/PageHeader";
 import { LoadingState } from "../../components/LoadingState/LoadingState";
 import { Input } from "../../components/ui/input";
 import { NativeSelect } from "../../components/ui/native-select";
@@ -39,8 +42,34 @@ import {
 } from "../../utils/membershipChangeLabels";
 import { RoleAssignmentSection } from "../../components/RoleAssignmentSection/RoleAssignmentSection";
 import * as access from "../../hooks/useAccessControl";
+import { membershipKindLabel } from '../../utils/statusLabels'
+import { useUnsavedChangesGuard } from '../../hooks/useUnsavedChangesGuard'
+import { isGroupFormDirty, type GroupFormValues } from './groupDetailDirty'
+import { fieldErrors } from '../../utils/fieldErrors'
+
+type GroupErrorKey =
+  | "group_type_id"
+  | "name"
+  | "parent_group_id"
+  | "status"
+  | "initial_role_id";
+type MembershipErrorKey = "user_id" | "effective_at" | "note" | "items.*.is_primary";
+
+const emptyGroupForm: GroupFormValues = {
+  group_type_id: "",
+  name: "",
+  parent_group_id: "",
+  status: "active",
+  initial_role_id: "",
+};
 
 export function GroupDetailPage() {
+  const { id = "new" } = useParams<{ id: string }>();
+  // new と :id で同じ部品が使い回されないよう、id をキーにしてフォームを作り直す。
+  return <GroupDetailForm key={id} />;
+}
+
+function GroupDetailForm() {
   const { id = "new" } = useParams<{ id: string }>();
   const isNew = id === "new";
   const navigate = useNavigate();
@@ -55,51 +84,70 @@ export function GroupDetailPage() {
   const removeAssignment = access.useRemoveRoleAssignment();
   const assignments = access.useRoleAssignments(!isNew);
   const [initializedId, setInitializedId] = useState("");
-  const [form, setForm] = useState({
-    group_type_id: "",
-    name: "",
-    parent_group_id: "",
-    status: "active",
-    initial_role_id: "",
-  });
+  const [form, setForm] = useState<GroupFormValues>(emptyGroupForm);
+  const [base, setBase] = useState<GroupFormValues>(emptyGroupForm);
+  const { navigateAfterSave } = useUnsavedChangesGuard(isGroupFormDirty(base, form));
 
   const group = groups.data?.find((item) => item.id === id);
   useEffect(() => {
     if (isNew || !group || initializedId === group.id) return;
-    setForm({
+    const loaded = {
       group_type_id: String(group.group_type_id),
       name: group.name,
       parent_group_id: group.parent_group_id ?? "",
       status: group.status,
       initial_role_id: "",
-    });
+    };
+    setForm(loaded);
+    setBase(loaded);
     setInitializedId(group.id);
   }, [group, initializedId, isNew]);
 
+  const top = (
+    <>
+      <BackLink className="mb-0" />
+      <PageHeader description="グループの基本情報、割り当てるロール、所属メンバーを確認・編集できます。" />
+    </>
+  );
   if (
     groups.isLoading ||
     types.isLoading ||
     roles.isLoading ||
     (!isNew && assignments.isLoading)
   )
-    return <LoadingState />;
+    return (
+      <div className="space-y-4">
+        {top}
+        <LoadingState />
+      </div>
+    );
   if (groups.error || types.error || roles.error || assignments.error) {
     return (
-      <ErrorMessage
-        error={groups.error ?? types.error ?? roles.error ?? assignments.error}
-        fallback="グループ詳細の取得に失敗しました。"
-      />
+      <div className="space-y-4">
+        {top}
+        <ErrorMessage
+          error={groups.error ?? types.error ?? roles.error ?? assignments.error}
+          fallback="グループ詳細の取得に失敗しました。"
+        />
+      </div>
     );
   }
   if (!isNew && !group) {
     return (
-      <p className="text-sm text-muted-foreground">
-        グループが見つかりません。
-      </p>
+      <div className="space-y-4">
+        {top}
+        <p className="text-sm text-muted-foreground">
+          グループが見つかりません。
+        </p>
+      </div>
     );
   }
 
   const mutation = isNew ? createGroup : updateGroup;
+  const fields: GroupErrorKey[] = isNew
+    ? ["group_type_id", "name", "parent_group_id", "initial_role_id"]
+    : ["name", "parent_group_id", "status"];
+  const { of, rest } = fieldErrors(mutation.error, fields);
   const parentCandidates = groups.data?.filter(
     (candidate) =>
       candidate.id !== id &&
@@ -109,10 +157,10 @@ export function GroupDetailPage() {
 
   return (
     <div className="space-y-4">
-      <BackLink className="mb-0" />
-      <Card title={isNew ? "グループを新規作成" : `${group!.name}の詳細`}>
-        <div className="grid gap-3 md:grid-cols-2">
-          <FormField label="グループ種別" htmlFor="group-detail-type">
+      {top}
+      <Card title={isNew ? "基本情報" : group!.name}>
+        <FormLayout>
+          <FormField label="グループ種別" htmlFor="group-detail-type" error={of("group_type_id")}>
             <NativeSelect
               id="group-detail-type"
               disabled={!isNew}
@@ -133,7 +181,7 @@ export function GroupDetailPage() {
               ))}
             </NativeSelect>
           </FormField>
-          <FormField label="名称" htmlFor="group-detail-name">
+          <FormField label="名称" htmlFor="group-detail-name" error={of("name")}>
             <Input
               id="group-detail-name"
               value={form.name}
@@ -142,7 +190,7 @@ export function GroupDetailPage() {
               }
             />
           </FormField>
-          <FormField label="親グループ" htmlFor="group-detail-parent">
+          <FormField label="親グループ" htmlFor="group-detail-parent" error={of("parent_group_id")}>
             <NativeSelect
               id="group-detail-parent"
               value={form.parent_group_id}
@@ -159,7 +207,7 @@ export function GroupDetailPage() {
             </NativeSelect>
           </FormField>
           {!isNew && (
-            <FormField label="状態" htmlFor="group-detail-status">
+            <FormField label="状態" htmlFor="group-detail-status" error={of("status")}>
               <NativeSelect
                 id="group-detail-status"
                 value={form.status}
@@ -176,6 +224,7 @@ export function GroupDetailPage() {
             <FormField
               label="作成時に割り当てるRole(任意)"
               htmlFor="group-detail-initial-role"
+              error={of("initial_role_id")}
             >
               <NativeSelect
                 id="group-detail-initial-role"
@@ -193,63 +242,62 @@ export function GroupDetailPage() {
               </NativeSelect>
             </FormField>
           )}
-        </div>
-        <div className="mt-4 flex flex-wrap gap-2">
-          <Button
-            disabled={!form.group_type_id || !form.name}
-            isLoading={mutation.isPending}
-            onClick={() => {
-              if (isNew) {
-                createGroup.mutate(
+          {rest != null && <ErrorMessage error={rest} />}
+          <FormActions>
+            <Button variant="secondary" onClick={() => navigate("/admin/groups")}>
+              キャンセル
+            </Button>
+            <Button
+              disabled={!form.group_type_id || !form.name}
+              isLoading={mutation.isPending}
+              onClick={() => {
+                if (isNew) {
+                  createGroup.mutate(
+                    {
+                      group_type_id: Number(form.group_type_id),
+                      name: form.name,
+                      parent_group_id: form.parent_group_id || undefined,
+                      initial_role_id: form.initial_role_id
+                        ? Number(form.initial_role_id)
+                        : undefined,
+                    },
+                    {
+                      // 作成後は更新時と同じ「詳細画面に留まる」挙動に揃えるため、一覧ではなく
+                      // 作成されたグループ自身の詳細画面(このページ)へ遷移する(SKILL.md §2.6)。
+                      onSuccess: (data) => {
+                        const newGroupId = (data as { id: string }).id;
+                        notify.success("グループを作成しました");
+                        navigateAfterSave(`/admin/groups/${newGroupId}`, {
+                          replace: true,
+                          state: keepBackState,
+                        });
+                      },
+                    },
+                  );
+                  return;
+                }
+                updateGroup.mutate(
                   {
-                    group_type_id: Number(form.group_type_id),
-                    name: form.name,
-                    parent_group_id: form.parent_group_id || undefined,
+                    id,
+                    input: {
+                      name: form.name,
+                      parent_group_id: form.parent_group_id || null,
+                      status: form.status,
+                    },
                   },
                   {
-                    // 作成後は更新時と同じ「詳細画面に留まる」挙動に揃えるため、一覧ではなく
-                    // 作成されたグループ自身の詳細画面(このページ)へ遷移する(SKILL.md §2.6)。
-                    onSuccess: async (data) => {
-                      const newGroupId = (data as { id: string }).id;
-                      if (form.initial_role_id) {
-                        await createAssignment.mutateAsync({
-                          subject_type: "group",
-                          subject_id: newGroupId,
-                          role_id: Number(form.initial_role_id),
-                          scope_type: "global",
-                          scope_group_id: null,
-                          include_descendants: false,
-                          starts_at: null,
-                          ends_at: null,
-                        });
-                      }
-                      notify.success("グループを作成しました");
-                      navigate(`/admin/groups/${newGroupId}`, {
-                        replace: true,
-                        state: keepBackState,
-                      });
+                    onSuccess: () => {
+                      setBase(form);
+                      notify.success("グループを保存しました");
                     },
                   },
                 );
-                return;
-              }
-              updateGroup.mutate(
-                {
-                  id,
-                  input: {
-                    name: form.name,
-                    parent_group_id: form.parent_group_id || null,
-                    status: form.status,
-                  },
-                },
-                { onSuccess: () => notify.success("グループを保存しました") },
-              );
-            }}
-          >
-            {isNew ? "作成する" : "変更を保存"}
-          </Button>
-          {mutation.error && <ErrorMessage error={mutation.error} />}
-        </div>
+              }}
+            >
+              {isNew ? "作成" : "保存"}
+            </Button>
+          </FormActions>
+        </FormLayout>
       </Card>
       {!isNew && group && (
         <RoleAssignmentSection
@@ -318,6 +366,14 @@ function GroupMembersCard({
     (user) => user.id === userId,
   );
   const mutation = timing === "scheduled" ? scheduleChange : applyNow;
+  // 描かれる項目と同じ条件でキーを組み立てる(追加のときだけ対象ユーザー・所属区分、予約のときだけ適用日時)。
+  const membershipFields: MembershipErrorKey[] = ["note"];
+  if (operation === "add") membershipFields.push("user_id", "items.*.is_primary");
+  if (timing === "scheduled") membershipFields.push("effective_at");
+  const { of: membershipOf, ofRow: membershipOfRow, rest: membershipRest } = fieldErrors(
+    mutation.error,
+    membershipFields,
+  );
 
   const openChange = (nextOperation: "add" | "remove", nextUserId = "") => {
     setOperation(nextOperation);
@@ -395,8 +451,8 @@ function GroupMembersCard({
                   {membership.user.name}
                 </Link>
                 <p className="text-xs text-muted-foreground">
-                  {membership.user.email} / {membership.membership_kind}
-                  {membership.is_primary ? " / 主所属" : ""}
+                  {membership.user.email} /{" "}
+                  {membershipKindLabel(membership.membership_kind, membership.is_primary)}
                 </p>
               </div>
               <Button
@@ -479,9 +535,13 @@ function GroupMembersCard({
               即時に反映するか、指定日時に反映するかを選択してください。
             </DialogDescription>
           </DialogHeader>
-          <div className="grid gap-3">
+          <div>
             {operation === "add" ? (
-              <FormField label="対象ユーザー" htmlFor="group-membership-user">
+              <FormField
+                label="対象ユーザー"
+                htmlFor="group-membership-user"
+                error={membershipOf("user_id")}
+              >
                 <NativeSelect
                   id="group-membership-user"
                   value={userId}
@@ -496,12 +556,16 @@ function GroupMembersCard({
                 </NativeSelect>
               </FormField>
             ) : (
-              <p className="rounded bg-muted p-3 text-sm">
+              <p className="mb-4 rounded bg-muted p-3 text-sm">
                 対象: {selectedUser?.name ?? userId}
               </p>
             )}
             {operation === "add" && (
-              <FormField label="所属区分" htmlFor="group-membership-primary">
+              <FormField
+                label="所属区分"
+                htmlFor="group-membership-primary"
+                error={membershipOfRow("items", 0, "is_primary")}
+              >
                 <NativeSelect
                   id="group-membership-primary"
                   value={isPrimary ? "primary" : "member"}
@@ -531,6 +595,7 @@ function GroupMembersCard({
               <FormField
                 label="適用日時"
                 htmlFor="group-membership-effective-at"
+                error={membershipOf("effective_at")}
               >
                 <DateTimePicker
                   id="group-membership-effective-at"
@@ -539,7 +604,7 @@ function GroupMembersCard({
                 />
               </FormField>
             )}
-            <FormField label="メモ" htmlFor="group-membership-note">
+            <FormField label="メモ" htmlFor="group-membership-note" error={membershipOf("note")}>
               <Input
                 id="group-membership-note"
                 value={note}
@@ -547,7 +612,7 @@ function GroupMembersCard({
               />
             </FormField>
           </div>
-          {mutation.error && <ErrorMessage error={mutation.error} />}
+          {membershipRest != null && <ErrorMessage error={membershipRest} />}
           <DialogFooter>
             <Button variant="secondary" onClick={() => setDialogOpen(false)}>
               キャンセル

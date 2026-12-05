@@ -9,8 +9,8 @@ import { useBackOfficeTasks } from '../../hooks/useBackOfficeTasks'
 import { useMyExpenseClaims } from '../../hooks/useExpenseClaims'
 import { useMyWorkflowRequests, useWorkflowRequestsToApprove } from '../../hooks/useWorkflowRequests'
 
-/** 業務ステータスのうち「まだ処理が完了していない」ものだけを件数に含める。 */
-const PENDING_WORKFLOW_STATUSES = new Set(['submitted', 'returned'])
+/** 業務ステータスのうち「まだ処理が完了していない」ものだけを件数に含める(差戻しは終わりの結果なので数えない)。 */
+const PENDING_WORKFLOW_STATUSES = new Set(['submitted'])
 const PENDING_EXPENSE_STATUSES = new Set(['in_review', 'returned'])
 
 function DashboardCard({

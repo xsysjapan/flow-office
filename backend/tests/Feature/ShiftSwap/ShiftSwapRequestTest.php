@@ -2,14 +2,18 @@
 
 namespace Tests\Feature\ShiftSwap;
 
+use App\Domain\ShiftSwap\Projectors\ShiftSwapWorkflowLinkProjector;
 use App\Models\CompanyCalendar;
 use App\Models\EmployeeCalendarEntry;
 use App\Models\ShiftSwapRequest;
+use App\Models\ShiftSwapWorkflowLink;
 use App\Models\SystemSetting;
 use App\Models\User;
 use App\Models\WorkflowRequest;
 use App\Models\WorkStyle;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Tests\TestCase;
 
@@ -87,7 +91,7 @@ class ShiftSwapRequestTest extends TestCase
         $this->createWeekdays($employee, $workStyle);
         $this->createLegalHolidayAssignment($employee, $workStyle, '2026-08-16');
 
-        $response = $this->actingAs($employee)->postJson('/api/shift-swap/requests', [
+        $response = $this->actingAs($employee)->postJson('/api/shift-swap/requests/workflow', [
             'target_date' => '2026-08-16',
             'substitute_date' => '2026-08-12',
             'approver_user_id' => $approver->id,
@@ -105,7 +109,7 @@ class ShiftSwapRequestTest extends TestCase
         $this->createWeekdays($employee, $workStyle);
         $this->createLegalHolidayAssignment($employee, $workStyle, '2026-08-16');
 
-        $response = $this->actingAs($employee)->postJson('/api/shift-swap/requests', [
+        $response = $this->actingAs($employee)->postJson('/api/shift-swap/requests/workflow', [
             'target_date' => '2026-08-10',
             'substitute_date' => '2026-08-17',
             'approver_user_id' => $approver->id,
@@ -123,7 +127,7 @@ class ShiftSwapRequestTest extends TestCase
         $this->createLegalHolidayAssignment($employee, $workStyle, '2026-08-16');
         $this->createCompanyHolidayAssignment($employee, $workStyle, '2026-08-17');
 
-        $response = $this->actingAs($employee)->postJson('/api/shift-swap/requests', [
+        $response = $this->actingAs($employee)->postJson('/api/shift-swap/requests/workflow', [
             'target_date' => '2026-08-16',
             'substitute_date' => '2026-08-17',
             'approver_user_id' => $approver->id,
@@ -144,7 +148,7 @@ class ShiftSwapRequestTest extends TestCase
         $this->createWeekdays($employee, $workStyle);
         $this->createLegalHolidayAssignment($employee, $workStyle, '2026-08-16');
 
-        $requestId = $this->actingAs($employee)->postJson('/api/shift-swap/requests', [
+        $requestId = $this->actingAs($employee)->postJson('/api/shift-swap/requests/workflow', [
             'target_date' => '2026-08-12',
             'substitute_date' => '2026-08-16',
             'approver_user_id' => $approver->id,
@@ -170,7 +174,7 @@ class ShiftSwapRequestTest extends TestCase
         $this->createWeekdays($employee, $workStyle);
         $this->createLegalHolidayAssignment($employee, $workStyle, '2026-08-16');
 
-        $response = $this->actingAs($employee)->postJson('/api/shift-swap/requests', [
+        $response = $this->actingAs($employee)->postJson('/api/shift-swap/requests/workflow', [
             'target_date' => '2026-08-16',
             'substitute_date' => '2026-08-24', // 翌週の月曜日
             'approver_user_id' => $approver->id,
@@ -188,7 +192,7 @@ class ShiftSwapRequestTest extends TestCase
         $this->createWeekdays($employee, $workStyle);
         $this->createLegalHolidayAssignment($employee, $workStyle, '2026-08-16');
 
-        $response = $this->actingAs($employee)->postJson('/api/shift-swap/requests', [
+        $response = $this->actingAs($employee)->postJson('/api/shift-swap/requests/workflow', [
             'target_date' => '2026-08-16',
             'substitute_date' => '2026-08-12', // 同一週の水曜日
             'approver_user_id' => $approver->id,
@@ -206,7 +210,7 @@ class ShiftSwapRequestTest extends TestCase
         $this->createWeekdays($employee, $workStyle);
         $this->createLegalHolidayAssignment($employee, $workStyle, '2026-08-16');
 
-        $response = $this->actingAs($employee)->postJson('/api/shift-swap/requests', [
+        $response = $this->actingAs($employee)->postJson('/api/shift-swap/requests/workflow', [
             'target_date' => '2026-08-16',
             'substitute_date' => '2026-08-24', // 翌週の月曜日
             'approver_user_id' => $approver->id,
@@ -224,13 +228,47 @@ class ShiftSwapRequestTest extends TestCase
         $this->createWeekdays($employee, $workStyle, 480);
         $this->createLegalHolidayAssignment($employee, $workStyle, '2026-08-16');
 
-        $response = $this->actingAs($employee)->postJson('/api/shift-swap/requests', [
+        $response = $this->actingAs($employee)->postJson('/api/shift-swap/requests/workflow', [
             'target_date' => '2026-08-16',
             'substitute_date' => '2026-08-11', // 同一週の火曜日
             'approver_user_id' => $approver->id,
         ]);
 
         $response->assertStatus(422);
+    }
+
+    public function test_the_workflow_link_is_created_on_draft_and_replay_rebuilds_the_same_row(): void
+    {
+        $employee = User::factory()->create();
+        $approver = User::factory()->create();
+        $workStyle = $this->createWorkStyle(legalHolidayRule: WorkStyle::LEGAL_HOLIDAY_RULE_FOUR_WEEKS_FOUR_DAYS);
+        $this->createWeekdays($employee, $workStyle);
+        $this->createLegalHolidayAssignment($employee, $workStyle, '2026-08-16');
+
+        $requestId = $this->actingAs($employee)->postJson('/api/shift-swap/requests/workflow', [
+            'target_date' => '2026-08-16',
+            'substitute_date' => '2026-08-24',
+            'approver_user_id' => $approver->id,
+            'reason' => '私用のため',
+        ])->assertCreated()->json('id');
+
+        // レスポンスのidは振替休日申請のID。ワークフローのIDは申請の subject_id で引く。
+        $shiftSwapRequestId = $requestId;
+        $workflowRequestId = WorkflowRequest::query()->where('subject_id', $shiftSwapRequestId)->value('id');
+        $this->assertDatabaseHas('shift_swap_workflow_links', [
+            'workflow_request_id' => $workflowRequestId,
+            'shift_swap_request_id' => $shiftSwapRequestId,
+        ]);
+
+        $before = ShiftSwapWorkflowLink::query()->orderBy('workflow_request_id')
+            ->get(['workflow_request_id', 'shift_swap_request_id'])->map->getAttributes()->values()->all();
+
+        DB::table('shift_swap_workflow_links')->delete();
+        Artisan::call('event-sourcing:replay', ['projector' => [ShiftSwapWorkflowLinkProjector::class], '--force' => true]);
+
+        $after = ShiftSwapWorkflowLink::query()->orderBy('workflow_request_id')
+            ->get(['workflow_request_id', 'shift_swap_request_id'])->map->getAttributes()->values()->all();
+        $this->assertSame($before, $after);
     }
 
     public function test_approving_swaps_the_target_and_substitute_shift_fields(): void
@@ -242,7 +280,7 @@ class ShiftSwapRequestTest extends TestCase
         $this->createLegalHolidayAssignment($employee, $workStyle, '2026-08-16');
         // 振替先(2026-08-24)はまだ勤務予定行が展開されていない。
 
-        $requestId = $this->actingAs($employee)->postJson('/api/shift-swap/requests', [
+        $requestId = $this->actingAs($employee)->postJson('/api/shift-swap/requests/workflow', [
             'target_date' => '2026-08-16',
             'substitute_date' => '2026-08-24',
             'approver_user_id' => $approver->id,
@@ -278,7 +316,7 @@ class ShiftSwapRequestTest extends TestCase
         $this->createWeekdays($employee, $workStyle);
         $this->createLegalHolidayAssignment($employee, $workStyle, '2026-08-16');
 
-        $requestId = $this->actingAs($employee)->postJson('/api/shift-swap/requests', [
+        $requestId = $this->actingAs($employee)->postJson('/api/shift-swap/requests/workflow', [
             'target_date' => '2026-08-16',
             'substitute_date' => '2026-08-12',
             'approver_user_id' => $approver->id,
@@ -295,7 +333,7 @@ class ShiftSwapRequestTest extends TestCase
         $this->createWeekdays($employee, $workStyle);
         $this->createLegalHolidayAssignment($employee, $workStyle, '2026-08-16');
 
-        $requestId = $this->actingAs($employee)->postJson('/api/shift-swap/requests', [
+        $requestId = $this->actingAs($employee)->postJson('/api/shift-swap/requests/workflow', [
             'target_date' => '2026-08-16',
             'substitute_date' => '2026-08-12',
             'approver_user_id' => $approver->id,
@@ -318,7 +356,7 @@ class ShiftSwapRequestTest extends TestCase
         $this->createWeekdays($employee, $workStyle);
         $this->createLegalHolidayAssignment($employee, $workStyle, '2026-08-16');
 
-        $requestId = $this->actingAs($employee)->postJson('/api/shift-swap/requests', [
+        $requestId = $this->actingAs($employee)->postJson('/api/shift-swap/requests/workflow', [
             'target_date' => '2026-08-16',
             'substitute_date' => '2026-08-12',
             'approver_user_id' => $approver->id,
@@ -375,7 +413,7 @@ class ShiftSwapRequestTest extends TestCase
         $this->createWeekdays($employee, $workStyle);
         $this->createCompanyHolidayAssignment($employee, $workStyle, '2026-08-15');
 
-        $response = $this->actingAs($employee)->postJson('/api/shift-swap/requests', [
+        $response = $this->actingAs($employee)->postJson('/api/shift-swap/requests/workflow', [
             'target_date' => '2026-08-15',
             'substitute_date' => '2026-08-24', // 翌週の月曜日
             'approver_user_id' => $approver->id,
@@ -392,7 +430,7 @@ class ShiftSwapRequestTest extends TestCase
         $this->createWeekdays($employee, $workStyle);
         $this->createLegalHolidayAssignment($employee, $workStyle, '2026-08-16');
 
-        $this->actingAs($employee)->postJson('/api/shift-swap/requests', [
+        $this->actingAs($employee)->postJson('/api/shift-swap/requests/workflow', [
             'target_date' => '2026-08-16',
             'substitute_date' => '2026-08-12',
             'approver_user_id' => $approver->id,
@@ -400,5 +438,35 @@ class ShiftSwapRequestTest extends TestCase
 
         $this->actingAs($employee)->getJson('/api/shift-swap/requests/mine')->assertOk()->assertJsonCount(1);
         $this->actingAs($approver)->getJson('/api/shift-swap/requests/to-approve')->assertOk()->assertJsonCount(1);
+    }
+
+    /** 差戻しは終わり: 同じワークフローの提出・取消はできず、「申請し直す」で新しいワークフロー(元への参照・差戻しの理由)を作る。 */
+    public function test_returned_request_is_final_and_resubmitting_creates_a_new_workflow(): void
+    {
+        $employee = User::factory()->create();
+        $approver = User::factory()->create();
+        $workStyle = $this->createWorkStyle(legalHolidayRule: WorkStyle::LEGAL_HOLIDAY_RULE_WEEKLY);
+        $this->createWeekdays($employee, $workStyle);
+        $this->createLegalHolidayAssignment($employee, $workStyle, '2026-08-16');
+        $payload = ['target_date' => '2026-08-16', 'substitute_date' => '2026-08-12', 'approver_user_id' => $approver->id];
+
+        $requestId = $this->actingAs($employee)->postJson('/api/shift-swap/requests/workflow', $payload)->assertCreated()->json('id');
+        $workflowId = \App\Models\WorkflowRequest::query()->where('subject_id', $requestId)->value('id');
+        $this->actingAs($approver)->postJson("/api/shift-swap/requests/{$requestId}/return", ['comment' => '振替先を再検討してください'])->assertOk();
+
+        $this->actingAs($employee)->postJson("/api/workflow-requests/{$workflowId}/submit")->assertStatus(422);
+        $this->actingAs($employee)->postJson("/api/workflow-requests/{$workflowId}/cancel", ['reason' => 'やめる'])->assertStatus(422);
+        $this->assertSame('returned', ShiftSwapRequest::query()->findOrFail($requestId)->status);
+
+        $newRequestId = $this->actingAs($employee)->postJson('/api/shift-swap/requests/workflow', $payload + ['resubmission_of' => $workflowId])
+            ->assertCreated()->json('id');
+        $newWorkflow = \App\Models\WorkflowRequest::query()->where('subject_id', $newRequestId)->firstOrFail();
+
+        $this->assertNotSame($workflowId, $newWorkflow->id);
+        $this->assertSame($workflowId, $newWorkflow->resubmission_of);
+        $this->assertSame('submitted', $newWorkflow->status);
+        $this->assertSame('returned', ShiftSwapRequest::query()->findOrFail($requestId)->status);
+        $this->actingAs($approver)->getJson("/api/workflow-requests/{$newWorkflow->id}")
+            ->assertOk()->assertJsonPath('resubmission_returned.comment', '振替先を再検討してください');
     }
 }

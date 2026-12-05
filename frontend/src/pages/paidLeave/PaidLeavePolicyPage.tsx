@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { useForwardState } from '../../navigation/backState'
 import { Badge } from '../../components/Badge/Badge'
+import { BulkActionDialog, type BulkActionResult } from '../../components/BulkActionDialog/BulkActionDialog'
 import { Button } from '../../components/Button/Button'
 import { Card } from '../../components/Card/Card'
 import { ConfirmActionDialog } from '../../components/ConfirmActionDialog/ConfirmActionDialog'
@@ -11,6 +12,7 @@ import { ErrorMessage } from '../../components/ErrorMessage/ErrorMessage'
 import { FormField } from '../../components/FormField/FormField'
 import { GrantTargetPicker, type GrantTargetMode } from '../../components/GrantTargetPicker/GrantTargetPicker'
 import { LeaveUsageList } from '../../components/LeaveUsageList/LeaveUsageList'
+import { PageHeader } from '../../components/PageHeader/PageHeader'
 import { LoadingState } from '../../components/LoadingState/LoadingState'
 import { PaidLeaveGrantPolicyMatrix } from '../../components/PaidLeaveGrantPolicyMatrix/PaidLeaveGrantPolicyMatrix'
 import { PaidLeaveGrantCycleTypeField } from '../../components/PaidLeaveGrantCycleTypeField/PaidLeaveGrantCycleTypeField'
@@ -21,16 +23,16 @@ import { RevokeGrantButton } from '../../components/RevokeGrantButton/RevokeGran
 import { UserPicker } from '../../components/UserPicker/UserPicker'
 import { Checkbox } from '../../components/ui/checkbox'
 import { Input } from '../../components/ui/input'
+import { NativeSelect } from '../../components/ui/native-select'
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from '../../components/ui/sheet'
 import { useQueryClient } from '@tanstack/react-query'
-import { runBulkGrant, type BulkGrantResult } from '../../lib/bulkGrant'
 import {
   useAdminCancelPaidLeaveRequest,
   useCreatePaidLeaveGrantPolicyVersion,
   useCreatePaidLeaveGrantRule,
   useCreatePaidLeaveProportionalGrantPolicyVersion,
   useDeletePaidLeaveGrantRule,
-  useGrantPaidLeave,
+  useBulkGrantPaidLeave,
   usePaidLeaveGrantPolicies,
   usePaidLeaveGrantRules,
   usePaidLeaveGrantRuleTargetUsers,
@@ -42,7 +44,6 @@ import {
 } from '../../hooks/usePaidLeave'
 import { useUpdatePaidLeaveAutoGrantEnabled } from '../../hooks/useUsers'
 import { useWorkCalendars } from '../../hooks/useWorkCalendars'
-import { ApiError } from '../../api/client'
 import type {
   PaidLeaveGrantCycleType,
   PaidLeaveGrantPolicyStep,
@@ -56,6 +57,7 @@ import {
   statutoryGrantSteps,
 } from '../../lib/paidLeaveGrantRule'
 import { notify } from '../../lib/notify'
+import { fieldErrors } from '../../utils/fieldErrors'
 import { isValidUuidParam } from '../../utils/searchParamValidators'
 
 const STATUTORY_POLICY_WARNING =
@@ -73,6 +75,30 @@ const WEEKLY_CATEGORY_OPTIONS: Array<{ value: '4' | '3' | '2' | '1'; label: stri
  * 現行versionの行で初期化し、行の追加・削除・編集ができる。クライアント側バリデーションは
  * バックエンドと同じ規則を簡易チェックするが、最終的な正はバックエンド側。
  */
+/** 付与表の新バージョン作成(`rows.{i}.*`は行の項目の下、`rows`は行の一覧の下に出す)の422のキー。 */
+const NORMAL_POLICY_ERROR_KEYS = ['rows', 'rows.*', 'rows.*.continuous_service_months', 'rows.*.grant_days'] as const
+const PROPORTIONAL_POLICY_ERROR_KEYS = [
+  'rows',
+  'rows.*',
+  'rows.*.weekly_scheduled_days_category',
+  'rows.*.continuous_service_months',
+  'rows.*.grant_days',
+] as const
+
+/** 付与ルールの作成で項目の下に出す422のキー。`steps.{i}.*`は付与日数の表の行の下に出す。 */
+const RULE_ERROR_KEYS = [
+  'name',
+  'min_attendance_rate',
+  'first_grant_after_months',
+  'grant_cycle_months',
+  'grant_cycle_type',
+  'is_active',
+  'steps.*.grant_category',
+  'steps.*.continuous_service_months',
+  'steps.*.grant_days',
+] as const
+const RULE_STEP_ROW_KEYS = ['grant_category', 'continuous_service_months', 'grant_days'] as const
+
 function PaidLeaveGrantPolicyEditSheet({
   open,
   onOpenChange,
@@ -84,6 +110,7 @@ function PaidLeaveGrantPolicyEditSheet({
 }) {
   const [rows, setRows] = useState<PaidLeaveGrantPolicyStep[]>(initialRows)
   const createVersion = useCreatePaidLeaveGrantPolicyVersion()
+  const { ofRow, ofAny, rest } = fieldErrors(createVersion.error, NORMAL_POLICY_ERROR_KEYS)
 
   useEffect(() => {
     if (open) {
@@ -139,13 +166,17 @@ function PaidLeaveGrantPolicyEditSheet({
           {STATUTORY_POLICY_WARNING}
         </div>
 
-        {createVersion.error && <ErrorMessage error={createVersion.error} fallback="保存に失敗しました。" />}
+        {rest != null && <ErrorMessage error={rest} fallback="保存に失敗しました。" />}
         {hasDuplicateMonths && <p className="mt-2 text-xs text-destructive">継続勤務月数が重複しています。</p>}
 
         <ul className="mt-4 flex flex-col gap-3">
           {rows.map((row, index) => (
             <li key={index} className="flex flex-wrap items-end gap-3">
-              <FormField label="継続勤務(か月)" htmlFor={`normal-policy-months-${index}`}>
+              <FormField
+                label="継続勤務(か月)"
+                htmlFor={`normal-policy-months-${index}`}
+                error={ofRow('rows', index, 'continuous_service_months')}
+              >
                 <Input
                   id={`normal-policy-months-${index}`}
                   type="number"
@@ -153,7 +184,7 @@ function PaidLeaveGrantPolicyEditSheet({
                   onChange={(e) => updateRow(index, { continuous_service_months: Number(e.target.value) })}
                 />
               </FormField>
-              <FormField label="付与日数" htmlFor={`normal-policy-days-${index}`}>
+              <FormField label="付与日数" htmlFor={`normal-policy-days-${index}`} error={ofRow('rows', index, 'grant_days')}>
                 <Input
                   id={`normal-policy-days-${index}`}
                   type="number"
@@ -167,6 +198,12 @@ function PaidLeaveGrantPolicyEditSheet({
             </li>
           ))}
         </ul>
+
+        {ofAny('rows').map((message) => (
+          <p key={message} className="mt-2 text-xs text-destructive">
+            {message}
+          </p>
+        ))}
 
         <Button variant="secondary" size="sm" className="mt-3" onClick={handleAddRow}>
           行を追加
@@ -197,6 +234,7 @@ function PaidLeaveProportionalGrantPolicyEditSheet({
 }) {
   const [rows, setRows] = useState<PaidLeaveProportionalGrantPolicyStep[]>(initialRows)
   const createVersion = useCreatePaidLeaveProportionalGrantPolicyVersion()
+  const { ofRow, ofAny, rest } = fieldErrors(createVersion.error, PROPORTIONAL_POLICY_ERROR_KEYS)
 
   useEffect(() => {
     if (open) {
@@ -252,7 +290,7 @@ function PaidLeaveProportionalGrantPolicyEditSheet({
           {STATUTORY_POLICY_WARNING}
         </div>
 
-        {createVersion.error && <ErrorMessage error={createVersion.error} fallback="保存に失敗しました。" />}
+        {rest != null && <ErrorMessage error={rest} fallback="保存に失敗しました。" />}
         {hasDuplicateKeys && (
           <p className="mt-2 text-xs text-destructive">週所定労働日数区分と継続勤務月数の組み合わせが重複しています。</p>
         )}
@@ -260,10 +298,13 @@ function PaidLeaveProportionalGrantPolicyEditSheet({
         <ul className="mt-4 flex flex-col gap-3">
           {rows.map((row, index) => (
             <li key={index} className="flex flex-wrap items-end gap-3">
-              <FormField label="週所定労働日数" htmlFor={`proportional-policy-category-${index}`}>
-                <select
+              <FormField
+                label="週所定労働日数"
+                htmlFor={`proportional-policy-category-${index}`}
+                error={ofRow('rows', index, 'weekly_scheduled_days_category')}
+              >
+                <NativeSelect
                   id={`proportional-policy-category-${index}`}
-                  className="h-9 rounded-md border border-input bg-background px-2 text-sm text-foreground"
                   value={row.weekly_scheduled_days_category}
                   onChange={(e) =>
                     updateRow(index, { weekly_scheduled_days_category: e.target.value as '4' | '3' | '2' | '1' })
@@ -274,9 +315,13 @@ function PaidLeaveProportionalGrantPolicyEditSheet({
                       {option.label}
                     </option>
                   ))}
-                </select>
+                </NativeSelect>
               </FormField>
-              <FormField label="継続勤務(か月)" htmlFor={`proportional-policy-months-${index}`}>
+              <FormField
+                label="継続勤務(か月)"
+                htmlFor={`proportional-policy-months-${index}`}
+                error={ofRow('rows', index, 'continuous_service_months')}
+              >
                 <Input
                   id={`proportional-policy-months-${index}`}
                   type="number"
@@ -284,7 +329,11 @@ function PaidLeaveProportionalGrantPolicyEditSheet({
                   onChange={(e) => updateRow(index, { continuous_service_months: Number(e.target.value) })}
                 />
               </FormField>
-              <FormField label="付与日数" htmlFor={`proportional-policy-days-${index}`}>
+              <FormField
+                label="付与日数"
+                htmlFor={`proportional-policy-days-${index}`}
+                error={ofRow('rows', index, 'grant_days')}
+              >
                 <Input
                   id={`proportional-policy-days-${index}`}
                   type="number"
@@ -298,6 +347,12 @@ function PaidLeaveProportionalGrantPolicyEditSheet({
             </li>
           ))}
         </ul>
+
+        {ofAny('rows').map((message) => (
+          <p key={message} className="mt-2 text-xs text-destructive">
+            {message}
+          </p>
+        ))}
 
         <Button variant="secondary" size="sm" className="mt-3" onClick={handleAddRow}>
           行を追加
@@ -314,7 +369,7 @@ function PaidLeaveProportionalGrantPolicyEditSheet({
 }
 
 /** 付与ルールの対象条件にマッチする社員一覧(展開時のみ取得)。名前で絞り込み・ON/OFF即時反映。 */
-function PaidLeaveGrantRuleTargetUsersSection({ ruleId }: { ruleId: number }) {
+function PaidLeaveGrantRuleTargetUsersSection({ ruleId }: { ruleId: string }) {
   const { data: targetUsers, isLoading, error } = usePaidLeaveGrantRuleTargetUsers(ruleId)
   const updateAutoGrantEnabled = useUpdatePaidLeaveAutoGrantEnabled()
   const queryClient = useQueryClient()
@@ -389,7 +444,7 @@ function PaidLeaveGrantRuleTargetUsersSection({ ruleId }: { ruleId: number }) {
 }
 
 /** 無効化済みルールのみ「削除」できる(バックエンドが強制)。有効なルールはボタンを無効化し理由を示す。 */
-function DeleteRuleButton({ ruleId, ruleName, isActive }: { ruleId: number; ruleName: string; isActive: boolean }) {
+function DeleteRuleButton({ ruleId, ruleName, isActive }: { ruleId: string; ruleName: string; isActive: boolean }) {
   const deleteRule = useDeletePaidLeaveGrantRule()
 
   if (isActive) {
@@ -424,11 +479,11 @@ function PaidLeaveGrantRulesCard() {
   const { data: rules, isLoading, error } = usePaidLeaveGrantRules()
   const { data: policies, isLoading: isLoadingPolicies, error: policiesError } = usePaidLeaveGrantPolicies()
   const createRule = useCreatePaidLeaveGrantRule()
-  const [expandedRuleIds, setExpandedRuleIds] = useState<Set<number>>(new Set())
+  const [expandedRuleIds, setExpandedRuleIds] = useState<Set<string>>(new Set())
   const [isNormalPolicySheetOpen, setIsNormalPolicySheetOpen] = useState(false)
   const [isProportionalPolicySheetOpen, setIsProportionalPolicySheetOpen] = useState(false)
 
-  const toggleExpanded = (ruleId: number) => {
+  const toggleExpanded = (ruleId: string) => {
     setExpandedRuleIds((prev) => {
       const next = new Set(prev)
       if (next.has(ruleId)) {
@@ -480,12 +535,12 @@ function PaidLeaveGrantRulesCard() {
     )
   }
 
-  const createFieldErrors = createRule.error instanceof ApiError ? createRule.error.errors : undefined
+  const { of, ofRow, rest: createRest } = fieldErrors(createRule.error, RULE_ERROR_KEYS)
 
   return (
-    <Card title="付与ルール" actions={<PaidLeaveScheduleLink />}>
+    <Card title="付与ルール">
       {error && <ErrorMessage error={error} fallback="付与ルールの取得に失敗しました。" />}
-      {createRule.error && <ErrorMessage error={createRule.error} />}
+      {createRest != null && <ErrorMessage error={createRest} />}
 
       {isLoading ? (
         <LoadingState />
@@ -534,11 +589,11 @@ function PaidLeaveGrantRulesCard() {
       <h3 className="mb-3 text-sm font-semibold text-foreground">新しい付与ルールを作成</h3>
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        <FormField label="ルール名" htmlFor="rule-name" required>
+        <FormField label="ルール名" htmlFor="rule-name" required error={of('name')}>
           <Input id="rule-name" value={ruleName} onChange={(e) => setRuleName(e.target.value)} />
         </FormField>
 
-        <FormField label="最低出勤率" htmlFor="rule-min-attendance-rate">
+        <FormField label="最低出勤率" htmlFor="rule-min-attendance-rate" error={of('min_attendance_rate')}>
           <Input
             id="rule-min-attendance-rate"
             type="number"
@@ -547,7 +602,11 @@ function PaidLeaveGrantRulesCard() {
           />
         </FormField>
 
-        <FormField label="初回付与までの月数" htmlFor="rule-first-grant-after-months">
+        <FormField
+          label="初回付与までの月数"
+          htmlFor="rule-first-grant-after-months"
+          error={of('first_grant_after_months')}
+        >
           <Input
             id="rule-first-grant-after-months"
             type="number"
@@ -556,7 +615,7 @@ function PaidLeaveGrantRulesCard() {
           />
         </FormField>
 
-        <FormField label="付与サイクル(月数)" htmlFor="rule-grant-cycle-months">
+        <FormField label="付与サイクル(月数)" htmlFor="rule-grant-cycle-months" error={of('grant_cycle_months')}>
           <Input
             id="rule-grant-cycle-months"
             type="number"
@@ -571,17 +630,21 @@ function PaidLeaveGrantRulesCard() {
         onChange={setGrantCycleType}
         defaultFiscalYearStart={defaultFiscalYearStart}
       />
+      {of('grant_cycle_type') && <p className="-mt-2 mb-4 text-xs text-destructive">{of('grant_cycle_type')}</p>}
 
       <label className="mb-4 flex items-center gap-2 text-sm font-medium text-foreground">
         <Checkbox checked={isActive} onCheckedChange={(checked) => setIsActive(checked === true)} />
         有効
       </label>
+      {of('is_active') && <p className="-mt-2 mb-4 text-xs text-destructive">{of('is_active')}</p>}
 
       <PaidLeaveGrantStepsEditor
         steps={steps}
         onChange={setStepsOverride}
         statutory={policies}
-        fieldErrors={createFieldErrors}
+        rowErrors={(index) =>
+          RULE_STEP_ROW_KEYS.map((key) => ofRow('steps', index, key)).filter((message): message is string => Boolean(message))
+        }
       />
 
       <div className="flex flex-col items-start gap-1">
@@ -633,75 +696,53 @@ function PaidLeaveGrantRulesCard() {
   )
 }
 
-function ResultSummary({ results, labels }: { results: BulkGrantResult[]; labels: Record<string, string> }) {
-  const failures = results.filter((r) => !r.success)
-  return (
-    <div className="mt-4 rounded-md border border-border p-3 text-sm">
-      <p className="font-medium text-foreground">
-        {results.length - failures.length}件成功 / {failures.length}件失敗
-      </p>
-      {failures.length > 0 && (
-        <ul className="mt-2 list-disc pl-4 text-destructive">
-          {failures.map((failure) => (
-            <li key={failure.userId}>
-              {labels[failure.userId] ?? failure.userId}: {failure.message}
-            </li>
-          ))}
-        </ul>
-      )}
-    </div>
-  )
-}
-
 function ManualGrantCard() {
   const [targetIds, setTargetIds] = useState<string[]>([])
   const [targetMode, setTargetMode] = useState<GrantTargetMode>('individual')
+  const [targetGroupId, setTargetGroupId] = useState<string | undefined>(undefined)
   const [targetLabels, setTargetLabels] = useState<Record<string, string>>({})
   const [grantedOn, setGrantedOn] = useState('')
   const [expiresOn, setExpiresOn] = useState('')
   const [grantedDays, setGrantedDays] = useState('')
   const [grantReason, setGrantReason] = useState('')
-  const [results, setResults] = useState<BulkGrantResult[] | null>(null)
-  const [isSubmitting, setIsSubmitting] = useState(false)
-  // 対象選択(GrantTargetPicker)は、一部失敗があったときだけ失敗分だけに絞ってリセットする。
-  // 全件成功時は選択を保ったままにし、直後に付与状況が表示され続けるようにする
-  // (resetSignalは値の変化だけを見るため、変えたくない場合はstateを更新しない)。
-  const [resetSignal, setResetSignal] = useState<BulkGrantResult[] | null>(null)
+  const [dialogOpen, setDialogOpen] = useState(false)
+  // 再送を二重付与にしない識別子。確認ダイアログを開くたびに作り、同じダイアログでの再実行(通信エラー後など)では同じ値を送る。
+  const [requestId, setRequestId] = useState(() => crypto.randomUUID())
 
-  const grantPaidLeave = useGrantPaidLeave()
+  const bulkGrant = useBulkGrantPaidLeave()
   const revokeGrant = useRevokePaidLeaveGrant()
   const changeGrantedDays = useChangePaidLeaveGrantedDays()
 
   const singleTargetUserId = targetMode === 'individual' && targetIds.length === 1 ? targetIds[0] : undefined
   const { data: userGrants, isLoading: isLoadingUserGrants } = usePaidLeaveGrantsForUser(singleTargetUserId ?? '')
 
-  const failedIds = results?.filter((r) => !r.success).map((r) => r.userId) ?? []
+  const isGroupTarget = targetMode === 'group'
+  const hasTarget = isGroupTarget ? targetGroupId !== undefined && targetIds.length > 0 : targetIds.length > 0
+  const targetSummary = isGroupTarget ? 'グループの所属メンバー' : `${targetIds.length}名`
 
-  const handleGrant = async () => {
-    if (targetIds.length === 0 || !grantedOn || !expiresOn || !grantedDays) return
-    setIsSubmitting(true)
-    setResults(null)
-    const outcomes = await runBulkGrant(targetIds, (userId) =>
-      grantPaidLeave.mutateAsync({
-        user_id: userId,
-        granted_on: grantedOn,
-        expires_on: expiresOn,
-        granted_days: Number(grantedDays),
-        grant_reason: grantReason || undefined,
-      }),
-    )
-    setIsSubmitting(false)
-    setResults(outcomes)
-    const successCount = outcomes.filter((o) => o.success).length
-    if (successCount > 0) notify.success(`${successCount}名に有給を付与しました`)
-    if (outcomes.every((o) => o.success)) {
-      setGrantedOn('')
-      setExpiresOn('')
-      setGrantedDays('')
-      setGrantReason('')
-    } else {
-      setResetSignal(outcomes)
-    }
+  const openGrantDialog = () => {
+    setRequestId(crypto.randomUUID())
+    setDialogOpen(true)
+  }
+
+  /** 全部か無しか: 一括のAPIを1回呼ぶ。1人でも付与できないと422で何も付与されず、ダイアログが失敗の一覧を出して選択を残す。 */
+  async function executeGrant(): Promise<BulkActionResult> {
+    const response = await bulkGrant.mutateAsync({
+      request_id: requestId,
+      ...(isGroupTarget && targetGroupId !== undefined ? { group_id: targetGroupId } : { user_ids: targetIds }),
+      granted_on: grantedOn,
+      expires_on: expiresOn,
+      granted_days: Number(grantedDays),
+      grant_reason: grantReason || undefined,
+    })
+    return { succeededIds: response.data.map((item) => item.user_id), failures: [] }
+  }
+
+  const clearForm = () => {
+    setGrantedOn('')
+    setExpiresOn('')
+    setGrantedDays('')
+    setGrantReason('')
   }
 
   return (
@@ -709,13 +750,12 @@ function ManualGrantCard() {
       <FormField label="付与対象" htmlFor="grant-target-users" required>
         <GrantTargetPicker
           idPrefix="grant-target"
-          onResolvedChange={(ids, mode, labels) => {
+          onResolvedChange={(ids, mode, labels, groupId) => {
             setTargetMode(mode)
             setTargetIds(ids)
             setTargetLabels(labels)
+            setTargetGroupId(groupId)
           }}
-          resetSignal={resetSignal}
-          resetIndividualIds={failedIds}
         />
       </FormField>
 
@@ -748,14 +788,10 @@ function ManualGrantCard() {
       </div>
 
       <div className="mt-4 flex flex-col items-start gap-1">
-        <Button
-          isLoading={isSubmitting}
-          disabled={targetIds.length === 0 || !grantedOn || !expiresOn || !grantedDays}
-          onClick={() => void handleGrant()}
-        >
-          {targetIds.length}名に付与する
+        <Button disabled={!hasTarget || !grantedOn || !expiresOn || !grantedDays} onClick={openGrantDialog}>
+          {isGroupTarget ? 'グループの所属メンバーに付与する' : `${targetIds.length}名に付与する`}
         </Button>
-        {targetIds.length === 0 ? (
+        {!hasTarget ? (
           <p className="text-xs text-muted-foreground">付与対象を選択してください。</p>
         ) : !grantedOn ? (
           <p className="text-xs text-muted-foreground">付与日を選択してください。</p>
@@ -766,7 +802,24 @@ function ManualGrantCard() {
         ) : null}
       </div>
 
-      {results && <ResultSummary results={results} labels={targetLabels} />}
+      <BulkActionDialog
+        open={dialogOpen}
+        onOpenChange={setDialogOpen}
+        title={`${targetSummary}に有給を付与しますか?`}
+        summary={`${targetSummary}に、付与日${grantedOn}・失効日${expiresOn}で${grantedDays}日の有給を付与します。`}
+        description={
+          isGroupTarget
+            ? '付与は、実行した時点のグループの直接の所属メンバー(退職者を除く)に行います。1人でも付与できないと、誰にも付与しません。'
+            : '1人でも付与できないと、誰にも付与しません。'
+        }
+        confirmLabel="付与する"
+        resultTitle="付与の結果"
+        resultMode="allOrNothing"
+        itemLabels={targetLabels}
+        onExecute={executeGrant}
+        onSucceeded={clearForm}
+        successMessage={(count) => `${count}名に有給を付与しました`}
+      />
 
       {singleTargetUserId !== undefined && (
         <div className="mt-6">
@@ -922,7 +975,7 @@ function PaidLeaveScheduleLink() {
   const overdueCount = overdueEntries?.length ?? 0
 
   return (
-    <Button asChild variant="secondary" size="sm">
+    <Button asChild variant="secondary">
       <Link
         to="/admin/paid-leave/schedule"
         state={forwardState}
@@ -938,12 +991,16 @@ function PaidLeaveScheduleLink() {
 /**
  * UC-P002 / UC-P007: 有給付与ルールの設定・手動付与・対象社員の使用状況確認・
  * 付与取消/申請取消を1画面にまとめて管理者・人事向けに提供する有給休暇画面。
- * 付与予定(UC-P013〜P015)は独立ナビ項目を持たず、付与ルールカードの「付与予定を確認」
+ * 付与予定(UC-P013〜P015)は独立ナビ項目を持たず、画面見出しの「付与予定を確認」
  * ボタンから付与予定画面へ遷移する。
  */
 export function PaidLeavePolicyPage() {
   return (
     <div className="flex flex-col gap-6">
+      <PageHeader
+        description="有給の付与ルールを設定し、手動付与や使用状況の確認ができます。"
+        actions={<PaidLeaveScheduleLink />}
+      />
       <PaidLeaveGrantRulesCard />
       <ManualGrantCard />
       <PaidLeaveUsageCard />

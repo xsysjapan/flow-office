@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Attendance;
 
+use App\Models\AttendanceConfirmationRevertWorkflowLink;
 use App\Models\AttendanceDay;
 use App\Models\AttendanceMonth;
 use App\Models\Role;
@@ -116,6 +117,13 @@ class AttendanceMonthRescueCommandsTest extends TestCase
             'submitted_at' => now(),
             'approved_at' => now(),
         ]);
+        // 確定取消依頼の起票(workflow_request.drafted)で作られる対応表の行を、同じ内容で作る。
+        AttendanceConfirmationRevertWorkflowLink::query()->create([
+            'workflow_request_id' => $workflowRequest->id,
+            'applicant_user_id' => $employee->id,
+            'target_year_month' => $month->year_month,
+            'reason' => '打刻修正のため',
+        ]);
 
         $this->actingAs($backofficeStaff)->postJson("/api/attendance-months/{$month->id}/revert-confirmation", [
             'reason' => '打刻修正のため確定を取り消す',
@@ -157,6 +165,13 @@ class AttendanceMonthRescueCommandsTest extends TestCase
             'submitted_at' => now(),
             'approved_at' => now(),
         ]);
+        // 確定取消依頼の起票(workflow_request.drafted)で作られる対応表の行を、同じ内容で作る。
+        AttendanceConfirmationRevertWorkflowLink::query()->create([
+            'workflow_request_id' => $workflowRequest->id,
+            'applicant_user_id' => $employee->id,
+            'target_year_month' => $month->year_month,
+            'reason' => '打刻修正のため',
+        ]);
         $this->actingAs($backofficeStaff)->postJson("/api/attendance-months/{$month->id}/revert-confirmation", [
             'reason' => '打刻修正のため確定を取り消す',
             'workflow_request_id' => $workflowRequest->id,
@@ -183,6 +198,13 @@ class AttendanceMonthRescueCommandsTest extends TestCase
             'form_data' => ['target_year_month' => $month->year_month, 'reason' => '打刻修正のため'],
             'submitted_at' => now(),
             'approved_at' => now(),
+        ]);
+        // 確定取消依頼の起票(workflow_request.drafted)で作られる対応表の行を、同じ内容で作る。
+        AttendanceConfirmationRevertWorkflowLink::query()->create([
+            'workflow_request_id' => $workflowRequest->id,
+            'applicant_user_id' => $employee->id,
+            'target_year_month' => $month->year_month,
+            'reason' => '打刻修正のため',
         ]);
 
         // 承認者自身(バックオフィス担当ロールなし)は確定取消できない。
@@ -217,6 +239,13 @@ class AttendanceMonthRescueCommandsTest extends TestCase
             'form_data' => ['target_year_month' => $yearMonth, 'reason' => '打刻修正のため'],
             'submitted_at' => now(),
             'approved_at' => now(),
+        ]);
+        // 確定取消依頼の起票(workflow_request.drafted)で作られる対応表の行を、同じ内容で作る。
+        AttendanceConfirmationRevertWorkflowLink::query()->create([
+            'workflow_request_id' => $workflowRequest->id,
+            'applicant_user_id' => $employee->id,
+            'target_year_month' => $yearMonth,
+            'reason' => '打刻修正のため',
         ]);
 
         // まだ承認されていない(submitted)状態ではrevert-confirmationは呼べない。
@@ -317,6 +346,13 @@ class AttendanceMonthRescueCommandsTest extends TestCase
             'form_data' => ['target_year_month' => $month->year_month, 'reason' => '打刻修正のため'],
             'submitted_at' => now(),
             'approved_at' => now(),
+        ]);
+        // 確定取消依頼の起票(workflow_request.drafted)で作られる対応表の行を、同じ内容で作る。
+        AttendanceConfirmationRevertWorkflowLink::query()->create([
+            'workflow_request_id' => $workflowRequest->id,
+            'applicant_user_id' => $employee->id,
+            'target_year_month' => $month->year_month,
+            'reason' => '打刻修正のため',
         ]);
         $this->actingAs($staff)->postJson("/api/attendance-months/{$month->id}/revert-confirmation", [
             'reason' => '申請ありの理由',

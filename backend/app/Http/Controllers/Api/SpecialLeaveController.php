@@ -3,16 +3,22 @@
 namespace App\Http\Controllers\Api;
 
 use App\Domain\EventSourcing\CommandBus;
+use App\Domain\Leave\Support\LeaveRequestDates;
 use App\Domain\EventSourcing\Exceptions\DomainRuleException;
+use App\Domain\EventSourcing\ManualGrantId;
 use App\Domain\Leave\Support\LeaveHistoryQuery;
 use App\Domain\LeaveRequestLink\LeaveRequestWorkflowLinks;
-use App\Domain\SpecialLeave\Commands\ApproveSpecialLeaveRequest as ApproveSpecialLeaveRequestCommand;
 use App\Domain\SpecialLeave\Commands\CancelSpecialLeaveRequest;
+use App\Domain\SpecialLeave\Commands\CreateSpecialLeaveGrantRule;
+use App\Domain\SpecialLeave\Commands\CreateSpecialLeaveType;
+use App\Domain\SpecialLeave\Commands\UpdateSpecialLeaveType;
 use App\Domain\SpecialLeave\Commands\GrantSpecialLeave;
+use App\Domain\SpecialLeave\Commands\GrantSpecialLeaveToUsers;
 use App\Domain\SpecialLeave\Commands\RequestSpecialLeave;
 use App\Domain\SpecialLeave\Commands\RevokeSpecialLeaveGrant;
 use App\Domain\SpecialLeaveAccount\Aggregates\SpecialLeaveAccountAggregate;
 use App\Domain\SpecialLeaveAccount\Commands\ChangeSpecialLeaveGrantAmount;
+use App\Domain\UserManagement\Services\GroupMemberExpander;
 use App\Domain\Workflow\Commands\ApproveWorkflowRequest;
 use App\Domain\Workflow\Commands\DraftWorkflowRequest;
 use App\Domain\Workflow\Commands\ReturnWorkflowRequest;
@@ -34,13 +40,11 @@ use App\Models\SpecialLeaveRequest;
 use App\Models\SpecialLeaveRequestStatus;
 use App\Models\SpecialLeaveType;
 use App\Models\SpecialLeaveUsage;
-use App\Models\SystemSetting;
 use App\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 use Illuminate\Support\Carbon;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use OpenApi\Attributes as OA;
@@ -73,7 +77,7 @@ class SpecialLeaveController extends Controller
         requestBody: new OA\RequestBody(required: true, content: new OA\JsonContent(required: ['name'], properties: [new OA\Property(property: 'name', type: 'string'), new OA\Property(property: 'is_active', type: 'boolean'), new OA\Property(property: 'requires_grant', type: 'boolean', description: 'falseの場合、事前の付与(残数)が無くても申請できる(忌引・代休等)。省略時はtrue')])),
         responses: [new OA\Response(response: 201, description: 'Created'), new OA\Response(response: 401, description: 'Unauthenticated'), new OA\Response(response: 422, description: 'Validation error')],
     )]
-    public function storeType(Request $request): JsonResponse
+    public function storeType(Request $request, CommandBus $commandBus): JsonResponse
     {
         $data = $request->validate([
             'name' => ['required', 'string', 'max:100'],
@@ -81,7 +85,11 @@ class SpecialLeaveController extends Controller
             'requires_grant' => ['boolean'],
         ]);
 
-        $type = SpecialLeaveType::query()->create(['is_active' => true, 'requires_grant' => true, ...$data]);
+        $type = $commandBus->dispatch(new CreateSpecialLeaveType(
+            name: $data['name'],
+            isActive: isset($data['is_active']) ? (bool) $data['is_active'] : null,
+            requiresGrant: isset($data['requires_grant']) ? (bool) $data['requires_grant'] : null,
+        ));
 
         return (new SpecialLeaveTypeResource($type))->response()->setStatusCode(201);
     }
@@ -91,11 +99,11 @@ class SpecialLeaveController extends Controller
         operationId: 'specialLeave.types.update',
         summary: '特別休暇種別を更新する',
         tags: ['特別休暇'],
-        parameters: [new OA\Parameter(name: 'specialLeaveType', in: 'path', required: true, schema: new OA\Schema(type: 'integer'))],
+        parameters: [new OA\Parameter(name: 'specialLeaveType', in: 'path', required: true, schema: new OA\Schema(type: 'string', format: 'uuid'))],
         requestBody: new OA\RequestBody(required: true, content: new OA\JsonContent(required: ['name'], properties: [new OA\Property(property: 'name', type: 'string'), new OA\Property(property: 'is_active', type: 'boolean'), new OA\Property(property: 'requires_grant', type: 'boolean')])),
         responses: [new OA\Response(response: 200, description: 'Successful response'), new OA\Response(response: 401, description: 'Unauthenticated'), new OA\Response(response: 422, description: 'Validation error')],
     )]
-    public function updateType(Request $request, SpecialLeaveType $specialLeaveType): SpecialLeaveTypeResource
+    public function updateType(Request $request, SpecialLeaveType $specialLeaveType, CommandBus $commandBus): SpecialLeaveTypeResource
     {
         $data = $request->validate([
             'name' => ['required', 'string', 'max:100'],
@@ -103,9 +111,14 @@ class SpecialLeaveController extends Controller
             'requires_grant' => ['boolean'],
         ]);
 
-        $specialLeaveType->update($data);
+        $type = $commandBus->dispatch(new UpdateSpecialLeaveType(
+            specialLeaveTypeId: $specialLeaveType->id,
+            name: $data['name'],
+            isActive: isset($data['is_active']) ? (bool) $data['is_active'] : null,
+            requiresGrant: isset($data['requires_grant']) ? (bool) $data['requires_grant'] : null,
+        ));
 
-        return new SpecialLeaveTypeResource($specialLeaveType);
+        return new SpecialLeaveTypeResource($type);
     }
 
     #[OA\Get(
@@ -127,13 +140,13 @@ class SpecialLeaveController extends Controller
         operationId: 'specialLeave.grantRules.store',
         summary: '特別休暇付与ルールを作成する',
         tags: ['特別休暇'],
-        requestBody: new OA\RequestBody(required: true, content: new OA\JsonContent(required: ['special_leave_type_id', 'name'], properties: [new OA\Property(property: 'special_leave_type_id', type: 'integer'), new OA\Property(property: 'name', type: 'string'), new OA\Property(property: 'work_style_id', type: 'string', format: 'uuid', nullable: true), new OA\Property(property: 'min_attendance_rate', type: 'integer'), new OA\Property(property: 'first_grant_after_months', type: 'integer'), new OA\Property(property: 'grant_cycle_months', type: 'integer'), new OA\Property(property: 'expires_after_months', type: 'integer', nullable: true), new OA\Property(property: 'is_active', type: 'boolean'), new OA\Property(property: 'steps', type: 'array', items: new OA\Items(type: 'object'))])),
+        requestBody: new OA\RequestBody(required: true, content: new OA\JsonContent(required: ['special_leave_type_id', 'name'], properties: [new OA\Property(property: 'special_leave_type_id', type: 'string', format: 'uuid'), new OA\Property(property: 'name', type: 'string'), new OA\Property(property: 'work_style_id', type: 'string', format: 'uuid', nullable: true), new OA\Property(property: 'min_attendance_rate', type: 'integer'), new OA\Property(property: 'first_grant_after_months', type: 'integer'), new OA\Property(property: 'grant_cycle_months', type: 'integer'), new OA\Property(property: 'expires_after_months', type: 'integer', nullable: true), new OA\Property(property: 'is_active', type: 'boolean'), new OA\Property(property: 'steps', type: 'array', items: new OA\Items(type: 'object'))])),
         responses: [new OA\Response(response: 201, description: 'Created'), new OA\Response(response: 401, description: 'Unauthenticated'), new OA\Response(response: 422, description: 'Validation error')],
     )]
-    public function storeRule(Request $request): JsonResponse
+    public function storeRule(Request $request, CommandBus $commandBus): JsonResponse
     {
         $data = $request->validate([
-            'special_leave_type_id' => ['required', 'integer', 'exists:special_leave_types,id'],
+            'special_leave_type_id' => ['required', 'string', 'exists:special_leave_types,id'],
             'name' => ['required', 'string', 'max:100'],
             'work_style_id' => ['nullable', 'string', 'exists:work_styles,id'],
             'min_attendance_rate' => ['integer', 'between:0,100'],
@@ -146,11 +159,24 @@ class SpecialLeaveController extends Controller
             'steps.*.grant_days' => ['required', 'integer', 'min:0'],
         ]);
 
-        $rule = SpecialLeaveGrantRule::query()->create($data);
-
-        foreach ($data['steps'] ?? [] as $step) {
-            $rule->steps()->create($step);
-        }
+        $rule = $commandBus->dispatch(new CreateSpecialLeaveGrantRule(
+            specialLeaveTypeId: $data['special_leave_type_id'],
+            name: $data['name'],
+            workStyleId: $data['work_style_id'] ?? null,
+            minAttendanceRate: $data['min_attendance_rate'] ?? null,
+            firstGrantAfterMonths: $data['first_grant_after_months'] ?? null,
+            grantCycleMonths: $data['grant_cycle_months'] ?? null,
+            expiresAfterMonths: $data['expires_after_months'] ?? null,
+            isActive: $data['is_active'] ?? null,
+            steps: array_map(
+                fn (array $step): array => [
+                    'continuous_service_months' => $step['continuous_service_months'],
+                    'grant_days' => $step['grant_days'],
+                ],
+                $data['steps'] ?? [],
+            ),
+            actorUserId: (string) $request->user()->id,
+        ));
 
         return (new SpecialLeaveGrantRuleResource($rule->load('steps', 'specialLeaveType')))->response()->setStatusCode(201);
     }
@@ -239,19 +265,23 @@ class SpecialLeaveController extends Controller
         operationId: 'specialLeave.grants.store',
         summary: '特別休暇を手動付与する',
         tags: ['特別休暇'],
-        requestBody: new OA\RequestBody(required: true, content: new OA\JsonContent(required: ['user_id', 'special_leave_type_id', 'granted_on', 'granted_days'], properties: [new OA\Property(property: 'user_id', type: 'string', format: 'uuid'), new OA\Property(property: 'special_leave_type_id', type: 'integer'), new OA\Property(property: 'granted_on', type: 'string', format: 'date'), new OA\Property(property: 'expires_on', type: 'string', format: 'date', nullable: true), new OA\Property(property: 'granted_days', type: 'number'), new OA\Property(property: 'grant_reason', type: 'string', nullable: true)])),
+        requestBody: new OA\RequestBody(required: true, content: new OA\JsonContent(required: ['user_id', 'special_leave_type_id', 'granted_on', 'granted_days'], properties: [new OA\Property(property: 'user_id', type: 'string', format: 'uuid'), new OA\Property(property: 'special_leave_type_id', type: 'string', format: 'uuid'), new OA\Property(property: 'granted_on', type: 'string', format: 'date'), new OA\Property(property: 'expires_on', type: 'string', format: 'date', nullable: true), new OA\Property(property: 'granted_days', type: 'number'), new OA\Property(property: 'grant_reason', type: 'string', nullable: true), new OA\Property(property: 'request_id', type: 'string', format: 'uuid', nullable: true, description: '再送を二重付与にしないための識別子(付与IDを request_id と user_id から決める)')])),
         responses: [new OA\Response(response: 201, description: 'Created'), new OA\Response(response: 401, description: 'Unauthenticated'), new OA\Response(response: 422, description: 'Validation error')],
     )]
     public function grant(Request $request, CommandBus $commandBus): JsonResponse
     {
         $data = $request->validate([
             'user_id' => ['required', 'string', 'exists:users,id'],
-            'special_leave_type_id' => ['required', 'integer', 'exists:special_leave_types,id'],
+            'special_leave_type_id' => ['required', 'string', 'exists:special_leave_types,id'],
             'granted_on' => ['required', 'date'],
             'expires_on' => ['nullable', 'date', 'after:granted_on'],
             'granted_days' => ['required', 'numeric', 'min:0.5'],
             'grant_reason' => ['nullable', 'string'],
+            'request_id' => ['nullable', 'uuid'],
         ]);
+
+        // request_idがあれば付与IDを request_id と利用者IDから決め、同じ request_id の再送は何もせず成功にする。
+        $requestId = $data['request_id'] ?? null;
 
         $grant = $commandBus->dispatch(new GrantSpecialLeave(
             userId: $data['user_id'],
@@ -260,9 +290,56 @@ class SpecialLeaveController extends Controller
             expiresOn: $data['expires_on'] ?? null,
             grantedDays: (float) $data['granted_days'],
             grantReason: $data['grant_reason'] ?? null,
+            grantId: $requestId !== null ? ManualGrantId::for('special_leave', $requestId, $data['user_id']) : null,
+            idempotent: $requestId !== null,
         ));
 
         return (new SpecialLeaveGrantResource($grant->load('specialLeaveType')))->response()->setStatusCode(201);
+    }
+
+    /**
+     * 特別休暇を複数の利用者へ手動付与する(1つのCommand。全部か無しか: 1人でも付与できなければ何も記録せず、
+     * 422(code: bulk_operation_rejected)で失敗した利用者と理由を返す)。対象は`user_ids`か`group_id`(実行した時点の
+     * 直接の所属のメンバー。退職者を除く。`group.view`を要する)。同じ`request_id`の再送は二重にならず成功する。
+     */
+    #[OA\Post(
+        path: '/special-leave/grants/bulk',
+        operationId: 'specialLeave.grants.bulkStore',
+        summary: '特別休暇を複数の利用者へ手動付与する(全部か無しか)',
+        tags: ['特別休暇'],
+        requestBody: new OA\RequestBody(required: true, content: new OA\JsonContent(required: ['request_id', 'special_leave_type_id', 'granted_on', 'granted_days'], properties: [new OA\Property(property: 'request_id', type: 'string', format: 'uuid'), new OA\Property(property: 'user_ids', type: 'array', items: new OA\Items(type: 'string', format: 'uuid')), new OA\Property(property: 'group_id', type: 'string', format: 'uuid'), new OA\Property(property: 'special_leave_type_id', type: 'string', format: 'uuid'), new OA\Property(property: 'granted_on', type: 'string', format: 'date'), new OA\Property(property: 'expires_on', type: 'string', format: 'date', nullable: true), new OA\Property(property: 'granted_days', type: 'number'), new OA\Property(property: 'grant_reason', type: 'string', nullable: true)])),
+        responses: [new OA\Response(response: 200, description: 'Successful response(全員に付与)'), new OA\Response(response: 401, description: 'Unauthenticated'), new OA\Response(response: 403, description: 'Forbidden'), new OA\Response(response: 422, description: 'Validation error/付与できない利用者がいる(何も記録しない。code: bulk_operation_rejected)')],
+    )]
+    public function bulkGrant(Request $request, CommandBus $commandBus, GroupMemberExpander $groupMembers): JsonResponse
+    {
+        $data = $request->validate([
+            'request_id' => ['required', 'uuid'],
+            'user_ids' => ['required_without:group_id', 'prohibits:group_id', 'array', 'min:1', 'max:500'],
+            'user_ids.*' => ['string', 'distinct', 'exists:users,id'],
+            'group_id' => ['required_without:user_ids', 'string', 'exists:groups,id'],
+            'special_leave_type_id' => ['required', 'string', 'exists:special_leave_types,id'],
+            'granted_on' => ['required', 'date'],
+            'expires_on' => ['nullable', 'date', 'after:granted_on'],
+            'granted_days' => ['required', 'numeric', 'min:0.5'],
+            'grant_reason' => ['nullable', 'string'],
+        ]);
+
+        $labels = $groupMembers->resolveTargets($request->user(), $data['group_id'] ?? null, $data['user_ids'] ?? null, 500);
+
+        $commandBus->dispatch(new GrantSpecialLeaveToUsers(
+            requestId: $data['request_id'],
+            userIds: array_keys($labels),
+            specialLeaveTypeId: $data['special_leave_type_id'],
+            grantedOn: $data['granted_on'],
+            expiresOn: $data['expires_on'] ?? null,
+            grantedDays: (float) $data['granted_days'],
+            grantReason: $data['grant_reason'] ?? null,
+            userLabels: $labels,
+        ));
+
+        return response()->json([
+            'data' => array_map(fn (string $userId) => ['user_id' => $userId, 'user_name' => $labels[$userId]], array_keys($labels)),
+        ]);
     }
 
     /**
@@ -322,110 +399,124 @@ class SpecialLeaveController extends Controller
         return new SpecialLeaveGrantResource($grant->load('specialLeaveType'));
     }
 
+    /**
+     * 特別休暇を申請する(承認不要の申請)。`RequestSpecialLeave`を1つdispatchするだけで、承認の要否は読まない。
+     * 承認が必要な設定ではHandlerが422で拒否する(承認が必要な申請は POST /special-leave/requests/workflow)。
+     */
     #[OA\Post(
         path: '/special-leave/requests',
         operationId: 'specialLeave.requests.store',
-        summary: '特別休暇を申請する',
+        summary: '特別休暇を申請する(承認不要の設定)',
+        description: '承認不要の設定(公開設定のspecial_leave_requires_approval=false)のときに使う。承認が必要な設定では422(承認が必要です)になるため、POST /special-leave/requests/workflow を使う。',
         tags: ['特別休暇'],
-        requestBody: new OA\RequestBody(required: true, content: new OA\JsonContent(required: ['special_leave_type_id', 'target_date', 'leave_type', 'approver_user_id'], properties: [new OA\Property(property: 'special_leave_type_id', type: 'integer'), new OA\Property(property: 'target_date', type: 'string', format: 'date'), new OA\Property(property: 'leave_type', type: 'string'), new OA\Property(property: 'hours', type: 'number', nullable: true), new OA\Property(property: 'approver_user_id', type: 'string', format: 'uuid'), new OA\Property(property: 'reason', type: 'string', nullable: true), new OA\Property(property: 'request_group_id', type: 'string', format: 'uuid', nullable: true, description: '期間指定でまとめて申請した複数日分を束ねるID(単日申請では省略)')])),
+        requestBody: new OA\RequestBody(required: true, content: new OA\JsonContent(required: ['special_leave_type_id', 'leave_type'], properties: [new OA\Property(property: 'special_leave_type_id', type: 'string', format: 'uuid'), new OA\Property(property: 'dates', type: 'array', items: new OA\Items(type: 'string', format: 'date'), description: '申請する日(Y-m-d、1日以上。2日以上は全日のみ。勤務予定日でない日・重複した日は422。1つでも拒否されると全体が申請されない)'), new OA\Property(property: 'target_date', type: 'string', format: 'date', description: '互換用(1日)。datesがあればdatesを使う'), new OA\Property(property: 'leave_type', type: 'string'), new OA\Property(property: 'hours', type: 'number', nullable: true), new OA\Property(property: 'approver_user_id', type: 'string', format: 'uuid', nullable: true), new OA\Property(property: 'reason', type: 'string', nullable: true), new OA\Property(property: 'request_group_id', type: 'string', format: 'uuid', nullable: true, description: '無視される(互換のために受け付ける。期間・複数日はdatesで1つの申請にする)')])),
         responses: [new OA\Response(response: 201, description: 'Created'), new OA\Response(response: 401, description: 'Unauthenticated'), new OA\Response(response: 422, description: 'Validation error')],
     )]
     public function storeRequest(Request $request, CommandBus $commandBus, LeaveRequestWorkflowLinks $links): JsonResponse
     {
-        // system_settings.special_leave_requires_approval=falseの場合、承認ワークフローを
-        // 経由せずその場で申請→承認不要のまま(消化)まで完結させる(PaidLeaveController::storeRequest
-        // と同じ考え方。有給側とはビジネスロジックを分けて実装するため、判定・分岐も独立させる)。
-        $requiresApproval = SystemSetting::current()->special_leave_requires_approval;
+        $data = $this->validateStoreRequest($request, approverRequired: false);
 
-        $data = $request->validate([
-            'special_leave_type_id' => ['required', 'integer', 'exists:special_leave_types,id'],
-            'target_date' => ['required', 'date'],
-            'leave_type' => ['required', Rule::in(PaidLeaveType::values())],
-            'hours' => ['nullable', 'numeric', 'min:0.5'],
-            'approver_user_id' => [$requiresApproval ? 'required' : 'nullable', 'string', 'exists:users,id'],
-            'reason' => ['nullable', 'string'],
-            // 期間指定でまとめて申請した複数日分(1日1リクエスト)を束ねるID。frontend側が
-            // 同一の申請操作内で生成した同じ値を全日分に渡す(単日申請では省略)。
-            'request_group_id' => ['nullable', 'string', 'uuid'],
-        ]);
-
-        if ($requiresApproval) {
-            // UC-P003: 特別休暇申請はworkflow_requestの下書き作成を起点にする。SpecialLeaveRequest集約への
-            // RequestSpecialLeaveはSpecialLeaveRequestOnWorkflowRequestReactorが発行する
-            // (ルートCLAUDE.md「操作経路と業務ロジックを分離する」)。
-            // SpecialLeaveRequestのIDはここで採番してsubjectIdとして渡す。Handler側から
-            // workflow_requests.subject_idを直接書き換えるとProjectionの再生成で失われるため
-            // (ルートCLAUDE.md「Projectionは再生成可能な派生データ」)。
-            $requestId = (string) Str::uuid();
-
-            $commandBus->dispatch(new DraftWorkflowRequest(
-                requestTypeCode: null,
-                applicantUserId: $request->user()->id,
-                title: $data['target_date'].' の特別休暇申請',
-                formData: [
-                    'special_leave_type_id' => $data['special_leave_type_id'],
-                    'target_date' => $data['target_date'],
-                    'leave_type' => $data['leave_type'],
-                    'hours' => $data['hours'] ?? null,
-                    'reason' => $data['reason'] ?? null,
-                    'request_group_id' => $data['request_group_id'] ?? null,
-                ],
-                approverUserId: $data['approver_user_id'],
-                subjectType: WorkflowRequestNotificationContent::SPECIAL_LEAVE_REQUEST,
-                subjectId: $requestId,
-            ));
-
-            $specialLeaveRequest = SpecialLeaveRequest::query()->findOrFail($requestId);
-            $links->attachWorkflowRequestIds(LeaveRequestWorkflowLink::KIND_SPECIAL, [$specialLeaveRequest]);
-
-            return (new SpecialLeaveRequestResource($specialLeaveRequest->load('user', 'approver', 'specialLeaveType')))->response()->setStatusCode(201);
-        }
-
-        // 承認不要設定: workflow_requestを作らず、RequestSpecialLeave→ApproveSpecialLeaveRequest
-        // (approvedByUserId: null)を同一トランザクションで発行し、その場で消化まで確定させる。
-        // approverUserIdが未指定の場合は申請者自身のIDをプレースホルダとして使う
-        // (PaidLeaveController::storeRequestと同じ判断。即座にapprovedになるため
-        // requests/to-approve一覧には現れず、実質的な承認者としては使われない)。
-        $requestId = (string) Str::uuid();
-        $approverUserId = $data['approver_user_id'] ?? $request->user()->id;
-
-        // 2つのコマンド発行を外側のトランザクションでまとめ、後段の残数不足等で
-        // ApproveSpecialLeaveRequestが例外を投げた場合でも、先に作成したSpecialLeaveRequest行
-        // (submitted状態)が残らないようにする(PaidLeaveController::storeRequestと同様)。
-        $specialLeaveRequest = DB::transaction(function () use ($commandBus, $data, $requestId, $approverUserId, $request) {
-            $commandBus->dispatch(new RequestSpecialLeave(
-                userId: $request->user()->id,
-                specialLeaveTypeId: $data['special_leave_type_id'],
-                targetDate: $data['target_date'],
-                leaveType: $data['leave_type'],
-                hours: $data['hours'] ?? null,
-                approverUserId: $approverUserId,
-                reason: $data['reason'] ?? null,
-                workflowRequestId: null,
-                requestId: $requestId,
-                requestGroupId: $data['request_group_id'] ?? null,
-            ));
-
-            return $commandBus->dispatch(new ApproveSpecialLeaveRequestCommand(
-                specialLeaveRequestId: $requestId,
-                approvedByUserId: null,
-            ));
-        });
+        $specialLeaveRequest = $commandBus->dispatch(new RequestSpecialLeave(
+            userId: $request->user()->id,
+            specialLeaveTypeId: $data['special_leave_type_id'],
+            dates: LeaveRequestDates::fromInput($data),
+            leaveType: $data['leave_type'],
+            hours: $data['hours'] ?? null,
+            approverUserId: $data['approver_user_id'] ?? null,
+            reason: $data['reason'] ?? null,
+            workflowRequestId: null,
+            requestId: (string) Str::uuid(),
+        ));
 
         $links->attachWorkflowRequestIds(LeaveRequestWorkflowLink::KIND_SPECIAL, [$specialLeaveRequest]);
 
         return (new SpecialLeaveRequestResource($specialLeaveRequest->load('user', 'approver', 'specialLeaveType')))->response()->setStatusCode(201);
     }
 
+    /**
+     * 特別休暇を申請する(承認が必要な申請)。`DraftWorkflowRequest`を1つdispatchするだけで、承認の要否は読まない。
+     * 承認不要の設定ではワークフローの下書きのHandlerが422で拒否する(POST /special-leave/requests を使う)。
+     */
+    #[OA\Post(
+        path: '/special-leave/requests/workflow',
+        operationId: 'specialLeave.requests.storeWorkflow',
+        summary: '特別休暇を申請する(承認が必要な設定。承認者を指定してワークフローを作る)',
+        description: '承認が必要な設定(公開設定のspecial_leave_requires_approval=true)のときに使う。承認不要の設定では422(承認が不要です)になるため、POST /special-leave/requests を使う。',
+        tags: ['特別休暇'],
+        requestBody: new OA\RequestBody(required: true, content: new OA\JsonContent(required: ['special_leave_type_id', 'leave_type', 'approver_user_id'], properties: [new OA\Property(property: 'special_leave_type_id', type: 'string', format: 'uuid'), new OA\Property(property: 'dates', type: 'array', items: new OA\Items(type: 'string', format: 'date'), description: '申請する日(Y-m-d、1日以上。2日以上は全日のみ。勤務予定日でない日・重複した日は422。1つでも拒否されると全体が申請されない)'), new OA\Property(property: 'target_date', type: 'string', format: 'date', description: '互換用(1日)。datesがあればdatesを使う'), new OA\Property(property: 'leave_type', type: 'string'), new OA\Property(property: 'hours', type: 'number', nullable: true), new OA\Property(property: 'approver_user_id', type: 'string', format: 'uuid'), new OA\Property(property: 'reason', type: 'string', nullable: true), new OA\Property(property: 'request_group_id', type: 'string', format: 'uuid', nullable: true, description: '無視される(互換のために受け付ける。期間・複数日はdatesで1つの申請にする)'), new OA\Property(property: 'resubmission_of', type: 'string', format: 'uuid', nullable: true, description: '「申請し直す」の元の(差戻しされた)申請のワークフローID')])),
+        responses: [new OA\Response(response: 201, description: 'Created'), new OA\Response(response: 401, description: 'Unauthenticated'), new OA\Response(response: 422, description: 'Validation error')],
+    )]
+    public function storeWorkflowRequest(Request $request, CommandBus $commandBus, LeaveRequestWorkflowLinks $links): JsonResponse
+    {
+        $data = $this->validateStoreRequest($request, approverRequired: true);
+
+        // UC-P003: 特別休暇申請はworkflow_requestの下書き作成を起点にする。SpecialLeaveRequest集約への
+        // RequestSpecialLeaveはSpecialLeaveRequestOnWorkflowRequestReactorが発行する
+        // (ルートCLAUDE.md「操作経路と業務ロジックを分離する」)。
+        // SpecialLeaveRequestのIDはここで採番してsubjectIdとして渡す。Handler側から
+        // workflow_requests.subject_idを直接書き換えるとProjectionの再生成で失われるため
+        // (ルートCLAUDE.md「Projectionは再生成可能な派生データ」)。
+        $requestId = (string) Str::uuid();
+        $dates = LeaveRequestDates::fromInput($data);
+        sort($dates);
+
+        $commandBus->dispatch(new DraftWorkflowRequest(
+            requestTypeCode: null,
+            applicantUserId: $request->user()->id,
+            title: LeaveRequestDates::label($dates).' の特別休暇申請',
+            formData: [
+                'special_leave_type_id' => $data['special_leave_type_id'],
+                'dates' => $dates,
+                'target_date' => $dates[0],
+                'leave_type' => $data['leave_type'],
+                'hours' => $data['hours'] ?? null,
+                'reason' => $data['reason'] ?? null,
+            ],
+            approverUserId: $data['approver_user_id'],
+            subjectType: WorkflowRequestNotificationContent::SPECIAL_LEAVE_REQUEST,
+            subjectId: $requestId,
+            resubmissionOf: $data['resubmission_of'] ?? null,
+        ));
+
+        $specialLeaveRequest = SpecialLeaveRequest::query()->findOrFail($requestId);
+        $links->attachWorkflowRequestIds(LeaveRequestWorkflowLink::KIND_SPECIAL, [$specialLeaveRequest]);
+
+        return (new SpecialLeaveRequestResource($specialLeaveRequest->load('user', 'approver', 'specialLeaveType')))->response()->setStatusCode(201);
+    }
+
+    /**
+     * 特別休暇申請の入力の検証(形式のみ)。承認者の指定は、承認が必要な入口でだけ必須にする(承認の要否は読まない)。
+     *
+     * @return array<string, mixed>
+     */
+    private function validateStoreRequest(Request $request, bool $approverRequired): array
+    {
+        return $request->validate([
+            'special_leave_type_id' => ['required', 'string', 'exists:special_leave_types,id'],
+            // 申請する日(1日以上)。互換のため`target_date`(1日)も受け、datesが無ければ[target_date]として扱う。
+            'dates' => ['required_without:target_date', 'array', 'min:1'],
+            'dates.*' => ['required', 'date_format:Y-m-d'],
+            'target_date' => ['required_without:dates', 'date'],
+            'leave_type' => ['required', Rule::in(PaidLeaveType::values())],
+            'hours' => ['nullable', 'numeric', 'min:0.5'],
+            'approver_user_id' => [$approverRequired ? 'required' : 'nullable', 'string', 'exists:users,id'],
+            'reason' => ['nullable', 'string'],
+            // 無視する(互換のために受け付ける)。期間・複数日はdatesで1つの申請にし、兄弟の申請は作らない。
+            'request_group_id' => ['nullable', 'string', 'uuid'],
+            // 「申請し直す」の元(差戻しされたワークフローID)。承認が必要な入口(ワークフローを作る経路)だけが使う。
+            'resubmission_of' => ['nullable', 'string', 'exists:workflow_requests,id'],
+        ]);
+    }
+
     #[OA\Get(
         path: '/special-leave/requests/mine',
         operationId: 'specialLeave.requests.mine',
         summary: '自分の特別休暇申請一覧を取得する(対象日の降順・20件ずつ)',
-        description: '本人の特別休暇申請を対象日(target_date)の降順、同じ日はidの降順で20件ずつ返す。応答は{ data, links, meta }のページング形式。target_dateを指定するとその日の申請だけを返す。',
+        description: '本人の特別休暇申請を対象日(target_date。日の一覧の最初の日)の降順、同じ日はidの降順で20件ずつ返す。応答は{ data, links, meta }のページング形式。target_dateを指定するとその日を含む申請だけを返す。',
         tags: ['特別休暇'],
         parameters: [
             new OA\Parameter(name: 'page', in: 'query', required: false, description: 'ページ番号(1以上、既定1)', schema: new OA\Schema(type: 'integer', minimum: 1)),
-            new OA\Parameter(name: 'target_date', in: 'query', required: false, description: '対象日(Y-m-d)。指定するとその日の申請だけを返す', schema: new OA\Schema(type: 'string', format: 'date')),
+            new OA\Parameter(name: 'target_date', in: 'query', required: false, description: '対象日(Y-m-d)。指定するとその日を含む申請だけを返す', schema: new OA\Schema(type: 'string', format: 'date')),
         ],
         responses: [new OA\Response(response: 200, description: 'Successful response'), new OA\Response(response: 401, description: 'Unauthenticated')],
     )]
@@ -437,9 +528,9 @@ class SpecialLeaveController extends Controller
         ]);
 
         $requests = SpecialLeaveRequest::query()
-            ->with('user', 'approver', 'specialLeaveType')
+            ->with('user', 'approver', 'specialLeaveType', 'days')
             ->where('user_id', $request->user()->id)
-            ->when(isset($data['target_date']), fn ($query) => $query->whereDate('target_date', $data['target_date']))
+            ->when(isset($data['target_date']), fn ($query) => $query->whereHas('days', fn ($days) => $days->whereDate('work_date', $data['target_date'])))
             ->orderByDesc('target_date')
             ->orderByDesc('id')
             ->paginate(20);
@@ -458,7 +549,7 @@ class SpecialLeaveController extends Controller
     public function requestsToApprove(Request $request, LeaveRequestWorkflowLinks $links): AnonymousResourceCollection
     {
         $requests = SpecialLeaveRequest::query()
-            ->with('user', 'approver', 'specialLeaveType')
+            ->with('user', 'approver', 'specialLeaveType', 'days')
             ->where('approver_user_id', $request->user()->id)
             ->where('status', SpecialLeaveRequestStatus::SUBMITTED)
             ->orderBy('target_date')
@@ -542,6 +633,54 @@ class SpecialLeaveController extends Controller
         $links->attachWorkflowRequestIds(LeaveRequestWorkflowLink::KIND_SPECIAL, [$specialLeaveRequest]);
 
         return new SpecialLeaveRequestResource($specialLeaveRequest);
+    }
+
+    /**
+     * 承認済みの特別休暇の取消を申請する(承認が必要な設定)。`DraftWorkflowRequest`を1つdispatchするだけで、承認の要否は読まない
+     * (取消の申請のワークフローの下書きを特別休暇の文脈のReactorが受けて取消の申請を開始し、提出する)。
+     * 承認不要の設定では下書きのHandlerが422で拒否する(直接の取消 POST /special-leave/requests/{id}/cancel を使う)。
+     * 承認済みでない・他人の・取消の申請中・締められた日を含む特別休暇申請は422。
+     */
+    #[OA\Post(
+        path: '/special-leave/requests/{specialLeaveRequest}/cancellation-requests',
+        operationId: 'specialLeave.requests.cancellationRequests.store',
+        summary: '承認済みの特別休暇の取消を申請する(承認が必要な設定。承認者を指定する)',
+        description: '承認が必要な設定のときに使う。承認不要の設定では422(承認が不要な休暇は直接取り消せます)になるため、POST /special-leave/requests/{id}/cancel を使う。取消は申請の単位(期間全体)。承認で特別休暇が取り消され、差戻し・取下げ(POST /workflow-requests/{id}/cancel)では承認済みのまま。応答の cancellation に取消の申請のワークフローIDと状態を含む。',
+        tags: ['特別休暇'],
+        parameters: [new OA\Parameter(name: 'specialLeaveRequest', in: 'path', required: true, schema: new OA\Schema(type: 'string', format: 'uuid'))],
+        requestBody: new OA\RequestBody(required: true, content: new OA\JsonContent(required: ['approver_user_id'], properties: [new OA\Property(property: 'approver_user_id', type: 'string', format: 'uuid'), new OA\Property(property: 'reason', type: 'string', nullable: true)])),
+        responses: [new OA\Response(response: 201, description: 'Created'), new OA\Response(response: 401, description: 'Unauthenticated'), new OA\Response(response: 422, description: 'Validation error')],
+    )]
+    public function storeCancellationRequest(Request $request, SpecialLeaveRequest $specialLeaveRequest, CommandBus $commandBus, LeaveRequestWorkflowLinks $links): JsonResponse
+    {
+        $data = $request->validate([
+            'approver_user_id' => ['required', 'string', 'exists:users,id'],
+            'reason' => ['nullable', 'string'],
+        ]);
+
+        // 取消の申請は取消の申請のワークフロー(subject_type=special_leave_cancellation。subject_idは元の特別休暇申請のID)の下書きを起点にする。
+        // 特別休暇申請の集約への取消の申請の開始は特別休暇の文脈のReactorが発行する(原則9・15・17)。
+        $dates = $specialLeaveRequest->days->map(fn ($day): string => substr((string) $day->work_date, 0, 10))->values()->all();
+
+        $commandBus->dispatch(new DraftWorkflowRequest(
+            requestTypeCode: null,
+            applicantUserId: $request->user()->id,
+            title: LeaveRequestDates::label($dates).' の特別休暇の取消',
+            formData: [
+                'dates' => $dates,
+                'leave_type' => $specialLeaveRequest->leave_type,
+                'requested_days' => (float) $specialLeaveRequest->requested_days,
+                'reason' => $data['reason'] ?? null,
+            ],
+            approverUserId: $data['approver_user_id'],
+            subjectType: WorkflowRequestNotificationContent::SPECIAL_LEAVE_CANCELLATION,
+            subjectId: $specialLeaveRequest->id,
+        ));
+
+        $specialLeaveRequest = $specialLeaveRequest->refresh()->load('user', 'approver', 'specialLeaveType');
+        $links->attachWorkflowRequestIds(LeaveRequestWorkflowLink::KIND_SPECIAL, [$specialLeaveRequest]);
+
+        return (new SpecialLeaveRequestResource($specialLeaveRequest))->response()->setStatusCode(201);
     }
 
     /**

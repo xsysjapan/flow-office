@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Link, useNavigate, useParams } from 'react-router-dom'
+import { Link, useParams } from 'react-router-dom'
 import { BackLink } from '../../components/BackLink/BackLink'
 import { Badge } from '../../components/Badge/Badge'
 import { Button } from '../../components/Button/Button'
@@ -7,7 +7,10 @@ import { Card } from '../../components/Card/Card'
 import { ConfirmActionDialog } from '../../components/ConfirmActionDialog/ConfirmActionDialog'
 import { CorrectFiscalYearDialog } from '../../components/CorrectFiscalYearDialog/CorrectFiscalYearDialog'
 import { ErrorMessage } from '../../components/ErrorMessage/ErrorMessage'
+import { FormActions } from '../../components/FormActions/FormActions'
+import { FormLayout } from '../../components/FormLayout/FormLayout'
 import { notify } from '../../lib/notify'
+import { PageHeader } from '../../components/PageHeader/PageHeader'
 import { LoadingState } from '../../components/LoadingState/LoadingState'
 import { Checkbox } from '../../components/ui/checkbox'
 import { Input } from '../../components/ui/input'
@@ -20,7 +23,9 @@ import type {
   WorkCalendarYearStatus,
 } from '../../api/types'
 import { useUnsavedChangesGuard } from '../../hooks/useUnsavedChangesGuard'
+import { isWorkCalendarDaysDirty } from './workCalendarDaysDirty'
 import { useBackTarget, useKeepBackState } from '../../navigation/backState'
+import { fieldErrors } from '../../utils/fieldErrors'
 import { cn } from '../../lib/utils'
 import { addDays, addMonths, datesInMonth } from '../../utils/weekDates'
 import {
@@ -305,7 +310,6 @@ function DayCell({ date, state, inRange, allowOverride, weekdayClassification, o
  */
 export function WorkCalendarDaysPage() {
   const { calendarId = '', fiscalYear = '' } = useParams<{ calendarId: string; fiscalYear: string }>()
-  const navigate = useNavigate()
   const backTarget = useBackTarget()
   const keepBackState = useKeepBackState()
   const putDays = usePutWorkCalendarDays()
@@ -328,6 +332,8 @@ export function WorkCalendarDaysPage() {
   const [daysMap, setDaysMap] = useState<Map<string, DayState>>(new Map())
   const [loadedForYearId, setLoadedForYearId] = useState<string | null>(null)
   const [hoursPerDay, setHoursPerDay] = useState(8)
+  // 保存に成功したら比べる元を「送った値」にする(再取得を待つ間に変更ありと誤判定しない)。
+  const [savedDays, setSavedDays] = useState<Map<string, DayState> | null>(null)
 
   useEffect(() => {
     if (!daysQuery.data || loadedForYearId === resolvedYearId) return
@@ -337,13 +343,16 @@ export function WorkCalendarDaysPage() {
       map.set(day.date, toDayState(day))
     }
     setDaysMap(map)
+    setSavedDays(null)
     setLoadedForYearId(resolvedYearId || null)
   }, [daysQuery.data, resolvedYearId, loadedForYearId])
 
-  const isDirty = Boolean(
-    daysQuery.data?.some((day) => JSON.stringify(daysMap.get(day.date)) !== JSON.stringify(toDayState(day))),
+  const loadedDays = useMemo(
+    () => new Map<string, DayState>((daysQuery.data ?? []).map((day) => [day.date, toDayState(day)])),
+    [daysQuery.data],
   )
-  useUnsavedChangesGuard(isDirty)
+  const isDirty = isWorkCalendarDaysDirty(savedDays ?? loadedDays, daysMap)
+  const { navigateAfterSave } = useUnsavedChangesGuard(isDirty)
 
   const dates = useMemo(() => (year ? allDatesInRange(year.starts_on, year.ends_on) : []), [year])
   const months = useMemo(() => (year ? monthsInRange(year.starts_on, year.ends_on) : []), [year])
@@ -375,7 +384,14 @@ export function WorkCalendarDaysPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [dates, daysMap, hoursPerDay])
 
-  if (!calendarId || !fiscalYear) return <p className="text-sm text-muted-foreground">カレンダー年度が見つかりません。</p>
+  const pageDescription = '年度ごとの勤務日・休日を日別に編集し、公開できます。公開後は従業員に適用されます。'
+  if (!calendarId || !fiscalYear)
+    return (
+      <div className="flex flex-col gap-6">
+        <PageHeader description={pageDescription} />
+        <p className="text-sm text-muted-foreground">カレンダー年度が見つかりません。</p>
+      </div>
+    )
 
   const handleSyncYear = () => {
     if (!resolvedYearId) return
@@ -394,12 +410,16 @@ export function WorkCalendarDaysPage() {
   }
 
   const hasHolidaySource = Boolean(calendar?.holiday_calendar_source_id)
-  const allowDailyHolidayOverride = calendar?.allow_daily_holiday_override ?? true
+  const allowDailyHolidayOverride = calendar?.allows_daily_holiday_override ?? true
   const yearActionError = unpublishYear.error ?? duplicateYear.error ?? syncYearHolidayCalendar.error
+
+  // 日別の格子の値は画面が組み立てて送る(`days.{i}.*`に対応する入力欄は無い)ため、項目には出さず、まとめての表示に出す。
+  const putDaysErrors = fieldErrors(putDays.error, [] as const)
 
   const handleSave = () => {
     if (!resolvedYearId) return
 
+    const sentDays = new Map(daysMap)
     putDays.mutate(
       {
         id: resolvedYearId,
@@ -419,7 +439,12 @@ export function WorkCalendarDaysPage() {
         }
       }),
       },
-      { onSuccess: () => notify.success(`${fiscalYear}年度の日別データを保存しました`) },
+      {
+        onSuccess: () => {
+          setSavedDays(sentDays)
+          notify.success(`${fiscalYear}年度の日別データを保存しました`)
+        },
+      },
     )
   }
 
@@ -430,9 +455,9 @@ export function WorkCalendarDaysPage() {
         notify.success(`${year.fiscal_year}年度を削除しました`)
         const detailPath = `/admin/work-calendars/${calendar.id}`
         if (backTarget && backTarget.to.split(/[?#]/)[0] === detailPath) {
-          navigate(backTarget.to, { state: backTarget.state })
+          navigateAfterSave(backTarget.to, { state: backTarget.state })
         } else {
-          navigate(detailPath, { state: keepBackState })
+          navigateAfterSave(detailPath, { state: keepBackState })
         }
       },
     })
@@ -455,24 +480,34 @@ export function WorkCalendarDaysPage() {
       <BackLink label={calendar?.name} className="mb-0" />
 
       {isLoadingYear ? (
-        <LoadingState />
+        <>
+          <PageHeader description={pageDescription} />
+          <LoadingState />
+        </>
       ) : yearError ? (
-        <ErrorMessage error={yearError} fallback="カレンダー年度の取得に失敗しました。" />
+        <>
+          <PageHeader description={pageDescription} />
+          <ErrorMessage error={yearError} fallback="カレンダー年度の取得に失敗しました。" />
+        </>
       ) : !year ? (
-        <p className="text-sm text-muted-foreground">カレンダー年度が見つかりません。</p>
+        <>
+          <PageHeader description={pageDescription} />
+          <p className="text-sm text-muted-foreground">カレンダー年度が見つかりません。</p>
+        </>
       ) : (
-        <div className="flex flex-col gap-3">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-col gap-1">
-              <h1 className="text-lg font-semibold text-foreground">{year.fiscal_year}年度</h1>
-              <span className="text-sm text-muted-foreground">
-                {year.starts_on}〜{year.ends_on}
-              </span>
-            </div>
-            <Badge tone={YEAR_STATUS_TONE[year.status]}>{YEAR_STATUS_LABEL[year.status]}</Badge>
-          </div>
-
-          <div className="flex flex-wrap gap-2">
+        <>
+          <PageHeader
+            description={pageDescription}
+            meta={
+              <>
+                <span className="text-sm text-muted-foreground">
+                  {year.starts_on}〜{year.ends_on}
+                </span>
+                <Badge tone={YEAR_STATUS_TONE[year.status]}>{YEAR_STATUS_LABEL[year.status]}</Badge>
+              </>
+            }
+            actions={
+              <>
             <Button
               variant="secondary"
               isLoading={syncYearHolidayCalendar.isPending}
@@ -549,7 +584,11 @@ export function WorkCalendarDaysPage() {
                 onConfirm={handleRegenerateYear}
               />
             )}
-          </div>
+                        </>
+            }
+          />
+
+        <div className="flex flex-col gap-3">
           {yearActionError && <ErrorMessage error={yearActionError} />}
 
           <div className="flex items-center gap-2 border-t border-dashed border-border pt-3">
@@ -595,6 +634,7 @@ export function WorkCalendarDaysPage() {
 
           {syncSummary && <p className="text-sm text-foreground">{formatSyncSummary(syncSummary)}</p>}
         </div>
+        </>
       )}
 
       <Card title="出勤日数・時間(概算)">
@@ -707,12 +747,14 @@ export function WorkCalendarDaysPage() {
               <p className="text-sm text-muted-foreground">カレンダー年度の期間が確認できません。</p>
             )}
 
-            <div className="flex justify-end">
-              <Button isLoading={putDays.isPending} disabled={dates.length === 0} onClick={handleSave}>
-                保存する
-              </Button>
-            </div>
-            {putDays.error && <ErrorMessage error={putDays.error} />}
+            <FormLayout>
+              {putDaysErrors.rest != null && <ErrorMessage error={putDaysErrors.rest} />}
+              <FormActions>
+                <Button isLoading={putDays.isPending} disabled={dates.length === 0} onClick={handleSave}>
+                  保存
+                </Button>
+              </FormActions>
+            </FormLayout>
           </div>
         )}
       </Card>
