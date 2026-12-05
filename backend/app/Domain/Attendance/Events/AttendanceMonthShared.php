@@ -14,5 +14,8 @@ class AttendanceMonthShared extends ShouldBeStored
     public function __construct(
         public readonly string $sharedWithUserId,
         public readonly string $sharedByUserId,
+        // 承認不要設定による自動承認の提出か(SubmitAttendanceMonthHandlerの判定結果)。
+        // 過去のイベントには無いため既定値falseで読む。
+        public readonly bool $autoApproved = false,
     ) {}
 }

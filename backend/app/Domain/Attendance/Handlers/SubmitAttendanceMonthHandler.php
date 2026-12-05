@@ -59,13 +59,16 @@ class SubmitAttendanceMonthHandler implements CommandHandler
         $periodStart = "{$command->yearMonth}-01";
         $periodEnd = Carbon::parse($periodStart)->endOfMonth()->toDateString();
 
-        $aggregate = AttendanceMonthAggregate::retrieve($monthId)
-            ->submit($command->userId, $command->yearMonth, $command->approverUserId, $snapshot, $periodStart, $periodEnd, $command->workflowRequestId);
-
         // attendance_requires_approval=falseの場合、承認ワークフロー無しで提出と同時に
         // 承認不要のまま即時確定する(ExpenseClaimのapproval_skip_thresholdによる
-        // 自動承認と同じ仕組み)。
-        if (! SystemSetting::current()->attendance_requires_approval) {
+        // 自動承認と同じ仕組み)。判定結果は提出イベント(autoApproved)にも載せ、
+        // Workflow側のReactorが承認権限の判定を省く根拠にする。
+        $autoApprove = ! SystemSetting::current()->attendance_requires_approval;
+
+        $aggregate = AttendanceMonthAggregate::retrieve($monthId)
+            ->submit($command->userId, $command->yearMonth, $command->approverUserId, $snapshot, $periodStart, $periodEnd, $command->workflowRequestId, autoApproved: $autoApprove);
+
+        if ($autoApprove) {
             $aggregate->approve(approvedByUserId: null);
         }
 

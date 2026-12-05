@@ -1,6 +1,6 @@
 # 承認不要設定のとき、承認権限のない社員が月次勤怠・経費精算を提出できない不具合の修正
 
-ステータス: 実装中
+ステータス: 完了
 
 ## 変更要望(原文)
 「代休・産休以外の残タスクを全て対応してください。」(2026-12-05)の調査(B1)で発見した不具合。ユーザーへ報告し、修正は B1・B2 の変更セットとは切り離して先に行う。
@@ -70,4 +70,8 @@
 - 設計レビュー(独立, 2026-12-05)の指摘と対応: 重大(承認者 null の許容が連鎖全体に及ぶ→B1 を別の変更セットに分離、`StoredEventCorrector` は過去への挿入ができない→末尾追記に変更、migration での ID 置換は旧整数と code の対応が消える→型変更のみにして運用コマンドで書き換え、`drafted_at` は同一秒で順序が決まらない→`stored_event_id`、再生成の順序の矛盾→`release-order-20261205.md` で固定)と要修正(確認事項の丸投げの解消・E5 の所有者チェックの先例の誤り・E4 の builder の署名・CI の検証手順・規約の原則1の改訂など)を反映した。
 
 ## 実装結果
-未着手。
+- `AttendanceMonthShared`・`ExpenseClaimShared` に任意項目 `autoApproved`(既定 false。過去形式のイベントはそのまま再生できる)、`SubmitWorkflowRequest` に `autoApproval` を追加。月次・経費の Submit Handler は既存の承認不要判定を一度だけ行い、Aggregate の submit と自動承認の両方に使う。
+- 2本の Reactor は `viaReactor: true` と `autoApproval: $event->autoApproved` を渡す(条件 `viaReactor && autoApproval` を満たすため。Reactor は DRAFT のみ対象で提出者=申請者のため他の振る舞いは変わらない)。
+- `SubmitWorkflowRequestHandler` は `viaReactor && autoApproval` のときだけ自己承認の権限チェックを省く。承認要設定の自己承認・API直接の `autoApproval` 指定は従来どおり権限が要る。
+- テスト `tests/Feature/Workflow/ApprovalNotRequiredWithoutPermissionTest.php`(9件)を追加。docs/17・docs/10 を更新(コミット 8a2b237 に含まれる)。
+- 全件: 2721件中2720件PASS。残り1件(SsoTenantIdReplayTest が削除済みの `events:migrate-release` を呼ぶ)はD5の作業中の影響で、D5で解消する。

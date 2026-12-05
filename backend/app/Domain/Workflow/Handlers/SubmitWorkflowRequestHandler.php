@@ -74,7 +74,10 @@ class SubmitWorkflowRequestHandler implements CommandHandler
         // 自己承認は承認の権限(承認ルートが通す範囲: global・approval_task)を持つ提出者だけに認める。
         // 提出(イベントの記録)の前に拒否する。Reactor経由でも提出者(initiatedByUserId)で判定し、
         // 例外で連鎖全体(元の申請を含む)が巻き戻る。
-        if ($isSelfApproval) {
+        // ただし業務側が承認不要と判定した提出(viaReactor かつ autoApproval)は、承認権限ではなく
+        // 業務ルールとして承認が要らないため権限の判定を省く(承認要設定の自己承認は従来どおり要求する)。
+        $skipsApprovalPermission = $command->viaReactor && $command->autoApproval;
+        if ($isSelfApproval && ! $skipsApprovalPermission) {
             $submitter = User::find($submittedByUserId);
             if ($submitter === null || ! $this->access->hasPermissionInAnyScope($submitter, 'approval.execute')) {
                 throw ValidationException::withMessages(['approver_user_id' => ['自分自身を承認者にするには、承認を実行する権限が必要です。']]);

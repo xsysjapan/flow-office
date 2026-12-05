@@ -58,7 +58,7 @@ class SubmitExpenseClaimHandler implements CommandHandler
             );
 
         $aggregate = ExpenseClaimAggregate::retrieve($claim->id)
-            ->submit(approverUserId: $command->approverUserId, submittedByUserId: $command->submittedByUserId);
+            ->submit(approverUserId: $command->approverUserId, submittedByUserId: $command->submittedByUserId, autoApproved: $autoApprove);
 
         if ($autoApprove) {
             // このイベントを CreateBackOfficeTaskOnExpenseClaimApprovalReactor が購読し、
