@@ -1,6 +1,6 @@
 # CI に MySQL 5.7 のジョブを足す・孤児行の調査(D3・B11)
 
-ステータス: 実装中
+ステータス: 完了
 
 ## 変更要望(原文)
 「代休・産休以外の残タスクを全て対応してください。」(2026-12-05)。対象: `candidates-20261204.md` の D3(MySQL 8 の環境での再確認)・B11(孤児行を作った過去の処理の特定)。調査で「D3 は CI に本番に近い 5.7 のジョブを足す、B11 は読み取り専用の調査と削除経路のテスト」と整理し、ユーザーが方針(見送りの理由の記録と D3 の CI 追加)を承認した。
@@ -69,3 +69,4 @@
 - 追加: `tests.yml` の `migrate-mysql57` ジョブ(`mysql:5.7`。migrate→rollback→migrate、続けて `phpunit.mysql.xml` で EventSourcing の2ディレクトリ)、`backend/phpunit.mysql.xml`(接続先は環境変数。`DB_DATABASE` の DB を `migrate:fresh` で作り直すため、開発用 DB 名を指定しない)、`AttendanceDayDeletionCascadeTest`(FK 有効・無効の2件 PASS。休憩・休暇区間・日次計算・週次配賦・休暇の勤怠率ビューが残らない)、`assets/orphan-investigation.sql`(読み取り専用。分類: 1 削除経路由来=親の `attendance_day.deleted` があり子の `created_at` が最後の削除以前 / 2 作成前の残骸=親の created が子より後、または created・deleted が無い / 3 要確認)。docs/27・candidates を更新。
 - 訂正: 仕様は「`AbstractLeaveAttendanceRateProjector` の削除は FK の cascade に頼る」としたが、`leave_attendance_rate_attendance_days` には外部キーが無く Projector が明示的に削除する(テストはその前提)。FK 無効でも子は残らず、現行コードの欠陥は確認されなかった。週次配賦はコマンドが超過なしの日を拒否するため、集約のイベントを persist して作った(ReadModel への直接書き込みはしない)。
 - 未確認(このため「実装中」のまま): ① CI の `migrate-mysql57` の実行結果(ローカルに mysqld が無い。最初の CI 実行で失敗したテストを、MySQL 固有の不具合か SQLite 前提かに切り分け、後者はジョブの対象から外して理由をここに残す)、② 孤児27件の分類結果 → **2026-12-05 にユーザーが調査 SQL を実行し、3つの結果とも 0 件(行ごとの分類 0 件→区分ごとの件数 0 件→親イベントの有無 0,0)と報告**。調査時点では孤児行が無く、削除経路由来の欠陥は見つからなかったため、修正の変更セットは起票しない。実行したのは**本番環境**(2026-12-05)。本番に孤児行は無く(リハーサルのダンプの27件は本番には存在しない)、再生成の差分にも孤児は出ない想定。残りは ① の CI 実行結果のみ。
+- CI 結果(2026-12-05。PR #135 の 8e514cb): `migrate-mysql57`・`tests`・`migrate-mysql`・`build` がすべて success。初回の実行で見つかった MySQL 5.7 での失敗15件の切り分けと修正・除外は `20261205-mysql57-ci-findings` に記録。

@@ -16,7 +16,7 @@
 |---|---|---|
 | [20261205-approval-requirement-in-handlers](./20261205-approval-requirement-in-handlers/spec.md) | 承認要否の判定を Controller から Handler に移し、プレースホルダの承認者を廃止する(B1) | 完了 |
 | [20261205-architecture-convention](./20261205-architecture-convention/spec.md) | CQRS・Event Sourcing 適用規約の追加(業務マスター・業務設定の扱い。原則18) | 完了 |
-| [20261205-ci-mysql57-and-orphan-investigation](./20261205-ci-mysql57-and-orphan-investigation/spec.md) | CI に MySQL 5.7 のジョブを足す・孤児行の調査(D3・B11) | 実装中 |
+| [20261205-ci-mysql57-and-orphan-investigation](./20261205-ci-mysql57-and-orphan-investigation/spec.md) | CI に MySQL 5.7 のジョブを足す・孤児行の調査(D3・B11) | 完了 |
 | [20261205-attendance-special-leave-type-view](./20261205-attendance-special-leave-type-view/spec.md) | 勤怠・Export が読む特別休暇種別を勤怠文脈の読み取りビューにする(B3) | 完了 |
 | [20261205-leave-resubmission-reason-and-lookup](./20261205-leave-resubmission-reason-and-lookup/spec.md) | 取消の再申請で取消の理由を引き継ぐ・休暇申請の個別取得API・E2E の日付(E4・E5・C5) | 完了 |
 | [20261205-request-type-events](./20261205-request-type-events/spec.md) | 申請種別マスタ(request_types)のイベント化と ID の UUID 化(B4) | 実装中 |
@@ -113,4 +113,4 @@
 | [20260830-equipment-management](./20260830-equipment-management/spec.md) | 備品管理機能の追加(貸出・設置・修理・紛失・廃棄・QR操作) | 完了 |
 | [20260829-backoffice-task-detail-cleanup](./20260829-backoffice-task-detail-cleanup/spec.md) | 月次勤怠表示コンポーネントの統一(申請詳細・バックオフィスタスク詳細・勤怠参照画面) | 完了 |
 | [20260829-attendance-confirmation-revert-ui](./20260829-attendance-confirmation-revert-ui/spec.md) | 月次勤怠の確定取消(UC-A018)フロントエンドUIの追加 | 完了 |
-| [20261205-mysql57-ci-findings](./20261205-mysql57-ci-findings/spec.md) | MySQL 5.7 の CI ジョブで見つかった不具合(資産返却の日時)の修正と、SQLite 前提のテストの扱い | 実装中 |
+| [20261205-mysql57-ci-findings](./20261205-mysql57-ci-findings/spec.md) | MySQL 5.7 の CI ジョブで見つかった不具合(資産返却の日時)の修正と、SQLite 前提のテストの扱い | 完了 |

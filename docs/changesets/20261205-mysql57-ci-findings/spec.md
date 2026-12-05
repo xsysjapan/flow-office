@@ -1,6 +1,6 @@
 # MySQL 5.7 の CI ジョブで見つかった不具合の修正と、SQLite 前提のテストの扱い
 
-ステータス: 実装中
+ステータス: 完了
 
 ## 変更要望(原文)
 「CIでバックエンドテストがエラーになっています。」(2026-12-05。PR #135 の CI)。`tests` ジョブは、並列実行のワーカーで素の PHPUnit の `TestCase` が Eloquent モデルを生成し、先行テストが破棄したコンテナのディスパッチャに依存して失敗していた(修正済み: `e5ff3c2`)。`migrate-mysql57`(`20261205-ci-mysql57-and-orphan-investigation` で追加)は初回の実行で 15 件(エラー13・失敗2)が出た。
@@ -53,3 +53,4 @@ backend(AssetProjector ほか洗い出した Projector・テスト・`phpunit.my
 - 失敗15件の分類: `app/` 側の失敗は Asset の1件のみ(直した)。`app/` に `PRAGMA`・`sqlite_master` を使う箇所は無い。残り14件はテスト側の前提で、`#[Group('sqlite-only')]`(理由の日本語コメント付き)を付けて `phpunit.mysql.xml` の `<groups><exclude>` で外した(通常の `phpunit.xml` では従来どおり実行される): `MigrateRequestTypesCommandTest` 4件(補助 `backupTables()` が `sqlite_master` を読む)、`ReadModelRebuilderTest` 4件(補助 `foreignKeysEnabled()` が `PRAGMA foreign_keys`)、`ReadModelFingerprinterTest` 4件(補助 `fillParentChild()` が `PRAGMA defer_foreign_keys`)、`StoredEventCorrectorTest::test_deleting_a_middle_version_leaves_a_gap_and_is_rolled_back`(Corrector のバックアップ表の DDL が MySQL で暗黙コミットし、テストを包むトランザクションのセーブポイントが消える。`createBackup()` は本番では `DB::transaction` の外で実行されるため本番の挙動は問題なし)、`EventTimestampMigrationTest::test_on_sqlite_...`(ドライバ名の断定)。docs/27 に一覧と理由を記録。
 - 検証(メインで再実行): backend 全件を並列(`php artisan test --parallel --processes=4`)で 2669件 PASS。MySQL 5.7 の結果は CI(PR #135)で確認する(修正後の `migrate-mysql57` が PASS すること。Asset の1件が通る想定は MySQL では未確認)。
 - 未確認(運用側): 本番で資産の返却が失敗していなかったか(失敗していれば `asset_loans` の該当行は更新されていない。返却の履歴を確認してもらう)。
+- CI 結果(2026-12-05。PR #135 の 8e514cb): `migrate-mysql57` ほか全ジョブ success。Asset の `returned_at` の修正が MySQL 5.7 で通ることを確認した。
