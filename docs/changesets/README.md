@@ -14,7 +14,7 @@
 
 | フォルダ | タイトル | ステータス |
 |---|---|---|
-| [20261205-compensatory-leave-validity-from-work-date](./20261205-compensatory-leave-validity-from-work-date/spec.md) | 代休の有効期限を休日出勤日からN日(既定90日)にし、システム設定で変更できるようにする | 検討中 |
+| [20261205-compensatory-leave-validity-from-work-date](./20261205-compensatory-leave-validity-from-work-date/spec.md) | 代休の有効期限を休日出勤日からN日(既定90日)にし、システム設定で変更できるようにする | レビュー中 |
 | [20261205-candidates-cleanup-b-c](./20261205-candidates-cleanup-b-c/spec.md) | 候補 B・C 群の小さな是正(B6〜B8・C1〜C9) | レビュー中 |
 | [20261205-resubmission-via-new-request-screen](./20261205-resubmission-via-new-request-screen/spec.md) | 差戻しの再申請を新規申請画面への遷移にそろえる・`correction-pending:recheck` の削除(A4〜A6) | レビュー中 |
 | [20261205-self-approval-requires-permission](./20261205-self-approval-requires-permission/spec.md) | 自己承認は承認者の権限があるときだけにする(A2) | レビュー中 |
