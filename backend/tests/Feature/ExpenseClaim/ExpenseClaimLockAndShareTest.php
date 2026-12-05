@@ -7,6 +7,7 @@ use App\Models\ExpenseCategory;
 use App\Models\ExpenseClaim;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Tests\Support\ApprovesWorkflowRequests;
 use Tests\TestCase;
 
 /**
@@ -14,6 +15,7 @@ use Tests\TestCase;
  */
 class ExpenseClaimLockAndShareTest extends TestCase
 {
+    use ApprovesWorkflowRequests;
     use RefreshDatabase;
 
     private function draftWithItem(User $employee, ExpenseCategory $category): string
@@ -97,9 +99,8 @@ class ExpenseClaimLockAndShareTest extends TestCase
             'approver_user_id' => $approver->id,
         ])->assertOk();
 
-        $this->actingAs($approver)->postJson("/api/expense-claims/{$claimId}/return", [
-            'comment' => '金額が不正です',
-        ])->assertOk()->assertJsonPath('status', 'returned');
+        $this->returnRequest('expense_claim', $claimId, $approver, '金額が不正です')->assertOk();
+        $this->actingAs($employee)->getJson("/api/expense-claims/{$claimId}")->assertOk()->assertJsonPath('status', 'returned');
 
         $claim = ExpenseClaim::query()->findOrFail($claimId);
         $this->assertNotNull($claim->locked_at);

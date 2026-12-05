@@ -14,7 +14,9 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Spatie\EventSourcing\StoredEvents\Models\EloquentStoredEvent;
+use Tests\Support\GrantsApprovalPermission;
 use Tests\TestCase;
+use Tests\Support\ApprovesWorkflowRequests;
 
 /**
  * 勤怠確定取消依頼(attendance_confirmation_revert)の承認で、月次勤怠が即時に未提出へ戻る
@@ -22,6 +24,8 @@ use Tests\TestCase;
  */
 class AttendanceConfirmationRevertRequestFlowTest extends TestCase
 {
+    use ApprovesWorkflowRequests;
+    use GrantsApprovalPermission;
     use RefreshDatabase;
 
     private const REASON = '打刻の修正が必要なため';
@@ -53,7 +57,7 @@ class AttendanceConfirmationRevertRequestFlowTest extends TestCase
     private function submitAndApproveMonth(User $employee, User $approver): AttendanceMonth
     {
         $month = $this->submitMonth($employee, $approver);
-        $this->actingAs($approver)->postJson("/api/attendance-months/{$month->id}/approve")
+        $this->approveRequest('attendance_month', $month->id, $approver)
             ->assertOk()->assertJsonPath('status', 'approved');
 
         return $month->refresh();
@@ -246,6 +250,8 @@ class AttendanceConfirmationRevertRequestFlowTest extends TestCase
         $employee = User::factory()->create();
         $approver = User::factory()->create();
         $month = $this->submitAndApproveMonth($employee, $approver);
+        // 自己承認は承認の権限(approval.execute)があるときだけ。
+        $this->grantApprovalPermission($employee, 'global');
 
         $id = $this->draftRequest($employee, $employee, ['target_year_month' => $month->year_month, 'reason' => self::REASON]);
         $this->actingAs($employee)->postJson("/api/workflow-requests/{$id}/submit")
@@ -257,11 +263,29 @@ class AttendanceConfirmationRevertRequestFlowTest extends TestCase
         $this->assertSame($employee->id, $this->revertedEvents()->first()->event_properties['revertedByUserId']);
     }
 
+    public function test_self_approved_request_without_the_permission_is_rejected_and_the_month_stays_approved(): void
+    {
+        $employee = User::factory()->create();
+        $approver = User::factory()->create();
+        $month = $this->submitAndApproveMonth($employee, $approver);
+        $id = $this->draftRequest($employee, $employee, ['target_year_month' => $month->year_month, 'reason' => self::REASON]);
+        $this->revokeApprovalBaseline($employee);
+        $before = $this->counts();
+
+        $this->postJson("/api/workflow-requests/{$id}/submit")
+            ->assertStatus(422)->assertJsonValidationErrors(['approver_user_id']);
+
+        $this->assertSame('approved', $month->refresh()->status);
+        $this->assertSame('draft', WorkflowRequest::query()->findOrFail($id)->status);
+        $this->assertSame($before, $this->counts());
+    }
+
     public function test_self_approved_request_fails_at_submission_when_the_month_is_closed(): void
     {
         $employee = User::factory()->create();
         $approver = User::factory()->create();
         $month = $this->submitAndApproveMonth($employee, $approver);
+        $this->grantApprovalPermission($employee, 'global');
         $this->actingAs($this->admin())->postJson("/api/attendance-months/{$month->id}/close")->assertOk();
 
         $id = $this->draftRequest($employee, $employee, ['target_year_month' => $month->year_month, 'reason' => self::REASON]);

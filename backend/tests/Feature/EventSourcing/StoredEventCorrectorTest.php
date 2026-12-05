@@ -14,6 +14,7 @@ use InvalidArgumentException;
 use RuntimeException;
 use Symfony\Component\Console\Input\ArrayInput;
 use Symfony\Component\Console\Output\BufferedOutput;
+use PHPUnit\Framework\Attributes\Group;
 use Tests\TestCase;
 
 /**
@@ -112,6 +113,8 @@ class StoredEventCorrectorTest extends TestCase
         $this->assertSame('delete', DB::table(StoredEventCorrector::LOG_TABLE)->where('correction_key', 'test-rewrite')->value('operation'));
     }
 
+    // sqlite-only: バックアップ表のDDLがMySQLでは暗黙コミットされ、テストを包むトランザクションのセーブポイントが消える(appはDDLをトランザクションの外で実行する)。
+    #[Group('sqlite-only')]
     public function test_deleting_a_middle_version_leaves_a_gap_and_is_rolled_back(): void
     {
         $before = $this->eventRows();

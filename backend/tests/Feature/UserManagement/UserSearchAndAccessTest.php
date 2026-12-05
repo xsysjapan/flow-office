@@ -9,6 +9,7 @@ use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Tests\Support\GrantsApprovalPermission;
 use Tests\TestCase;
 
 /**
@@ -18,6 +19,7 @@ use Tests\TestCase;
  */
 class UserSearchAndAccessTest extends TestCase
 {
+    use GrantsApprovalPermission;
     use RefreshDatabase;
 
     public function test_a_plain_employee_cannot_list_users_via_the_admin_index(): void
@@ -85,6 +87,34 @@ class UserSearchAndAccessTest extends TestCase
         $ids = collect($response->json('data'))->pluck('id');
         $this->assertTrue($ids->contains($manager->id));
         $this->assertFalse($ids->contains($nonManager->id));
+    }
+
+    /**
+     * 承認者の候補(承認ルートと同じ範囲)。matches_any_scope=1 で global・approval_task の権限者だけを返す。
+     */
+    public function test_search_with_matches_any_scope_returns_global_and_approval_task_holders_only(): void
+    {
+        $viewer = User::factory()->create();
+        $global = User::factory()->create(['name' => '承認全体']);
+        $task = User::factory()->create(['name' => '承認タスク']);
+        $group = User::factory()->create(['name' => '承認グループのみ']);
+        $none = User::factory()->create(['name' => '権限なし']);
+        $this->grantApprovalPermission($global, 'global');
+        $this->grantApprovalPermission($task, 'approval_task');
+        $this->grantApprovalPermission($group, 'group');
+
+        $this->actingAs($viewer);
+        $this->revokeApprovalBaseline($viewer);
+
+        $ids = fn (string $query) => collect($this->getJson("/api/users/search?{$query}")->assertOk()->json('data'))->pluck('id');
+
+        $any = $ids('permission=approval.execute&matches_any_scope=1');
+        $this->assertEqualsCanonicalizing([$global->id, $task->id], $any->all());
+        // 指定なし・0は従来どおり global のみ。
+        $this->assertSame([$global->id], $ids('permission=approval.execute')->all());
+        $this->assertSame([$global->id], $ids('permission=approval.execute&matches_any_scope=0')->all());
+        $this->assertFalse($ids('permission=approval.execute&matches_any_scope=1')->contains($none->id));
+        $this->getJson('/api/users/search?permission=approval.execute&matches_any_scope=true')->assertStatus(422);
     }
 
     public function test_search_without_permission_returns_all_matching_users(): void

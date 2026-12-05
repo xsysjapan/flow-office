@@ -214,6 +214,7 @@ class UserController extends Controller
             new OA\Parameter(name: 'external_hr', in: 'query', required: false, description: '外部HR管理のユーザーに絞り込む(1=はい、0=いいえ)', schema: new OA\Schema(type: 'integer', enum: [0, 1])),
             new OA\Parameter(name: 'per_page', in: 'query', required: false, schema: new OA\Schema(type: 'integer', minimum: 1, maximum: 100)),
             new OA\Parameter(name: 'permission', in: 'query', required: false, description: '指定した場合、globalスコープで当該Permissionを保有するユーザーのみに絞り込む(承認者選択の絞り込み等)', schema: new OA\Schema(type: 'string')),
+            new OA\Parameter(name: 'matches_any_scope', in: 'query', required: false, description: 'permissionと併用。1の場合、承認ルートと同じ範囲(globalまたはapproval_taskスコープ)で当該Permissionを保有するユーザーに絞り込む(承認者選択用)。0または未指定はglobalのみ(1=はい、0=いいえ)', schema: new OA\Schema(type: 'integer', enum: [0, 1])),
             new OA\Parameter(name: 'ids[]', in: 'query', required: false, description: '指定した場合、そのIDのユーザーのみに絞り込む(存在しないIDは無視する)。q・permissionと併用するとAND。per_page未指定時は指定件数(1ページで全件)', schema: new OA\Schema(type: 'array', items: new OA\Items(type: 'string', format: 'uuid'), maxItems: 100)),
         ],
         responses: [
@@ -226,6 +227,7 @@ class UserController extends Controller
         $validated = $request->validate([
             'per_page' => ['sometimes', 'integer', 'min:1', 'max:100'],
             'permission' => ['sometimes', 'string', 'max:255'],
+            'matches_any_scope' => ['sometimes', 'boolean'],
             'ids' => ['sometimes', 'array', 'max:100'],
             'ids.*' => ['uuid'],
         ]);
@@ -241,7 +243,9 @@ class UserController extends Controller
             ->when($ids !== null, fn ($query) => $query->whereIn('id', $ids))
             ->when($validated['permission'] ?? null, fn ($query, $permission) => $query->whereIn(
                 'id',
-                $resolver->userIdsWithGlobalPermission($permission),
+                ($validated['matches_any_scope'] ?? false)
+                    ? $resolver->userIdsWithPermissionInAnyScope($permission)
+                    : $resolver->userIdsWithGlobalPermission($permission),
             ))
             ->orderBy('name')
             ->paginate($perPage);

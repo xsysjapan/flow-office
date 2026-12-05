@@ -23,22 +23,10 @@ export function createShiftSwapWorkflowRequest(input: CreateShiftSwapRequestInpu
   return apiFetch('/shift-swap/requests/workflow', { method: 'POST', body: input })
 }
 
-export function approveShiftSwapRequest(id: string): Promise<ShiftSwapRequest> {
-  return apiFetch(`/shift-swap/requests/${id}/approve`, { method: 'POST' })
-}
-
-export function returnShiftSwapRequest(id: string, comment: string): Promise<ShiftSwapRequest> {
-  return apiFetch(`/shift-swap/requests/${id}/return`, { method: 'POST', body: { comment } })
-}
-
 export function cancelShiftSwapRequest(id: string): Promise<ShiftSwapRequest> {
   return apiFetch(`/shift-swap/requests/${id}/cancel`, { method: 'POST' })
 }
 
 export function fetchMyShiftSwapRequests(): Promise<ShiftSwapRequest[]> {
   return apiFetch('/shift-swap/requests/mine')
-}
-
-export function fetchShiftSwapRequestsToApprove(): Promise<ShiftSwapRequest[]> {
-  return apiFetch('/shift-swap/requests/to-approve')
 }

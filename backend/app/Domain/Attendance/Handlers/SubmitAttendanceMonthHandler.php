@@ -5,7 +5,7 @@ namespace App\Domain\Attendance\Handlers;
 use App\Domain\Attendance\Aggregates\AttendanceMonthAggregate;
 use App\Domain\Attendance\Commands\SubmitAttendanceMonth;
 use App\Domain\Attendance\Services\MonthlyOvertimeCalculator;
-use App\Domain\Attendance\Services\PaidLeaveApprovalGuard;
+use App\Domain\Attendance\Services\LeaveApprovalGuard;
 use App\Domain\Attendance\Services\WeeklyOvertimeAllocationGuard;
 use App\Domain\EventSourcing\Contracts\Command;
 use App\Domain\EventSourcing\Contracts\CommandHandler;
@@ -17,6 +17,7 @@ use App\Models\AttendanceMonthStatus;
 use App\Models\SystemSetting;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 
 /**
  * UC-A008: 月次勤怠を提出する。出勤中・休憩中のまま確定していない日(打刻漏れ・退勤忘れ)が
@@ -28,7 +29,7 @@ class SubmitAttendanceMonthHandler implements CommandHandler
 {
     public function __construct(
         private readonly MonthlyOvertimeCalculator $monthlyOvertimeCalculator,
-        private readonly PaidLeaveApprovalGuard $paidLeaveApprovalGuard,
+        private readonly LeaveApprovalGuard $leaveApprovalGuard,
         private readonly WeeklyOvertimeAllocationGuard $weeklyOvertimeAllocationGuard,
     ) {}
 
@@ -49,7 +50,7 @@ class SubmitAttendanceMonthHandler implements CommandHandler
             throw new DomainRuleException('勤務中・休憩中の日があるため提出できません。退勤してから提出してください。');
         }
 
-        $this->paidLeaveApprovalGuard->ensureApproved($command->userId, $command->yearMonth);
+        $this->leaveApprovalGuard->ensureApproved($command->userId, $command->yearMonth);
         $this->weeklyOvertimeAllocationGuard->ensureAllocated($command->userId, $command->yearMonth);
 
         // 月次勤怠申請(workflow_requestの下書きが先に作られる経路)では、subject_idとして
@@ -59,13 +60,23 @@ class SubmitAttendanceMonthHandler implements CommandHandler
         $periodStart = "{$command->yearMonth}-01";
         $periodEnd = Carbon::parse($periodStart)->endOfMonth()->toDateString();
 
-        $aggregate = AttendanceMonthAggregate::retrieve($monthId)
-            ->submit($command->userId, $command->yearMonth, $command->approverUserId, $snapshot, $periodStart, $periodEnd, $command->workflowRequestId);
-
         // attendance_requires_approval=falseの場合、承認ワークフロー無しで提出と同時に
         // 承認不要のまま即時確定する(ExpenseClaimのapproval_skip_thresholdによる
-        // 自動承認と同じ仕組み)。
-        if (! SystemSetting::current()->attendance_requires_approval) {
+        // 自動承認と同じ仕組み)。判定結果は提出イベント(autoApproved)にも載せ、
+        // Workflow側のReactorが承認権限の判定を省く根拠にする。
+        $autoApprove = ! SystemSetting::current()->attendance_requires_approval;
+
+        // 承認要否の判定はここ(Handler)で行う。承認要で承認者が無ければ提出させない。
+        // 承認不要なら、指定されていても承認者は記録せずnullにする。
+        if (! $autoApprove && $command->approverUserId === null) {
+            throw ValidationException::withMessages(['approver_user_id' => ['承認者を指定してください。']]);
+        }
+        $approverUserId = $autoApprove ? null : $command->approverUserId;
+
+        $aggregate = AttendanceMonthAggregate::retrieve($monthId)
+            ->submit($command->userId, $command->yearMonth, $approverUserId, $snapshot, $periodStart, $periodEnd, $command->workflowRequestId, autoApproved: $autoApprove);
+
+        if ($autoApprove) {
             $aggregate->approve(approvedByUserId: null);
         }
 

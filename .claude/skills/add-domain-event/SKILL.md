@@ -5,6 +5,8 @@ description: Use when adding a new domain event to flow-office's CQRS + Event So
 
 # 新しいドメインイベントを追加する
 
+> 規約: マスター・設定を含む業務情報をイベントで管理するかどうかは CLAUDE.md 原則18・`docs/03-architecture.md` 3.11(CQRS・Event Sourcing 適用規約)に従う。
+
 flow-office は Command → CommandHandler → EventStore (`stored_events`) → Projector →
 Projection Table の流れを守る (`docs/03-architecture.md`)。新しい業務イベントを追加する
 際は必ずこの順序で実装する。
@@ -67,6 +69,7 @@ Projection Table の流れを守る (`docs/03-architecture.md`)。新しい業�
 ReadModelの作り直しで消える(開発用の管理者・ロールの割り当て・機能の割り当てが消えた)。
 - 直接書いてよいのは、Projectorが書かない参照マスタ(`ReadModelTableLister`の対象外。雇用区分・経費区分等)だけ。
 - 再実行に耐えるよう、既にあれば何もしない(同じIDやメールで存在を確かめてからCommandを発行する)。
+- 先例: 申請種別マスタ(`request_types`。`RequestTypeSeeder`・テストの`tests/Support/CreatesRequestTypes`)は`CreateRequestType`/`UpdateRequestType`のCommandで作る。IDは`code`から決まる`uuid5`なので、既にあれば何もしない(`whereKey(RequestTypeIds::uuid($code))`で存在確認)だけで再実行に耐える。直接書かないことはアーキテクチャテスト`RequestTypesWrittenOnlyByProjectorTest`が検査する。
 - 確認:シーダーの後に作り直しの試し実行(`read-models:rebuild --dry-run`)をすると、変更のあるテーブルが0件になる。
 
 ## チェックリスト (実装後)

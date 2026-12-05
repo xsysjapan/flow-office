@@ -10,7 +10,7 @@ use App\Models\ShiftSwapRequest;
 
 /**
  * 振替休日申請を承認する。処理本体は承認不要の設定での直接の申請と共通のShiftSwapRequestApproverが行う
- * (承認時に対象日・振替先日それぞれのEmployeeCalendarEntryの休日区分・所定時刻を丸ごと入れ替える)。
+ * (承認の記録のみ。勤務予定の入れ替えは承認イベントを受けた勤怠文脈のReactorが同じトランザクションで行う)。
  *
  * @implements CommandHandler<ApproveShiftSwapRequest>
  */

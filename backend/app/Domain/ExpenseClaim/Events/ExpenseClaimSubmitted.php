@@ -10,7 +10,8 @@ use Spatie\EventSourcing\StoredEvents\ShouldBeStored;
 class ExpenseClaimSubmitted extends ShouldBeStored
 {
     public function __construct(
-        public readonly string $approverUserId,
         public readonly string $submittedByUserId,
+        // 承認不要の提出ではnull。過去のイベントは値を持つ。
+        public readonly ?string $approverUserId = null,
     ) {}
 }

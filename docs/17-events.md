@@ -29,8 +29,8 @@
 - 利用者の作成系の5種類(`user.created_manually`・`user.onboarded_as_admin`・`user.created_from_sso_login`・`user.synced_from_ms365`・
   `external_hr.import_applied`(`is_new`が true の行の`rows[i].timezone`))は、記録時に解決したタイムゾーンをイベントに持つ。Projectorは
   システム設定を読まず、行を作るときにタイムゾーンが無ければ例外にする(未補正のイベント)。`externalTenantId`は、イベントの値をそのまま使い
-  (null なら null)、再生時の設定値には切り替えない。旧イベントのキーは運用コマンド`events:migrate-release`で補う
-  (変更セット`20261124-user-projection-settings-at-replay`)。補うまで、ReadModelの作り直しは拒否される。
+  (null なら null)、再生時の設定値には切り替えない。旧イベントのキーはリリース移行(docs/27 3.15。完了済み・実装は削除済み)で補った
+  (変更セット`20261124-user-projection-settings-at-replay`)。
 - `external_identity.linked`
 - `external_identity.unlinked`
 - `user.field_authority_changed`
@@ -66,19 +66,21 @@
 
 ## Workflow (汎用申請)
 
-- `workflow_request.drafted` (任意項目`resubmissionOf`: 「申請し直す」で作った新しい申請の元(差戻しされたワークフローID)。
+- `request_type.created` → `RequestTypeCreated`(code・name・description・formSchema・requiresAttachment・attachmentMaxSizeKb・attachmentAllowedExtensions・eligibleRoleCodes・requiresBackofficeTask・backofficeTaskType・backofficeDepartment・allowedStatusTransitions・isActive の全項目。`export_amount_field`は持たない)。集約IDは`uuid5(NAMESPACE_URL, 'request-type:'.code)`(Handlerが`RequestTypeIds::uuid(code)`で決める)。同じ`code`の再作成は`DomainRuleException`(API 422)。
+- `request_type.updated` → `RequestTypeUpdated`(同じ全項目。省略された項目は集約の現在値を書く。差分にしない。無効化・有効化は`isActive`の更新)。`code`は変更できない(変更は拒否される)。`RequestTypeProjector`が`request_types`を作る。
+- `workflow_request.drafted` (`requestTypeId`は申請種別のUUID文字列(`uuid5(code)`)。過去のイベントの整数は運用コマンド`events:migrate-request-types`でUUIDに書き換える(docs/27 3.17)。任意項目`resubmissionOf`: 「申請し直す」で作った新しい申請の元(差戻しされたワークフローID)。
   既定null。差戻しは最終の結果で同じワークフローは提出し直せないため、再申請は新しいワークフローになる。
   過去の「差戻し→同じワークフローで`workflow_request.submitted`」の並びは旧イベントとして読み続ける。10章 UC-W004)
   任意項目`backofficeTaskSettings`(既定null): 申請種別マスタを持つ申請の、バックオフィスの設定の**申請時点**の値
   (keys: `requiresTask`・`taskType`・`assignedDepartment`・`requestTypeName`・`allowedStatusTransitions`)。起票の入口
   (`DraftWorkflowRequestHandler`)がマスタの値を入れる。承認でタスクを作る・遷移を判定するときは、この値(表`backoffice_workflow_task_settings`)を使う(11章)。
-  旧いイベントには無い。`events:migrate-release`で、移行の時点のマスタの値を足す(docs/27 3.13)。
+  旧いイベントには無かった。リリース移行(完了済み・実装は削除済み)で、移行の時点のマスタの値を足した(docs/27 3.13)。
   履歴の表示(`workflow_request_history_entries`)は起票者と時刻だけを使うため、この項目で変わらない。
-- `workflow_request.submitted`
+- `workflow_request.submitted` (`approverUserId`は null 可。承認不要の提出は承認者なしで記録する。旧イベントは値を持つ)
 - `workflow_request.approved`
 - `workflow_request.returned`
 - `workflow_request.cancelled`
-- `workflow_request.rejected` (編集・再提出不可の終端状態。`RejectWorkflowRequest`/
+- `workflow_request.rejected` (編集・再申請不可の終端状態。`RejectWorkflowRequest`/
   `WorkflowRequestRejected`。全申請種別で共通利用可能な汎用機能だが、現時点では備品貸出申請
   (`asset_loan`)のみが却下ボタンをUIに露出する。docs/34-usecases-asset-management.md参照)
 
@@ -124,8 +126,7 @@
 - `calendar_bulk_operation.reverted` (一括操作の取消。除外件数を含む。
   `revertedTargetIds`・`excludedTargetIds`は、決定的ID〔操作ID+適用イベントの`targets`内の
   0始まりの位置のUUIDv5。`CalendarBulkOperationProjector::TARGET_ID_NAMESPACE`〕を指し、
-  ReadModelを作り直しても変わらない。過去分は補正コマンド
-  `events:migrate-release`で書き換えた。変更セット`20261123-rebuild-drift-fixes`)
+  ReadModelを作り直しても変わらない。過去分はリリース移行(完了済み・実装は削除済み。docs/27 3.15)で書き換えた。変更セット`20261123-rebuild-drift-fixes`)
 - `work_style.created`
 - `work_style.default_changed` (会社のデフォルト働き方の切り替え。既存デフォルトの解除も
   同一イベントの`previous_default_work_style_id`に記録する。初回オンボーディングで
@@ -134,7 +135,14 @@
   標準の勤務形態(is_system_generated=true)も対象。code・is_default・is_system_generatedは
   このイベントでは変更しない)
 - `employee_calendar_entry.assigned` (UC-C003のカレンダー基準一括生成、UC-C004のシフトパターン
-  日別割当、UC-C008のローテーションからの一括生成のいずれからも発生する)
+  日別割当、UC-C008のローテーションからの一括生成、振替休日の承認による勤務予定の入れ替えのいずれからも発生する。
+  任意項目`shiftSwapRequestId`は振替休日の入れ替えのときだけ振替休日申請のIDを持つ(それ以外と旧イベントはnull)。
+  集約は適用済みの申請IDを保持し、同じ申請IDの再適用は何も記録しない(入れ替えの冪等性)。
+  `SpecialLeaveAttendanceRateProjector`・`AbstractLeaveAttendanceRateProjector`が購読する)
+- 振替休日申請(`shift_swap.requested`・`request_approved`・`request_returned`・`request_cancelled`)の購読: 勤怠文脈の
+  `AttendanceShiftSwapRequestProjector`(勤怠の振替休日ビューを作る)が4つとも、`EmployeeScheduleOnShiftSwapRequestApprovedReactor`が
+  `request_approved`だけを受けて`SwapEmployeeSchedule`を発行し、勤務予定を入れ替える(`employee_calendar_entry.assigned`を2件
+  (振替先日の行が未展開なら作成のための1件を加えて)記録する。締め済み・勤務実績あり・働き方を特定できない場合は422で承認ごと取り消す)
 - `employee_calendar_entry.plan_changed` (1か月単位変形労働時間制の所定労働時間の事後編集)
 - `employee_calendar_entry.published` (UC-C004 手順6: 3交代制シフト表を公開する)
 - `employee_calendar_entry.unpublished` (UC-C013: 従業員予定の公開を取り消して下書きに戻す。対象日に
@@ -180,7 +188,11 @@
 - `attendance_day.live_status_synced` (打刻ログがまだ矛盾なく1日分の勤務として組み立て
   られない間(出勤のみ・休憩開始のみ等)に、最新の打刻から`attendance_days.status`のみを
   反映する。WEB画面・端末のどちらの打刻でも発生しうる。既に退勤済みの日には発生しない)
-- `attendance_month.submitted`
+- `attendance_month.submitted` (`approverUserId`は null 可。承認不要の提出は承認者なしで記録する。旧イベントは値を持つ)
+- `attendance_month.shared` (提出時に対象月の日次勤怠一式を承認者へ開示する。payloadは`sharedWithUserId`(承認不要の提出は null。共有の記録は作らない)・`sharedByUserId`・
+  `autoApproved`。`autoApproved`は承認不要設定(`attendance_requires_approval=false`)による自動承認の提出かを表し、
+  Workflow側の`SubmitWorkflowRequestOnAttendanceMonthSharedReactor`が承認権限の判定を省く根拠に使う。
+  過去のイベントには無いため既定値`false`で読む。変更セット`20261205-approval-not-required-submit-fix`)
 - `attendance_month.approved`
 - `attendance_month.returned`
 - `attendance_month.closed`
@@ -339,9 +351,9 @@ docs/changesets/20260906-paid-leave-domain-redesign/spec.md)で、旧`paid_leave
   差戻し。申請前の状態に戻り、残数側は未確定の消化記録を取り消す。
 - `paid_leave_request.resubmitted` → `PaidLeaveRequestLifecycleResubmitted`(resubmittedByUserId,
   userId, targetDate, leaveType, hours, requestedDays, approverUserId, reason, requestGroupId,
-  workflowRequestId)。差戻しからの再提出(内容は変えない。残数側は新しい消化記録を作る)。
+  workflowRequestId)。過去のイベントとして読めるだけで、新規には記録しない(差戻しされた休暇は「再申請」で新しい申請を作る)。
 - `paid_leave_request.cancelled` → `PaidLeaveRequestLifecycleCancelled`(cancelledByUserId, reason, userId)。
-  申請中・差戻し・承認済みからの取消。承認済みの取消でも承認(ワークフロー)は取り消さない(設計原則13)。
+  申請中・承認済みからの取消。承認済みの取消でも承認(ワークフロー)は取り消さない(設計原則13)。
 - `paid_leave_request.cancellation_requested` → `PaidLeaveRequestLifecycleCancellationRequested`(userId, workflowRequestId, approverUserId, reason)。
   承認済みの休暇の取消の申請の開始(変更セット`20261128-leave-cancellation-request`)。workflowRequestIdは取消の申請のワークフロー
   (subject_type=`paid_leave_cancellation`、subject_idは元の休暇の申請ID)。休暇の状態は変わらない。申請中は2つ目を出せない。
@@ -416,6 +428,10 @@ AggregateIdは特別休暇の口座と同じく種類ごとの派生IDを使う�
   自文脈の対応表に行が無ければ何もしない(別の業務の申請)。
 - 業務 → 申請: 経費・振替休日・月次勤怠の提出・取消の業務側のイベントを、`SubmitWorkflowRequestOn…`・`CancelWorkflowRequestOn…`の
   Workflow側Reactorが受ける(従来どおり。`viaReactor`で往復しない)。
+- `expense_claim.shared` (提出時に明細を含むclaim全体を承認者へ開示する。payloadは`sharedWithUserId`(承認不要の提出は null。共有の記録は作らない)・`sharedByUserId`・
+  `autoApproved`。`autoApproved`は承認不要設定・`approval_skip_threshold`以下による自動承認の提出かを表し、
+  `SubmitWorkflowRequestOnExpenseClaimSharedReactor`が`autoApproval`として渡す。過去のイベントには無いため既定値`false`で読む。
+  変更セット`20261205-approval-not-required-submit-fix`)
 
 ## 休暇まわりの連携(購読関係、原則15)
 
@@ -510,8 +526,8 @@ docs/changesets/20260906-paid-leave-schedule-assessment/spec.md参照)。
 
 - `special_leave.requested`
 - `special_leave.request_shared` (申請の提出。申請・承認文脈のReactorがワークフローを提出する)
-- `special_leave.request_resubmitted` (`SpecialLeaveRequestResubmitted`。差戻しされた申請の再申請。
-  同じ内容で申請中に戻し、残数側は新しい消化記録を作る。論点8)
+- `special_leave.request_resubmitted` (`SpecialLeaveRequestResubmitted`。過去のイベントとして読めるだけで、新規には記録しない。
+  差戻しされた申請の再申請は新しい申請になる。論点8)
 - `special_leave.request_approved`
 - `special_leave.request_returned`
 - `special_leave.request_cancelled`
@@ -532,7 +548,7 @@ docs/changesets/20260906-paid-leave-schedule-assessment/spec.md参照)。
   Projectorが`special_leave_types`を更新する(行が無ければ何もしない)。更新の履歴は残る。
 - 種別IDを持つイベント(`special_leave.requested`・`special_leave.request_*`・`special_leave_grant_rule.created`・
   `special_leave_account.grant_registered`・`special_leave_account.usage_designated`)の種別IDは文字列(UUID)。
-  種別の移行(`events:migrate-release`)より前の旧イベントは整数のまま残るが、読み取り時に文字列へ直す(`string|int`を受けて`(string)`に正規化する)。
+  種別の移行(リリース移行。完了済み・実装は削除済み)より前の旧イベントは整数だった。読み取り時に文字列へ直す互換を残している(`string|int`を受けて`(string)`に正規化する)。
   移行で`stored_events`のpayloadを書き換えるため、移行の後は全て文字列になる。
 
 ### 特別休暇の付与ルール(1ルール=1集約。集約IDはルールのUUID。`App\Domain\SpecialLeave\Events\`)
@@ -550,8 +566,8 @@ docs/changesets/20260906-paid-leave-schedule-assessment/spec.md参照)。
 
 - `compensatory_leave.requested`
 - `compensatory_leave.request_shared`
-- `compensatory_leave.request_resubmitted` (`CompensatoryLeaveRequestResubmitted`。差戻しされた申請の
-  再申請。論点8)
+- `compensatory_leave.request_resubmitted` (`CompensatoryLeaveRequestResubmitted`。過去のイベントとして読めるだけで、
+  新規には記録しない。差戻しされた申請の再申請は新しい申請になる。論点8)
 - `compensatory_leave.request_approved`
 - `compensatory_leave.request_returned`
 - `compensatory_leave.request_cancelled`

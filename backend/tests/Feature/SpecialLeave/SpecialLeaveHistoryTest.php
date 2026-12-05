@@ -8,6 +8,7 @@ use App\Models\Role;
 use App\Models\User;
 use App\Models\WorkStyle;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Tests\Support\ApprovesWorkflowRequests;
 use Tests\TestCase;
 use Tests\Support\CreatesSpecialLeaveTypes;
 
@@ -17,6 +18,7 @@ use Tests\Support\CreatesSpecialLeaveTypes;
  */
 class SpecialLeaveHistoryTest extends TestCase
 {
+    use ApprovesWorkflowRequests;
     use CreatesSpecialLeaveTypes;
 
     use RefreshDatabase;
@@ -63,7 +65,7 @@ class SpecialLeaveHistoryTest extends TestCase
             'approver_user_id' => $approver->id,
         ])->assertCreated()->json('id');
 
-        $this->actingAs($approver)->postJson("/api/special-leave/requests/{$requestId}/approve")->assertOk();
+        $this->approveRequest('special_leave', $requestId, $approver)->assertOk();
 
         $response = $this->actingAs($employee)->getJson('/api/special-leave/history/mine');
         $response->assertOk();

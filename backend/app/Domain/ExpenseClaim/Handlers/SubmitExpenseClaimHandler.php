@@ -11,6 +11,7 @@ use App\Models\ExpenseCategory;
 use App\Models\ExpenseClaim;
 use App\Models\ExpenseClaimStatus;
 use App\Models\SystemSetting;
+use Illuminate\Validation\ValidationException;
 
 /**
  * UC-X010 手順3〜4 / UC-X011 手順5: 承認者を指定して申請する。
@@ -57,8 +58,13 @@ class SubmitExpenseClaimHandler implements CommandHandler
                     && $item->amount <= $item->category->approval_skip_threshold
             );
 
+        // 承認要で承認者が無ければ提出させない。承認不要なら、指定されていても承認者は記録せずnullにする。
+        if (! $autoApprove && $command->approverUserId === null) {
+            throw ValidationException::withMessages(['approver_user_id' => ['承認者を指定してください。']]);
+        }
+
         $aggregate = ExpenseClaimAggregate::retrieve($claim->id)
-            ->submit(approverUserId: $command->approverUserId, submittedByUserId: $command->submittedByUserId);
+            ->submit(approverUserId: $autoApprove ? null : $command->approverUserId, submittedByUserId: $command->submittedByUserId, autoApproved: $autoApprove);
 
         if ($autoApprove) {
             // このイベントを CreateBackOfficeTaskOnExpenseClaimApprovalReactor が購読し、

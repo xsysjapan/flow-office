@@ -14,17 +14,27 @@ use App\Models\PaidLeaveType;
 final class LeaveRequestDates
 {
     /**
+     * 1回の申請で指定できる日数の上限(勤務日の件数。ユーザー決定の40日)。
+     * 有給・特別休暇・代休の全入口(Controller・ワークフローの下書き経由のReactor)が通るここに置く。
+     */
+    public const MAX_DATES = 40;
+
+    /**
      * 日の一覧を検証して昇順に正規化する。
      *
      * @param  list<string>  $dates
      * @return list<string>
      *
-     * @throws DomainRuleException 空・不正な形式・重複・2日以上で全日以外の取得単位
+     * @throws DomainRuleException 空・上限超過・不正な形式・重複・2日以上で全日以外の取得単位
      */
     public static function normalize(array $dates, string $leaveType): array
     {
         if ($dates === []) {
             throw new DomainRuleException('申請する日を1日以上指定してください。');
+        }
+
+        if (count($dates) > self::MAX_DATES) {
+            throw new DomainRuleException('一度に申請できるのは'.self::MAX_DATES.'日までです。');
         }
 
         foreach ($dates as $date) {

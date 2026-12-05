@@ -26,7 +26,7 @@ class ExpenseClaimWorkflowLinkProjector extends Projector
 
         ExpenseClaimWorkflowLink::query()->updateOrCreate(
             ['workflow_request_id' => $event->aggregateRootUuid()],
-            ['claim_id' => $event->subjectId],
+            ['claim_id' => $event->subjectId, 'stored_event_id' => $event->storedEventId()],
         );
     }
 }

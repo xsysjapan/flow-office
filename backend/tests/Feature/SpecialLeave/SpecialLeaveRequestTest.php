@@ -17,6 +17,7 @@ use App\Models\WorkflowRequest;
 use App\Models\WorkStyle;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Artisan;
+use Tests\Support\ApprovesWorkflowRequests;
 use Tests\TestCase;
 use Tests\Support\CreatesSpecialLeaveTypes;
 
@@ -26,6 +27,7 @@ use Tests\Support\CreatesSpecialLeaveTypes;
  */
 class SpecialLeaveRequestTest extends TestCase
 {
+    use ApprovesWorkflowRequests;
     use CreatesSpecialLeaveTypes;
 
     use RefreshDatabase;
@@ -88,7 +90,7 @@ class SpecialLeaveRequestTest extends TestCase
         $approverNotifications = $this->actingAs($approver)->getJson('/api/notifications/mine')->json('data');
         $this->assertStringEndsWith("/approvals?requestId={$workflowRequestId}", $approverNotifications[0]['detail_url']);
 
-        $approveResponse = $this->actingAs($approver)->postJson("/api/special-leave/requests/{$requestId}/approve");
+        $approveResponse = $this->approveRequest('special_leave', $requestId, $approver);
         $approveResponse->assertOk();
         $approveResponse->assertJsonPath('status', 'approved');
 
@@ -126,7 +128,7 @@ class SpecialLeaveRequestTest extends TestCase
         $requestResponse->assertCreated();
         $requestId = $requestResponse->json('id');
 
-        $approveResponse = $this->actingAs($approver)->postJson("/api/special-leave/requests/{$requestId}/approve");
+        $approveResponse = $this->approveRequest('special_leave', $requestId, $approver);
         $approveResponse->assertOk();
         $approveResponse->assertJsonPath('status', 'approved');
 
@@ -157,7 +159,7 @@ class SpecialLeaveRequestTest extends TestCase
             'approver_user_id' => $approver->id,
         ])->assertCreated()->json('id');
 
-        $this->actingAs($approver)->postJson("/api/special-leave/requests/{$requestId}/approve")->assertOk();
+        $this->approveRequest('special_leave', $requestId, $approver)->assertOk();
 
         $day = AttendanceDay::query()->where('user_id', $employee->id)->whereDate('work_date', '2026-08-10')->first();
         $this->assertSame('hourly', $this->specialLeaveOn($employee->id, '2026-08-10')?->unit);
@@ -225,7 +227,7 @@ class SpecialLeaveRequestTest extends TestCase
             'approver_user_id' => $approver->id,
         ])->assertCreated()->json('id');
 
-        $this->actingAs($approver)->postJson("/api/special-leave/requests/{$requestId}/approve")->assertOk();
+        $this->approveRequest('special_leave', $requestId, $approver)->assertOk();
 
         $this->assertEquals(0.0, (float) $expiringSoon->refresh()->remaining_days);
         $this->assertEquals(9.3, (float) $neverExpires->refresh()->remaining_days);
@@ -320,7 +322,7 @@ class SpecialLeaveRequestTest extends TestCase
             'approver_user_id' => $approver->id,
         ])->assertCreated()->json('id');
 
-        $this->actingAs($approver)->postJson("/api/special-leave/requests/{$requestId}/approve")->assertOk();
+        $this->approveRequest('special_leave', $requestId, $approver)->assertOk();
 
         // リフレッシュ休暇の残高が無いため消化計画は空。誕生日休暇のgrantは変化しない。
         $this->assertEquals(3.0, (float) $birthdayGrant->refresh()->remaining_days);
@@ -410,7 +412,7 @@ class SpecialLeaveRequestTest extends TestCase
             'approver_user_id' => $approver->id,
         ])->assertCreated()->json('id');
 
-        $this->actingAs($other)->postJson("/api/special-leave/requests/{$requestId}/approve")->assertStatus(422);
+        $this->approveRequest('special_leave', $requestId, $other)->assertStatus(422);
     }
 
     public function test_approver_can_return_a_request_with_a_comment(): void
@@ -432,9 +434,7 @@ class SpecialLeaveRequestTest extends TestCase
             'approver_user_id' => $approver->id,
         ])->assertCreated()->json('id');
 
-        $response = $this->actingAs($approver)->postJson("/api/special-leave/requests/{$requestId}/return", [
-            'comment' => '日程を確認してください',
-        ]);
+        $response = $this->returnRequest('special_leave', $requestId, $approver, '日程を確認してください');
         $response->assertOk();
         $response->assertJsonPath('status', 'returned');
 
@@ -577,7 +577,7 @@ class SpecialLeaveRequestTest extends TestCase
         $this->assertNull($usage->special_leave_grant_id);
         $this->assertEquals(1.0, (float) $usage->used_days);
 
-        $this->actingAs($approver)->postJson("/api/special-leave/requests/{$requestId}/approve")->assertOk();
+        $this->approveRequest('special_leave', $requestId, $approver)->assertOk();
 
         $usage->refresh();
         $this->assertTrue($usage->is_confirmed);
@@ -604,7 +604,7 @@ class SpecialLeaveRequestTest extends TestCase
             'leave_type' => 'full',
             'approver_user_id' => $approver->id,
         ])->assertCreated()->json('id');
-        $this->actingAs($approver)->postJson("/api/special-leave/requests/{$requestId}/approve")->assertOk();
+        $this->approveRequest('special_leave', $requestId, $approver)->assertOk();
 
         $this->assertEquals(2.0, (float) $grant->refresh()->remaining_days);
         $day = AttendanceDay::query()->where('user_id', $employee->id)->whereDate('work_date', '2026-08-10')->first();
@@ -645,7 +645,7 @@ class SpecialLeaveRequestTest extends TestCase
             'leave_type' => 'am_half',
             'approver_user_id' => $approver->id,
         ])->assertCreated()->json('id');
-        $this->actingAs($approver)->postJson("/api/special-leave/requests/{$requestId}/approve")->assertOk();
+        $this->approveRequest('special_leave', $requestId, $approver)->assertOk();
 
         $day = AttendanceDay::query()->where('user_id', $employee->id)->whereDate('work_date', '2026-08-10')->first();
         $day->update(['actual_start_at' => '2026-08-10 13:00:00', 'actual_end_at' => '2026-08-10 18:00:00', 'status' => 'clocked_out']);
@@ -678,7 +678,7 @@ class SpecialLeaveRequestTest extends TestCase
             'leave_type' => 'full',
             'approver_user_id' => $approver->id,
         ])->assertCreated()->json('id');
-        $this->actingAs($approver)->postJson("/api/special-leave/requests/{$requestId}/approve")->assertOk();
+        $this->approveRequest('special_leave', $requestId, $approver)->assertOk();
 
         $monthApprover = User::factory()->create();
         $this->actingAs($employee)->postJson('/api/attendance/months/2026-08/submit', [
@@ -710,7 +710,7 @@ class SpecialLeaveRequestTest extends TestCase
         ])->assertCreated();
 
         $this->actingAs($employee)->getJson('/api/special-leave/requests/mine')->assertOk()->assertJsonCount(1, 'data');
-        $this->actingAs($approver)->getJson('/api/special-leave/requests/to-approve')->assertOk()->assertJsonCount(1);
+        $this->actingAs($approver)->getJson('/api/workflow-requests/to-approve')->assertOk()->assertJsonCount(1, 'data');
     }
 
     public function test_responses_include_the_workflow_request_id_of_the_request(): void
@@ -736,10 +736,10 @@ class SpecialLeaveRequestTest extends TestCase
 
         $this->actingAs($employee)->getJson('/api/special-leave/requests/mine')
             ->assertOk()->assertJsonPath('data.0.workflow_request_id', $workflowRequestId);
-        $this->actingAs($approver)->getJson('/api/special-leave/requests/to-approve')
-            ->assertOk()->assertJsonPath('0.workflow_request_id', $workflowRequestId);
-        $this->actingAs($approver)->postJson("/api/special-leave/requests/{$requestId}/approve")
-            ->assertOk()->assertJsonPath('workflow_request_id', $workflowRequestId);
+        $this->actingAs($approver)->getJson('/api/workflow-requests/to-approve')
+            ->assertOk()->assertJsonPath('data.0.id', $workflowRequestId);
+        $this->approveRequest('special_leave', $requestId, $approver)
+            ->assertOk()->assertJsonPath('id', $workflowRequestId);
     }
 
     /**
@@ -806,9 +806,10 @@ class SpecialLeaveRequestTest extends TestCase
     }
 
     /**
-     * 対応するworkflow_requestが無い場合、承認は黙って何もせず200を返してはいけない。
+     * 共通の承認API(存在しないワークフローのID)では、特別休暇申請の状態は変わらない。
+     * 承認・差戻しは対象の申請を経由せず、ワークフローIDだけで行うため、存在しないIDは何もせず失敗させる。
      */
-    public function test_approval_fails_when_there_is_no_corresponding_workflow_request(): void
+    public function test_approval_and_return_of_an_unknown_workflow_request_do_not_change_the_request(): void
     {
         $employee = User::factory()->create();
         $approver = User::factory()->create();
@@ -828,9 +829,9 @@ class SpecialLeaveRequestTest extends TestCase
             'approver_user_id' => $approver->id,
         ])->assertCreated()->json('id');
 
-        LeaveRequestWorkflowLink::query()->where('leave_request_id', $requestId)->delete();
-
-        $this->actingAs($approver)->postJson("/api/special-leave/requests/{$requestId}/approve")->assertStatus(422);
+        $unknownId = (string) \Illuminate\Support\Str::uuid();
+        $this->actingAs($approver)->postJson('/api/workflow-requests/'.$unknownId.'/approve')->assertNotFound();
+        $this->actingAs($approver)->postJson('/api/workflow-requests/'.$unknownId.'/return', ['comment' => '差戻し'])->assertNotFound();
 
         $this->assertSame('submitted', SpecialLeaveRequest::query()->findOrFail($requestId)->status);
     }

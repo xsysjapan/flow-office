@@ -14,6 +14,20 @@
 
 | フォルダ | タイトル | ステータス |
 |---|---|---|
+| [20261205-approval-requirement-in-handlers](./20261205-approval-requirement-in-handlers/spec.md) | 承認要否の判定を Controller から Handler に移し、プレースホルダの承認者を廃止する(B1) | 完了 |
+| [20261205-architecture-convention](./20261205-architecture-convention/spec.md) | CQRS・Event Sourcing 適用規約の追加(業務マスター・業務設定の扱い。原則18) | 完了 |
+| [20261205-ci-mysql57-and-orphan-investigation](./20261205-ci-mysql57-and-orphan-investigation/spec.md) | CI に MySQL 5.7 のジョブを足す・孤児行の調査(D3・B11) | 実装中 |
+| [20261205-attendance-special-leave-type-view](./20261205-attendance-special-leave-type-view/spec.md) | 勤怠・Export が読む特別休暇種別を勤怠文脈の読み取りビューにする(B3) | 完了 |
+| [20261205-leave-resubmission-reason-and-lookup](./20261205-leave-resubmission-reason-and-lookup/spec.md) | 取消の再申請で取消の理由を引き継ぐ・休暇申請の個別取得API・E2E の日付(E4・E5・C5) | 完了 |
+| [20261205-request-type-events](./20261205-request-type-events/spec.md) | 申請種別マスタ(request_types)のイベント化と ID の UUID 化(B4) | 実装中 |
+| [20261205-approval-api-unification](./20261205-approval-api-unification/spec.md) | 承認・差戻しを共通の承認APIに統一する(B2) | 完了 |
+| [20261205-approval-not-required-submit-fix](./20261205-approval-not-required-submit-fix/spec.md) | 承認不要設定のとき、承認権限のない社員が月次勤怠・経費精算を提出できない不具合の修正 | 完了 |
+| [20261205-release-migration-removal](./20261205-release-migration-removal/spec.md) | リリース移行の一回限りの実装の削除と、残る作り直しのテスト高速化(D5・B5・B9・B10・D4) | 完了 |
+| [20261205-compensatory-leave-validity-from-work-date](./20261205-compensatory-leave-validity-from-work-date/spec.md) | 代休の有効期限を休日出勤日からN日(既定90日)にし、システム設定で変更できるようにする(保留: 代休のフローを再検討中) | 検討中 |
+| [20261205-candidates-cleanup-b-c](./20261205-candidates-cleanup-b-c/spec.md) | 候補 B・C 群の小さな是正(B6〜B8・C1〜C9) | 完了 |
+| [20261205-resubmission-via-new-request-screen](./20261205-resubmission-via-new-request-screen/spec.md) | 差戻しの再申請を新規申請画面への遷移にそろえる・`correction-pending:recheck` の削除済み(A4〜A6) | 完了 |
+| [20261205-self-approval-requires-permission](./20261205-self-approval-requires-permission/spec.md) | 自己承認は承認者の権限があるときだけにする(A2) | 完了 |
+| [20261205-month-submit-guard-and-shiftswap-reactor](./20261205-month-submit-guard-and-shiftswap-reactor/spec.md) | 月次提出ガードを全休暇・振替休日へ広げ、振替休日の承認を勤怠の Reactor にする(A1・A3) | 完了 |
 | [20261205-hide-physical-names](./20261205-hide-physical-names/spec.md) | 画面の物理名生表示の是正(24件を1件ずつ確認) | 完了 |
 | [20261128-returned-is-final](./20261128-returned-is-final/spec.md) | 段階③a: 差戻しを申請の最終の結果にし、再申請は新しいワークフローにする | 完了 |
 | [20261128-leave-cancellation-request](./20261128-leave-cancellation-request/spec.md) | 段階③c: 承認済みの休暇の取消を、承認の設定に従って取消の申請にする | 完了 |
@@ -99,3 +113,4 @@
 | [20260830-equipment-management](./20260830-equipment-management/spec.md) | 備品管理機能の追加(貸出・設置・修理・紛失・廃棄・QR操作) | 完了 |
 | [20260829-backoffice-task-detail-cleanup](./20260829-backoffice-task-detail-cleanup/spec.md) | 月次勤怠表示コンポーネントの統一(申請詳細・バックオフィスタスク詳細・勤怠参照画面) | 完了 |
 | [20260829-attendance-confirmation-revert-ui](./20260829-attendance-confirmation-revert-ui/spec.md) | 月次勤怠の確定取消(UC-A018)フロントエンドUIの追加 | 完了 |
+| [20261205-mysql57-ci-findings](./20261205-mysql57-ci-findings/spec.md) | MySQL 5.7 の CI ジョブで見つかった不具合(資産返却の日時)の修正と、SQLite 前提のテストの扱い | 実装中 |

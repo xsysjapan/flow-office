@@ -7,10 +7,10 @@ use App\Domain\Attendance\Services\WorkStyleFallbackResolver;
 use App\Domain\Attendance\Support\AttendanceDayLeaves;
 use App\Models\AttendanceDay;
 use App\Models\AttendanceMonth;
+use App\Models\AttendanceSpecialLeaveType;
 use App\Models\EmployeeCalendarEntry;
 use App\Models\PaidLeaveGrant;
 use App\Models\PaidLeaveUsage;
-use App\Models\SpecialLeaveType;
 use Illuminate\Support\Carbon;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
 use PhpOffice\PhpSpreadsheet\Style\Alignment;
@@ -109,7 +109,7 @@ class AttendanceExcelBuilder
         $specialLeaveTypeIds = collect($monthLeaves)->pluck('special_leave_type_id')->filter(fn ($id) => $id !== null)->unique()->values();
         $specialLeaveTypeNames = $specialLeaveTypeIds->isEmpty()
             ? []
-            : SpecialLeaveType::query()->whereIn('id', $specialLeaveTypeIds)->pluck('name', 'id')->all();
+            : AttendanceSpecialLeaveType::query()->whereIn('id', $specialLeaveTypeIds)->pluck('name', 'id')->all();
 
         $lateCount = $days->filter(fn (AttendanceDay $day) => $this->isLate($day))->count();
         $earlyCount = $days->filter(fn (AttendanceDay $day) => $this->isEarly($day))->count();

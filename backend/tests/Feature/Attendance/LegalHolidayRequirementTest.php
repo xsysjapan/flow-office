@@ -9,6 +9,7 @@ use App\Models\User;
 use App\Models\WorkStyle;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
+use Tests\Support\ApprovesWorkflowRequests;
 
 /**
  * UC-C005: シフト制の勤務形態について、月次まとめ承認時に法定休日要件
@@ -16,6 +17,7 @@ use Tests\TestCase;
  */
 class LegalHolidayRequirementTest extends TestCase
 {
+    use ApprovesWorkflowRequests;
     use RefreshDatabase;
 
     private function makeCalendar(): CompanyCalendar
@@ -70,7 +72,7 @@ class LegalHolidayRequirementTest extends TestCase
         $this->assertSame(0, $warnings[0]['legal_holiday_count']);
 
         // 警告があっても承認そのものはブロックしない。
-        $this->actingAs($approver)->postJson("/api/attendance-months/{$monthId}/approve")
+        $this->approveRequest('attendance_month', $monthId, $approver)
             ->assertOk()->assertJsonPath('status', 'approved');
     }
 

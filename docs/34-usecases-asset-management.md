@@ -109,7 +109,7 @@ UC-L05と同じ確定パターンで、`POST /assets/bulk`を`operation=self_ret
 **事前条件**: 対象備品が`lending_method=approval`であること。
 
 1. 社員が対象備品を選び、利用目的(`purpose`)を入力する
-2. 承認者を`asset.manage`権限保有者から選択する
+2. 承認者を`approval.execute`権限保有者(承認ルートと同じ範囲)から選択する
 3. `request_types.code=asset_loan`の`workflow_requests`を作成・提出する
    (`form_data = {asset_id, purpose}`。既存の`DraftWorkflowRequest`/`SubmitWorkflowRequest`
    をそのまま使う)
@@ -161,7 +161,7 @@ UC-L05と同じ確定パターンで、`POST /assets/bulk`を`operation=self_ret
 差戻し(`workflow_request.returned`)は貸出申請も終える: `AssetLoanRequestOnWorkflowRequestReactor`が`pending`を
 `returned`にする(承認待ちのまま残って備品の削除・管理区分の変更を妨げ続けないため)。差戻しのワークフローは提出も取消もできず、
 申請者は申請詳細の「申請し直す」で元の内容(フォームの値・添付)を複製した新しい下書きを作って出し直す
-(10章 UC-W004)。
+(10章 UC-W004。備品の貸出は専用の新規申請画面が無いため、他の種類の「新規申請画面へ遷移」ではなく`resubmit-draft`を使う例外のまま)。
 
 ## UC-L11: 自分の貸与状況を確認する
 

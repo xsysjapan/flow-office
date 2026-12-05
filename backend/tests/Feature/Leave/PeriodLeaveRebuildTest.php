@@ -14,6 +14,7 @@ use Illuminate\Support\Str;
 use Tests\Feature\CompensatoryLeave\CompensatoryLeaveTestHelpers;
 use Tests\Feature\EventSourcing\Concerns\BuildsReadModelRebuildFixtures;
 use Tests\Support\DraftsLegacySiblingLeaveRequests;
+use Tests\Support\ApprovesWorkflowRequests;
 use Tests\TestCase;
 
 /**
@@ -23,6 +24,7 @@ use Tests\TestCase;
  */
 class PeriodLeaveRebuildTest extends TestCase
 {
+    use ApprovesWorkflowRequests;
     use BuildsReadModelRebuildFixtures;
     use CompensatoryLeaveTestHelpers;
     use DatabaseMigrations;
@@ -59,7 +61,7 @@ class PeriodLeaveRebuildTest extends TestCase
     public function test_period_old_event_and_sibling_requests_are_the_same_after_a_rebuild(): void
     {
         $employee = $this->createEventUser('Employee P');
-        $approver = $this->createEventUser('Approver P');
+        $approver = $this->createEventAdmin('Approver P');
         $workStyle = $this->makeCompensatoryWorkStyle();
         foreach (['2026-08-10', '2026-08-11', '2026-08-12', '2026-08-13', '2026-08-14', '2026-08-17'] as $date) {
             $this->makeCompensatoryWorkingDayShift($employee, $workStyle, $date);
@@ -68,15 +70,15 @@ class PeriodLeaveRebuildTest extends TestCase
 
         // 期間の申請(承認不要)・旧イベントの申請・既存の兄弟の申請(承認が必要な設定の承認)。
         SystemSetting::current()->update(['paid_leave_requires_approval' => false]);
-        $periodId = $this->actingAs($employee)->postJson('/api/paid-leave/requests', ['dates' => ['2026-08-10', '2026-08-12'], 'leave_type' => 'full'])->assertCreated()->json('id');
-        $oldId = $this->actingAs($employee)->postJson('/api/paid-leave/requests', ['dates' => ['2026-08-11'], 'leave_type' => 'am_half'])->assertCreated()->json('id');
+        $periodId = $this->actingAsEventUser($employee)->postJson('/api/paid-leave/requests', ['dates' => ['2026-08-10', '2026-08-12'], 'leave_type' => 'full'])->assertCreated()->json('id');
+        $oldId = $this->actingAsEventUser($employee)->postJson('/api/paid-leave/requests', ['dates' => ['2026-08-11'], 'leave_type' => 'am_half'])->assertCreated()->json('id');
         SystemSetting::current()->update(['paid_leave_requires_approval' => true]);
         $groupId = (string) Str::uuid();
         $siblingIds = [
             $this->draftLegacySiblingLeaveRequest('paid', $employee->id, $approver->id, '2026-08-13', $groupId),
             $this->draftLegacySiblingLeaveRequest('paid', $employee->id, $approver->id, '2026-08-14', $groupId),
         ];
-        $this->actingAs($approver)->postJson("/api/paid-leave/requests/{$siblingIds[0]}/approve")->assertOk();
+        $this->actingAsEventUser($approver)->approveRequest('paid_leave', $siblingIds[0])->assertOk();
 
         // 旧イベントにする: 申請のイベントから`dates`を取り除く(旧イベントは`targetDate`だけを持つ)。
         $row = DB::table('stored_events')->where('aggregate_uuid', $oldId)->where('event_class', 'paid_leave_request.requested')->first();

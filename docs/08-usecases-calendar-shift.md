@@ -430,3 +430,20 @@ UC-C009〜UC-C014(会社カレンダー本体・年度、会社カレンダー�
 - `onboarding_already_completed` / `onboarding_calendar_unpublished_blocks_generation`:
   標準カレンダー自動生成の冪等応答、未公開カレンダーでの一括生成拒否。
 - 共通: `forbidden`(権限マトリクス違反)、`validation_failed`(汎用バリデーション)。
+
+
+## 振替休日申請の承認と勤務予定の入れ替え(変更セット `20261205-month-submit-guard-and-shiftswap-reactor`)
+
+振替休日(`App\Domain\ShiftSwap`)の承認は、申請の状態(`shift_swap_requests`)に承認を記録するだけで、勤務予定の入れ替えは
+勤怠文脈が行う(設計原則15)。承認(通常の承認と、承認不要の設定での直接の申請の両方)で`shift_swap.request_approved`が記録されると、勤怠文脈のReactor
+(`EmployeeScheduleOnShiftSwapRequestApprovedReactor`)が勤怠の振替休日ビュー(`attendance_shift_swap_requests`)から社員・対象日・振替先日を引き、
+`SwapEmployeeSchedule`を発行する。全体は1トランザクションで、勤怠側の拒否は承認ごと取り消す(422)。
+
+- Handler(`SwapEmployeeScheduleHandler`)は、両日が編集可能で(締め済み・提出済み以降の月次ではない)勤務実績が無いことを、申請時と同じ判定
+  (`ShiftSwappableDayPolicy`)で再検証する。片方の月だけが締め済みでも拒否する。
+- 振替先日の勤務予定が未展開なら、働き方(その月の割当→システムのデフォルト→対象日の働き方)から通常の勤務日として作成し、作成と入れ替えを1つの
+  `persistInTransaction`で記録する。働き方を特定できなければ「振替先の働き方を特定できないため承認できません。」の422で何も残さない。
+- 入れ替えの2つの`employee_calendar_entry.assigned`に`shiftSwapRequestId`を付ける。同じ申請IDの再適用は何もしない(二重に入れ替わらない)。
+- 承認待ちの申請が残ったまま月が締まった場合、承認者は承認できない(422)が、申請者は取消(勤務予定は未変更)で解消できる。
+- 申請時に、同じ社員・同じ日付(対象日または振替先日)に申請中の振替休日があれば拒否する(二重申請で二重に入れ替わるのを防ぐ。勤怠の振替休日ビューで判定)。
+- 申請中(`pending`)の振替休日がある月は、月次勤怠を提出できない(UC-A008)。

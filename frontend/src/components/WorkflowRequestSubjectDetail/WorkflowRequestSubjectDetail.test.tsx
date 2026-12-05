@@ -155,6 +155,7 @@ describe('WorkflowRequestSubjectDetail', () => {
           subject_type: 'paid_leave_cancellation',
           subject: {
             type: 'paid_leave_cancellation',
+            cancellation_reason: '予定変更',
             id: 'paid-leave-3',
             user_id: 'applicant-1',
             status: 'approved',
@@ -183,7 +184,46 @@ describe('WorkflowRequestSubjectDetail', () => {
     expect(screen.getByText('取り消す休暇の期間')).toBeInTheDocument()
     expect(screen.getByText('2026-08-10〜2026-08-12(3日)')).toBeInTheDocument()
     expect(screen.getByText('全休')).toBeInTheDocument()
-    expect(screen.getByText('3日')).toBeInTheDocument()
+    expect(screen.getByText('取消の理由')).toBeInTheDocument()
+    expect(screen.getByText('予定変更')).toBeInTheDocument()
+    expect(screen.getByText('申請内容の理由')).toBeInTheDocument()
+  })
+
+  it('shows the original leave reason and the cancellation reason separately', () => {
+    render(
+      <WorkflowRequestSubjectDetail
+        request={{
+          ...baseRequest,
+          title: '有給休暇の取消の申請',
+          subject_type: 'paid_leave_cancellation',
+          subject: {
+            type: 'paid_leave_cancellation',
+            id: 'paid-leave-4',
+            user_id: 'applicant-1',
+            status: 'approved',
+            target_date: '2026-08-10',
+            dates: ['2026-08-10'],
+            leave_type: 'full',
+            leave_type_label: '全休',
+            hours: null,
+            requested_days: 1,
+            reason: '私用のため',
+            cancellation_reason: '体調不良のため',
+            submitted_at: null,
+            approved_at: null,
+            returned_at: null,
+            cancelled_at: null,
+            request_group_dates: null,
+            used_days_last_year: 1,
+            pending_days_last_year: 0,
+            approved_days_last_year: 1,
+          },
+        }}
+      />,
+    )
+
+    expect(screen.getByText('私用のため')).toBeInTheDocument()
+    expect(screen.getByText('体調不良のため')).toBeInTheDocument()
   })
 
   it('shows the special leave type name in a special leave cancellation request', () => {
@@ -194,6 +234,7 @@ describe('WorkflowRequestSubjectDetail', () => {
           subject_type: 'special_leave_cancellation',
           subject: {
             type: 'special_leave_cancellation',
+            cancellation_reason: null,
             id: 'special-leave-1',
             user_id: 'applicant-1',
             status: 'approved',

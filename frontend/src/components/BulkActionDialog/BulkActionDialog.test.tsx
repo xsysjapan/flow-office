@@ -18,7 +18,7 @@ function Harness({
   onExecute: () => Promise<BulkActionResult>
   onSucceeded?: (ids: string[]) => void
   confirmDisabled?: boolean
-  resultMode?: 'partial' | 'allOrNothing'
+  resultMode?: 'allOrNothing'
   itemLabels?: Record<string, string>
 }) {
   const [open, setOpen] = useState(true)
@@ -103,59 +103,6 @@ describe('BulkActionDialog', () => {
     await waitFor(() => expect(screen.queryByText('選択した3件を完了にしますか?')).not.toBeInTheDocument())
   })
 
-  it('stays open with the failure breakdown on partial failure and notifies only after it is closed', async () => {
-    const user = userEvent.setup()
-    const onSucceeded = vi.fn()
-    render(
-      <Harness
-        onExecute={() =>
-          Promise.resolve({
-            succeededIds: ['a', 'b'],
-            failures: [{ id: 'c', label: '名刺申請(佐藤)', message: '完了・取消済みのタスクは担当者を変更できません。' }],
-          })
-        }
-        onSucceeded={onSucceeded}
-      />,
-    )
-
-    await user.click(screen.getByRole('button', { name: '3件を完了にする' }))
-
-    expect(await screen.findByText('2件のタスクを完了にしました。1件はできませんでした。')).toBeInTheDocument()
-    expect(screen.getByText('名刺申請(佐藤): 完了・取消済みのタスクは担当者を変更できません。')).toBeInTheDocument()
-    expect(screen.getByText('できなかった1件は選択したままです。')).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'キャンセル' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: '3件を完了にする' })).not.toBeInTheDocument()
-    expect(onSucceeded).toHaveBeenCalledWith(['a', 'b'])
-    expect(notify.success).not.toHaveBeenCalled()
-
-    await user.click(await findCloseButton())
-
-    await waitFor(() => expect(screen.queryByText('実行結果')).not.toBeInTheDocument())
-    expect(notify.success).toHaveBeenCalledTimes(1)
-    expect(notify.success).toHaveBeenCalledWith('2件のタスクを完了にしました')
-  })
-
-  it('does not notify when every item failed', async () => {
-    const user = userEvent.setup()
-    const onSucceeded = vi.fn()
-    render(
-      <Harness
-        onExecute={() =>
-          Promise.resolve({ succeededIds: [], failures: [{ id: 'a', label: 'タスクA', message: '理由A' }] })
-        }
-        onSucceeded={onSucceeded}
-      />,
-    )
-
-    await user.click(screen.getByRole('button', { name: '3件を完了にする' }))
-    expect(await screen.findByText('1件ともできませんでした。')).toBeInTheDocument()
-    await user.click(await findCloseButton())
-
-    await waitFor(() => expect(screen.queryByText('実行結果')).not.toBeInTheDocument())
-    expect(onSucceeded).not.toHaveBeenCalled()
-    expect(notify.success).not.toHaveBeenCalled()
-  })
-
   it('stays open with an error message when onExecute throws, without touching the selection', async () => {
     const user = userEvent.setup()
     const onSucceeded = vi.fn()
@@ -174,22 +121,28 @@ describe('BulkActionDialog', () => {
     expect(notify.success).not.toHaveBeenCalled()
   })
 
-  it('clears the previous result when reopened', async () => {
+  it('lists the rejected items by default (all or nothing) and clears them when reopened', async () => {
     const user = userEvent.setup()
-    render(
-      <Harness
-        onExecute={() =>
-          Promise.resolve({ succeededIds: ['a'], failures: [{ id: 'b', label: 'B', message: '理由B' }] })
-        }
-      />,
+    const rejected = new ApiError(
+      422,
+      '選んだ対象のうち、処理できないものがあります。',
+      { 'items.c': ['完了・取消済みのタスクは担当者を変更できません。'] },
+      'bulk_operation_rejected',
+      [{ id: 'c', label: '名刺申請(佐藤)', message: '完了・取消済みのタスクは担当者を変更できません。' }],
     )
+    render(<Harness onExecute={() => Promise.reject(rejected)} />)
+
     await user.click(screen.getByRole('button', { name: '3件を完了にする' }))
+
+    expect(await screen.findByText('名刺申請(佐藤): 完了・取消済みのタスクは担当者を変更できません。')).toBeInTheDocument()
+    expect(notify.success).not.toHaveBeenCalled()
+
     await user.click(await findCloseButton())
     await waitFor(() => expect(screen.queryByText('実行結果')).not.toBeInTheDocument())
 
     await user.click(screen.getByRole('button', { name: '開く' }))
-
     expect(await screen.findByText('選択した3件を完了にしますか?')).toBeInTheDocument()
+    expect(screen.queryByText('名刺申請(佐藤): 完了・取消済みのタスクは担当者を変更できません。')).not.toBeInTheDocument()
   })
 
   describe('allOrNothing', () => {

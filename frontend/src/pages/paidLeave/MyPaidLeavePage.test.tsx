@@ -512,6 +512,60 @@ describe('MyPaidLeavePage', () => {
     )
   })
 
+  describe('差し戻された取消の申請の「申請し直す」(cancelRequest)', () => {
+    const approved = { ...submittedRequest, status: 'approved' as const, approved_at: '2026-08-02T00:00:00+09:00' }
+    const query = `cancelRequest=request-1&reason=${encodeURIComponent('私用')}&approver=${approver.id}`
+
+    beforeEach(() => {
+      // 取消の申請の「申請し直す」は元の休暇を個別取得する(一覧は走査しない)。
+      vi.spyOn(paidLeaveApi, 'fetchPaidLeaveRequest').mockResolvedValue(approved)
+    })
+
+    it('opens the cancel dialog prefilled with the reason and approver, and sends no resubmission_of', async () => {
+      vi.spyOn(paidLeaveApi, 'fetchMyPaidLeaveGrants').mockResolvedValue([])
+      vi.spyOn(paidLeaveApi, 'requestPaidLeaveCancellation').mockResolvedValue(approved)
+
+      renderPage([approved], true, `/paid-leave?${query}`)
+
+      const dialog = await screen.findByRole('dialog')
+      expect(screen.getByText('差し戻された申請を元にしています')).toBeInTheDocument()
+      expect(within(dialog).getByLabelText('理由(任意)')).toHaveValue('私用')
+      expect(await within(dialog).findByText('承認者花子(hanako@example.com)')).toBeInTheDocument()
+
+      await userEvent.click(within(dialog).getByRole('button', { name: '取消を申請する' }))
+
+      await waitFor(() =>
+        expect(paidLeaveApi.requestPaidLeaveCancellation).toHaveBeenCalledWith('request-1', {
+          approver_user_id: approver.id,
+          reason: '私用',
+        }),
+      )
+    })
+
+    it.each([
+      [{ status: 'cancelled' as const }, '元の休暇は既に取り消されているため、取消を申請できません。'],
+      [{ cancellation: { workflow_request_id: 'wf-9', status: 'submitted' as const } }, 'この休暇には取消を申請中のものがあるため、新しく取消を申請できません。'],
+    ])('shows the reason instead of the dialog when the leave cannot be cancelled (%#)', async (override, message) => {
+      vi.spyOn(paidLeaveApi, 'fetchMyPaidLeaveGrants').mockResolvedValue([])
+
+      vi.spyOn(paidLeaveApi, 'fetchPaidLeaveRequest').mockResolvedValue({ ...approved, ...override })
+
+      renderPage([approved], true, `/paid-leave?${query}`)
+
+      expect(await screen.findByText(message)).toBeInTheDocument()
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    })
+
+    it('shows the reason when the approval setting no longer requires approval', async () => {
+      vi.spyOn(paidLeaveApi, 'fetchMyPaidLeaveGrants').mockResolvedValue([])
+
+      renderPage([approved], false, `/paid-leave?${query}`)
+
+      expect(await screen.findByText(/現在の設定では、この休暇の取消に承認は不要です/)).toBeInTheDocument()
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    })
+  })
+
   describe('承認済みの休暇の取消', () => {
     const approvedRequest = { ...submittedRequest, status: 'approved' as const, approved_at: '2026-08-02T00:00:00+09:00' }
 

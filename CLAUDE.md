@@ -102,8 +102,10 @@ Bearerトークン方式(Cookieベースではない)。
 ## 絶対に外してはいけない設計原則
 
 1. **EventStoreを正とする**: 状態変更は原則として Command → CommandHandler → `stored_events` の
-   流れで行う。例外は個別仕様で明示する。`system_settings`は管理者専用APIから直接更新するが、
-   監査用イベントを同一トランザクションで`stored_events`へ記録する。
+   流れで行う。例外は個別仕様で明示する。例外は「参照用名称マスター」「非業務設定」「`device_heartbeats`
+   等の技術的な記録」のみ(原則18・docs/03-architecture.md 3.11)。非業務設定の`system_settings`は管理者専用
+   APIから直接更新し、監査用イベントを同一トランザクションで`stored_events`へ記録する。`system_settings`の
+   業務設定は例外ではなく、ドメインのイベントへ移す対象である(候補E6)。
 2. **Projectionは再生成可能な派生データ**: 画面表示用テーブルはイベントから再生成できる
    前提で設計する。Projectionを直接手で書き換えない。**ReadModel(Projection)はイベントと
    常に同期させ、イベントを`stored_events`に記録せずにReadModelだけを更新することは、
@@ -113,6 +115,7 @@ Bearerトークン方式(Cookieベースではない)。
    作らない)。過去の事実が決められない場合のみ補正用のCommand/Eventを追記する。
    補正・移行のコマンドは管理画面の運用コマンドから実行できるようにする(CLIだけにしない。`data-correction`)。
    いずれもProjectorのリビルドで反映する(再生成しても同じ結果になることを保証する)。
+   マスター・設定の扱いは原則18・docs/03-architecture.md 3.11(CQRS・Event Sourcing 適用規約)に従う。
 3. **勤怠の正は日次実績・勤務予定・有給付与**: `employee_shift_assignments` /
    `attendance_days` / `attendance_breaks` / `paid_leave_grants` が正。入力・編集は必ず
    日次単位で行わせ、`attendance_months`はその日次実績を集計・確定した結果であり、
@@ -174,6 +177,11 @@ Bearerトークン方式(Cookieベースではない)。
     整合させ、1トランザクションにする。複数の変更を1回で受ける必要がある画面(まとめて保存等)は、その単位を1つの
     Commandとして設計する。業務の判定(承認の要否など)をControllerに置かない(原則9)。例外は個別仕様で明示する。
     根拠: ユーザーの指示(2026-11-27)。既存の違反は`docs/03-architecture.md` 3.10の「既存の例外」に記録し、順に是正する。
+18. **CQRS・Event Sourcing 適用規約**: 業務上の識別子・判断・制約・権限・承認条件に関わる情報は、マスター・
+    設定であってもイベントで管理する(マスターであること・設定であることを理由に除外しない)。イベント管理の
+    対象外は、名称の提示のみを目的とする「参照用名称マスター」(6条件を全て満たすもの)と、技術的な動作・表示に
+    のみ関係する「非業務設定」だけとする。迷ったら業務ドメインとしてイベント管理する。詳細は
+    `docs/03-architecture.md` 3.11。
 
 これらはバックエンドAPIの設計原則。詳細は `docs/03-architecture.md` と
 `docs/20-implementation-notes.md` を参照。

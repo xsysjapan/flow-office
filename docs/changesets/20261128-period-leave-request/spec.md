@@ -59,7 +59,7 @@
 - 未確定・要確認事項: なし
 
 ## 仕様確定事項(まとめ)
-(設計レビューの後に確定する)
+(設計レビューの後に確定した。以下は実装(2026-11-28)で確定した内容。1回の申請の日数の上限は後から追加: 下の「レビュー履歴」の 2026-12-05 を参照)
 - backend: 論点1〜3・5。migration(日の子テーブル `*_request_days`、休暇ビュー・出勤率のテーブルの一意のキー)。
 - frontend: 休暇の3画面(日の一覧・勤務予定の無い日・1回の送信)、勤怠の日の画面の取消の文、承認・申請の一覧・詳細の期間の表示。
 - テスト(業務シナリオのテスト): 承認不要で複数日の休暇・日ごとの消化・休暇ビュー・出勤率ができる/1日の衝突・勤務予定の無い日・締めで全体が拒否され何も残らない/承認が必要で1件のワークフロー→承認で全日が承認・消化が確定/取下げで全日の消化の取消/飛び飛びの日/重複した日・複数日の半日の拒否/旧イベントの申請・兄弟の申請が作り直しで同じ状態/`target_date` だけの本文の互換。
@@ -92,12 +92,13 @@
 ## レビュー履歴
 - 2026-11-28 初版(期間の申請・差戻し・取消をまとめた案)。
 - 2026-11-28 設計レビュー(general-purpose)の勧めで3つに分け(③a 差戻しの最終化、③b 本変更、③c 取消の申請)、本変更に H1〜H3・M1〜M5 を反映した。ユーザーの回答で、申請の日は今の画面の仕様に合わせ、飛び飛びの日も1つの申請にできるとした。
+- 2026-12-05 変更セット `20261205-candidates-cleanup-b-c`(B6): 1回の申請の日数の上限を40日(勤務日の件数)とした。上限は `LeaveRequestDates::MAX_DATES`(休暇3種・全入口に効く。41日以上は422)。ユーザー決定。
 
 ## 実装結果
-未着手
+完了(frontend・backend・テストの内容は下の項目のとおり。E2E は 2026-11-28 に確認済み)。
 - frontend(2026-11-28): 休暇3画面は期間・個別の日のどちらも選んだ日を `LeaveTargetDates` で一覧にし、`dates` で1回だけ送信(日ごとのループ・`request_group_id` を廃止)。勤務予定の無い日は `useLeaveNonWorkingDates`(既存の `useShiftAssignments`=`/employee-calendar-entries` の `is_working_day === false`)でその場に示して送信不可。422は `dates` の項目の下に表示。
 - 期間の表示: 申請の一覧・承認の詳細(`WorkflowRequestSubjectDetail`)・承認/申請一覧の要約・履歴の文・申請し直す(`?dates=`)・勤怠の日の取消の確認文(`AttendanceDayLeave.request_dates` が2日以上のとき)を `formatLeavePeriod` に統一(`utils/leaveDates.ts`)。
-- テスト: 3画面・`LeaveTargetDates`・`leaveDates`・承認の要約・詳細・勤怠の日の取消・resubmission・statusLabels を追加/更新。tsc・関連 vitest 565件 通過。未解決: `AttendanceDayLeave.request_dates`(勤怠の日のAPI)は backend 側に要確認、e2e の休暇申請 spec(scenario-03 ほか)は勤務予定の無い日を選ぶと送信できなくなる点の確認が必要。
+- テスト: 3画面・`LeaveTargetDates`・`leaveDates`・承認の要約・詳細・勤怠の日の取消・resubmission・statusLabels を追加/更新。tsc・関連 vitest 565件 通過。当時の未解決のうち、`AttendanceDayLeave.request_dates`(勤怠の日のAPI)は下の backend の項で実装済み、e2e の休暇申請 spec(scenario-03 ほか)は下の委譲元の検証で8本すべて通過により解消。
 
 
 backend(2026-11-28 実装):

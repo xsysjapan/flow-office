@@ -1,6 +1,7 @@
 import { expect, type Page, test } from "@playwright/test";
 import { apiFetch, fetchUserIdByEmail } from "./support/api";
 import { loginAs, SCENARIO_USERS } from "./support/auth";
+import { toLocalIsoDate, toLocalIsoDateTimeMinutes } from "./support/date";
 import { pickDate } from "./support/ui";
 
 const groupTypeCode = "E2E_TEAM";
@@ -300,12 +301,7 @@ test("ユーザー管理を中心にグループ種別・グループ・所属�
   ).toBeVisible();
 
   const userDetailTomorrow = new Date(Date.now() + 24 * 60 * 60 * 1000);
-  const userDetailDate = new Date(
-    userDetailTomorrow.getTime() -
-      userDetailTomorrow.getTimezoneOffset() * 60_000,
-  )
-    .toISOString()
-    .slice(0, 10);
+  const userDetailDate = toLocalIsoDate(userDetailTomorrow);
   const scheduledMembershipEntry = membershipSection
     .getByText(groupName, { exact: true })
     .locator(
@@ -345,11 +341,7 @@ test("ユーザー管理を中心にグループ種別・グループ・所属�
   const changeDialog = page.getByRole("dialog", { name: "変更予約作成" });
   await expect(changeDialog).toBeVisible();
   const tomorrow = new Date(Date.now() + 24 * 60 * 60 * 1000);
-  const localTomorrow = new Date(
-    tomorrow.getTime() - tomorrow.getTimezoneOffset() * 60_000,
-  )
-    .toISOString()
-    .slice(0, 16);
+  const localTomorrow = toLocalIsoDateTimeMinutes(tomorrow);
   await changeDialog
     .getByLabel("対象ユーザー")
     .selectOption({ label: SCENARIO_USERS.punchEmployee });

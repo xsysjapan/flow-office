@@ -11,6 +11,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
 use Spatie\EventSourcing\StoredEvents\Models\EloquentStoredEvent;
+use Tests\Support\CreatesRequestTypes;
 use Tests\TestCase;
 
 /**
@@ -18,6 +19,7 @@ use Tests\TestCase;
  */
 class AttachmentTest extends TestCase
 {
+    use CreatesRequestTypes;
     use RefreshDatabase;
 
     protected function setUp(): void
@@ -28,7 +30,7 @@ class AttachmentTest extends TestCase
 
     private function makeWorkflowRequest(User $applicant, User $approver, ?RequestType $requestType = null): WorkflowRequest
     {
-        $requestType ??= RequestType::query()->create([
+        $requestType ??= $this->createRequestType([
             'code' => 'business_card', 'name' => '名刺申請', 'form_schema' => [], 'is_active' => true,
         ]);
 
@@ -62,7 +64,7 @@ class AttachmentTest extends TestCase
     {
         $applicant = User::factory()->create();
         $approver = User::factory()->create();
-        $requestType = RequestType::query()->create([
+        $requestType = $this->createRequestType([
             'code' => 'business_card', 'name' => '名刺申請', 'form_schema' => [], 'is_active' => true,
             'attachment_max_size_kb' => 50,
         ]);
@@ -79,7 +81,7 @@ class AttachmentTest extends TestCase
     {
         $applicant = User::factory()->create();
         $approver = User::factory()->create();
-        $requestType = RequestType::query()->create([
+        $requestType = $this->createRequestType([
             'code' => 'business_card', 'name' => '名刺申請', 'form_schema' => [], 'is_active' => true,
             'attachment_allowed_extensions' => ['pdf'],
         ]);

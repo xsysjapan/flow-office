@@ -614,7 +614,7 @@ class ExportController extends Controller
     /**
      * expenses()・expensesExcel()共通の対象タスク抽出ロジック。UC-X012: 経費精算専用ドメイン
      * (expense_claims)の承認済みバックオフィスタスクのみが対象。旧汎用ワークフロー方式
-     * (request_types.export_amount_field)は廃止した(docs/30-usecases-expense.md)。
+     * (申請種別マスタの金額項目の設定)は廃止し、DB列も削除した(docs/30-usecases-expense.md)。
      *
      * @param  array{from: string, to: string}  $data
      * @return Collection<int, BackOfficeTask>

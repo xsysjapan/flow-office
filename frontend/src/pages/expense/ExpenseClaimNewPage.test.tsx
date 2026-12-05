@@ -65,6 +65,7 @@ function draftClaim(overrides: Partial<ExpenseClaim> = {}): ExpenseClaim {
     period_from: null,
     period_to: null,
     status: 'draft',
+    workflow_request_id: null,
     approver_user_id: null,
     total_amount: 0,
     submitted_at: null,

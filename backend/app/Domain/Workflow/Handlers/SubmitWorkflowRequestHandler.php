@@ -2,6 +2,7 @@
 
 namespace App\Domain\Workflow\Handlers;
 
+use App\Domain\AccessControl\Services\EffectiveAccessResolver;
 use App\Domain\EventSourcing\Contracts\Command;
 use App\Domain\EventSourcing\Contracts\CommandHandler;
 use App\Domain\EventSourcing\Exceptions\DomainRuleException;
@@ -19,6 +20,8 @@ use Illuminate\Validation\ValidationException;
  */
 class SubmitWorkflowRequestHandler implements CommandHandler
 {
+    public function __construct(private EffectiveAccessResolver $access) {}
+
     public function handle(Command $command): WorkflowRequest
     {
         assert($command instanceof SubmitWorkflowRequest);
@@ -55,8 +58,14 @@ class SubmitWorkflowRequestHandler implements CommandHandler
             throw new DomainRuleException('この申請種別は添付ファイルが必須です。');
         }
 
-        $approverUserId = $command->approverUserId ?? $workflowRequest->approver_user_id;
-        if ($approverUserId === null) {
+        // 業務側が承認不要と判定した提出(viaReactor かつ autoApproval)は承認者を持たない
+        // (指定されていても記録しない)。承認は各ドメインの自動承認イベントを受けたReactorが
+        // approvedByUserId=nullで行う。それ以外は承認者が必須。
+        $skipsApprovalPermission = $command->viaReactor && $command->autoApproval;
+        $approverUserId = $skipsApprovalPermission
+            ? null
+            : ($command->approverUserId ?? $workflowRequest->approver_user_id);
+        if ($approverUserId === null && ! $skipsApprovalPermission) {
             throw ValidationException::withMessages(['approver_user_id' => ['承認者を指定してください。']]);
         }
 
@@ -66,7 +75,19 @@ class SubmitWorkflowRequestHandler implements CommandHandler
         // IDをそのまま使う(nullは経費精算・月次勤怠等のapproval_skip_threshold/
         // requires_approval=falseによる自動承認の専用センチネルとして各Reactorが「対向ドメイン側で
         // 既に承認済み」の判定に使っているため、ここで転用すると二重承認の抑止が誤作動する)。
-        $isSelfApproval = $approverUserId === $submittedByUserId;
+        $isSelfApproval = $approverUserId !== null && $approverUserId === $submittedByUserId;
+
+        // 自己承認は承認の権限(承認ルートが通す範囲: global・approval_task)を持つ提出者だけに認める。
+        // 提出(イベントの記録)の前に拒否する。Reactor経由でも提出者(initiatedByUserId)で判定し、
+        // 例外で連鎖全体(元の申請を含む)が巻き戻る。
+        // ただし業務側が承認不要と判定した提出(viaReactor かつ autoApproval)は、承認権限ではなく
+        // 業務ルールとして承認が要らないため権限の判定を省く(承認要設定の自己承認は従来どおり要求する)。
+        if ($isSelfApproval) {
+            $submitter = User::find($submittedByUserId);
+            if ($submitter === null || ! $this->access->hasPermissionInAnyScope($submitter, 'approval.execute')) {
+                throw ValidationException::withMessages(['approver_user_id' => ['自分自身を承認者にするには、承認を実行する権限が必要です。']]);
+            }
+        }
 
         $aggregate = WorkflowRequestAggregate::retrieve($workflowRequest->id)
             ->submit(approverUserId: $approverUserId, submittedByUserId: $submittedByUserId);
@@ -79,7 +100,7 @@ class SubmitWorkflowRequestHandler implements CommandHandler
 
         $workflowRequest->refresh();
 
-        if (! $isSelfApproval) {
+        if (! $isSelfApproval && $approverUserId !== null) {
             $approver = User::find($approverUserId);
             if ($approver !== null) {
                 $content = WorkflowRequestNotificationContent::forSubmitted($workflowRequest);

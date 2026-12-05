@@ -14,6 +14,7 @@ use App\Models\User;
 use App\Models\WorkflowRequest;
 use App\Models\WorkStyle;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Tests\Support\ApprovesWorkflowRequests;
 use Tests\TestCase;
 
 /**
@@ -22,6 +23,7 @@ use Tests\TestCase;
  */
 class CompensatoryLeaveTest extends TestCase
 {
+    use ApprovesWorkflowRequests;
     use RefreshDatabase;
 
     private function makeWorkStyle(int $prescribedDailyMinutes = 480): WorkStyle
@@ -317,7 +319,7 @@ class CompensatoryLeaveTest extends TestCase
         $requestResponse->assertJsonPath('status', 'submitted');
         $requestId = $requestResponse->json('id');
 
-        $approveResponse = $this->actingAs($approver)->postJson("/api/compensatory-leave/requests/{$requestId}/approve");
+        $approveResponse = $this->approveRequest('compensatory_leave', $requestId, $approver);
         $approveResponse->assertOk();
         $approveResponse->assertJsonPath('status', 'approved');
 
@@ -558,7 +560,7 @@ class CompensatoryLeaveTest extends TestCase
             'approver_user_id' => $approver->id,
             'reason' => '代休消化',
         ])->assertCreated()->json('id');
-        $this->actingAs($approver)->postJson("/api/compensatory-leave/requests/{$requestId}/approve")->assertOk();
+        $this->approveRequest('compensatory_leave', $requestId, $approver)->assertOk();
 
         $this->assertEquals(0.0, (float) $grant->refresh()->remaining_days);
         $day = AttendanceDay::query()->where('user_id', $employee->id)->whereDate('work_date', '2026-09-10')->firstOrFail();
@@ -602,7 +604,7 @@ class CompensatoryLeaveTest extends TestCase
             'approver_user_id' => $approver->id,
             'reason' => '代休消化',
         ])->assertCreated()->json('id');
-        $this->actingAs($approver)->postJson("/api/compensatory-leave/requests/{$requestId}/approve")->assertOk();
+        $this->approveRequest('compensatory_leave', $requestId, $approver)->assertOk();
 
         $day = AttendanceDay::query()->where('user_id', $employee->id)->whereDate('work_date', '2026-09-10')->first();
         $day->update(['actual_start_at' => '2026-09-10 13:00:00', 'actual_end_at' => '2026-09-10 18:00:00', 'status' => 'clocked_out']);
@@ -632,7 +634,7 @@ class CompensatoryLeaveTest extends TestCase
             'approver_user_id' => $approver->id,
             'reason' => '代休消化',
         ])->assertCreated()->json('id');
-        $this->actingAs($approver)->postJson("/api/compensatory-leave/requests/{$requestId}/approve")->assertOk();
+        $this->approveRequest('compensatory_leave', $requestId, $approver)->assertOk();
 
         $monthApprover = User::factory()->create();
         $this->actingAs($employee)->postJson('/api/attendance/months/2026-09/submit', [
@@ -708,7 +710,7 @@ class CompensatoryLeaveTest extends TestCase
         $this->assertNull($usage->compensatory_leave_grant_id);
         $this->assertEquals(1.0, (float) $usage->used_days);
 
-        $this->actingAs($approver)->postJson("/api/compensatory-leave/requests/{$requestId}/approve")->assertOk();
+        $this->approveRequest('compensatory_leave', $requestId, $approver)->assertOk();
 
         $usage->refresh();
         $this->assertTrue($usage->is_confirmed);

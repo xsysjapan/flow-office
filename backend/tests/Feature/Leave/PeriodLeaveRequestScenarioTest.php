@@ -31,6 +31,7 @@ use Tests\Feature\CompensatoryLeave\CompensatoryLeaveTestHelpers;
 use Tests\Feature\SpecialLeave\SpecialLeaveTestHelpers;
 use Tests\Support\AssertsSingleTopLevelCommand;
 use Tests\Support\DraftsLegacySiblingLeaveRequests;
+use Tests\Support\ApprovesWorkflowRequests;
 use Tests\TestCase;
 use Tests\Support\CreatesSpecialLeaveTypes;
 
@@ -43,6 +44,7 @@ use Tests\Support\CreatesSpecialLeaveTypes;
  */
 class PeriodLeaveRequestScenarioTest extends TestCase
 {
+    use ApprovesWorkflowRequests;
     use CreatesSpecialLeaveTypes;
 
     use AssertsSingleTopLevelCommand;
@@ -300,7 +302,7 @@ class PeriodLeaveRequestScenarioTest extends TestCase
             $this->assertSame(1, PaidLeaveRequestDay::query()->where('request_id', $id)->count());
         }
 
-        $this->actingAs($this->approver)->postJson("/api/paid-leave/requests/{$ids[0]}/approve")->assertOk();
+        $this->approveRequest('paid_leave', $ids[0], $this->approver)->assertOk();
 
         $this->assertSame(3, PaidLeaveRequest::query()->where('status', 'approved')->count());
         $this->assertSame(3, PaidLeaveUsage::query()->where('is_confirmed', true)->count());

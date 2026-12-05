@@ -11,3 +11,19 @@ export function leaveCancelMode(status: 'submitted' | 'approved', approvalRequir
   if (status === 'submitted') return 'withdraw'
   return approvalRequired ? 'request' : 'cancel'
 }
+
+/**
+ * 元の休暇に、新しく取消を申請できない理由(日本語)。申請できるなら null。
+ * 締め済みの日を含むかはここでは分からないため、そのときは Dialog 上の422の表示になる。
+ */
+export function cancelRequestUnavailableReason(request: { status: string; cancellation?: { status: string } | null }, approvalRequired: boolean): string | null {
+  if (request.status === 'cancelled') return '元の休暇は既に取り消されているため、取消を申請できません。'
+  if (request.status !== 'approved') return '元の休暇は承認済みではないため、取消を申請できません。'
+  if (request.cancellation?.status === 'submitted') {
+    return 'この休暇には取消を申請中のものがあるため、新しく取消を申請できません。'
+  }
+  if (!approvalRequired) {
+    return '現在の設定では、この休暇の取消に承認は不要です。休暇の一覧の「取り消す」から直接取り消してください。'
+  }
+  return null
+}

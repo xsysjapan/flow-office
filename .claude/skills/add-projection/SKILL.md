@@ -5,6 +5,8 @@ description: Use when adding a new read-model / Projection Table for the UI in f
 
 # 新しいProjection Tableを追加する
 
+> 規約: マスター・設定を含む業務情報をイベントで管理するかどうかは CLAUDE.md 原則18・`docs/03-architecture.md` 3.11(CQRS・Event Sourcing 適用規約)に従う。
+
 flow-office は Projection (画面表示用テーブル) を「イベントから再生成可能な派生データ」
 として扱う (`docs/03-architecture.md` 3.2節)。新しい一覧画面・集計画面を作る際は、
 正データやEventStoreを直接いじらず、この手順で Projection を追加する。

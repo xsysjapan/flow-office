@@ -16,6 +16,7 @@ use App\Models\User;
 use App\Models\WorkStyle;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Tests\Support\ApprovesWorkflowRequests;
 use Tests\TestCase;
 
 /**
@@ -26,6 +27,7 @@ use Tests\TestCase;
  */
 class RecalculateAttendanceDaysCommandTest extends TestCase
 {
+    use ApprovesWorkflowRequests;
     use RefreshDatabase;
 
     private ?WorkStyle $style = null;
@@ -62,7 +64,7 @@ class RecalculateAttendanceDaysCommandTest extends TestCase
             'leave_type' => 'full',
             'approver_user_id' => $approver->id,
         ])->assertCreated()->json('id');
-        $this->actingAs($approver)->postJson("/api/paid-leave/requests/{$requestId}/approve")->assertOk();
+        $this->approveRequest('paid_leave', $requestId, $approver)->assertOk();
 
         return AttendanceDay::query()->where('user_id', $employee->id)->whereDate('work_date', $date)->firstOrFail()->id;
     }

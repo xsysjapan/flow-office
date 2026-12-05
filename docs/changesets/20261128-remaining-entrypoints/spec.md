@@ -79,6 +79,7 @@
 - 未確定・要確認事項: なし
 
 ### 論点8: 月次勤怠の承認・差戻し(#9)
+- 2026-12-05 置き換え済み(20261205-approval-api-unification)。ドメイン別の入口(`/attendance-months/{id}/approve|return`)は廃止し、承認・差戻しは共通の `POST /workflow-requests/{id}/approve|return` だけにした。以下の本文は当時の決定の記録。
 - 決定: `approveMonth`・`returnMonth` は、提出済みのワークフローの申請に対する `ApproveWorkflowRequest`・`ReturnWorkflowRequest` だけを dispatch する(直接の `ApproveAttendanceMonth`・`ReturnAttendanceMonth` の分岐を外す)。ワークフローの申請が無い月は 422「この月の申請が見つかりません。」。`ApproveAttendanceMonth`・`ReturnAttendanceMonth` は、ワークフローの承認・差戻しのイベントを受ける Reactor からだけ使う(入口からは使わない)。
 - データ移行はしない(ユーザーの回答: 8月分からの運用で、ワークフローの無い提出済みの月は無い)。リリースの手順(docs/27)に、リリースの前に本番で「提出済みでワークフローの無い月」の件数が0であることを確かめる手順を足す(0でなければ、先に承認してもらってからリリースする)。
 - 未確定・要確認事項: なし

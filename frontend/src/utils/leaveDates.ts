@@ -1,5 +1,18 @@
 import { addDays } from './weekDates'
 
+/** 1回の休暇申請で指定できる勤務日の上限。backend の LeaveRequestDates::MAX_DATES と同じ値にする。 */
+export const LEAVE_REQUEST_MAX_DATES = 40
+
+/** 選んだ日のうち勤務予定のある日の件数(勤務予定の無い日を除く)。 */
+export function workingDateCount(dates: string[], nonWorkingDates: string[] = []): number {
+  return dates.filter((date) => !nonWorkingDates.includes(date)).length
+}
+
+/** 勤務日の件数が上限(LEAVE_REQUEST_MAX_DATES)を超えているか。超えるときは送信できない。 */
+export function exceedsLeaveDateLimit(dates: string[], nonWorkingDates: string[] = []): boolean {
+  return workingDateCount(dates, nonWorkingDates) > LEAVE_REQUEST_MAX_DATES
+}
+
 /** 申請の応答から日の一覧を取り出す(`dates`が無い旧形式の応答は`target_date`だけの1日として扱う)。 */
 export function leaveDatesOf(request: { dates?: string[] | null; target_date?: string | null }): string[] {
   if (request.dates && request.dates.length > 0) return request.dates

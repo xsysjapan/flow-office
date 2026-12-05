@@ -8,6 +8,8 @@ import { Card } from '../../components/Card/Card'
 import { ConfirmActionDialog } from '../../components/ConfirmActionDialog/ConfirmActionDialog'
 import { RESUBMISSION_OF_PARAM } from '../../utils/resubmission'
 import { LeaveCancelAction } from '../../components/LeaveCancelAction/LeaveCancelAction'
+import { LeaveCancelFromResubmission } from '../../components/LeaveCancelFromResubmission/LeaveCancelFromResubmission'
+import { ResubmissionBanner } from '../../components/ResubmissionBanner/ResubmissionBanner'
 import { LeaveReturnedNotice } from '../../components/LeaveReturnedNotice/LeaveReturnedNotice'
 import { DatePicker } from '../../components/DatePicker/DatePicker'
 import { LeaveTargetDates } from '../../components/LeaveTargetDates/LeaveTargetDates'
@@ -21,7 +23,7 @@ import { Pagination } from '../../components/Pagination/Pagination'
 import { Input } from '../../components/ui/input'
 import { NativeSelect } from '../../components/ui/native-select'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../components/ui/table'
-import { UserPicker } from '../../components/UserPicker/UserPicker'
+import { ApproverPicker } from '../../components/ApproverPicker/ApproverPicker'
 import type { PaidLeaveType } from '../../api/types'
 import { useAppSettings } from '../../contexts/useAppSettings'
 import {
@@ -34,7 +36,13 @@ import { isValidPageParam } from '../../utils/searchParamValidators'
 import { useLeaveNonWorkingDates } from '../../hooks/useLeaveNonWorkingDates'
 import { notify } from '../../lib/notify'
 import { paidLeaveRequestStatusLabel, paidLeaveTypeLabel } from '../../utils/statusLabels'
-import { enumerateDates, formatLeavePeriod, leaveDatesOf } from '../../utils/leaveDates'
+import {
+  LEAVE_REQUEST_MAX_DATES,
+  enumerateDates,
+  exceedsLeaveDateLimit,
+  formatLeavePeriod,
+  leaveDatesOf,
+} from '../../utils/leaveDates'
 
 const LEAVE_TYPE_OPTIONS: Array<{ value: PaidLeaveType; label: string }> = [
   { value: 'full', label: '全休' },
@@ -117,6 +125,7 @@ function CompensatoryLeaveRequestForm() {
   const canSubmit =
     targetDates.length > 0 &&
     nonWorkingDates.length === 0 &&
+    !exceedsLeaveDateLimit(targetDates, nonWorkingDates) &&
     (!approvalRequired || approverUserId) &&
     (isMultiDay || effectiveLeaveType !== 'hourly' || Number(hours) > 0)
 
@@ -125,7 +134,9 @@ function CompensatoryLeaveRequestForm() {
       ? '対象日を1つ以上選択してください。'
       : nonWorkingDates.length > 0
         ? '勤務予定日ではない日を外してください。'
-        : approvalRequired && !approverUserId
+        : exceedsLeaveDateLimit(targetDates, nonWorkingDates)
+          ? `一度に申請できるのは${LEAVE_REQUEST_MAX_DATES}日までです。日付を減らしてください。`
+          : approvalRequired && !approverUserId
           ? '承認者を選択してください。'
           : !isMultiDay && effectiveLeaveType === 'hourly' && !(Number(hours) > 0)
             ? '取得時間を入力してください。'
@@ -153,6 +164,7 @@ function CompensatoryLeaveRequestForm() {
     if (approvalRequired && !approverUserId) return
     if (targetDates.length === 0) return
     if (nonWorkingDates.length > 0) return
+    if (exceedsLeaveDateLimit(targetDates, nonWorkingDates)) return
 
     // 選んだ日は1回の送信(dates)で1つの申請にする。どれか1日でも拒否されると全体が拒否される(何も申請されない)。
     try {
@@ -174,6 +186,7 @@ function CompensatoryLeaveRequestForm() {
 
   return (
     <div className="flex flex-col gap-4">
+      {resubmissionOf && <ResubmissionBanner originId={resubmissionOf} />}
       {rest != null && <ErrorMessage error={rest} />}
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -239,7 +252,7 @@ function CompensatoryLeaveRequestForm() {
 
         {approvalRequired ? (
           <FormField label="承認者" htmlFor="compensatory-leave-approver" required error={of('approver_user_id')}>
-            <UserPicker id="compensatory-leave-approver" value={approverUserId} onChange={setApproverUserId} />
+            <ApproverPicker id="compensatory-leave-approver" value={approverUserId} onChange={setApproverUserId} />
           </FormField>
         ) : (
           <p className="text-xs text-muted-foreground sm:col-span-2">
@@ -372,6 +385,7 @@ function MyCompensatoryLeaveRequestList() {
  * 期間を指定するかを選んで複数日を1回の送信・1つの申請として申請できる(承認も1件)。
  */
 export function MyCompensatoryLeavePage() {
+  const { systemSettings } = useAppSettings()
   const { data, isLoading, error } = useMyCompensatoryLeaveGrants()
 
   if (isLoading) return <LoadingState />
@@ -383,6 +397,11 @@ export function MyCompensatoryLeavePage() {
   return (
     <div className="flex flex-col gap-6">
       <BackLink />
+      <LeaveCancelFromResubmission
+        kind="compensatory"
+        leaveName={'代休'}
+        approvalRequired={systemSettings.compensatory_leave_requires_approval}
+      />
       <Card title="代休">
         <p className="mb-4 text-sm text-foreground">
           残り<strong className="mx-1 text-lg font-semibold">{totalRemaining}</strong>日

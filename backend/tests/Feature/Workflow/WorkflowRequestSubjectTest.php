@@ -14,7 +14,6 @@ use App\Models\ExpenseCategory;
 use App\Models\ExpenseClaim;
 use App\Models\PaidLeaveGrant;
 use App\Models\PaidLeaveRequest;
-use App\Models\RequestType;
 use App\Models\SpecialLeaveGrant;
 use App\Models\SpecialLeaveRequest;
 use App\Models\SpecialLeaveType;
@@ -25,9 +24,11 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
+use Tests\Support\ApprovesWorkflowRequests;
+use Tests\Support\CreatesRequestTypes;
+use Tests\Support\CreatesSpecialLeaveTypes;
 use Tests\Support\DraftsLegacySiblingLeaveRequests;
 use Tests\TestCase;
-use Tests\Support\CreatesSpecialLeaveTypes;
 
 /**
  * workflow_requestsを月次勤怠申請・経費精算申請の申請本体としても使えるようにする
@@ -48,6 +49,8 @@ use Tests\Support\CreatesSpecialLeaveTypes;
  */
 class WorkflowRequestSubjectTest extends TestCase
 {
+    use ApprovesWorkflowRequests;
+    use CreatesRequestTypes;
     use CreatesSpecialLeaveTypes;
 
     use DraftsLegacySiblingLeaveRequests;
@@ -194,7 +197,7 @@ class WorkflowRequestSubjectTest extends TestCase
 
         Queue::fake();
 
-        // 月次勤怠の提出・差戻し・再提出・承認はすべて勤怠側のエンドポイントから行うが、
+        // 月次勤怠の提出・再提出は勤怠側、差戻し・承認は共通の承認API(workflow-requests)から行うが、
         // 通知はworkflow_request側のHandlerに一本化されている。
         $monthId = $this->actingAs($employee)->postJson("/api/attendance/months/{$yearMonth}/submit", [
             'approver_user_id' => $approver->id,
@@ -212,9 +215,7 @@ class WorkflowRequestSubjectTest extends TestCase
                 && str_ends_with((string) $job->detailUrl, "/approvals?requestId={$workflowRequestId}"),
         );
 
-        $this->actingAs($approver)->postJson("/api/attendance-months/{$monthId}/return", [
-            'comment' => '不備があります',
-        ])->assertOk();
+        $this->returnRequest('attendance_month', $monthId, $approver, '不備があります')->assertOk();
         Queue::assertPushed(
             SendNotificationJob::class,
             fn (SendNotificationJob $job) => $job->title === '月次勤怠が差戻されました'
@@ -224,7 +225,7 @@ class WorkflowRequestSubjectTest extends TestCase
         $this->actingAs($employee)->postJson("/api/attendance/months/{$yearMonth}/submit", [
             'approver_user_id' => $approver->id,
         ])->assertSuccessful();
-        $this->actingAs($approver)->postJson("/api/attendance-months/{$monthId}/approve")->assertOk();
+        $this->approveRequest('attendance_month', $monthId, $approver)->assertOk();
         Queue::assertPushed(
             SendNotificationJob::class,
             fn (SendNotificationJob $job) => $job->title === '月次勤怠が承認されました'
@@ -238,7 +239,7 @@ class WorkflowRequestSubjectTest extends TestCase
         $applicant = User::factory()->create();
         $approver = User::factory()->create();
 
-        $requestType = RequestType::query()->create([
+        $requestType = $this->createRequestType([
             'code' => 'general_request',
             'name' => '一般申請',
             'form_schema' => [],
@@ -406,7 +407,7 @@ class WorkflowRequestSubjectTest extends TestCase
         [$secondWorkflowRequest, $secondRequestId] = $this->submitPaidLeaveRequest($employee, $approver, '2026-08-11', $groupId);
         [$thirdWorkflowRequest, $thirdRequestId] = $this->submitPaidLeaveRequest($employee, $approver, '2026-08-12', $groupId);
 
-        $this->actingAs($approver)->postJson("/api/paid-leave/requests/{$firstRequestId}/approve")->assertOk();
+        $this->approveRequest('paid_leave_request', $firstRequestId, $approver)->assertOk();
 
         $this->assertSame('approved', PaidLeaveRequest::query()->findOrFail($firstRequestId)->status);
         $this->assertSame('approved', PaidLeaveRequest::query()->findOrFail($secondRequestId)->status);
@@ -429,9 +430,7 @@ class WorkflowRequestSubjectTest extends TestCase
         [, $firstRequestId] = $this->submitPaidLeaveRequest($employee, $approver, '2026-08-10', $groupId);
         [, $secondRequestId] = $this->submitPaidLeaveRequest($employee, $approver, '2026-08-11', $groupId);
 
-        $this->actingAs($approver)->postJson("/api/paid-leave/requests/{$firstRequestId}/return", [
-            'comment' => '日程を再検討してください',
-        ])->assertOk();
+        $this->returnRequest('paid_leave_request', $firstRequestId, $approver, '日程を再検討してください')->assertOk();
 
         $this->assertSame('returned', PaidLeaveRequest::query()->findOrFail($firstRequestId)->status);
         $this->assertSame('submitted', PaidLeaveRequest::query()->findOrFail($secondRequestId)->status);
@@ -525,7 +524,7 @@ class WorkflowRequestSubjectTest extends TestCase
         [$firstWorkflowRequest, $firstRequestId] = $this->submitSpecialLeaveRequest($employee, $approver, '2026-08-10', $type, $groupId);
         [$secondWorkflowRequest, $secondRequestId] = $this->submitSpecialLeaveRequest($employee, $approver, '2026-08-11', $type, $groupId);
 
-        $this->actingAs($approver)->postJson("/api/special-leave/requests/{$firstRequestId}/approve")->assertOk();
+        $this->approveRequest('special_leave_request', $firstRequestId, $approver)->assertOk();
 
         $this->assertSame('approved', SpecialLeaveRequest::query()->findOrFail($firstRequestId)->status);
         $this->assertSame('approved', SpecialLeaveRequest::query()->findOrFail($secondRequestId)->status);
@@ -621,7 +620,7 @@ class WorkflowRequestSubjectTest extends TestCase
     {
         $applicant = User::factory()->create();
 
-        $requestType = RequestType::query()->create([
+        $requestType = $this->createRequestType([
             'code' => 'general_request',
             'name' => '一般申請',
             'form_schema' => [],

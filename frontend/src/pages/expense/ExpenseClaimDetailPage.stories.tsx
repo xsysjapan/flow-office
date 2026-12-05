@@ -33,6 +33,7 @@ const inReviewClaim: ExpenseClaim = {
   period_from: '2026-07-01',
   period_to: '2026-07-31',
   status: 'in_review',
+  workflow_request_id: 'workflow-request-claim-1',
   approver_user_id: 'approver-1',
   approver,
   total_amount: 1420,

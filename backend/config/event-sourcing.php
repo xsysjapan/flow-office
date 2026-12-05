@@ -235,6 +235,8 @@ use App\Domain\UserManagement\Events\UserSsoAccountLinked;
 use App\Domain\UserManagement\Events\UserSyncedFromMs365;
 use App\Domain\UserManagement\Events\UserTerminationDateSet;
 use App\Domain\UserManagement\Events\UserUsageStartDateSet;
+use App\Domain\Workflow\Events\RequestTypeCreated;
+use App\Domain\Workflow\Events\RequestTypeUpdated;
 use App\Domain\Workflow\Events\WorkflowRequestApproved;
 use App\Domain\Workflow\Events\WorkflowRequestCancelled;
 use App\Domain\Workflow\Events\WorkflowRequestDrafted;
@@ -508,6 +510,8 @@ return [
         'notification.sent' => NotificationSent::class,
         'notification.confirmed' => NotificationConfirmed::class,
 
+        'request_type.created' => RequestTypeCreated::class,
+        'request_type.updated' => RequestTypeUpdated::class,
         'workflow_request.drafted' => WorkflowRequestDrafted::class,
         'workflow_request.submitted' => WorkflowRequestSubmitted::class,
         'workflow_request.approved' => WorkflowRequestApproved::class,

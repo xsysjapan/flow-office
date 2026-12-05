@@ -40,7 +40,7 @@ import {
 } from '../../components/ui/dropdown-menu'
 import { Input } from '../../components/ui/input'
 import { NativeSelect } from '../../components/ui/native-select'
-import { UserPicker } from '../../components/UserPicker/UserPicker'
+import { ApproverPicker } from '../../components/ApproverPicker/ApproverPicker'
 import type {
   AttendanceDay,
   AttendanceDayDefaults,
@@ -1255,7 +1255,7 @@ function ShiftSwapRequestDialog({
 
           {approvalRequired && (
             <FormField label="承認者" htmlFor="shift-swap-approver" required error={swapErrors.of('approver_user_id')}>
-              <UserPicker id="shift-swap-approver" value={approverUserId} onChange={setApproverUserId} />
+              <ApproverPicker id="shift-swap-approver" value={approverUserId} onChange={setApproverUserId} />
             </FormField>
           )}
 
@@ -1454,6 +1454,12 @@ function AttendanceDayContent() {
                 <ChevronRight aria-hidden="true" />
               </Link>
             </Button>
+            {cancellableLeaves.some((leave) => leave.cancellation_status === 'submitted') && (
+              <p className="text-xs text-muted-foreground">取消の申請中です。</p>
+            )}
+            {cancellableLeaves.length > 0 && cancelDisabledReason && (
+              <p className="text-xs text-muted-foreground">{cancelDisabledReason}</p>
+            )}
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <Button variant="secondary" size="icon" aria-label="この日の操作">
@@ -1489,13 +1495,9 @@ function AttendanceDayContent() {
                       >
                         {mode === 'request' ? `${name}の取消を申請する` : `${name}を取り消す`}
                       </DropdownMenuItem>
-                      {cancelling && <p className="px-2 py-1.5 text-xs text-muted-foreground">取消の申請中です。</p>}
                     </Fragment>
                   )
                 })}
-                {cancellableLeaves.length > 0 && cancelDisabledReason && (
-                  <p className="px-2 py-1.5 text-xs text-muted-foreground">{cancelDisabledReason}</p>
-                )}
               </DropdownMenuContent>
             </DropdownMenu>
           </div>

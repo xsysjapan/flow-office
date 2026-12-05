@@ -16,7 +16,7 @@ flow-office の汎用申請は「申請種別マスタ (`request_types`)」で�
    (経費精算/交通費精算/名刺申請/備品申請/グッズ申請/住所変更/通勤経路変更/証明書発行/
    アカウント発行/一般申請) に近いものがあれば、それをテンプレートにする。
 
-2. **`request_types` にレコードを追加する**:
+2. **`CreateRequestType`(Command)で申請種別を追加する**(`request_types` へ直接 `create`/`insert` しない。表は `request_type.created/updated` から `RequestTypeProjector` だけが書く派生データ。管理画面の `POST /api/admin/request-types`、シーダー(`RequestTypeSeeder`)、テスト(`tests/Support/CreatesRequestTypes::createRequestType`)はいずれも Command 経由。IDは `code` から決まるUUID(`uuid5`)で、`code` は作成後に変更できない。同じ `code` の再作成は拒否される。更新・無効化は `UpdateRequestType`):
    - `code` / `name` / `description`
    - `form_schema` — フォーム項目定義 (JSON)。バリデーションルールも含める。
    - `requires_backoffice_task` — 最終承認後にバックオフィスタスクを自動生成するか。
@@ -41,7 +41,7 @@ flow-office の汎用申請は「申請種別マスタ (`request_types`)」で�
 
 7. **コードは変更しない前提で確認する**: フォーム項目・添付必須・バックオフィス生成
    有無は全てマスタ(`request_types.form_schema` 等)で表現し、`request_types` に
-   行を追加するだけで新しい申請が動くことを確認する。もしコード分岐が必要になった
+   行を追加する(`CreateRequestType` で作る)だけで新しい申請が動くことを確認する。もしコード分岐が必要になった
    場合、それは汎用化の余地がある(UC-W001の設計原則に反する)サインなので設計を見直す。
 
 ## ワークフローと業務ドメインを分離する

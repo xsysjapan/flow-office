@@ -26,8 +26,7 @@ class ExpenseClaimSubmitOnWorkflowRequestDraftedReactor extends Reactor
     public function onWorkflowRequestDrafted(WorkflowRequestDrafted $event): void
     {
         if ($event->subjectType !== WorkflowRequestNotificationContent::EXPENSE_CLAIM
-            || $event->subjectId === null
-            || $event->approverUserId === null) {
+            || $event->subjectId === null) {
             return;
         }
 

@@ -27,8 +27,7 @@ class AttendanceMonthLockOnWorkflowRequestDraftedReactor extends Reactor
     public function onWorkflowRequestDrafted(WorkflowRequestDrafted $event): void
     {
         if ($event->subjectType !== WorkflowRequestNotificationContent::ATTENDANCE_MONTH
-            || $event->subjectId === null
-            || $event->approverUserId === null) {
+            || $event->subjectId === null) {
             return;
         }
 

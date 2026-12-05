@@ -10,6 +10,7 @@ use App\Models\User;
 use App\Support\LocalDateTime;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
+use Tests\Support\ApprovesWorkflowRequests;
 
 /**
  * UC-A013: 打刻ログを訂正する / UC-A014: 打刻ログを削除する。
@@ -19,6 +20,7 @@ use Tests\TestCase;
  */
 class AttendancePunchCorrectionTest extends TestCase
 {
+    use ApprovesWorkflowRequests;
     use RefreshDatabase;
 
     private function recordPunch(User $user, string $workDate, string $punchType, string $punchedAt)
@@ -212,7 +214,7 @@ class AttendancePunchCorrectionTest extends TestCase
             'approver_user_id' => $approver->id,
         ])->assertSuccessful();
         $monthId = AttendanceMonth::query()->where('user_id', $employee->id)->where('year_month', '2026-07')->first()->id;
-        $this->actingAs($approver)->postJson("/api/attendance-months/{$monthId}/approve")->assertOk();
+        $this->approveRequest('attendance_month', $monthId, $approver)->assertOk();
 
         // 承認後(締め前)は打刻の訂正・削除もできない。
         $this->actingAs($employee)->putJson("/api/attendance-punches/{$clockOutId}", [

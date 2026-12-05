@@ -145,16 +145,26 @@ API境界(リクエスト・レスポンスの両方)では常にオフセット
 
 ## request_types
 
-- id
-- code
+申請種別マスタ。正は`request_type.created`・`request_type.updated`のイベント(1種別=1集約。集約ID=主キー)。この表は`RequestTypeProjector`
+だけが書く派生データで、`read-models:rebuild`で作り直せる。管理画面(`POST`・`PUT /api/admin/request-types`)は`CreateRequestType`・
+`UpdateRequestType`のCommandを1つだけ発行する。削除のAPIは無い(無効化=`is_active`の更新のみ)。
+
+- id(UUID文字列。`uuid5(NAMESPACE_URL, 'request-type:'.code)`で`code`から決まる。環境によらず同じ。`App\Domain\Workflow\Support\RequestTypeIds`)
+- code(unique。作成後に変更できない。同じ`code`の再作成は拒否される)
 - name
 - description
 - form_schema
+- requires_attachment / attachment_max_size_kb / attachment_allowed_extensions
+- eligible_role_codes
 - requires_backoffice_task
 - backoffice_task_type
-- export_amount_field(廃止・未使用: 経費精算は専用ドメイン(`expense_claims`)に統合済みで、CSV出力は読まない。画面の入力欄は削除済み。カラムとAPIの項目は互換のため残す。2026-12-05、変更セット`20261205-hide-physical-names`)
+- backoffice_department
+- allowed_status_transitions
 - is_active
-- created_at / updated_at
+- created_at / updated_at(イベントの発生時刻。作り直しで同じ値になる)
+
+`export_amount_field`(廃止済み)の列は、変更セット`20261205-request-type-events`で削除した(経費精算は専用ドメイン(`expense_claims`)に統合済み)。
+`workflow_requests.request_type_id`は、この表の`id`(UUID)を指す(nullable。他ドメインを対象とする申請では null)。
 
 ## backoffice_tasks
 
@@ -1009,8 +1019,8 @@ SQLだけで推測変換しないため、日次実績とイベント履歴か�
 - submitted_at
 - approved_at
 - returned_at
-- return_comment(差戻し理由。`attendance_month.returned`で設定し、再提出でnullに戻す)
-- revert_comment(未提出に戻した理由。`attendance.month_confirmation_reverted`で設定し、再提出でnullに戻す。UC-A018)
+- return_comment(差戻し理由。`attendance_month.returned`で設定し、提出でnullに戻す)
+- revert_comment(未提出に戻した理由。`attendance.month_confirmation_reverted`で設定し、提出でnullに戻す。UC-A018)
 - closed_at
 - snapshot_json
 - created_at / updated_at
@@ -1248,7 +1258,12 @@ Aggregateをreplayして行う(docs/changesets/20260906-paid-leave-domain-redesi
 - requested_days (取得日数。full=1.0、half=0.5、hourly=hours÷所定労働時間から計算。期間・複数日は日の数)
 - reason
 - submitted_at / approved_at / returned_at / cancelled_at
+- cancellation_workflow_request_id (nullable。承認済みの休暇の取消の申請(ワークフロー)の最新のID。変更セット`20261128-leave-cancellation-request`)
+- cancellation_status (nullable。取消の申請の状態。申請中は`submitted`、終わりは`approved`(承認)・`returned`(差戻し)・`cancelled`(取下げ))
 - created_at / updated_at
+
+特別休暇(`special_leave_requests`)・代休(`compensatory_leave_requests`)も、`cancellation_workflow_request_id`・`cancellation_status`を同じ意味で持つ
+(休暇3種の申請の表。値は`App\Domain\Leave\Support\LeaveCancellationRequestStatus`)。
 
 汎用申請(workflow_requests)・バックオフィス処理(backoffice_tasks)と同様、独立した
 ステータス系列で管理する (docs/09-usecases-paid-leave.md UC-P003/UC-P004)。申請の状態の正は
@@ -1365,13 +1380,18 @@ Aggregateをreplayして行う)。
 テーブル(`*_usages`・`*_usage_allocations`)の行は口座集約のイベント(`*_account.*`)から作る。
 
 - `leave_request_workflow_links` (Projection。休暇申請文脈): workflow_request_id (PK)、leave_kind
-  (paid/special/compensatory)、leave_request_id (index)。ワークフローIDから休暇申請を引く対応表。
+  (paid/special/compensatory)、leave_request_id (index)、purpose (`request`=休暇の申請のワークフロー、`cancellation`=承認済みの休暇の取消の申請のワークフロー。既定`request`。
+  取消の申請の行の`leave_request_id`は元の休暇の申請ID)。ワークフローIDから休暇申請を引く対応表。
   `workflow_request.drafted`と各休暇の`*.shared`から作り、`workflow_requests`を読まない。
 - 業務の対応表(原則15。変更セット`20261129-workflow-link-tables`。Projection。各文脈が持つ。主キーは`workflow_request_id`(ワークフローのUUID)で、
   `workflow_request.drafted`から`updateOrCreate`で作る。承認・差戻し・取消の Reactor はこの表だけを読む):
-  - `expense_claim_workflow_links` (経費精算文脈): workflow_request_id (PK)、claim_id(経費精算ID)。subject_type=expense_claim の申請のみ。
-  - `shift_swap_workflow_links` (振替休日文脈): workflow_request_id (PK)、shift_swap_request_id。subject_type=shift_swap_request の申請のみ。
-  - `attendance_month_workflow_links` (勤怠文脈): workflow_request_id (PK)、attendance_month_id。subject_type=attendance_month の申請のみ。
+  - `expense_claim_workflow_links` (経費精算文脈): workflow_request_id (PK)、claim_id(経費精算ID)、stored_event_id (bigint nullable。`workflow_request.drafted` を記録した stored_events の id。変更セット`20261205-approval-api-unification`で追加)。
+    索引: `(claim_id, stored_event_id)`(明示名 `expense_claim_wf_links_claim_event_index`)。同じ経費に再申請で複数の行があるとき、`stored_event_id` が最大の行を最新とする(応答の`workflow_request_id`)。subject_type=expense_claim の申請のみ。
+  - `shift_swap_workflow_links` (振替休日文脈): workflow_request_id (PK)、shift_swap_request_id。索引: `shift_swap_request_id`(明示名 `shift_swap_wf_links_request_index`)。
+    振替休日は再申請のたびに新しい対象(1:1)のため、`stored_event_id` は持たない。subject_type=shift_swap_request の申請のみ。
+  - `attendance_month_workflow_links` (勤怠文脈): workflow_request_id (PK)、attendance_month_id、stored_event_id (bigint nullable。経費精算と同じ意味)。
+    索引: `(attendance_month_id, stored_event_id)`(明示名 `attendance_month_wf_links_month_event_index`)。最新の選び方は経費精算と同じ。subject_type=attendance_month の申請のみ。
+    `stored_event_id` は、配備から `read-models:rebuild` までの間は null(応答の`workflow_request_id`も null)。
   - `attendance_confirmation_revert_workflow_links` (勤怠文脈): workflow_request_id (PK)、applicant_user_id、target_year_month、reason。
     確定取消依頼(subject を持たず requestTypeCode=attendance_confirmation_revert の申請)のみ。申請者・対象年月・理由は form_data から写す。
   - `asset_loan_workflow_links` (備品文脈): workflow_request_id (PK)、asset_id、applicant_user_id、purpose。requestTypeCode=asset_loan かつ
@@ -1383,14 +1403,27 @@ Aggregateをreplayして行う)。
   - リリース時(対応表を新設した配備)は、既存の申請から作るため`read-models:rebuild`で全件作り直す(対応表は空で始まるため必須)。
 - `attendance_day_leaves` (Projection。勤怠の休暇ビュー): id、leave_kind、leave_request_id、user_id、
   work_date、unit (full/am_half/pm_half/hourly)、hours、minutes、special_leave_type_id、workflow_request_id、
-  request_status (submitted/approved/returned/cancelled)、timestamps。unique(leave_kind, leave_request_id, work_date)、index(user_id, work_date)。期間・複数日の申請は日ごとに1行。
+  request_status (submitted/approved/returned/cancelled)、cancellation_status (nullable。取消の申請中は`submitted`、終わったら`null`)、timestamps。unique(leave_kind, leave_request_id, work_date)、index(user_id, work_date)。期間・複数日の申請は日ごとに1行。
   差戻し・取消では行を削除せずrequest_statusを更新する(その申請の全行を更新する)(画面で履歴を追えるようにするため)。
   読み手は申請中・承認済みの行だけを扱う。`work_type`・勤怠日の休暇値の代わりに休暇の有無・種類・取得単位を持つ。
+- `attendance_shift_swap_requests` (Projection。勤怠の振替休日ビュー。変更セット`20261205-month-submit-guard-and-shiftswap-reactor`): id、
+  request_id (uuid。振替休日申請のID。一意)、employee_id (uuid)、target_date (date)、substitute_date (date)、
+  status (pending/approved/returned/cancelled)、timestamps。unique(request_id)、index(employee_id, status)(明示名)。外部キーは付けない。
+  `AttendanceShiftSwapRequestProjector`が振替休日申請文脈のイベント(`shift_swap.requested`で作成、`request_approved`/`request_returned`/
+  `request_cancelled`で status を更新)だけから作る。承認・差戻し・取消でも行は削除せず、承認後も日付を保持する。
+  読み手は月次勤怠の提出ガード(申請中=pendingで target_date または substitute_date が対象月に入る行。月をまたぐ振替は両月)、
+  申請時の二重申請の判定(同じ日付のpendingがあれば拒否)、承認時の勤務予定の入れ替えのReactor(社員・対象日・振替先日を引く)。
+  ShiftSwap文脈の`shift_swap_requests`は他の文脈が読まない。リリース時は新設の派生テーブルとして、リリース移行(完了済み・実装は削除済み。docs/27 3.15)の作り直しで既存の申請から作った。
 - `attendance_special_leave_shortages` (Projection。勤怠側の特別休暇の残数不足ビュー。マイグレーション`2026_10_11_000003`): usage_id (PK)、
   user_id、work_date、special_leave_request_id、special_leave_type_id、used_days、used_minutes (nullable)、
   unallocated_days (承認で確定したときの未充当日数。0より大きい行が残数不足)。index(user_id, work_date)(明示名`att_sl_shortages_user_date_index`)。
   特別休暇口座のイベント(`special_leave_account.usage_designated`で行を作り、`usage_confirmed`で未充当日数を記録し、`usage_cancelled`で行を削除する)
   から勤怠のProjectorが作る。月次APIの`special_leave_balance_warnings`はこのビューを読み、`special_leave_usages`は読まない。
+- `attendance_special_leave_types` (Projection。勤怠側の特別休暇の種別の読み取りビュー。マイグレーション`2026_12_05_000030`): id (PK・string(36)。種別のUUID)、
+  name、requires_grant (boolean・既定 true)、is_active (boolean・既定 true。絞り込みには使わず、無効な種別の名前も引ける)、timestamps(作成・更新日時はイベントの発生時刻)。
+  特別休暇の種別のイベント(`special_leave_type.created`で行を作る(upsert)・`special_leave_type.updated`で更新する(行が無ければ何もしない))から
+  `AttendanceSpecialLeaveTypeProjector`が作る。勤怠の月次集計・残数警告(`SpecialLeaveBalanceWarningPolicy`)・Exportは`special_leave_types`を読まず、このビューを読む。
+  作り直しは`read-models:rebuild`で埋める(デプロイ後に実行する。docs/27 3.16)。
 - (撤去) `attendance_day_leave_paid_usages`・`paid_leave_request_usage_links`: 書き込み・読み取りが無くなったため
   マイグレーション`2026_10_11_000002`で撤去した(downで空のテーブルを復元する)。
 - `paid_leave_usages`: `attendance_day_id`・`paid_leave_request_id`の外部キーと`stored_event_id`列を撤去(リリース時の
@@ -1690,11 +1723,35 @@ ReadModelの作り直し(`read-models:rebuild`)の実行の記録。運用の記
 | 分類 | テーブル | 特徴 |
 |---|---|---|
 | EventStore (正) | `stored_events` | 全ドメインイベントの唯一の正。削除・改変しない。 |
-| マスタ | `request_types`, `company_calendars`, `company_calendar_years`, `company_calendar_days`, `company_calendar_day_sources`, `holiday_calendar_sources`, `holiday_calendar_events`, `employment_categories`, `work_styles`, `shift_patterns`, `rotation_patterns`, `rotation_pattern_items`, `system_settings`, `device_roles`, `device_scopes`, `agreement_36_rules`, `expense_categories` | 管理者が設定する参照データ。`system_settings`は直接更新するが監査イベントを記録する。 |
+| マスタ | `request_types`, `company_calendars`, `company_calendar_years`, `company_calendar_days`, `company_calendar_day_sources`, `holiday_calendar_sources`, `holiday_calendar_events`, `employment_categories`, `work_styles`, `shift_patterns`, `rotation_patterns`, `rotation_pattern_items`, `system_settings`, `device_roles`, `device_scopes`, `agreement_36_rules`, `expense_categories` | 管理者が設定するデータ。規約上の分類は下表(CLAUDE.md 原則18・docs/03 3.11)。`system_settings`は直接更新するが監査イベントを記録する(業務設定は例外ではなく候補E6で移す対象)。 |
 | 正データ (書き込み対象) | `users`, `workflow_requests`, `backoffice_tasks`, `employee_calendar_entries`, `employee_rotation_assignments`, `calendar_bulk_operations`, `calendar_bulk_operation_targets`, `attendance_days`, `attendance_breaks`, `attendance_leave_segments`, `legal_holiday_designations`, `paid_leave_grants`, `attachments`, `authentication_keys`, `application_integrations`, `integration_scopes`, `monthly_attendance_drafts`, `attendance_import_sessions`, `attendance_import_items`, `field_provenances`, `expense_claims`, `expense_items` | Command経由でのみ更新。 |
 | 参考ログ (正ではない) | `attendance_punches` | 矛盾があっても記録される生ログ。矛盾なく組み立てられた場合のみ正データ (`attendance_days`) に反映される。 |
 | 観測値(直接書く。イベントを経ない) | `device_heartbeats` | 端末の疎通確認の状態(`POST /devices/heartbeat` が直接書く)。業務の事実ではなく、Projector も書かないため、作り直しの対象外(`ReadModelTableLister` に入らない)。 |
 | Projection (再生成可能) | `devices`(owner_type を問わない)・`paid_leave_usages`・`authentication_key_device_rules`(イベントが正。表はProjectorが書くReadModel。`authentication_key_device_rules`は書き手が無く読み取りのみ), `attendance_daily_calculations`, `attendance_months`, `notifications`, `paid_leave_requests`(休暇申請文脈のProjector)、`attendance_day_leaves`・`leave_request_workflow_links`・出勤率ビュー・代休の付与ビュー(下記「休暇まわりの新設テーブル」) | `stored_events` + 正データから再計算できる派生データ。`projections:rebuild`で再生成できる。 |
+
+#### マスタの規約上の分類(CQRS・Event Sourcing 適用規約。docs/03 3.11)
+
+分類: 業務マスター(イベント管理) / 参照用名称マスター(規約2の6条件を全て満たす。イベント管理の対象外) / 非業務設定(技術設定。対象外) / 技術的な記録。判断できないものは「要確認」とし、本表では分類を確定させない。
+
+| テーブル | 規約上の分類 | 根拠・備考 |
+|---|---|---|
+| `request_types` | 業務マスター | 申請種別(適用例: 必要)。申請の識別・制御に使う。`request_type.created/updated`のイベントで管理し、`RequestTypeProjector`が書く(変更セット `20261205-request-type-events`)。 |
+| `company_calendars` | 業務マスター | 会社カレンダー(適用例: 必要)。営業日・休日の決定。spatie方式のアグリゲートでイベント管理済み。 |
+| `company_calendar_years` | 業務マスター | 会社カレンダーの年度。同上。 |
+| `company_calendar_days` | 業務マスター | 会社カレンダーの日。同上。 |
+| `company_calendar_day_sources` | 業務マスター | 会社カレンダー日の生成元。休日判定の根拠になるため業務データ。 |
+| `holiday_calendar_sources` | 要確認 | 祝日iCalendarの取得元(外部サービスの接続先として非業務設定に当たる面がある)と、休日判定の入力としての面がある。どちらに置くかは未決定。 |
+| `holiday_calendar_events` | 要確認 | 祝日iCalendarの同期結果。休日判定に使われるため業務データに当たる面がある。`holiday_calendar_sources` と合わせて未決定。 |
+| `employment_categories` | 業務マスター | 雇用区分。残業計算・適用除外の判断の入力に当たる(docs/16 の記述では単独では決定しない)。判断への影響があるため業務ドメイン。 |
+| `work_styles` | 業務マスター | 勤務形態(適用例: 必要)。勤怠計算。 |
+| `shift_patterns` | 業務マスター | 勤務予定の基になるパターン。勤怠の判断に使う。 |
+| `rotation_patterns` | 業務マスター | 交代制勤務のローテーションパターン。勤務予定に影響。 |
+| `rotation_pattern_items` | 業務マスター | 同上(`rotation_patterns` の明細)。 |
+| `system_settings` | 要確認 | 項目ごとに業務設定と非業務設定が混在する。業務設定の項目は例外ではなくE6で各ドメインのイベントへ移す。項目ごとの分類は E6 の変更セットで行い、本変更では分類しない。 |
+| `device_roles` | 業務マスター | 端末の役割。端末の操作の権限に当たる(適用例: ロール・権限 = 必要)。 |
+| `device_scopes` | 業務マスター | 外部端末に付与するAPIスコープ。権限に当たる。 |
+| `agreement_36_rules` | 業務マスター | 36協定の上限ルール。残業の制約に当たる(原則8: 法務判断の値)。 |
+| `expense_categories` | 業務マスター | 経費種別(適用例: 必要)。現状は `expense_categories` 節のとおりイベント管理の対象外で直接更新しており、規約上は違反。是正は候補E7で扱う。 |
 
 会社カレンダー・従業員予定関連(`company_calendars`/`company_calendar_years`/`company_calendar_days`/
 `employee_calendar_entries`/`calendar_bulk_operations`等)の状態変更は、既存の

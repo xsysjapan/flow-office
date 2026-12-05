@@ -15,7 +15,6 @@ use App\Models\User;
 use App\Models\WorkflowRequest;
 use App\Models\WorkflowRequestStatus;
 use Illuminate\Support\Str;
-use InvalidArgumentException;
 
 /**
  * @implements CommandHandler<DraftWorkflowRequest>
@@ -110,7 +109,7 @@ class DraftWorkflowRequestHandler implements CommandHandler
             ->first();
 
         if ($requestType === null) {
-            throw new InvalidArgumentException("申請種別 [{$command->requestTypeCode}] は存在しないか無効です。");
+            throw new DomainRuleException("申請種別 [{$command->requestTypeCode}] は存在しないか無効です。");
         }
 
         $applicantRoleCodes = $this->access

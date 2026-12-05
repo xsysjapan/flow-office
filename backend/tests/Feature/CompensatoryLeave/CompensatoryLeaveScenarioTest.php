@@ -2,13 +2,13 @@
 
 namespace Tests\Feature\CompensatoryLeave;
 
+use App\Domain\Attendance\Aggregates\AttendanceMonthAggregate;
 use App\Domain\CompensatoryLeave\Commands\ApproveCompensatoryLeaveRequest;
 use App\Domain\EventSourcing\CommandBus;
 use App\Models\AttendanceDay;
 use App\Models\AttendanceDayLeave;
 use App\Models\AttendanceDaySource;
-use App\Models\AttendanceMonth;
-use App\Models\AttendanceMonthStatus;
+use App\Models\AttendanceLock;
 use App\Models\CompensatoryLeaveGrant;
 use App\Models\CompensatoryLeaveRequest;
 use App\Models\CompensatoryLeaveUsage;
@@ -18,6 +18,7 @@ use App\Models\WorkflowRequest;
 use App\Models\WorkStyle;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Str;
+use Tests\Support\ApprovesWorkflowRequests;
 use Tests\TestCase;
 
 /**
@@ -26,6 +27,7 @@ use Tests\TestCase;
  */
 class CompensatoryLeaveScenarioTest extends TestCase
 {
+    use ApprovesWorkflowRequests;
     use CompensatoryLeaveTestHelpers;
     use RefreshDatabase;
 
@@ -64,7 +66,7 @@ class CompensatoryLeaveScenarioTest extends TestCase
         $this->assertLeaveRow($employee, '2026-09-10', 'submitted');
         $this->assertEquals(1.0, (float) $grant->refresh()->remaining_days);
 
-        $this->actingAs($approver)->postJson("/api/compensatory-leave/requests/{$requestId}/approve")
+        $this->approveRequest('compensatory_leave', $requestId, $approver)
             ->assertOk()
             ->assertJsonPath('status', 'approved');
 
@@ -90,9 +92,7 @@ class CompensatoryLeaveScenarioTest extends TestCase
         $approver = User::factory()->create();
         $requestId = $this->requestCompensatoryLeave($employee, $approver, '2026-09-10');
 
-        $this->actingAs($approver)->postJson("/api/compensatory-leave/requests/{$requestId}/return", [
-            'comment' => '日付を見直してください',
-        ])->assertOk()->assertJsonPath('status', 'returned');
+        $this->returnRequest('compensatory_leave', $requestId, $approver, '日付を見直してください')->assertOk()->assertJsonPath('status', 'returned');
 
         // 差戻し: 消化記録は取り消され、残数は戻り、休暇ビューは差戻しになる。
         $this->assertEquals(1.0, (float) $grant->refresh()->remaining_days);
@@ -125,7 +125,7 @@ class CompensatoryLeaveScenarioTest extends TestCase
         $this->assertEquals(1.0, (float) $grant->refresh()->remaining_days);
 
         $requestId = $newRequestId;
-        $this->actingAs($approver)->postJson("/api/compensatory-leave/requests/{$requestId}/approve")->assertOk();
+        $this->approveRequest('compensatory_leave', $requestId, $approver)->assertOk();
 
         $this->assertEquals(0.0, (float) $grant->refresh()->remaining_days);
         $this->assertLeaveRow($employee, '2026-09-10', 'approved');
@@ -156,7 +156,7 @@ class CompensatoryLeaveScenarioTest extends TestCase
         $grant = $this->holidayWorkGrantedAndConfirmed($employee);
         $approver = User::factory()->create();
         $requestId = $this->requestCompensatoryLeave($employee, $approver, '2026-09-10');
-        $this->actingAs($approver)->postJson("/api/compensatory-leave/requests/{$requestId}/approve")->assertOk();
+        $this->approveRequest('compensatory_leave', $requestId, $approver)->assertOk();
 
         $this->actingAs($this->hrStaff())->postJson("/api/compensatory-leave/requests/{$requestId}/admin-cancel")
             ->assertOk()
@@ -178,9 +178,9 @@ class CompensatoryLeaveScenarioTest extends TestCase
         $first = $this->requestCompensatoryLeave($employee, $approver, '2026-09-10', 'full', ['request_group_id' => $groupId]);
         $second = $this->requestCompensatoryLeave($employee, $approver, '2026-09-11', 'full', ['request_group_id' => $groupId]);
 
-        $this->actingAs($approver)->postJson("/api/compensatory-leave/requests/{$second}/return", ['comment' => '差戻し'])->assertOk();
+        $this->returnRequest('compensatory_leave', $second, $approver, '差戻し')->assertOk();
 
-        $this->actingAs($approver)->postJson("/api/compensatory-leave/requests/{$first}/approve")->assertOk();
+        $this->approveRequest('compensatory_leave', $first, $approver)->assertOk();
 
         $this->assertSame('approved', CompensatoryLeaveRequest::query()->whereKey($first)->value('status'));
         $this->assertSame('returned', CompensatoryLeaveRequest::query()->whereKey($second)->value('status'));
@@ -196,8 +196,8 @@ class CompensatoryLeaveScenarioTest extends TestCase
         $first = $this->requestCompensatoryLeave($employee, $approver, '2026-09-10');
         $second = $this->requestCompensatoryLeave($employee, $approver, '2026-09-11');
 
-        $this->actingAs($approver)->postJson("/api/compensatory-leave/requests/{$first}/approve")->assertOk();
-        $this->actingAs($approver)->postJson("/api/compensatory-leave/requests/{$second}/approve")
+        $this->approveRequest('compensatory_leave', $first, $approver)->assertOk();
+        $this->approveRequest('compensatory_leave', $second, $approver)
             ->assertOk()
             ->assertJsonPath('status', 'approved');
 
@@ -215,7 +215,7 @@ class CompensatoryLeaveScenarioTest extends TestCase
         $grant = $this->holidayWorkGrantedAndConfirmed($employee);
         $approver = User::factory()->create();
         $requestId = $this->requestCompensatoryLeave($employee, $approver, '2026-09-10');
-        $this->actingAs($approver)->postJson("/api/compensatory-leave/requests/{$requestId}/approve")->assertOk();
+        $this->approveRequest('compensatory_leave', $requestId, $approver)->assertOk();
 
         // Reactorから同じ承認が再度届いても(viaReactor)、状態は変わらない(冪等)。
         app(CommandBus::class)->dispatch(new ApproveCompensatoryLeaveRequest(
@@ -303,9 +303,7 @@ class CompensatoryLeaveScenarioTest extends TestCase
         $approver = User::factory()->create();
         $requestId = $this->requestCompensatoryLeave($employee, $approver, '2026-09-10');
 
-        $this->actingAs($approver)->postJson("/api/compensatory-leave/requests/{$requestId}/return", [
-            'comment' => '日付を見直してください',
-        ])->assertOk();
+        $this->returnRequest('compensatory_leave', $requestId, $approver, '日付を見直してください')->assertOk();
 
         $this->actingAs($employee)->postJson('/api/workflow-requests/'.$this->workflowIdOf($requestId).'/cancel', [
             'reason' => '取り下げ',
@@ -331,17 +329,16 @@ class CompensatoryLeaveScenarioTest extends TestCase
         // 9月の申請: 申請中のもの(締め後に承認・差戻し・取消を試す)と、差戻し中のもの(締め後に再提出・取消を試す)。
         $pending = $this->requestCompensatoryLeave($employee, $approver, '2026-09-10');
         $returned = $this->requestCompensatoryLeave($employee, $approver, '2026-09-11');
-        $this->actingAs($approver)->postJson("/api/compensatory-leave/requests/{$returned}/return", [
-            'comment' => '日付を見直してください',
-        ])->assertOk();
+        $this->returnRequest('compensatory_leave', $returned, $approver, '日付を見直してください')->assertOk();
         $pendingWorkflowId = $this->workflowIdOf($pending);
         $returnedWorkflowId = $this->workflowIdOf($returned);
 
-        $this->actingAs($employee)->postJson('/api/attendance/months/2026-09/submit', [
-            'approver_user_id' => User::factory()->create()->id,
-        ])->assertSuccessful();
-        $this->assertSame(AttendanceMonthStatus::SUBMITTED, AttendanceMonth::query()
-            ->where('user_id', $employee->id)->where('year_month', '2026-09')->value('status'));
+        // 申請中の休暇がある月は月次提出できない(LeaveApprovalGuard)ため、期間ロック(attendance_locks)で9月を締める。
+        // 単独のロックCommand/APIは無いので、ロックイベントを集約から記録し、Projectorにロック行を作らせる。
+        AttendanceMonthAggregate::retrieve((string) Str::uuid())
+            ->lock($employee->id, '2026-09-01', '2026-09-30', $approver->id)
+            ->persist();
+        $this->assertTrue(AttendanceLock::hasActiveLockCovering($employee->id, '2026-09-10'));
 
         $this->makeCompensatoryWorkingDayShift($employee, WorkStyle::query()->firstOrFail(), '2026-09-12');
         $before = $this->compensatoryStateOf($employee, $grant->id);
@@ -354,12 +351,10 @@ class CompensatoryLeaveScenarioTest extends TestCase
         ])->assertStatus(422);
         $this->assertSame($before, $this->compensatoryStateOf($employee, $grant->id), '締め済みの日への申請');
 
-        $this->actingAs($approver)->postJson("/api/compensatory-leave/requests/{$pending}/approve")->assertStatus(422);
+        $this->approveRequest('compensatory_leave', $pending, $approver)->assertStatus(422);
         $this->assertSame($before, $this->compensatoryStateOf($employee, $grant->id), '締め済みの日の承認');
 
-        $this->actingAs($approver)->postJson("/api/compensatory-leave/requests/{$pending}/return", [
-            'comment' => '差戻し',
-        ])->assertStatus(422);
+        $this->returnRequest('compensatory_leave', $pending, $approver, '差戻し')->assertStatus(422);
         $this->assertSame($before, $this->compensatoryStateOf($employee, $grant->id), '締め済みの日の差戻し');
 
         $this->actingAs($employee)->postJson("/api/compensatory-leave/requests/{$pending}/cancel")->assertStatus(422);

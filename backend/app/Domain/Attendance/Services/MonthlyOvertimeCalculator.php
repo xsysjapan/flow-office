@@ -6,9 +6,9 @@ use App\Domain\Attendance\Support\AttendanceDayLeaves;
 use App\Models\AttendanceDailyCalculation;
 use App\Models\AttendanceDay;
 use App\Models\AttendanceDayLeave;
+use App\Models\AttendanceSpecialLeaveType;
 use App\Models\DayClassification;
 use App\Models\PaidLeaveType;
-use App\Models\SpecialLeaveType;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 
@@ -222,7 +222,7 @@ class MonthlyOvertimeCalculator
             && $leave['special_leave_type_id'] !== null
             && $leave['request_status'] === AttendanceDayLeave::STATUS_APPROVED);
 
-        $names = SpecialLeaveType::query()
+        $names = AttendanceSpecialLeaveType::query()
             ->whereIn('id', $leaves->pluck('special_leave_type_id')->unique()->values())
             ->pluck('name', 'id');
 

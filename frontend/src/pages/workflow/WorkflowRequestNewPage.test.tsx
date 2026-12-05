@@ -4,10 +4,11 @@ import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { describe, expect, it, vi } from 'vitest'
 import { ApiError } from '../../api/client'
+import * as attachmentsApi from '../../api/attachments'
 import * as requestTypesApi from '../../api/requestTypes'
 import * as usersApi from '../../api/users'
 import * as workflowRequestsApi from '../../api/workflowRequests'
-import type { RequestType, User, WorkflowRequest } from '../../api/types'
+import type { Attachment, RequestType, User, WorkflowRequest } from '../../api/types'
 import { notify } from '../../lib/notify'
 import { WorkflowRequestNewPage } from './WorkflowRequestNewPage'
 
@@ -15,8 +16,14 @@ vi.mock('../../lib/notify', () => ({
   notify: { success: vi.fn() },
 }))
 
+const applicantUser: User = { id: 'applicant-1', name: '申請者太郎', email: 'taro@example.com', department: null, job_title: null, employment_status: 'active', last_login_at: null }
+
+vi.mock('../../auth/useAuth', () => ({
+  useAuth: () => ({ user: { id: 'applicant-1' } }),
+}))
+
 const expenseType: RequestType = {
-  id: 1,
+  id: '00000000-0000-4000-8000-000000000001',
   code: 'expense_reimbursement',
   name: '経費精算',
   description: null,
@@ -28,13 +35,12 @@ const expenseType: RequestType = {
   requires_backoffice_task: true,
   backoffice_task_type: 'expense_reimbursement',
   backoffice_department: null,
-  export_amount_field: null,
   allowed_status_transitions: null,
   is_active: true,
 }
 
 const revertType: RequestType = {
-  id: 2,
+  id: '00000000-0000-4000-8000-000000000002',
   code: 'attendance_confirmation_revert',
   name: '勤怠確定取消依頼',
   description: null,
@@ -49,7 +55,6 @@ const revertType: RequestType = {
   requires_backoffice_task: true,
   backoffice_task_type: 'attendance_confirmation_revert',
   backoffice_department: null,
-  export_amount_field: null,
   allowed_status_transitions: null,
   is_active: true,
 }
@@ -194,5 +199,102 @@ describe('WorkflowRequestNewPage', () => {
       expect(screen.getAllByText(messages[0])).toHaveLength(1)
     }
     expect(screen.queryByText('最初のエラーの文')).not.toBeInTheDocument()
+  })
+
+  describe('resubmission of a returned request', () => {
+    const returned: WorkflowRequest = {
+      id: 'workflow-request-1',
+      title: 'タクシー代',
+      status: 'returned',
+      form_data: { amount: '1200', ignored: 'x' },
+      request_type: expenseType,
+      applicant: applicantUser,
+      approver,
+      submitted_at: null,
+      approved_at: null,
+      returned_at: '2026-07-02T00:00:00+09:00',
+      cancelled_at: null,
+      created_at: null,
+    }
+    const attachment: Attachment = {
+      id: 'att-1',
+      file_name: '領収書.pdf',
+      mime_type: 'application/pdf',
+      file_size: 10,
+      uploaded_by: 'applicant-1',
+      created_at: null,
+    }
+
+    function mockOrigin(request: WorkflowRequest, attachments: Attachment[] = [attachment]) {
+      vi.spyOn(requestTypesApi, 'fetchRequestTypes').mockResolvedValue([expenseType])
+      vi.spyOn(usersApi, 'searchUsers').mockResolvedValue({ data: [approver], meta: { current_page: 1, last_page: 1, total: 1 }, links: { next: null, prev: null } })
+      vi.spyOn(workflowRequestsApi, 'fetchWorkflowRequest').mockResolvedValue(request)
+      vi.spyOn(workflowRequestsApi, 'fetchWorkflowRequestHistory').mockResolvedValue([
+        { id: 1, action: 'returned', actor_user_id: 'approver-1', comment: '金額を確認してください', occurred_at: '2026-07-02T00:00:00+09:00' },
+      ])
+      vi.spyOn(attachmentsApi, 'fetchAttachments').mockResolvedValue(attachments)
+    }
+
+    it('fills the content, approver, previous return reason and inherited attachments, with the type locked', async () => {
+      mockOrigin(returned)
+
+      renderPage(['/requests/new?type=expense_reimbursement&resubmissionOf=workflow-request-1&approver=approver-1&amount=1200'])
+
+      expect(await screen.findByText('差し戻された申請を元にしています')).toBeInTheDocument()
+      expect(await screen.findByLabelText('申請種別')).toBeDisabled()
+      expect(screen.getByLabelText('申請種別')).toHaveValue('expense_reimbursement')
+      expect(screen.getByLabelText('タイトル')).toHaveValue('タクシー代')
+      expect(screen.getByLabelText('金額')).toHaveValue(1200)
+      expect(await screen.findByText('前回の差戻しの理由')).toBeInTheDocument()
+      expect(screen.getByText('金額を確認してください')).toBeInTheDocument()
+      expect(screen.getByText('元の申請の添付1件を引き継ぎます')).toBeInTheDocument()
+      expect(screen.getByText('領収書.pdf')).toBeInTheDocument()
+      expect(await screen.findByText('承認者花子(hanako@example.com)')).toBeInTheDocument()
+    })
+
+    it('sends resubmission_of when submitting', async () => {
+      mockOrigin(returned)
+      const created: WorkflowRequest = { ...returned, id: 'workflow-request-2', status: 'draft', resubmission_of: 'workflow-request-1' }
+      vi.spyOn(workflowRequestsApi, 'createWorkflowRequest').mockResolvedValue(created)
+      vi.spyOn(workflowRequestsApi, 'submitWorkflowRequest').mockResolvedValue({ ...created, status: 'submitted' })
+
+      renderPage(['/requests/new?resubmissionOf=workflow-request-1'])
+
+      await userEvent.click(await screen.findByRole('button', { name: '提出する' }))
+
+      await waitFor(() =>
+        expect(workflowRequestsApi.createWorkflowRequest).toHaveBeenCalledWith({
+          request_type_code: 'expense_reimbursement',
+          title: 'タクシー代',
+          form_data: { amount: '1200' },
+          approver_user_id: 'approver-1',
+          resubmission_of: 'workflow-request-1',
+        }),
+      )
+      await waitFor(() =>
+        expect(workflowRequestsApi.submitWorkflowRequest).toHaveBeenCalledWith('workflow-request-2', 'approver-1'),
+      )
+    })
+
+    it('shows the plain new request screen when the original is not returned', async () => {
+      mockOrigin({ ...returned, status: 'submitted' })
+
+      renderPage(['/requests/new?resubmissionOf=workflow-request-1'])
+
+      expect(await screen.findByLabelText('申請種別')).toBeEnabled()
+      expect(screen.getByLabelText('申請種別')).toHaveValue('')
+      expect(screen.queryByText('差し戻された申請を元にしています')).not.toBeInTheDocument()
+    })
+
+    it('shows the plain new request screen when the original belongs to someone else', async () => {
+      mockOrigin({ ...returned, applicant: { ...applicantUser, id: 'someone-else' } })
+      vi.spyOn(workflowRequestsApi, 'createWorkflowRequest').mockResolvedValue({ ...returned, id: 'workflow-request-2', status: 'draft' })
+
+      renderPage(['/requests/new?resubmissionOf=workflow-request-1&title=x'])
+
+      expect(await screen.findByLabelText('申請種別')).toBeEnabled()
+      expect(screen.queryByText('差し戻された申請を元にしています')).not.toBeInTheDocument()
+      expect(screen.queryByText('前回の差戻しの理由')).not.toBeInTheDocument()
+    })
   })
 })

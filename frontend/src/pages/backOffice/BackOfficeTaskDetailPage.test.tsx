@@ -311,6 +311,7 @@ describe('BackOfficeTaskDetailPage', () => {
     }
 
     const baseMonth: AttendanceMonth = {
+      workflow_request_id: null,
       id: 'attendance-month-1',
       user_id: 'user-1',
       year_month: '2026-07',
@@ -497,6 +498,7 @@ describe('BackOfficeTaskDetailPage', () => {
     }
 
     const approvedMonth: AttendanceMonth = {
+      workflow_request_id: null,
       id: 'attendance-month-1',
       user_id: 'user-1',
       year_month: '2026-07',

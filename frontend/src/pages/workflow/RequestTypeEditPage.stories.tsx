@@ -5,7 +5,7 @@ import type { RequestType } from '../../api/types'
 import { RequestTypeEditPage } from './RequestTypeEditPage'
 
 const expenseType: RequestType = {
-  id: 1,
+  id: '00000000-0000-4000-8000-000000000001',
   code: 'expense_reimbursement',
   name: '経費精算',
   description: '出張・接待などの経費を精算する',
@@ -17,7 +17,6 @@ const expenseType: RequestType = {
   requires_backoffice_task: true,
   backoffice_task_type: 'expense_reimbursement',
   backoffice_department: null,
-  export_amount_field: null,
   allowed_status_transitions: null,
   is_active: true,
 }
@@ -52,5 +51,5 @@ export const New: Story = {
 }
 
 export const Edit: Story = {
-  render: withSeeded('/admin/request-types/1'),
+  render: withSeeded('/admin/request-types/00000000-0000-4000-8000-000000000001'),
 }

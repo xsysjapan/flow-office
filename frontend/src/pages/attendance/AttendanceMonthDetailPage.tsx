@@ -17,7 +17,7 @@ import { FormField } from '../../components/FormField/FormField'
 import { notify } from '../../lib/notify'
 import { LoadingState } from '../../components/LoadingState/LoadingState'
 import { MonthlyAttendanceBulkEntryModal } from '../../components/MonthlyAttendanceBulkEntryModal/MonthlyAttendanceBulkEntryModal'
-import { UserPicker } from '../../components/UserPicker/UserPicker'
+import { ApproverPicker } from '../../components/ApproverPicker/ApproverPicker'
 import {
   Dialog,
   DialogContent,
@@ -147,7 +147,7 @@ function SubmitMonthDialog({ yearMonth }: { yearMonth: string }) {
         {approvalRequired && (
           <div>
             <FormField label="承認者" htmlFor="approver" required error={submitErrors.of('approver_user_id')}>
-              <UserPicker id="approver" value={approverUserId} onChange={setApproverUserId} />
+              <ApproverPicker id="approver" value={approverUserId} onChange={setApproverUserId} />
             </FormField>
           </div>
         )}

@@ -250,8 +250,8 @@ export function WorkflowRequestDetailPage() {
               <Button
                 isLoading={resubmitDraft.isPending}
                 onClick={() => {
-                  // 業務の画面を持つ種類は、元の内容を入れてその画面を開く。汎用の申請種別・備品の貸出は、
-                  // 元の内容(フォームの値・添付)を複製した新しい下書きを作って開く。
+                  // 全ての種類は、元の内容を入れた新規申請の画面(取消は対象の休暇の画面の取消ダイアログ)へ遷移する。
+                  // 専用の画面を持たない備品の貸出だけ、元の内容(フォームの値・添付)を複製した新しい下書きを作って開く。
                   const path = resubmissionPath(request)
                   if (path !== null) {
                     void navigate(path)

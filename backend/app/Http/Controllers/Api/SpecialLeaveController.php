@@ -19,9 +19,7 @@ use App\Domain\SpecialLeave\Commands\RevokeSpecialLeaveGrant;
 use App\Domain\SpecialLeaveAccount\Aggregates\SpecialLeaveAccountAggregate;
 use App\Domain\SpecialLeaveAccount\Commands\ChangeSpecialLeaveGrantAmount;
 use App\Domain\UserManagement\Services\GroupMemberExpander;
-use App\Domain\Workflow\Commands\ApproveWorkflowRequest;
 use App\Domain\Workflow\Commands\DraftWorkflowRequest;
-use App\Domain\Workflow\Commands\ReturnWorkflowRequest;
 use App\Domain\Workflow\Support\WorkflowRequestNotificationContent;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\SpecialLeaveGrantResource;
@@ -37,7 +35,6 @@ use App\Models\SpecialLeaveGrant;
 use App\Models\SpecialLeaveGrantRule;
 use App\Models\SpecialLeaveGrantStatus;
 use App\Models\SpecialLeaveRequest;
-use App\Models\SpecialLeaveRequestStatus;
 use App\Models\SpecialLeaveType;
 use App\Models\SpecialLeaveUsage;
 use App\Models\User;
@@ -504,7 +501,7 @@ class SpecialLeaveController extends Controller
             // 無視する(互換のために受け付ける)。期間・複数日はdatesで1つの申請にし、兄弟の申請は作らない。
             'request_group_id' => ['nullable', 'string', 'uuid'],
             // 「申請し直す」の元(差戻しされたワークフローID)。承認が必要な入口(ワークフローを作る経路)だけが使う。
-            'resubmission_of' => ['nullable', 'string', 'exists:workflow_requests,id'],
+            'resubmission_of' => ['nullable', 'string'],
         ]);
     }
 
@@ -540,78 +537,20 @@ class SpecialLeaveController extends Controller
     }
 
     #[OA\Get(
-        path: '/special-leave/requests/to-approve',
-        operationId: 'specialLeave.requests.toApprove',
-        summary: '承認待ち特別休暇申請一覧を取得する',
-        tags: ['特別休暇'],
-        responses: [new OA\Response(response: 200, description: 'Successful response'), new OA\Response(response: 401, description: 'Unauthenticated')],
-    )]
-    public function requestsToApprove(Request $request, LeaveRequestWorkflowLinks $links): AnonymousResourceCollection
-    {
-        $requests = SpecialLeaveRequest::query()
-            ->with('user', 'approver', 'specialLeaveType', 'days')
-            ->where('approver_user_id', $request->user()->id)
-            ->where('status', SpecialLeaveRequestStatus::SUBMITTED)
-            ->orderBy('target_date')
-            ->get();
-        $links->attachWorkflowRequestIds(LeaveRequestWorkflowLink::KIND_SPECIAL, $requests);
-
-        return SpecialLeaveRequestResource::collection($requests);
-    }
-
-    #[OA\Post(
-        path: '/special-leave/requests/{specialLeaveRequest}/approve',
-        operationId: 'specialLeave.requests.approve',
-        summary: '特別休暇申請を承認する',
+        path: '/special-leave/requests/{specialLeaveRequest}',
+        operationId: 'specialLeave.requests.show',
+        summary: '自分の特別休暇申請を1件取得する',
+        description: '本人の特別休暇申請だけを返す。他人の申請・存在しないIDは404(存在を知らせない)。取消の申請がある場合は応答の cancellation に含む。承認者の閲覧は GET /workflow-requests/{id} を使う。',
         tags: ['特別休暇'],
         parameters: [new OA\Parameter(name: 'specialLeaveRequest', in: 'path', required: true, schema: new OA\Schema(type: 'string', format: 'uuid'))],
-        responses: [new OA\Response(response: 200, description: 'Successful response'), new OA\Response(response: 401, description: 'Unauthenticated')],
+        responses: [new OA\Response(response: 200, description: 'Successful response'), new OA\Response(response: 401, description: 'Unauthenticated'), new OA\Response(response: 403, description: 'Forbidden'), new OA\Response(response: 404, description: 'Not found(他人の申請を含む)')],
     )]
-    public function approveRequest(Request $request, SpecialLeaveRequest $specialLeaveRequest, CommandBus $commandBus, LeaveRequestWorkflowLinks $links): SpecialLeaveRequestResource
+    public function showRequest(Request $request, SpecialLeaveRequest $specialLeaveRequest, LeaveRequestWorkflowLinks $links): SpecialLeaveRequestResource
     {
-        // UC-P004: 承認はworkflow_requestを経由する。対応するworkflow_requestを見つけ、
-        // ApproveWorkflowRequestを発行する。
-        $commandBus->dispatch(new ApproveWorkflowRequest(
-            workflowRequestId: $this->workflowRequestIdFor(
-                $links,
-                $specialLeaveRequest,
-                '対応する申請が見つからないため承認できません。',
-            ),
-            approvedByUserId: $request->user()->id,
-        ));
+        // 本人の申請だけを返す(他人の申請は存在を知らせないため404)。
+        abort_unless($specialLeaveRequest->user_id === $request->user()->id, 404);
 
-        $specialLeaveRequest = $specialLeaveRequest->refresh()->load('user', 'approver', 'specialLeaveType');
-        $links->attachWorkflowRequestIds(LeaveRequestWorkflowLink::KIND_SPECIAL, [$specialLeaveRequest]);
-
-        return new SpecialLeaveRequestResource($specialLeaveRequest);
-    }
-
-    #[OA\Post(
-        path: '/special-leave/requests/{specialLeaveRequest}/return',
-        operationId: 'specialLeave.requests.return',
-        summary: '特別休暇申請を差し戻す',
-        tags: ['特別休暇'],
-        parameters: [new OA\Parameter(name: 'specialLeaveRequest', in: 'path', required: true, schema: new OA\Schema(type: 'string', format: 'uuid'))],
-        requestBody: new OA\RequestBody(required: true, content: new OA\JsonContent(required: ['comment'], properties: [new OA\Property(property: 'comment', type: 'string')])),
-        responses: [new OA\Response(response: 200, description: 'Successful response'), new OA\Response(response: 401, description: 'Unauthenticated')],
-    )]
-    public function returnRequest(Request $request, SpecialLeaveRequest $specialLeaveRequest, CommandBus $commandBus, LeaveRequestWorkflowLinks $links): SpecialLeaveRequestResource
-    {
-        $data = $request->validate(['comment' => ['required', 'string']]);
-
-        // UC-P004 手順2: 差戻しはworkflow_requestを経由する。対応するworkflow_requestを見つけ、
-        // ReturnWorkflowRequestを発行する。
-        $commandBus->dispatch(new ReturnWorkflowRequest(
-            workflowRequestId: $this->workflowRequestIdFor(
-                $links,
-                $specialLeaveRequest,
-                '対応する申請が見つからないため差し戻せません。',
-            ),
-            returnedByUserId: $request->user()->id,
-            comment: $data['comment'],
-        ));
-
-        $specialLeaveRequest = $specialLeaveRequest->refresh()->load('user', 'approver', 'specialLeaveType');
+        $specialLeaveRequest->load('user', 'approver', 'specialLeaveType', 'days');
         $links->attachWorkflowRequestIds(LeaveRequestWorkflowLink::KIND_SPECIAL, [$specialLeaveRequest]);
 
         return new SpecialLeaveRequestResource($specialLeaveRequest);

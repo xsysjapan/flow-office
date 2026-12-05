@@ -2,11 +2,16 @@
 
 namespace Database\Seeders;
 
+use App\Domain\EventSourcing\CommandBus;
+use App\Domain\Workflow\Commands\CreateRequestType;
+use App\Domain\Workflow\Support\RequestTypeIds;
 use App\Models\RequestType;
 use Illuminate\Database\Seeder;
 
 /**
  * docs/10-usecases-workflow.md UC-W001 の申請種別例を初期データとして投入する。
+ * request_types はProjectorが書く派生データのため、CreateRequestType(Command)で作る(IDは code から決まる)。
+ * 再実行に耐えるよう、既にあれば(同じIDの行があれば)何もしない。
  */
 class RequestTypeSeeder extends Seeder
 {
@@ -128,8 +133,27 @@ class RequestTypeSeeder extends Seeder
             ],
         ];
 
+        $bus = app(CommandBus::class);
         foreach ($types as $type) {
-            RequestType::query()->firstOrCreate(['code' => $type['code']], $type);
+            if (RequestType::query()->whereKey(RequestTypeIds::uuid($type['code']))->exists()) {
+                continue;
+            }
+
+            $bus->dispatch(new CreateRequestType(
+                code: $type['code'],
+                name: $type['name'],
+                formSchema: $type['form_schema'],
+                description: $type['description'] ?? null,
+                requiresAttachment: $type['requires_attachment'] ?? null,
+                attachmentMaxSizeKb: $type['attachment_max_size_kb'] ?? null,
+                attachmentAllowedExtensions: $type['attachment_allowed_extensions'] ?? null,
+                eligibleRoleCodes: $type['eligible_role_codes'] ?? null,
+                requiresBackofficeTask: $type['requires_backoffice_task'] ?? null,
+                backofficeTaskType: $type['backoffice_task_type'] ?? null,
+                backofficeDepartment: $type['backoffice_department'] ?? null,
+                allowedStatusTransitions: $type['allowed_status_transitions'] ?? null,
+                isActive: $type['is_active'] ?? null,
+            ));
         }
     }
 }

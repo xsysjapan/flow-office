@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  MySQL でテストを流すための設定(CI の migrate-mysql57 ジョブが使う。通常は phpunit.xml を使う)。
+  phpunit.xml は SQLite のメモリ DB を指定するが、この設定は DB_CONNECTION=mysql だけを固定し、
+  接続先(DB_HOST・DB_PORT・DB_DATABASE・DB_USERNAME・DB_PASSWORD)は実行環境の変数で受ける
+  (PHPUnit の XML は環境変数を展開しないため。process の環境変数は .env より優先される)。
+
+  注意: RefreshDatabase・DatabaseMigrations は DB_DATABASE の DB を作り直す(migrate:fresh)。
+  DB_DATABASE には消えてよい専用のテスト用 DB 名だけを指定する(開発用の DB 名を指定しない)。
+  並列実行はしない(MySQL は1つの DB を全プロセスで共有するため)。
+-->
+<phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:noNamespaceSchemaLocation="vendor/phpunit/phpunit/phpunit.xsd"
+         bootstrap="vendor/autoload.php"
+         colors="true"
+>
+    <testsuites>
+        <testsuite name="Unit">
+            <directory>tests/Unit</directory>
+        </testsuite>
+        <testsuite name="Feature">
+            <directory>tests/Feature</directory>
+        </testsuite>
+    </testsuites>
+    <!-- SQLite 前提のテスト(sqlite_master・PRAGMA・ドライバ名の断定・DDLの暗黙コミット)は MySQL では流さない。理由は各テストのコメントと docs/27-release-runbook.md を参照 -->
+    <groups>
+        <exclude>
+            <group>sqlite-only</group>
+        </exclude>
+    </groups>
+    <source>
+        <include>
+            <directory>app</directory>
+        </include>
+    </source>
+    <php>
+        <env name="APP_ENV" value="testing" force="true"/>
+        <server name="APP_ENV" value="testing" force="true"/>
+        <env name="APP_API_PREFIX" value="api"/>
+        <env name="APP_MAINTENANCE_DRIVER" value="file"/>
+        <env name="BCRYPT_ROUNDS" value="4"/>
+        <env name="BROADCAST_CONNECTION" value="null"/>
+        <env name="CACHE_STORE" value="array"/>
+        <env name="DB_CONNECTION" value="mysql" force="true"/>
+        <env name="DB_URL" value=""/>
+        <env name="MAIL_MAILER" value="array"/>
+        <env name="MICROSOFT_MOCK_ENABLED" value="false" force="true"/>
+        <env name="MICROSOFT_CLIENT_ID" value="" force="true"/>
+        <env name="MICROSOFT_CLIENT_SECRET" value="" force="true"/>
+        <env name="MICROSOFT_TENANT_ID" value="common" force="true"/>
+        <env name="QUEUE_CONNECTION" value="sync"/>
+        <env name="SESSION_DRIVER" value="array"/>
+        <env name="PULSE_ENABLED" value="false"/>
+        <env name="TELESCOPE_ENABLED" value="false"/>
+        <env name="NIGHTWATCH_ENABLED" value="false"/>
+    </php>
+</phpunit>

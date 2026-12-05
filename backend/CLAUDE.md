@@ -18,7 +18,7 @@ php artisan test
 
 既存の開発DBは `php artisan migrate:fresh --seed` で作り直す(開発用シーダーが管理者の連携をイベントで作るため。
 管理者にランダムなentra_user_idが入った古いDBでは連携が拒否される)。
-利用者のタイムゾーン・テナントIDを持たない旧イベントがある既存の開発・ステージング・e2eのDBは、リリース移行`events:migrate-release`(管理画面の運用コマンドから。または`migrate:fresh --seed`)を実行するまで`read-models:rebuild`が拒否される。
+リリース移行(`events:migrate-release`。本番は実行済み)の実装は削除済みで、`read-models:rebuild`は旧形式の検出による拒否をしない。旧形式のイベントが残る古い開発・ステージング・e2eのDBは`php artisan migrate:fresh --seed`で作り直す(旧実装はコミット`7a1fbea`から参照できる。`docs/27-release-runbook.md` 3.15)。
 
 API仕様書(Swagger UI)の生成手順は `docs/02-tech-stack.md` を参照。
 

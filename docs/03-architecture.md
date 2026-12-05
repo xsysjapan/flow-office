@@ -26,9 +26,12 @@ Controller / UI
 
 Projection は画面表示用の派生データであり、再生成可能なものとして扱う。
 
-直接書いてよい表は次の例外に限る(それ以外の正データ・ReadModelは Command → EventStore を経由して書く。一覧は docs/16 の「テーブル分類」)。
-- `system_settings`: 管理者専用APIから直接更新する。同一トランザクションで監査イベントを `stored_events` へ記録する。
-- `device_heartbeats`: 端末の疎通確認の状態(最終通信日時・アプリのバージョン)。業務の事実ではない観測値のため、イベント化せず直接書く。Projector が書かないので作り直しの対象外。
+直接書いてよい表は次の例外に限る(それ以外の正データ・ReadModelは Command → EventStore を経由して書く。一覧は docs/16 の「テーブル分類」)。例外の分類は3.11の規約(CLAUDE.md 原則18)による。
+- **参照用名称マスター**(イベント管理の対象外。3.11 規約2の6条件を全て満たすもの): 直接の作成・更新・削除を認める。現時点で該当する既存テーブルは確認されていない(docs/16 の「マスタの規約上の分類」)。
+- **非業務設定**(技術設定。3.11 規約5): 管理者専用APIから直接更新し、変更の監査記録を `stored_events` へ同一トランザクションで残す(監査記録はドメインイベントとは独立。対象は `system_settings` のうち技術設定の項目。例: メール・外部接続先・メンテナンスモード)。
+  - `system_settings` の**業務設定**(承認の要否・閾値・締め日・休暇の扱いなど)は例外ではない。各業務ドメインのイベントへ移す対象である(候補 E6。項目ごとの業務/非業務の分類は E6 の変更セットで行う)。
+- 申請種別マスタ(`request_types`)は、これらの例外ではない。`request_type.created/updated`のイベントで管理し、`RequestTypeProjector`だけが書く(変更セット `20261205-request-type-events`。以前は管理画面から直接書いており違反だった。アーキテクチャテスト `RequestTypesWrittenOnlyByProjectorTest` で Controller・Seeder・テストの直接書き込みが無いことを検査)。
+- **技術的な記録**: `device_heartbeats`(端末の疎通確認の状態。最終通信日時・アプリのバージョン)。業務の事実ではない観測値のため、イベント化せず直接書く。Projector が書かないので作り直しの対象外。非業務設定に準ずる扱い。
 
 ## 3.3 勤怠の正は日次実績・勤務予定・有給付与
 
@@ -280,14 +283,31 @@ AIやMCPサーバー側に重複実装しない。
     `attendance_confirmation_revert_workflow_links`)を`workflow_request.drafted`から作り、承認・差戻し・取消・確定取消依頼の
     Reactorはその表だけを読む(`workflow_requests`・`request_types`を読まない)。業務のCommandを発行するReactorは業務の`Reactors/`へ移した。
     アーキテクチャテスト`WorkflowTablesNotReadByOtherContextsTest`が他の文脈のコードを検査する。
+  - 振替休日の承認が勤怠の集約(`EmployeeCalendarEntryAggregate`)を直接書いていた違反は是正済み(変更セット`20261205-month-submit-guard-and-shiftswap-reactor`、
+    2026-12-05。この節に元の記述は無く、是正の記録として足す): `ShiftSwapRequestApprover`は承認の記録(`shift_swap.request_approved`)だけを行い、
+    勤怠文脈のReactor(`EmployeeScheduleOnShiftSwapRequestApprovedReactor`)が勤怠の振替休日ビュー(`attendance_shift_swap_requests`)から社員・日付を引いて
+    `SwapEmployeeSchedule`で勤務予定を入れ替える(両日の締め判定・実績判定・振替先日の行の作成も勤怠側。失敗は承認ごと取り消す)。
+    アーキテクチャテスト`ShiftSwapDoesNotWriteAttendanceEntriesTest`が、ShiftSwap文脈が`EmployeeCalendarEntryAggregate`を参照しないこと、勤務予定のモデルを
+    書かないことを検査する。残り: 申請時の検証(`RequestShiftSwapHandler`)は勤務予定(`employee_calendar_entries`)を読む(読み取りのみ。別の変更で勤怠側の読み取りビューへ置き換える)。
   - 備品の貸出の申請とバックオフィスのタスク作成は、対応表(`asset_loan_workflow_links`・`backoffice_workflow_task_settings`)を読むように直した
     (解消。変更セット `20261129-workflow-link-tables`。申請時点の設定と移行は docs/27 の3.13)。バックオフィスの遷移の判定も申請時点の設定で行う。
-  - 原則15の残りの候補(未解消。別の変更で扱う): Controller・Consoleの`workflow_requests`の読み取り(`ExpenseClaimController::submittedWorkflowRequestId`・
-    `ShiftSwapRequestController`・`AttendanceController::submittedWorkflowRequestFor`・`BackOfficeTaskController`の`loadMorph`・
-    `RepairCancelledAttendanceMonthsCommand`)は、「提出済み」などの状態を引くため対象外として残す(変更セット `20261129-workflow-link-tables` の対象外)。
-  - 特別休暇の種別の読み取り(未解消。別の変更セットで扱う。変更セット `20261129-special-leave-type-events`): 勤怠の月次集計(`MonthlyOvertimeCalculator`)・
-    勤怠の休暇の一覧(`AttendanceController`)・Export(`AttendanceExcelBuilder`)は、特別休暇の種別の表(`special_leave_types`。特別休暇の文脈のProjectionだが
-    他の文脈が直接読む)を読む。種別の表は作り直しでのみ変わるため、読み取りの整合は保たれるが、対応表(勤怠の文脈の読み取りビュー)への置き換えは未了。
+  - Controller・Consoleの`workflow_requests`の読み取り(是正済み。変更セット `20261205-approval-api-unification`、2026-12-05。元の記述は
+    「提出済み」などの状態を引くため対象外として残していた。B2): 経費精算・振替休日・月次勤怠の詳細・一覧の応答の`workflow_request_id`は、
+    自文脈の対応表(`expense_claim_workflow_links`・`shift_swap_workflow_links`・`attendance_month_workflow_links`)から引き、
+    提出済みかどうかはドメインの`status`で判定する。承認・差戻しは共通の`POST /workflow-requests/{id}/approve|return`だけにし、
+    ドメイン別の承認・差戻し・承認待ち一覧の入口は廃止した(休暇3種・振替休日・経費・月次勤怠)。`BackOfficeTaskController`の`loadMorph`と
+    `exists:workflow_requests`(`resubmission_of`・確定取消の`workflow_request_id`)も外した。アーキテクチャテスト
+    `WorkflowTablesNotReadByOtherContextsTest`が`app/Http/Controllers/Api`と`app/Console`を走査し、許可リストは
+    Workflow文脈自身のController(`WorkflowRequestController`・`RequestTypeController`・`AttachmentController`)だけにする。
+    `RepairCancelledAttendanceMonthsCommand`は変更セット `20261205-release-migration-removal` で扱う。
+  - 特別休暇の種別の読み取り(是正済み。変更セット `20261205-attendance-special-leave-type-view`、2026-12-05。元の課題は変更セット `20261129-special-leave-type-events` で残した B3): 勤怠の特別休暇の残数警告(`AttendanceController`・`SpecialLeaveBalanceWarningPolicy`)・
+    月次の時間外計算(`MonthlyOvertimeCalculator`)・Export(`AttendanceExcelBuilder`)は、特別休暇の種別の表(`special_leave_types`)を読まず、勤怠文脈の読み取りビュー
+    (`attendance_special_leave_types`)を読む。ビューは特別休暇の種別のイベント(`special_leave_type.created`・`updated`)を`AttendanceSpecialLeaveTypeProjector`が購読して作る(原則15の形)。
+    アーキテクチャテスト`AttendanceDoesNotReadSpecialLeaveTypesTest`が、勤怠・Exportの`special_leave_types`・`SpecialLeaveType`の参照を検査する。
+  - 申請種別マスタ(`request_types`)の直接書き込み(是正済み。変更セット `20261205-request-type-events`、2026-12-05。元の記述はこの節に無く、是正の記録として足す): 以前は`RequestTypeController::store/update`・
+    `RequestTypeSeeder`・テストが`request_types`を直接書いていた(イベントなし。3.11の規約違反)。今は`CreateRequestType`・`UpdateRequestType`のCommand
+    (`RequestTypeAggregate`・`request_type.created/updated`)を1つだけdispatchし、`RequestTypeProjector`だけが表を書く。IDは`code`から決まるUUID(`uuid5`)。
+    アーキテクチャテスト`RequestTypesWrittenOnlyByProjectorTest`が、Controller・Seeder・テストの直接の書き込みが無いことを検査する。移行は運用コマンド`events:migrate-request-types`(docs/27 3.17)。
   - **一括操作の同期・非同期**(ユーザーの指示 2026-11-28): 一括操作は、対象を画面で選んで(IDを指定して)行うのを基本とし、
     同期で処理する。非同期(DBキュー・cron)にするのは、IDを指定せず条件で数千件を処理するような一括処理を作るときだけ
     (現状は該当なし)。期間の休暇の申請は1つの申請として扱い、どれか1日でも拒否されたら全部申請しない。
@@ -312,3 +332,130 @@ AIやMCPサーバー側に重複実装しない。
 - **テスト**: 業務ルール(計算・状態遷移の可否・判定)は、テストで直接呼べる単位(Aggregate・判定クラス)に
   置いてPHPUnitで網羅する。文脈間の連鎖は、ユースケースの操作(APIまたはCommand)から関係する全文脈の状態まで
   を確かめるUI非依存のシナリオテストで確かめる(`.claude/skills/domain-test`、設計原則16)。
+
+## 3.11 CQRS・Event Sourcing 適用規約
+
+CLAUDE.md の原則18の詳細。CRUD と Event Sourcing(ES)の使い分けは、データの複雑さではなく、業務ドメインに属するかどうかで判断する。マスターや設定であることを理由に ES の対象から外さない。
+ユーザー提示の規約(2026-12-05。全文は `docs/changesets/20261205-architecture-convention/assets/convention-draft.md`)の内容を次に記載する。
+
+### 規約1 基本方針
+
+本システムでは、CQRS および Event Sourcing を基本アーキテクチャとして採用する。
+業務ドメインに属する情報の作成、変更、廃止および状態遷移は、原則としてドメインイベントによって表現する。
+マスターデータや設定情報であることを理由として、Event Sourcing の適用対象から除外してはならない。
+Event Sourcing を適用するかどうかは、データの構造、変更頻度、実装の容易さではなく、その情報が持つ業務上の意味によって判断する。
+
+### 規約2 イベント管理の対象外
+
+業務データのうち、以下の条件をすべて満たすものに限り、イベントを伴わない直接的なデータの作成、更新、削除を認める。
+
+- 名称の表示または入力候補の提示のみを目的としている。
+- 業務ドメイン上の識別子(ID)を必要としない。
+- 他の業務エンティティから ID によって参照されない。
+- 業務上の判断、計算、制約および状態遷移に影響を与えない。
+- 過去の業務状態を再構築する際に参照する必要がない。
+- 名称の変更や削除によって既存の業務データの意味が変化しない。
+
+このようなデータを「参照用名称マスター」と定義する。
+永続化の都合による内部的な ID の付与は許容するが、その ID を業務ドメインに持ち込んではならない。
+参照用名称マスターから選択された値は、原則として名称そのものを業務データに保持する。
+
+### 規約3 業務マスターの管理
+
+業務上の識別子を持つマスターや、他の業務エンティティから参照されるマスターは、業務ドメインの構成要素として扱う。
+これらの作成、名称変更、属性変更、有効化、無効化などはドメインイベントとして表現する。
+名称のみを持つマスターであっても、業務上の同一性を維持する必要がある場合は、イベント管理の対象とする。
+業務マスターの変更履歴はイベントストアによって管理し、別途マスターのバージョン管理機構を原則として設けない。
+
+### 規約4 業務設定の取り扱い
+
+業務上の判断、計算、制約、権限、承認条件などに影響を与える項目は、汎用的なシステム設定として管理してはならない。
+これらは、それぞれが属する業務ドメインのルール、ポリシーまたは状態として明示的にモデル化する。
+業務ルールの制定、変更および廃止についても、その意味を表すドメインイベントを定義する。
+例: AttendanceClosingDayChanged / LeavePaymentPolicyChanged / PaidLeaveGrantPolicyChanged / ApprovalRequirementChanged / OvertimePolicyChanged
+業務上の異なる概念を、汎用的なキー・バリュー形式の設定や SystemSettingChanged などのイベントに集約することは避ける。
+なお、業務ルールを管理するために、ルールごとに独立した Aggregate を作成する必要はない。集約境界は業務上の整合性によって決定する。
+
+### 規約5 非業務設定の取り扱い
+
+システムの技術的な動作や表示にのみ関係する情報については、業務ドメインの外部として扱い、Event Sourcing の適用対象外とする。
+
+- 外部サービスの接続先
+- メールサーバーの設定
+- ログ出力レベル
+- キャッシュ設定
+- メンテナンスモード
+- 表示テーマ
+- 画面表示上の個人設定
+
+必要に応じて、環境変数、設定ファイル、Secret 管理または通常のデータベースを使用する。
+監査やセキュリティ上の必要性に応じた変更履歴の記録は、ドメインイベントとは独立して実施する。
+
+### 規約6 業務ルールの時間的な管理
+
+業務ルールの変更を特定の日付から適用する必要がある場合は、ドメインイベントに適用開始日時を含める。
+イベントが記録された日時と、業務上の効力が発生する日時は区別する。
+適用予定の変更や取り消しについても、必要に応じて独立したドメインイベントとして表現する。
+現在有効なルールおよび将来適用されるルールは、イベントから構築される状態または Projection によって管理する。
+
+### 規約7 イベントの再現性
+
+イベントの再生によって業務状態を再構築する際は、変更可能なマスターや現在の業務ルールに依存してはならない。
+業務処理の実行時に確定した値、判断結果および必要な適用条件は、イベントに保持する。
+過去の業務ルールに基づく再計算が必要な場合は、対象時点に適用されたルールをイベント履歴などから取得する。
+過去の業務結果を変更する必要がある場合は、既存イベントを書き換えず、訂正または再計算を表す新たなイベントを追加する。
+
+### 規約8 設計上の禁止事項
+
+- マスターであることを理由にイベント管理から除外すること。
+- 業務ルールを汎用的なシステム設定に格納すること。
+- 業務上必要な識別子を持つデータを直接更新すること。
+- イベント管理対象の Projection を直接編集すること。
+- イベントの再生時に現在の業務設定によって過去の判断結果を変化させること。
+- イベントストアとは別に、同じ目的の汎用的なマスターバージョン管理機構を設けること。
+
+### 規約9 判断原則
+
+業務データにおける Event Sourcing の適用除外は例外として扱う。
+参照用名称マスターの条件を満たすことが明確でない場合は、業務ドメインとしてモデル化し、イベント管理の対象とする。
+
+### 適用判断フロー
+
+1. 業務上の識別子・参照・判断への影響があるか → あれば業務ドメイン(イベント管理)。
+2. 参照用名称マスターの6条件(規約2)を全て満たすか → 満たせば例外(直接の作成・更新・削除を認める)。
+3. 技術・表示にのみ関係するか → 非業務設定(ES の対象外。監査記録は独立して行う)。
+4. 迷う場合 → イベント管理する(規約9)。
+
+### 適用例
+
+| 管理対象 | イベント管理 | 理由 |
+|---|---|---|
+| 訪問先名称の入力候補 | 不要 | 文字列の入力補助 |
+| 経費摘要の入力候補 | 不要 | 文字列の入力補助 |
+| 備考の定型文 | 不要 | 文字列の入力補助 |
+| 休暇種別 | 必要 | 業務上の識別・参照 |
+| 経費種別 | 必要 | 経費の分類・集計 |
+| 備品種別 | 必要 | 備品の分類・管理 |
+| 申請種別 | 必要 | 申請の識別・制御 |
+| 部署・グループ | 必要 | 所属関係の管理 |
+| ロール・権限 | 必要 | 業務上の操作制約 |
+| 勤務形態 | 必要 | 勤怠計算 |
+| 勤怠締め日 | 必要 | 業務期間の決定 |
+| 会社カレンダー | 必要 | 営業日・休日の決定 |
+| 有給付与ルール | 必要 | 付与日数の決定 |
+| 承認ルート | 必要 | 承認条件の決定 |
+| UIテーマ | 不要 | 表示上の設定 |
+| SMTP接続設定 | 不要 | 技術的な設定 |
+
+### 名称マスターと業務マスターの違い
+
+- 参照用名称マスター(例: 訪問先名称 株式会社A/B/C)。交通費申請に「訪問先: 株式会社A」と名称そのものを保存する。候補を削除しても過去の申請には影響しない。
+- 業務マスター(例: 休暇種別 年次有給休暇・慶弔休暇・産前産後休業)。休暇申請は LeaveTypeId で識別子によって参照する。名称や属性が変わっても同一性を維持する。
+- 名称しか持たないデータであっても、ID によって業務上の関連を構築するのであれば、ES の対象にする。
+
+### 業務設定をドメインに取り込む例
+
+採用しない設計: SystemSettings(attendance.closing_day = 25 / leave.half_day_enabled = true / approval.required_count = 2)
+採用する設計: Attendance ドメイン=AttendanceClosingDayChanged / Leave ドメイン=HalfDayLeaveEnabled / Approval ドメイン=ApprovalRequirementChanged
+
+画面上に「システム設定」というメニューが存在すること自体は問題ない。内部的にはそれぞれの業務ドメインに対する Command を実行する画面として実装する。

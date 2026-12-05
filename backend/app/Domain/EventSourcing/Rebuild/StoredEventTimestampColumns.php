@@ -12,7 +12,7 @@ use InvalidArgumentException;
  * 本番の MySQL 5.7(`explicit_defaults_for_timestamp=0`)では、これらの列は `timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP
  * ON UPDATE CURRENT_TIMESTAMP` である。列を指定しない UPDATE(振り直し・補正)で実行時刻に上書きされてしまうため、
  * 次の2つで防ぐ: (1) UPDATE の SET に列を自分自身で代入する(`keepCurrent`。明示的な代入は自動更新を止める)、
- * (2) 列から ON UPDATE を外す migration(MySQLのみ。`alterStatement`)。リリース移行は (2) が済んでいることを事前検査する。
+ * (2) 列から ON UPDATE を外す migration(MySQLのみ。`alterStatement`)。(過去のリリース移行は (2) が済んでいることを事前検査した。移行は完了済みで実装は削除済み)
  */
 final class StoredEventTimestampColumns
 {

@@ -78,6 +78,19 @@ final class AttendanceDayLeaves
     }
 
     /**
+     * 期間内(両端を含む)に、種類を問わず申請中(submitted)の休暇(有給・特別休暇・代休)があるか。差戻し・承認済み・取消は含まない。
+     * 月次勤怠の提出のガードが使う。
+     */
+    public function hasSubmittedIn(string $userId, string $from, string $to): bool
+    {
+        return AttendanceDayLeave::query()
+            ->where('user_id', $userId)
+            ->where('request_status', AttendanceDayLeave::STATUS_SUBMITTED)
+            ->whereBetween('work_date', [$from, $to])
+            ->exists();
+    }
+
+    /**
      * 期間内(両端を含む)に、取消の申請中(承認済みの休暇の取消の申請。種類は問わない)の休暇があるか。
      * 月次勤怠の提出のガードが使う。取消の申請が終わった(承認・差戻し・取下げ)行は含まない。
      */

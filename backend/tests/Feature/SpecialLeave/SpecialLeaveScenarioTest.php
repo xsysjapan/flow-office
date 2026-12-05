@@ -24,6 +24,7 @@ use App\Models\SystemSetting;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Str;
 use Tests\Support\DraftsLegacySiblingLeaveRequests;
+use Tests\Support\ApprovesWorkflowRequests;
 use Tests\TestCase;
 use Tests\Support\CreatesSpecialLeaveTypes;
 
@@ -34,6 +35,7 @@ use Tests\Support\CreatesSpecialLeaveTypes;
  */
 class SpecialLeaveScenarioTest extends TestCase
 {
+    use ApprovesWorkflowRequests;
     use CreatesSpecialLeaveTypes;
 
     use DraftsLegacySiblingLeaveRequests;
@@ -92,7 +94,7 @@ class SpecialLeaveScenarioTest extends TestCase
         return (string) $response->json('id');
     }
 
-    private function workflowRequestIdFor(string $requestId): string
+    private function workflowRequestOf(string $requestId): string
     {
         return (string) WorkflowRequest::query()
             ->where('subject_type', 'special_leave_request')
@@ -102,7 +104,7 @@ class SpecialLeaveScenarioTest extends TestCase
 
     private function approve(User $approver, string $requestId): void
     {
-        $this->actingAs($approver)->postJson("/api/special-leave/requests/{$requestId}/approve")
+        $this->approveRequest('special_leave', $requestId, $approver)
             ->assertOk()
             ->assertJsonPath('status', 'approved');
     }
@@ -138,7 +140,7 @@ class SpecialLeaveScenarioTest extends TestCase
         ]);
 
         $requestId = $this->requestSpecialLeave($employee, $approver, $type, self::DATE);
-        $workflowRequestId = $this->workflowRequestIdFor($requestId);
+        $workflowRequestId = $this->workflowRequestOf($requestId);
 
         // 申請時: 休暇ビューは申請中、勤怠日は休暇だけの日として作られ、残数はまだ消費されない(承認時に充当)。
         $this->assertSame('submitted', $this->specialLeaveOn($employee->id, self::DATE)?->request_status);
@@ -179,9 +181,9 @@ class SpecialLeaveScenarioTest extends TestCase
             'granted_on' => '2026-07-01', 'expires_on' => null, 'granted_days' => 3,
         ]);
         $requestId = $this->requestSpecialLeave($employee, $approver, $type, self::DATE);
-        $workflowRequestId = $this->workflowRequestIdFor($requestId);
+        $workflowRequestId = $this->workflowRequestOf($requestId);
 
-        $this->actingAs($approver)->postJson("/api/special-leave/requests/{$requestId}/return", ['comment' => '日程を確認'])
+        $this->returnRequest('special_leave', $requestId, $approver, '日程を確認')
             ->assertOk()
             ->assertJsonPath('status', 'returned');
 
@@ -198,7 +200,7 @@ class SpecialLeaveScenarioTest extends TestCase
 
         // 「申請し直す」: 新しい申請とワークフロー(元への参照・差戻しの理由)。
         $newRequestId = $this->requestSpecialLeave($employee, $approver, $type, self::DATE, resubmissionOf: $workflowRequestId);
-        $newWorkflowId = $this->workflowRequestIdFor($newRequestId);
+        $newWorkflowId = $this->workflowRequestOf($newRequestId);
         $this->assertNotSame($workflowRequestId, $newWorkflowId);
         $this->assertSame($workflowRequestId, WorkflowRequest::query()->findOrFail($newWorkflowId)->resubmission_of);
         $this->actingAs($approver)->getJson("/api/workflow-requests/{$newWorkflowId}")
@@ -225,7 +227,7 @@ class SpecialLeaveScenarioTest extends TestCase
             'granted_on' => '2026-07-01', 'expires_on' => null, 'granted_days' => 3,
         ]);
         $requestId = $this->requestSpecialLeave($employee, $approver, $type, self::DATE);
-        $workflowRequestId = $this->workflowRequestIdFor($requestId);
+        $workflowRequestId = $this->workflowRequestOf($requestId);
 
         $this->actingAs($employee)->postJson("/api/special-leave/requests/{$requestId}/cancel")
             ->assertOk()
@@ -250,7 +252,7 @@ class SpecialLeaveScenarioTest extends TestCase
             'granted_on' => '2026-07-01', 'expires_on' => null, 'granted_days' => 3,
         ]);
         $requestId = $this->requestSpecialLeave($employee, $approver, $type, self::DATE);
-        $workflowRequestId = $this->workflowRequestIdFor($requestId);
+        $workflowRequestId = $this->workflowRequestOf($requestId);
         $this->approve($approver, $requestId);
 
         SystemSetting::current()->update(['special_leave_requires_approval' => false]); // 承認不要の設定なら承認済みの休暇を直接取り消せる(承認が必要な設定は取消の申請から。LeaveCancellationRequestScenarioTest)
@@ -281,7 +283,7 @@ class SpecialLeaveScenarioTest extends TestCase
         ]);
         $requestId = $this->requestSpecialLeave($employee, $approver, $type, self::DATE);
 
-        $this->actingAs($employee)->postJson('/api/workflow-requests/'.$this->workflowRequestIdFor($requestId).'/cancel', [
+        $this->actingAs($employee)->postJson('/api/workflow-requests/'.$this->workflowRequestOf($requestId).'/cancel', [
             'reason' => '取り下げ',
         ])->assertSuccessful();
 
@@ -331,7 +333,7 @@ class SpecialLeaveScenarioTest extends TestCase
         $this->approve($approver, $first);
 
         $this->assertSame('approved', SpecialLeaveRequest::query()->findOrFail($second)->status);
-        $this->assertSame(WorkflowRequestStatus::APPROVED, WorkflowRequest::query()->findOrFail($this->workflowRequestIdFor($second))->status);
+        $this->assertSame(WorkflowRequestStatus::APPROVED, WorkflowRequest::query()->findOrFail($this->workflowRequestOf($second))->status);
         $this->assertSame(1.0, $this->remainingOf($grant));
         $this->assertSame('approved', $this->specialLeaveOn($employee->id, '2026-08-11')?->request_status);
     }

@@ -10,7 +10,7 @@ use Illuminate\Database\Eloquent\Model;
  * 派生データで、AttendanceWorkflowLinkProjector だけが書き込む。主キーはワークフローのUUID
  * (イベントの集約IDをそのまま使い、DB採番しない)。
  */
-#[Fillable(['workflow_request_id', 'attendance_month_id'])]
+#[Fillable(['workflow_request_id', 'attendance_month_id', 'stored_event_id'])]
 class AttendanceMonthWorkflowLink extends Model
 {
     protected $primaryKey = 'workflow_request_id';

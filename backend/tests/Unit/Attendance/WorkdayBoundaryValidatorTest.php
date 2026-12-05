@@ -6,7 +6,7 @@ use App\Domain\Attendance\Services\WorkdayBoundaryValidator;
 use App\Domain\EventSourcing\Exceptions\DomainRuleException;
 use App\Models\WorkStyle;
 use Illuminate\Support\Carbon;
-use PHPUnit\Framework\TestCase;
+use Tests\TestCase;
 
 class WorkdayBoundaryValidatorTest extends TestCase
 {

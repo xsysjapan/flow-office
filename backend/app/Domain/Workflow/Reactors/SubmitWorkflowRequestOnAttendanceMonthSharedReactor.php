@@ -37,6 +37,8 @@ class SubmitWorkflowRequestOnAttendanceMonthSharedReactor extends Reactor
             workflowRequestId: $workflowRequest->id,
             submittedByUserId: $workflowRequest->applicant_user_id,
             approverUserId: $workflowRequest->approver_user_id,
+            viaReactor: true,
+            autoApproval: $event->autoApproved,
         ));
     }
 }

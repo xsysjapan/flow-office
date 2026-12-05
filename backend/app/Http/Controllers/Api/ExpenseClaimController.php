@@ -5,7 +5,6 @@ namespace App\Http\Controllers\Api;
 use App\Domain\AccessControl\Services\EffectiveAccessResolver;
 use App\Domain\Attachment\Support\AttachmentFileRules;
 use App\Domain\EventSourcing\CommandBus;
-use App\Domain\EventSourcing\Exceptions\DomainRuleException;
 use App\Domain\ExpenseClaim\Commands\AddExpenseItem;
 use App\Domain\ExpenseClaim\Commands\AddExpenseItems;
 use App\Domain\ExpenseClaim\Commands\CancelExpenseClaim;
@@ -14,9 +13,7 @@ use App\Domain\ExpenseClaim\Commands\DraftExpenseClaim;
 use App\Domain\ExpenseClaim\Commands\RemoveExpenseItem;
 use App\Domain\ExpenseClaim\Commands\UpdateExpenseClaimTitle;
 use App\Domain\ExpenseClaim\Commands\UpdateExpenseItem;
-use App\Domain\Workflow\Commands\ApproveWorkflowRequest;
 use App\Domain\Workflow\Commands\DraftWorkflowRequest;
-use App\Domain\Workflow\Commands\ReturnWorkflowRequest;
 use App\Domain\Workflow\Support\WorkflowRequestNotificationContent;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\ExpenseClaimHistoryEntryResource;
@@ -25,9 +22,6 @@ use App\Http\Resources\ExpenseItemResource;
 use App\Models\ExpenseClaim;
 use App\Models\ExpenseClaimHistoryEntry;
 use App\Models\ExpenseItem;
-use App\Models\SystemSetting;
-use App\Models\WorkflowRequest;
-use App\Models\WorkflowRequestStatus;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
@@ -59,25 +53,6 @@ class ExpenseClaimController extends Controller
         $claims = ExpenseClaim::query()
             ->with(['employee', 'approver', 'items'])
             ->where('employee_id', $request->user()->id)
-            ->latest()
-            ->paginate(20);
-
-        return ExpenseClaimResource::collection($claims);
-    }
-
-    #[OA\Get(
-        path: '/expense-claims/to-approve',
-        operationId: 'expenseClaims.toApprove',
-        summary: '承認待ちの経費精算一覧を取得する',
-        tags: ['経費精算'],
-        responses: [new OA\Response(response: 200, description: 'Successful response'), new OA\Response(response: 401, description: 'Unauthenticated')],
-    )]
-    public function indexToApprove(Request $request): AnonymousResourceCollection
-    {
-        $claims = ExpenseClaim::query()
-            ->with(['employee', 'approver', 'items'])
-            ->where('approver_user_id', $request->user()->id)
-            ->where('status', 'in_review')
             ->latest()
             ->paginate(20);
 
@@ -314,27 +289,19 @@ class ExpenseClaimController extends Controller
         summary: '経費精算を申請する',
         tags: ['経費精算'],
         parameters: [new OA\Parameter(name: 'expenseClaim', in: 'path', required: true, schema: new OA\Schema(type: 'string', format: 'uuid'))],
-        requestBody: new OA\RequestBody(required: true, content: new OA\JsonContent(required: ['approver_user_id'], properties: [new OA\Property(property: 'approver_user_id', type: 'string', format: 'uuid'), new OA\Property(property: 'resubmission_of', type: 'string', format: 'uuid', nullable: true, description: '「申請し直す」の元の(差戻しされた)申請のワークフローID')])),
+        requestBody: new OA\RequestBody(required: true, content: new OA\JsonContent(properties: [new OA\Property(property: 'approver_user_id', type: 'string', format: 'uuid', nullable: true, description: '承認者。承認が必要な場合は必須(未指定は422)。承認不要(設定・しきい値以下)の場合は指定しても無視される'), new OA\Property(property: 'resubmission_of', type: 'string', format: 'uuid', nullable: true, description: '「申請し直す」の元の(差戻しされた)申請のワークフローID')])),
         responses: [new OA\Response(response: 200, description: 'Successful response'), new OA\Response(response: 401, description: 'Unauthenticated'), new OA\Response(response: 403, description: 'Forbidden'), new OA\Response(response: 422, description: 'Validation error')],
     )]
     public function submit(Request $request, ExpenseClaim $expenseClaim, CommandBus $commandBus): ExpenseClaimResource
     {
         $this->authorizeOwnership($request, $expenseClaim);
 
-        // system_settings.expense_claim_requires_approval=falseの場合、承認者指定は任意にする
-        // (ルートCLAUDE.md「法務判断が必要な値はマスタ化する」とは別の、承認要否そのものを
-        // マスタ化した設定)。
-        $requiresApproval = SystemSetting::current()->expense_claim_requires_approval;
-
+        // 承認要否の判定・承認者の必須チェックは提出Handler(SubmitExpenseClaimHandler)が行う。
+        // ここでは設定を読まない。
         $data = $request->validate([
-            'approver_user_id' => [$requiresApproval ? 'required' : 'nullable', 'string', 'exists:users,id'],
-            'resubmission_of' => ['nullable', 'string', 'exists:workflow_requests,id'],
+            'approver_user_id' => ['nullable', 'string', 'exists:users,id'],
+            'resubmission_of' => ['nullable', 'string'],
         ]);
-
-        // SubmitExpenseClaimHandlerの$autoApprove判定(承認不要設定時はapproverUserIdが
-        // 実質使われない)があるため、指定が無い場合は申請者自身のIDをプレースホルダとして使う
-        // (ExpenseClaimSubmitOnWorkflowRequestDraftedReactorのnull-approverガードを回避するため)。
-        $approverUserId = $data['approver_user_id'] ?? $request->user()->id;
 
         // 提出はworkflow_requestの下書き作成を起点にする。ExpenseClaim集約への
         // SubmitExpenseClaimはExpenseClaimSubmitOnWorkflowRequestDraftedReactorが発行する
@@ -344,50 +311,10 @@ class ExpenseClaimController extends Controller
             applicantUserId: $request->user()->id,
             title: $expenseClaim->title ?? '経費精算',
             formData: [],
-            approverUserId: $approverUserId,
+            approverUserId: $data['approver_user_id'] ?? null,
             subjectType: WorkflowRequestNotificationContent::EXPENSE_CLAIM,
             subjectId: $expenseClaim->id,
             resubmissionOf: $data['resubmission_of'] ?? null,
-        ));
-
-        return new ExpenseClaimResource($this->freshClaim($expenseClaim->id));
-    }
-
-    #[OA\Post(
-        path: '/expense-claims/{expenseClaim}/approve',
-        operationId: 'expenseClaims.approve',
-        summary: '経費精算を承認する',
-        tags: ['経費精算'],
-        parameters: [new OA\Parameter(name: 'expenseClaim', in: 'path', required: true, schema: new OA\Schema(type: 'string', format: 'uuid'))],
-        responses: [new OA\Response(response: 200, description: 'Successful response'), new OA\Response(response: 401, description: 'Unauthenticated'), new OA\Response(response: 422, description: 'Validation error')],
-    )]
-    public function approve(Request $request, ExpenseClaim $expenseClaim, CommandBus $commandBus): ExpenseClaimResource
-    {
-        $commandBus->dispatch(new ApproveWorkflowRequest(
-            workflowRequestId: $this->submittedWorkflowRequestId($expenseClaim, '申請中の経費精算のみ承認できます。'),
-            approvedByUserId: $request->user()->id,
-        ));
-
-        return new ExpenseClaimResource($this->freshClaim($expenseClaim->id));
-    }
-
-    #[OA\Post(
-        path: '/expense-claims/{expenseClaim}/return',
-        operationId: 'expenseClaims.return',
-        summary: '経費精算を差し戻す',
-        tags: ['経費精算'],
-        parameters: [new OA\Parameter(name: 'expenseClaim', in: 'path', required: true, schema: new OA\Schema(type: 'string', format: 'uuid'))],
-        requestBody: new OA\RequestBody(required: true, content: new OA\JsonContent(required: ['comment'], properties: [new OA\Property(property: 'comment', type: 'string')])),
-        responses: [new OA\Response(response: 200, description: 'Successful response'), new OA\Response(response: 401, description: 'Unauthenticated'), new OA\Response(response: 422, description: 'Validation error')],
-    )]
-    public function return(Request $request, ExpenseClaim $expenseClaim, CommandBus $commandBus): ExpenseClaimResource
-    {
-        $data = $request->validate(['comment' => ['required', 'string']]);
-
-        $commandBus->dispatch(new ReturnWorkflowRequest(
-            workflowRequestId: $this->submittedWorkflowRequestId($expenseClaim, '申請中の経費精算のみ差戻しできます。'),
-            returnedByUserId: $request->user()->id,
-            comment: $data['comment'],
         ));
 
         return new ExpenseClaimResource($this->freshClaim($expenseClaim->id));
@@ -462,25 +389,6 @@ class ExpenseClaimController extends Controller
     private function freshClaim(string $claimId): ExpenseClaim
     {
         return ExpenseClaim::query()->with(['employee', 'approver'])->findOrFail($claimId);
-    }
-
-    /**
-     * 承認・差戻し対象のworkflow_request(subject_type=expense_claim)を特定する。
-     */
-    private function submittedWorkflowRequestId(ExpenseClaim $expenseClaim, string $message): string
-    {
-        $workflowRequest = WorkflowRequest::query()
-            ->where('subject_type', WorkflowRequestNotificationContent::EXPENSE_CLAIM)
-            ->where('subject_id', $expenseClaim->id)
-            ->where('status', WorkflowRequestStatus::SUBMITTED)
-            ->latest()
-            ->first();
-
-        if ($workflowRequest === null) {
-            throw new DomainRuleException($message);
-        }
-
-        return $workflowRequest->id;
     }
 
     private function authorizeOwnership(Request $request, ExpenseClaim $expenseClaim): void

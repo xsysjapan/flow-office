@@ -223,7 +223,8 @@ export interface PublicSystemSettings {
 }
 
 export interface RequestType {
-  id: number;
+  /** 申請種別のID(UUID文字列)。 */
+  id: string;
   code: string;
   name: string;
   description: string | null;
@@ -238,8 +239,6 @@ export interface RequestType {
   backoffice_task_type: string | null;
   /** UC-B001 手順4: バックオフィスタスクの初期処理部署。 */
   backoffice_department: string | null;
-  /** UC-B004 手順5: 会計/振込CSV出力の対象にする場合、金額として扱うform_dataのキー。 */
-  export_amount_field: string | null;
   /** UC-B003: task_typeごとのステータス遷移({from_status: [to_status, ...]})。nullなら制限なし。 */
   allowed_status_transitions: Record<string, string[]> | null;
   is_active: boolean;
@@ -468,19 +467,27 @@ export interface WorkflowRequestShiftSwapRequestSubject {
 /**
  * 休暇の取消の申請(subject_type が *_cancellation)の詳細。元の休暇の申請の内容(期間・種類・日数)を、
  * 元の休暇の申請の subject と同じ形で持つ(`type` だけが *_cancellation)。
+ * `reason` は元の休暇の申請の理由(申請内容の理由)。取消の申請を出すときの理由は `cancellation_reason`(無ければnull)。
  */
-export type WorkflowRequestPaidLeaveCancellationSubject = Omit<WorkflowRequestPaidLeaveRequestSubject, "type"> & {
-  type: "paid_leave_cancellation";
+export type WorkflowRequestLeaveCancellationReasonFields = {
+  /** 取消の理由(取消の申請の入力)。無ければnull。 */
+  cancellation_reason: string | null;
 };
-export type WorkflowRequestSpecialLeaveCancellationSubject = Omit<WorkflowRequestSpecialLeaveRequestSubject, "type"> & {
-  type: "special_leave_cancellation";
-};
+export type WorkflowRequestPaidLeaveCancellationSubject = Omit<WorkflowRequestPaidLeaveRequestSubject, "type"> &
+  WorkflowRequestLeaveCancellationReasonFields & {
+    type: "paid_leave_cancellation";
+  };
+export type WorkflowRequestSpecialLeaveCancellationSubject = Omit<WorkflowRequestSpecialLeaveRequestSubject, "type"> &
+  WorkflowRequestLeaveCancellationReasonFields & {
+    type: "special_leave_cancellation";
+  };
 export type WorkflowRequestCompensatoryLeaveCancellationSubject = Omit<
   WorkflowRequestCompensatoryLeaveRequestSubject,
   "type"
-> & {
-  type: "compensatory_leave_cancellation";
-};
+> &
+  WorkflowRequestLeaveCancellationReasonFields & {
+    type: "compensatory_leave_cancellation";
+  };
 
 export type WorkflowRequestSubject =
   | WorkflowRequestPaidLeaveCancellationSubject
@@ -777,6 +784,8 @@ export interface AttendanceMonth {
   year_month: string;
   status: AttendanceMonthStatus;
   approver?: User;
+  /** 提出中(最新)の申請のワークフローID。承認・差戻しは`/workflow-requests/{id}/approve|return`で行う。無ければnull。 */
+  workflow_request_id: string | null;
   submitted_at: string | null;
   approved_at: string | null;
   returned_at: string | null;
@@ -1303,6 +1312,8 @@ export interface ShiftSwapRequest {
   target_date: string;
   /** 振替先の休日(代わりに休む日)。 */
   substitute_date: string;
+  /** この振替申請のワークフローID。承認・差戻しは`/workflow-requests/{id}/approve|return`で行う。無ければnull。 */
+  workflow_request_id: string | null;
   reason: string | null;
   return_comment: string | null;
   submitted_at: string | null;
@@ -1817,6 +1828,8 @@ export interface ExpenseClaim {
   period_from: string | null;
   period_to: string | null;
   status: ExpenseClaimStatus;
+  /** 提出中(最新)の申請のワークフローID。承認・差戻しは`/workflow-requests/{id}/approve|return`で行う。無ければnull。 */
+  workflow_request_id: string | null;
   approver_user_id: string | null;
   approver?: User;
   total_amount: number;

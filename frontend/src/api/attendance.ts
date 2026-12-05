@@ -298,14 +298,6 @@ export function fetchMonthsToApprove(options: FetchMonthsToApproveOptions = {}):
   })
 }
 
-export function approveMonth(id: string): Promise<AttendanceMonth> {
-  return apiFetch(`/attendance-months/${id}/approve`, { method: 'POST' })
-}
-
-export function returnMonth(id: string, comment: string): Promise<AttendanceMonth> {
-  return apiFetch(`/attendance-months/${id}/return`, { method: 'POST', body: { comment } })
-}
-
 export function closeMonth(id: string): Promise<AttendanceMonth> {
   return apiFetch(`/attendance-months/${id}/close`, { method: 'POST' })
 }

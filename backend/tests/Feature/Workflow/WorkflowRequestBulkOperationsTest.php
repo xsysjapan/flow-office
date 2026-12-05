@@ -10,7 +10,6 @@ use App\Models\EmployeeCalendarEntry;
 use App\Models\ExpenseCategory;
 use App\Models\ExpenseClaim;
 use App\Models\PaidLeaveRequest;
-use App\Models\RequestType;
 use App\Models\ShiftSwapRequest;
 use App\Models\User;
 use App\Models\WorkflowRequest;
@@ -20,6 +19,7 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Tests\Support\AssertsSingleTopLevelCommand;
+use Tests\Support\CreatesRequestTypes;
 use Tests\Support\DraftsLegacySiblingLeaveRequests;
 use Tests\TestCase;
 
@@ -30,6 +30,7 @@ use Tests\TestCase;
  */
 class WorkflowRequestBulkOperationsTest extends TestCase
 {
+    use CreatesRequestTypes;
     use AssertsSingleTopLevelCommand;
     use DraftsLegacySiblingLeaveRequests;
     use RefreshDatabase;
@@ -51,7 +52,7 @@ class WorkflowRequestBulkOperationsTest extends TestCase
     {
         $applicant ??= $this->applicant;
         $approver ??= $this->approver;
-        RequestType::query()->firstOrCreate(['code' => 'general_request'], [
+        $this->createRequestTypeIfMissing(['code' => 'general_request'] + [
             'name' => '一般申請', 'form_schema' => [], 'requires_backoffice_task' => false, 'is_active' => true,
         ]);
 

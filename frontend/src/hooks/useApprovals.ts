@@ -1,35 +1,13 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { approveExpenseClaim, returnExpenseClaim } from '../api/expenseClaims'
-import { approveMonth, returnMonth } from '../api/attendance'
 import { approveWorkflowRequest, returnWorkflowRequest } from '../api/workflowRequests'
 import type { WorkflowRequest } from '../api/types'
 
 /**
- * 統合承認画面(pages/approvals/ApprovalsPage)向け: 汎用申請一覧の1行(WorkflowRequest)を
- * subject_type(null/attendance_month/expense_claim)に応じて適切なドメインAPIへ振り分けて
- * 1件ずつ承認・差戻しする(まとめて承認は`useBulkApproveWorkflowRequests`の一括API)。
- * `request.subject`(GET /workflow-requests/{id}のみに含まれる詳細)のidを使って
- * 対象ドメインの既存の承認・差戻しエンドポイントを呼ぶ。
+ * 統合承認画面(pages/approvals/ApprovalsPage)向け: 承認・差戻しは、汎用申請一覧の1行(WorkflowRequest)の
+ * 申請IDで共通の承認API(`/workflow-requests/{id}/approve|return`)を1件ずつ呼ぶ
+ * (まとめて承認は`useBulkApproveWorkflowRequests`の一括API)。
+ * 対象ドメイン(経費・月次・休暇・振替)の入口は持たず、どの種別も同じ経路で承認する。
  */
-function approveBySubject(request: WorkflowRequest): Promise<unknown> {
-  if (request.subject_type === 'attendance_month' && request.subject?.type === 'attendance_month') {
-    return approveMonth(request.subject.id)
-  }
-  if (request.subject_type === 'expense_claim' && request.subject?.type === 'expense_claim') {
-    return approveExpenseClaim(request.subject.id)
-  }
-  return approveWorkflowRequest(request.id)
-}
-
-function returnBySubject(request: WorkflowRequest, comment: string): Promise<unknown> {
-  if (request.subject_type === 'attendance_month' && request.subject?.type === 'attendance_month') {
-    return returnMonth(request.subject.id, comment)
-  }
-  if (request.subject_type === 'expense_claim' && request.subject?.type === 'expense_claim') {
-    return returnExpenseClaim(request.subject.id, comment)
-  }
-  return returnWorkflowRequest(request.id, comment)
-}
 
 /** 承認・差戻し後、影響しうる一覧・詳細のキャッシュ(汎用申請・経費精算・月次勤怠)を
  *  まとめて無効化する。どのドメインを更新したかに関わらず全て無効化してよい
@@ -48,7 +26,7 @@ export function useApproveApprovalItem() {
   const invalidate = useInvalidateApprovals()
 
   return useMutation({
-    mutationFn: (request: WorkflowRequest) => approveBySubject(request),
+    mutationFn: (request: WorkflowRequest) => approveWorkflowRequest(request.id),
     onSuccess: invalidate,
   })
 }
@@ -58,7 +36,7 @@ export function useReturnApprovalItem() {
 
   return useMutation({
     mutationFn: ({ request, comment }: { request: WorkflowRequest; comment: string }) =>
-      returnBySubject(request, comment),
+      returnWorkflowRequest(request.id, comment),
     onSuccess: invalidate,
   })
 }

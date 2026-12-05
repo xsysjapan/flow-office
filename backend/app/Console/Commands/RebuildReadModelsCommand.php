@@ -4,11 +4,9 @@ namespace App\Console\Commands;
 
 use App\Console\Attributes\AdminExecutable;
 use App\Console\CurrentAdminCommandRun;
-use App\Domain\EventSourcing\Rebuild\RebuildBlockers;
 use App\Domain\EventSourcing\Rebuild\ReadModelRebuilder;
 use App\Services\EventSourcing\ReadModelRebuildRunService;
 use Illuminate\Console\Command;
-use RuntimeException;
 use Throwable;
 
 /**
@@ -36,17 +34,6 @@ class RebuildReadModelsCommand extends Command
 
         $run = CurrentAdminCommandRun::get();
         $direct = $run === null;
-
-        // 旧形式のイベントが残っている間(検出器の保留)は、新しいコードが読めず作り直しに失敗する(または値が化ける)ため、試し実行も含めて拒否する。
-        // 拒否の文言はリリース移行(`events:migrate-release`)を案内する(`RebuildBlockers`)。
-        try {
-            RebuildBlockers::preservedTables([]);
-        } catch (RuntimeException $e) {
-            $this->error($e->getMessage());
-            $run?->update(['error_message' => $e->getMessage()]);
-
-            return self::FAILURE;
-        }
 
         if ($direct) {
             $run = $runService->startDirectRun($dryRun);

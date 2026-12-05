@@ -46,6 +46,12 @@
 5. バックオフィスタスクが必要な申請種別ならタスクを作成する
 6. 申請者へ通知する
 
+承認・差戻しの入口は共通のAPIだけで、経費精算・振替休日・月次勤怠・休暇(有給・特別休暇・代休)にドメイン別の承認・差戻し・承認待ち一覧のAPIは無い
+(変更セット `20261205-approval-api-unification`)。承認は`POST /workflow-requests/{id}/approve`、差戻しは`POST /workflow-requests/{id}/return`、
+承認待ち一覧は`GET /workflow-requests/to-approve`で行う。申請IDは、各ドメインの詳細・一覧の応答の`workflow_request_id`で得る
+(振替休日は申請ごとに1件。経費精算・月次勤怠は同じ対象の最新の申請。対応表`expense_claim_workflow_links`等の`stored_event_id`が最大の行)。
+月次勤怠の確定待ち(承認済みの月の確定)の一覧は`GET /attendance/months/to-approve`にあり、承認の入口ではない。
+
 承認一覧からの「まとめて承認」は、選んだワークフローの申請のIDを一括承認のAPI(`POST /workflow-requests/bulk-approve`。
 上限100件・IDの重複不可・`approval.execute`)へ1回送り、1つのCommand(`ApproveWorkflowRequests`)が各件を`ApproveWorkflowRequest`で
 承認する。業務側(月次勤怠・経費・休暇・振替休日・備品)の承認は、今までどおりワークフローの承認イベントを受けるReactorの連鎖で行う。
@@ -55,7 +61,7 @@
 ## UC-W003-2: 承認者が申請を却下する
 
 `workflow_requests`本体が持つ汎用機能(全申請種別で共通利用可能。
-`changesets/20260830-equipment-management/spec.md`論点2-2)。編集・再提出不可の終端状態
+`changesets/20260830-equipment-management/spec.md`論点2-2)。編集・再申請不可の終端状態
 `REJECTED`へ遷移する点で、「申請し直す」で新しい申請を作れる差戻し(UC-W004)とは異なる(却下は申請し直さない。
 どちらも終わりの状態で、同じワークフローは提出も取消もできない)。
 
@@ -87,14 +93,20 @@ Command/Event自体は全申請種別で汎用的に使えるが、却下ボタ�
 同じ種類(汎用は申請種別、それ以外は`subject_type`)。新しい申請の応答に、元の差戻しの理由(`resubmission_returned`:
 コメント・差し戻した人・日時)を含める(元と違う承認者は元の申請を開けないため)。
 
+「申請し直す」は、**備品の貸出を除き全て、元の項目を初期値にした新規申請の画面へ遷移する**(変更セット`20261205-resubmission-via-new-request-screen`。提出するまで何も作らない)。備品の貸出だけは専用の新規画面が無いため、下書きを作るAPI(`resubmit-draft`)を残す例外とする。
+
 種類ごとの「申請し直す」:
 
 | 種類 | 動き |
 |---|---|
 | 休暇3種(有給・特別休暇・代休) | 休暇の画面を、元の内容(日・取得単位・時間・理由・承認者)を入れて開く。送ると新しい休暇の申請とワークフロー(`resubmission_of`を受ける) |
 | 月次勤怠・経費精算 | 業務の画面へ移る。業務側は差戻しで編集できる状態に戻っており、業務の画面から提出し直すと新しいワークフロー(提出のAPIが`resubmission_of`を受ける) |
-| 振替休日 | 振替の申請の画面を、元の内容を入れて開く |
-| 汎用の申請種別・備品の貸出 | 元の内容(フォームの値・添付)を複製した新しい下書きを作る(`POST /workflow-requests/{id}/resubmit-draft`)。添付は添付の文脈のReactorが複製する(添付が必須の判定に通るように) |
+| 振替休日 | 振替の申請の画面を、元の内容(対象日・振替先日・理由・承認者)を入れて開く(詳細APIの`subject`が対象日・振替先日・理由を返す) |
+| 休暇の取消の申請(`*_cancellation`) | 取消の対象の休暇の画面を、取消のダイアログを元の理由・承認者を入れて開く。取消の申請は`resubmission_of`を持たない新しいワークフロー(取消の差戻しでも元の休暇は承認済みのまま) |
+| 汎用の申請種別 | `/requests/new`を元の内容(フォームの値・承認者)で開き、種別は固定。元の添付は読み取り専用で「引き継ぐ」と表示し、`POST /workflow-requests`に`resubmission_of`を付けて提出すると、添付の文脈のReactorが元の添付を複製する(添付が必須の判定に通る) |
+| 備品の貸出(例外) | 元の内容(フォームの値・添付)を複製した新しい下書きを作る(`POST /workflow-requests/{id}/resubmit-draft`)。添付は添付の文脈のReactorが複製する |
+
+同じ差戻しから何度でも申し直せる(再申請は新しいワークフローで、提出するまで何も作られない)。
 
 業務側を持つ申請では、差戻しに連動して業務の申請も差し戻された状態になる。休暇・振替休日・備品の貸出は差戻しで業務の申請も
 終わる(休暇は未確定の消化記録を取り消す。備品の貸出は`asset_loan_requests.status`を`returned`にする。既存の差し戻された行は補正しない)。
@@ -152,16 +164,21 @@ Projectorと集約が今までどおり読む(作り直しで同じ状態にな�
   要約が付与される)。
   承認者視点の`to-approve`は、状態別件数`meta.status_counts`(submitted/approved/returned/cancelled/all。
   `year_month`を適用し`status`は適用しない)を返す。`status=all`は下書き(draft)を除く(承認一覧画面の件数付きタブに使う)。
-- 申請種別 (`request_types`) はマスタ化し、フォーム項目は `form_schema` (JSON) で動的に定義する。
+- 申請種別 (`request_types`) はマスタ化し、フォーム項目は `form_schema` (JSON) で動的に定義する。マスタの作成・更新・無効化は `request_type.created/updated` のイベントで記録し、表は `RequestTypeProjector` が書く(IDは `code` から決まるUUID。`code` は作成後に変更できない。変更セット `20261205-request-type-events`)。
   新しい申請種別を追加する際にコード変更を必要最小限にする
   (スキル [add-workflow-request-type](../.claude/skills/add-workflow-request-type/SKILL.md) 参照)。
 - 承認者は固定ルートではなく、申請ごとに任意の社員を `approver_user_id` として指定する。
   承認操作は、対象申請の承認タスクに割り当てられ、かつ`approval.execute` Permissionを持つ場合
-  に許可する。承認者候補にはこのPermissionを持つ有効なUserだけを表示する。
+  に許可する。承認者候補にはこのPermissionを持つUser(承認ルートと同じ範囲: globalまたはapproval_taskスコープ。
+  `GET /api/users/search?permission=approval.execute&matches_any_scope=1`)だけを表示する。
+  自己承認(承認者に申請者本人を指定)は、申請者がこの権限を持つときだけ提出と同時に承認される。権限が無ければ
+  `SubmitWorkflowRequestHandler`が提出の前に`approver_user_id`の422(「自分自身を承認者にするには、承認を実行する権限が必要です。」)で拒否し、
+  Reactor経由の提出でも連鎖全体が巻き戻る。承認不要設定(月次勤怠・経費精算の`*_requires_approval=false`、経費の`approval_skip_threshold`以下)による自動承認は、承認者に申請者本人を指定していても権限を問わず提出と同時に承認される(提出イベントの`autoApproved`を`SubmitWorkflowRequest`の`autoApproval`として渡し、`viaReactor`のときだけ権限の判定を省く。変更セット `20261205-approval-not-required-submit-fix`)。承認要の設定で自分自身を承認者にする場合は従来どおり権限が必要。
+  承認要否の判定は Controller ではなく各ドメインの提出 Handler(`SubmitAttendanceMonthHandler`・`SubmitExpenseClaimHandler`)が行う(変更セット `20261205-approval-requirement-in-handlers`)。承認要で承認者なしは `approver_user_id` の422(「承認者を指定してください。」)、承認不要(設定・しきい値以下)は承認者なし(null)で提出でき、指定されても記録しない(プレースホルダの承認者=申請者本人は廃止)。承認不要の提出は承認の記録者(`approvedByUserId`)が申請者ではなく null(システム自動承認)になり、承認依頼の通知は送らない(従来の自己承認も送らない)。
 - `requires_backoffice_task` が true の申請種別は、最終承認時に
   [11章 バックオフィス処理](./11-usecases-backoffice.md) の UC-B001 でタスクを自動生成する。
   タスクの処理区分・担当部署・題名・遷移マスタは、**起票の時点**の申請種別マスタの値を起票イベント(`workflow_request.drafted`の`backofficeTaskSettings`)に
-  入れたものを使う。承認の時点でマスタを変えても、既に起票された申請のタスクは変わらない(変更セット `20261129-workflow-link-tables` 論点3)。
+  入れたものを使う。承認の時点でマスタを変えても、既に起票された申請のタスクは変わらない(変更セット `20261129-workflow-link-tables` 論点3)。起票イベントの`requestTypeId`は申請種別のUUIDで、起票後にマスタ(名称・遷移・部署・有効)を更新しても、起票イベントの値(`backofficeTaskSettings`)は変わらない。
 - 添付ファイルは [12章](./12-usecases-attachment.md) の仕組みを共通利用する。
 - 申請詳細画面 (`WorkflowRequestDetailPage`) は、`subject_type`を持つ申請(有給・代休・
   特別休暇・振替休日・経費精算・月次勤怠)については`GET /api/workflow-requests/{id}`が

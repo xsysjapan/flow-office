@@ -1,6 +1,10 @@
 import { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import type { RequestType } from '../../api/types'
+import type { Attachment, RequestType, WorkflowRequest, WorkflowRequestHistoryEntry } from '../../api/types'
+import { useAuth } from '../../auth/useAuth'
+import { ResubmissionBanner } from '../../components/ResubmissionBanner/ResubmissionBanner'
+import { RESUBMISSION_OF_PARAM } from '../../utils/resubmission'
+import { useAttachments } from '../../hooks/useAttachments'
 import { BackLink } from '../../components/BackLink/BackLink'
 import { Button } from '../../components/Button/Button'
 import { Card } from '../../components/Card/Card'
@@ -12,19 +16,32 @@ import { FormLayout } from '../../components/FormLayout/FormLayout'
 import { LoadingState } from '../../components/LoadingState/LoadingState'
 import { Input } from '../../components/ui/input'
 import { NativeSelect } from '../../components/ui/native-select'
-import { UserPicker } from '../../components/UserPicker/UserPicker'
+import { ApproverPicker } from '../../components/ApproverPicker/ApproverPicker'
 import { useBackTarget, useKeepBackState, useSearchParamsKeepingBackState } from '../../navigation/backState'
 import { notify } from '../../lib/notify'
 import { fieldErrors } from '../../utils/fieldErrors'
 import { useRequestTypes } from '../../hooks/useRequestTypes'
 import { useUnsavedChangesGuard } from '../../hooks/useUnsavedChangesGuard'
 import { isWorkflowRequestNewDirty } from './workflowRequestNewDirty'
-import { useCreateWorkflowRequest, useSubmitWorkflowRequest } from '../../hooks/useWorkflowRequests'
+import {
+  useCreateWorkflowRequest,
+  useSubmitWorkflowRequest,
+  useWorkflowRequest,
+  useWorkflowRequestHistory,
+} from '../../hooks/useWorkflowRequests'
 
 type RequestNewInitial = {
   requestTypeCode: string
   title: string
   formValues: Record<string, string>
+  approverUserId?: string
+}
+
+/** 「申請し直す」の元の申請から取り込んだ内容(元は差戻し・本人の申請だけ)。 */
+type Resubmission = {
+  originId: string
+  returned: { comment: string | null; returnedByName: string | null; returnedAt: string | null }
+  attachments: Attachment[]
 }
 
 /**
@@ -59,10 +76,80 @@ export function WorkflowRequestNewPage() {
   if (typesError) return <ErrorMessage error={typesError} fallback="申請種別の取得に失敗しました。" />
 
   const types = requestTypes ?? []
+  const originId = searchParams.get(RESUBMISSION_OF_PARAM)
+  if (originId) return <ResubmissionLoader originId={originId} requestTypes={types} searchParams={searchParams} />
   return <WorkflowRequestNewForm requestTypes={types} initial={buildInitial(searchParams, types)} />
 }
 
-function WorkflowRequestNewForm({ requestTypes, initial }: { requestTypes: RequestType[]; initial: RequestNewInitial }) {
+/** 元の申請の差戻しの理由(履歴の最後の差戻し)。 */
+function lastReturned(history: WorkflowRequestHistoryEntry[] | undefined, original: WorkflowRequest): Resubmission['returned'] {
+  const entry = [...(history ?? [])].reverse().find((item) => item.action === 'returned')
+  return {
+    comment: entry?.comment ?? null,
+    returnedByName: original.approver?.name ?? null,
+    returnedAt: entry?.occurred_at ?? original.returned_at,
+  }
+}
+
+/**
+ * `resubmissionOf`クエリの元の申請(差戻し・本人)を取得し、内容・承認者・添付名・差戻しの理由を取り込む。
+ * 元が差戻しでない・本人でない・取得できない場合は取り込まず、通常の新規申請画面を開く
+ * (このとき`resubmission_of`も送らない)。
+ */
+function ResubmissionLoader({
+  originId,
+  requestTypes,
+  searchParams,
+}: {
+  originId: string
+  requestTypes: RequestType[]
+  searchParams: URLSearchParams
+}) {
+  const { user } = useAuth()
+  const original = useWorkflowRequest(originId)
+  const data = original.data
+  const type = requestTypes.find((item) => item.code === data?.request_type?.code)
+  const usable =
+    data !== undefined && data.status === 'returned' && data.applicant?.id === user?.id && type !== undefined
+  const history = useWorkflowRequestHistory(usable ? originId : '')
+  const attachments = useAttachments('workflow_request', usable ? originId : '')
+
+  if (original.isLoading || (usable && (history.isLoading || attachments.isLoading))) return <LoadingState />
+  if (!usable || !data || !type) {
+    return <WorkflowRequestNewForm requestTypes={requestTypes} initial={buildInitial(searchParams, requestTypes)} />
+  }
+
+  const formValues: Record<string, string> = {}
+  for (const field of type.form_schema) {
+    const value = data.form_data[field.key]
+    if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') {
+      formValues[field.key] = String(value)
+    }
+  }
+
+  return (
+    <WorkflowRequestNewForm
+      requestTypes={requestTypes}
+      initial={{
+        requestTypeCode: type.code,
+        title: searchParams.get('title') ?? data.title,
+        formValues,
+        approverUserId: data.approver?.id,
+      }}
+      resubmission={{ originId, returned: lastReturned(history.data, data), attachments: attachments.data ?? [] }}
+    />
+  )
+}
+
+function WorkflowRequestNewForm({
+  requestTypes,
+  initial,
+  resubmission,
+}: {
+  requestTypes: RequestType[]
+  initial: RequestNewInitial
+  resubmission?: Resubmission
+}) {
   const navigate = useNavigate()
   const keepState = useKeepBackState()
   const backTarget = useBackTarget()
@@ -70,12 +157,12 @@ function WorkflowRequestNewForm({ requestTypes, initial }: { requestTypes: Reque
   const [requestTypeCode, setRequestTypeCode] = useState(() => initial.requestTypeCode)
   const [title, setTitle] = useState(() => initial.title)
   const [formValues, setFormValues] = useState<Record<string, string>>(() => initial.formValues)
-  const [approverUserId, setApproverUserId] = useState<string | undefined>(undefined)
+  const [approverUserId, setApproverUserId] = useState<string | undefined>(() => initial.approverUserId)
 
   // 比べる元は最初の描画の初期値(URLクエリの初期値を含む)。
   const [base] = useState<RequestNewInitial & { approverUserId: string | undefined }>(() => ({
     ...initial,
-    approverUserId: undefined,
+    approverUserId: initial.approverUserId,
   }))
   const { navigateAfterSave } = useUnsavedChangesGuard(
     isWorkflowRequestNewDirty(base, { requestTypeCode, title, formValues, approverUserId }),
@@ -102,6 +189,7 @@ function WorkflowRequestNewForm({ requestTypes, initial }: { requestTypes: Reque
       title,
       form_data: formValues,
       approver_user_id: approverUserId,
+      resubmission_of: resubmission?.originId,
     })
 
     if (submitAfterCreate) {
@@ -118,12 +206,15 @@ function WorkflowRequestNewForm({ requestTypes, initial }: { requestTypes: Reque
     <div className="flex flex-col gap-6">
       <BackLink />
 
+      {resubmission && <ResubmissionBanner originId={resubmission.originId} returned={resubmission.returned} />}
+
       <Card title="新規申請">
         <FormLayout>
           <FormField label="申請種別" htmlFor="request-type" required error={of('request_type_code')}>
             <NativeSelect
               id="request-type"
               value={requestTypeCode}
+              disabled={resubmission !== undefined}
               onChange={(e) => {
                 setRequestTypeCode(e.target.value)
                 setFormValues({})
@@ -161,8 +252,21 @@ function WorkflowRequestNewForm({ requestTypes, initial }: { requestTypes: Reque
             </FormField>
           ))}
 
+          {resubmission && resubmission.attachments.length > 0 && (
+            <FormField label="添付ファイル" htmlFor="resubmission-attachments">
+              <div id="resubmission-attachments" className="flex flex-col gap-1 text-sm text-foreground">
+                <p>元の申請の添付{resubmission.attachments.length}件を引き継ぎます</p>
+                <ul className="list-disc pl-5 text-muted-foreground">
+                  {resubmission.attachments.map((attachment) => (
+                    <li key={attachment.id}>{attachment.file_name}</li>
+                  ))}
+                </ul>
+              </div>
+            </FormField>
+          )}
+
           <FormField label="承認者" htmlFor="approver" required error={of('approver_user_id')}>
-            <UserPicker id="approver" value={approverUserId} onChange={setApproverUserId} />
+            <ApproverPicker id="approver" value={approverUserId} onChange={setApproverUserId} />
           </FormField>
 
           {(!requestTypeCode || !title) && (

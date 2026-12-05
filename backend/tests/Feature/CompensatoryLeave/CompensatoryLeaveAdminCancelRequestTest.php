@@ -11,6 +11,7 @@ use App\Models\SystemSetting;
 use App\Models\User;
 use App\Models\WorkStyle;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Tests\Support\ApprovesWorkflowRequests;
 use Tests\TestCase;
 
 /**
@@ -19,6 +20,7 @@ use Tests\TestCase;
  */
 class CompensatoryLeaveAdminCancelRequestTest extends TestCase
 {
+    use ApprovesWorkflowRequests;
     use RefreshDatabase;
 
     private function makeWorkStyle(int $prescribedDailyMinutes = 480): WorkStyle
@@ -108,7 +110,7 @@ class CompensatoryLeaveAdminCancelRequestTest extends TestCase
             'approver_user_id' => $approver->id,
         ])->assertCreated()->json('id');
 
-        $this->actingAs($approver)->postJson("/api/compensatory-leave/requests/{$requestId}/approve")->assertOk();
+        $this->approveRequest('compensatory_leave', $requestId, $approver)->assertOk();
 
         $grant = CompensatoryLeaveGrant::query()->where('user_id', $employee->id)->firstOrFail();
         $this->assertEquals(0.0, (float) $grant->remaining_days);
@@ -137,7 +139,7 @@ class CompensatoryLeaveAdminCancelRequestTest extends TestCase
             'approver_user_id' => $approver->id,
         ])->assertCreated()->json('id');
 
-        $this->actingAs($approver)->postJson("/api/compensatory-leave/requests/{$requestId}/approve")->assertOk();
+        $this->approveRequest('compensatory_leave', $requestId, $approver)->assertOk();
 
         $this->actingAs($other)->postJson("/api/compensatory-leave/requests/{$requestId}/admin-cancel")->assertForbidden();
     }
@@ -184,7 +186,7 @@ class CompensatoryLeaveAdminCancelRequestTest extends TestCase
                 'approver_user_id' => $approver->id,
             ])->assertCreated()->json('id');
 
-            $this->actingAs($approver)->postJson("/api/compensatory-leave/requests/{$requestId}/approve")->assertOk();
+            $this->approveRequest('compensatory_leave', $requestId, $approver)->assertOk();
         }
 
         $this->assertSame(2, CompensatoryLeaveUsage::query()->where('user_id', $employee->id)->count());

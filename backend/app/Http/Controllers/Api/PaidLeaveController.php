@@ -21,9 +21,7 @@ use App\Domain\PaidLeaveAccount\Commands\GrantPaidLeave;
 use App\Domain\PaidLeaveAccount\Commands\GrantPaidLeaveToUsers;
 use App\Domain\PaidLeaveAccount\Commands\RevokePaidLeaveGrant;
 use App\Domain\UserManagement\Services\GroupMemberExpander;
-use App\Domain\Workflow\Commands\ApproveWorkflowRequest;
 use App\Domain\Workflow\Commands\DraftWorkflowRequest;
-use App\Domain\Workflow\Commands\ReturnWorkflowRequest;
 use App\Domain\Workflow\Support\WorkflowRequestNotificationContent;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\PaidLeaveGrantResource;
@@ -41,7 +39,6 @@ use App\Models\PaidLeaveGrantRuleStep;
 use App\Models\PaidLeaveGrantStatus;
 use App\Models\PaidLeaveProportionalGrantPolicy;
 use App\Models\PaidLeaveRequest;
-use App\Models\PaidLeaveRequestStatus;
 use App\Models\PaidLeaveType;
 use App\Models\PaidLeaveUsage;
 use App\Models\User;
@@ -638,7 +635,7 @@ class PaidLeaveController extends Controller
             // 無視する(互換のために受け付ける)。期間・複数日はdatesで1つの申請にし、兄弟の申請は作らない。
             'request_group_id' => ['nullable', 'string', 'uuid'],
             // 「申請し直す」の元(差戻しされたワークフローID)。承認が必要な入口(ワークフローを作る経路)だけが使う。
-            'resubmission_of' => ['nullable', 'string', 'exists:workflow_requests,id'],
+            'resubmission_of' => ['nullable', 'string'],
         ]);
     }
 
@@ -674,81 +671,20 @@ class PaidLeaveController extends Controller
     }
 
     #[OA\Get(
-        path: '/paid-leave/requests/to-approve',
-        operationId: 'paidLeave.requests.toApprove',
-        summary: '承認待ち有給申請一覧を取得する',
-        tags: ['有給休暇'],
-        responses: [new OA\Response(response: 200, description: 'Successful response'), new OA\Response(response: 401, description: 'Unauthenticated')],
-    )]
-    public function requestsToApprove(Request $request, LeaveRequestWorkflowLinks $links): AnonymousResourceCollection
-    {
-        $requests = PaidLeaveRequest::query()
-            ->with('user', 'approver', 'days')
-            ->where('approver_user_id', $request->user()->id)
-            ->where('status', PaidLeaveRequestStatus::SUBMITTED)
-            ->orderBy('target_date')
-            ->get();
-        $links->attachWorkflowRequestIds(LeaveRequestWorkflowLink::KIND_PAID, $requests);
-
-        return PaidLeaveRequestResource::collection($requests);
-    }
-
-    /**
-     * UC-P004: 有給を承認する。
-     */
-    #[OA\Post(
-        path: '/paid-leave/requests/{paidLeaveRequest}/approve',
-        operationId: 'paidLeave.requests.approve',
-        summary: '有給申請を承認する',
+        path: '/paid-leave/requests/{paidLeaveRequest}',
+        operationId: 'paidLeave.requests.show',
+        summary: '自分の有給申請を1件取得する',
+        description: '本人の有給申請だけを返す。他人の申請・存在しないIDは404(存在を知らせない)。取消の申請がある場合は応答の cancellation に含む。承認者の閲覧は GET /workflow-requests/{id} を使う。',
         tags: ['有給休暇'],
         parameters: [new OA\Parameter(name: 'paidLeaveRequest', in: 'path', required: true, schema: new OA\Schema(type: 'string', format: 'uuid'))],
-        responses: [new OA\Response(response: 200, description: 'Successful response'), new OA\Response(response: 401, description: 'Unauthenticated')],
+        responses: [new OA\Response(response: 200, description: 'Successful response'), new OA\Response(response: 401, description: 'Unauthenticated'), new OA\Response(response: 403, description: 'Forbidden'), new OA\Response(response: 404, description: 'Not found(他人の申請を含む)')],
     )]
-    public function approveRequest(Request $request, PaidLeaveRequest $paidLeaveRequest, CommandBus $commandBus, LeaveRequestWorkflowLinks $links): PaidLeaveRequestResource
+    public function showRequest(Request $request, PaidLeaveRequest $paidLeaveRequest, LeaveRequestWorkflowLinks $links): PaidLeaveRequestResource
     {
-        // UC-P004: 承認はworkflow_requestを経由する。対応するworkflow_requestを対応表から見つけ、
-        // ApproveWorkflowRequestを発行する(承認後の有給申請の承認はReactorが行う)。
-        $commandBus->dispatch(new ApproveWorkflowRequest(
-            workflowRequestId: $this->linkedWorkflowRequestId(
-                $links,
-                $paidLeaveRequest,
-                '対応する申請が見つからないため承認できません。',
-            ),
-            approvedByUserId: $request->user()->id,
-        ));
+        // 本人の申請だけを返す(他人の申請は存在を知らせないため404)。
+        abort_unless($paidLeaveRequest->user_id === $request->user()->id, 404);
 
-        $paidLeaveRequest = $paidLeaveRequest->refresh()->load('user', 'approver');
-        $links->attachWorkflowRequestIds(LeaveRequestWorkflowLink::KIND_PAID, [$paidLeaveRequest]);
-
-        return new PaidLeaveRequestResource($paidLeaveRequest);
-    }
-
-    #[OA\Post(
-        path: '/paid-leave/requests/{paidLeaveRequest}/return',
-        operationId: 'paidLeave.requests.return',
-        summary: '有給申請を差し戻す',
-        tags: ['有給休暇'],
-        parameters: [new OA\Parameter(name: 'paidLeaveRequest', in: 'path', required: true, schema: new OA\Schema(type: 'string', format: 'uuid'))],
-        requestBody: new OA\RequestBody(required: true, content: new OA\JsonContent(required: ['comment'], properties: [new OA\Property(property: 'comment', type: 'string')])),
-        responses: [new OA\Response(response: 200, description: 'Successful response'), new OA\Response(response: 401, description: 'Unauthenticated')],
-    )]
-    public function returnRequest(Request $request, PaidLeaveRequest $paidLeaveRequest, CommandBus $commandBus, LeaveRequestWorkflowLinks $links): PaidLeaveRequestResource
-    {
-        $data = $request->validate(['comment' => ['required', 'string']]);
-
-        // UC-P004 手順2: 差戻しはworkflow_requestを経由する。対応するworkflow_requestを対応表から見つけ、
-        // ReturnWorkflowRequestを発行する(有給申請の差戻しはReactorが行う)。
-        $commandBus->dispatch(new ReturnWorkflowRequest(
-            workflowRequestId: $this->linkedWorkflowRequestId(
-                $links,
-                $paidLeaveRequest,
-                '対応する申請が見つからないため差し戻せません。',
-            ),
-            returnedByUserId: $request->user()->id,
-            comment: $data['comment'],
-        ));
-
-        $paidLeaveRequest = $paidLeaveRequest->refresh()->load('user', 'approver');
+        $paidLeaveRequest->load('user', 'approver', 'days');
         $links->attachWorkflowRequestIds(LeaveRequestWorkflowLink::KIND_PAID, [$paidLeaveRequest]);
 
         return new PaidLeaveRequestResource($paidLeaveRequest);
@@ -903,22 +839,6 @@ class PaidLeaveController extends Controller
     public function historyForUser(string $userId): AnonymousResourceCollection
     {
         return $this->historyResponse($userId);
-    }
-
-    /**
-     * 承認・差戻し対象のworkflow_request(subject_type=paid_leave_request)を特定する。
-     * 見つからない場合に黙って何もしないと、状態が変わらないまま200を返してしまうため
-     * DomainRuleExceptionを投げる。
-     */
-    private function linkedWorkflowRequestId(LeaveRequestWorkflowLinks $links, PaidLeaveRequest $paidLeaveRequest, string $message): string
-    {
-        $workflowRequestId = $links->workflowRequestIdFor(LeaveRequestWorkflowLink::KIND_PAID, $paidLeaveRequest->id);
-
-        if ($workflowRequestId === null) {
-            throw new DomainRuleException($message);
-        }
-
-        return $workflowRequestId;
     }
 
     /**

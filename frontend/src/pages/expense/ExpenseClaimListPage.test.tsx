@@ -44,6 +44,7 @@ describe('ExpenseClaimListPage', () => {
 
   it('lists claims with their status, item count, total amount and approver', async () => {
     const claim: ExpenseClaim = {
+      workflow_request_id: null,
       id: 'expense-claim-1',
       employee_id: 'employee-1',
       period_from: '2026-06-01',
@@ -74,6 +75,7 @@ describe('ExpenseClaimListPage', () => {
 
   it('shows a dash for the approver when none is set', async () => {
     const claim: ExpenseClaim = {
+      workflow_request_id: null,
       id: 'expense-claim-2',
       employee_id: 'employee-1',
       period_from: '2026-07-01',
@@ -96,6 +98,7 @@ describe('ExpenseClaimListPage', () => {
 
   it('shows the claim title when one has been set', async () => {
     const claim: ExpenseClaim = {
+      workflow_request_id: null,
       id: 'expense-claim-titled',
       employee_id: 'employee-1',
       title: '大阪出張分',
@@ -117,6 +120,7 @@ describe('ExpenseClaimListPage', () => {
 
   it('shows a dash for the period when it has not been calculated yet (no items saved)', async () => {
     const claim: ExpenseClaim = {
+      workflow_request_id: null,
       id: 'expense-claim-3',
       employee_id: 'employee-1',
       period_from: null,
@@ -137,6 +141,7 @@ describe('ExpenseClaimListPage', () => {
 
   it('lets a draft be edited or deleted, but not an approved claim', async () => {
     const draft: ExpenseClaim = {
+      workflow_request_id: null,
       id: 'expense-claim-draft',
       employee_id: 'employee-1',
       period_from: null,
@@ -149,6 +154,7 @@ describe('ExpenseClaimListPage', () => {
       items: [],
     }
     const approved: ExpenseClaim = {
+      workflow_request_id: null,
       id: 'expense-claim-approved',
       employee_id: 'employee-1',
       period_from: '2026-06-01',
@@ -171,6 +177,7 @@ describe('ExpenseClaimListPage', () => {
 
   it('deletes a draft when its 削除 button is clicked', async () => {
     const draft: ExpenseClaim = {
+      workflow_request_id: null,
       id: 'expense-claim-draft',
       employee_id: 'employee-1',
       period_from: null,
@@ -199,6 +206,7 @@ describe('ExpenseClaimListPage', () => {
 
   it('does not delete when the confirmation dialog is cancelled', async () => {
     const draft: ExpenseClaim = {
+      workflow_request_id: null,
       id: 'expense-claim-draft',
       employee_id: 'employee-1',
       period_from: null,

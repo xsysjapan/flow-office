@@ -365,7 +365,7 @@ spatieの自動検出に委ねた。
     を作成する。`action`は`drafted`/`submitted`/`approved`/`returned`/`cancelled`の
     固定値で、イベントクラス名やペイロードの生の形に依存しない。
   - 冪等性は`stored_events.id`(`$event->storedEventId()`)を`stored_event_id`列に
-    ユニーク制約付きで保持し、`updateOrCreate`することで担保する(申請は差戻し・再提出を
+    ユニーク制約付きで保持し、`updateOrCreate`することで担保する(申請は差戻し・申請し直しを
     繰り返せるため、`workflow_request_id` + `action`の組だけではキーにならない)。
   - `App\Http\Resources\WorkflowRequestHistoryEntryResource`がこのProjectionを
     レスポンス整形する。フロントエンドは`StoredEvent`型・`event_type`ではなく

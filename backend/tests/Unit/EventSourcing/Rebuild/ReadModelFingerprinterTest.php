@@ -8,6 +8,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
+use PHPUnit\Framework\Attributes\Group;
 use Tests\TestCase;
 
 /**
@@ -202,6 +203,8 @@ class ReadModelFingerprinterTest extends TestCase
         ));
     }
 
+    // sqlite-only: 補助がSQLiteのPRAGMA(defer_foreign_keys)を直接実行する。
+    #[Group('sqlite-only')]
     public function test_自動採番の主キーを参照する列は_idが変わっても参照先の内容が同じなら一致する(): void
     {
         $this->createParentChildTables();
@@ -217,6 +220,8 @@ class ReadModelFingerprinterTest extends TestCase
         $this->assertSame($before, $after);
     }
 
+    // sqlite-only: 補助がSQLiteのPRAGMA(defer_foreign_keys)を直接実行する。
+    #[Group('sqlite-only')]
     public function test_自動採番の主キーを参照する列は_参照先の内容が違えば別になる(): void
     {
         $this->createParentChildTables();
@@ -231,6 +236,8 @@ class ReadModelFingerprinterTest extends TestCase
         $this->assertNotSame($before['hash'], (new ReadModelFingerprinter)->fingerprint('fingerprint_child')['hash']);
     }
 
+    // sqlite-only: 補助がSQLiteのPRAGMA(defer_foreign_keys)を直接実行する。
+    #[Group('sqlite-only')]
     public function test_参照先が無い孤児は_区別できる値になり差分になる(): void
     {
         $this->createParentChildTables();
@@ -248,6 +255,8 @@ class ReadModelFingerprinterTest extends TestCase
         $this->assertSame('string', $rows['kinds']['parent_id']);
     }
 
+    // sqlite-only: 補助がSQLiteのPRAGMA(defer_foreign_keys)を直接実行する。
+    #[Group('sqlite-only')]
     public function test_参照がnullの行はnullのまま比較する(): void
     {
         $this->createParentChildTables();
@@ -256,25 +265,6 @@ class ReadModelFingerprinterTest extends TestCase
         $rows = (new ReadModelFingerprinter)->normalizedRows('fingerprint_child');
 
         $this->assertSame('NULL', $rows['rows'][0]['parent_id']);
-    }
-
-    public function test_除外する列を指定すると_その列の値の違いは一致とみなし_他の列の違いは別になる(): void
-    {
-        $this->createParentChildTables();
-
-        $this->fillParentChild([['id' => 1, 'on_date' => '2026-05-05', 'label' => 'a']], [['11111111-1111-1111-1111-111111111111', 1]]);
-        $before = (new ReadModelFingerprinter)->rows('fingerprint_child', false, ['id']);
-        $withoutIdBefore = (new ReadModelFingerprinter)->rows('fingerprint_child');
-
-        // 行のIDだけが変わる(作り直しで採番が変わる)。
-        $this->fillParentChild([['id' => 1, 'on_date' => '2026-05-05', 'label' => 'a']], [['22222222-2222-2222-2222-222222222222', 1]]);
-        $this->assertSame($before, (new ReadModelFingerprinter)->rows('fingerprint_child', false, ['id']));
-        $this->assertNotSame($withoutIdBefore, (new ReadModelFingerprinter)->rows('fingerprint_child'));
-
-        // 除外していない列(種類)が変わると別になる。
-        $this->fillParentChild([['id' => 1, 'on_date' => '2026-05-05', 'label' => 'a']], [['22222222-2222-2222-2222-222222222222', 1]]);
-        DB::table('fingerprint_child')->update(['kind' => 'manual']);
-        $this->assertNotSame($before, (new ReadModelFingerprinter)->rows('fingerprint_child', false, ['id']));
     }
 
     public function test_時刻だけの列は_日付を補わず_比べる日が変わっても一致し_時刻が変われば別になる(): void

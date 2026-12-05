@@ -88,7 +88,7 @@ class HolidayCalendarSourceProjector extends Projector
             $holidayEvent->fill(['date' => $change['date'], 'name' => $change['name'], 'synced_at' => $syncedAt])->save();
         }
 
-        // 行のidの鍵に stored_events.id(番号)は使わない。番号の振り直し(リリース移行)の前後で行IDが変わると
+        // 行のidの鍵に stored_events.id(番号)は使わない。番号の振り直し(過去のリリース移行など)の前後で行IDが変わると
         // 作り直しで表が変わってしまうため、集約の版(番号の振り直しで変わらない)を使う。
         $eventKey = $sourceId.'#'.$event->aggregateRootVersion();
         $occurrences = [];

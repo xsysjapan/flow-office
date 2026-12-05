@@ -17,6 +17,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Artisan;
 use Tests\TestCase;
+use Tests\Support\ApprovesWorkflowRequests;
 
 /**
  * UC-A015: 日次勤怠を削除する。承認前(未提出・提出済み・差戻し)のみ可能で、
@@ -24,6 +25,7 @@ use Tests\TestCase;
  */
 class AttendanceDayDeletionTest extends TestCase
 {
+    use ApprovesWorkflowRequests;
     use RefreshDatabase;
 
     public function test_a_day_can_be_deleted_before_the_month_is_submitted(): void
@@ -165,7 +167,7 @@ class AttendanceDayDeletionTest extends TestCase
             'approver_user_id' => $approver->id,
         ])->assertSuccessful();
         $monthId = AttendanceMonth::query()->where('user_id', $employee->id)->where('year_month', $yearMonth)->first()->id;
-        $this->actingAs($approver)->postJson("/api/attendance-months/{$monthId}/approve")->assertOk();
+        $this->approveRequest('attendance_month', $monthId, $approver)->assertOk();
 
         // is_locked は月次が提出済み以降であることを反映する
         // (AttendanceEditGuardと同じ判定。AttendanceDayResource参照)。
@@ -197,7 +199,7 @@ class AttendanceDayDeletionTest extends TestCase
             'approver_user_id' => $approver->id,
         ])->assertSuccessful();
         $monthId = AttendanceMonth::query()->where('user_id', $employee->id)->where('year_month', $yearMonth)->first()->id;
-        $this->actingAs($approver)->postJson("/api/attendance-months/{$monthId}/approve")->assertOk();
+        $this->approveRequest('attendance_month', $monthId, $approver)->assertOk();
         $this->actingAs($admin)->postJson("/api/attendance-months/{$monthId}/close")->assertOk();
 
         $this->actingAs($employee)->deleteJson("/api/attendance/days/{$dayId}", ['reason' => '締め後の削除テスト'])
@@ -231,7 +233,7 @@ class AttendanceDayDeletionTest extends TestCase
             'leave_type' => 'full',
             'approver_user_id' => $approver->id,
         ])->assertCreated()->json('id');
-        $this->actingAs($approver)->postJson("/api/paid-leave/requests/{$requestId}/approve")->assertOk();
+        $this->approveRequest('paid_leave', $requestId, $approver)->assertOk();
 
         $day = AttendanceDay::query()->where('user_id', $employee->id)->whereDate('work_date', $targetDate)->first();
         $this->assertNotNull($day);

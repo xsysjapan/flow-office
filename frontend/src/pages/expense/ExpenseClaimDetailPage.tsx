@@ -11,20 +11,20 @@ import { ConfirmActionDialog } from '../../components/ConfirmActionDialog/Confir
 import { ErrorMessage } from '../../components/ErrorMessage/ErrorMessage'
 import { FormField } from '../../components/FormField/FormField'
 import { LoadingState } from '../../components/LoadingState/LoadingState'
-import { UserPicker } from '../../components/UserPicker/UserPicker'
+import { ApproverPicker } from '../../components/ApproverPicker/ApproverPicker'
 import { Input } from '../../components/ui/input'
 import { Separator } from '../../components/ui/separator'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../components/ui/table'
 import type { ExpenseItem } from '../../api/types'
 import { useWeek } from '../../hooks/useAttendance'
 import {
-  useApproveExpenseClaim,
   useCancelExpenseClaim,
   useExpenseClaim,
   useExpenseClaimHistory,
-  useReturnExpenseClaim,
+  useInvalidateClaim,
   useSubmitExpenseClaim,
 } from '../../hooks/useExpenseClaims'
+import { useApproveWorkflowRequest, useReturnWorkflowRequest } from '../../hooks/useWorkflowRequests'
 import { notify } from '../../lib/notify'
 import { fieldErrors } from '../../utils/fieldErrors'
 import { mondayOf, formatDate } from '../../utils/weekDates'
@@ -85,8 +85,10 @@ export function ExpenseClaimDetailPage() {
   // 差し戻された経費の「申請し直す」から来たとき、元のワークフローIDを新しい申請に渡す。
   const [searchParams] = useSearchParams()
   const submitClaim = useSubmitExpenseClaim(claimId, searchParams.get(RESUBMISSION_OF_PARAM) ?? undefined)
-  const approveClaim = useApproveExpenseClaim(claimId)
-  const returnClaim = useReturnExpenseClaim(claimId)
+  // 承認・差戻しは共通の承認API(申請ID指定)で行い、成功後に経費の詳細・一覧を再取得する。
+  const invalidateClaim = useInvalidateClaim(claimId)
+  const approveRequest = useApproveWorkflowRequest()
+  const returnRequest = useReturnWorkflowRequest()
   const cancelClaim = useCancelExpenseClaim(claimId)
 
   const [approverUserId, setApproverUserId] = useState<string | undefined>(undefined)
@@ -102,9 +104,11 @@ export function ExpenseClaimDetailPage() {
   const { label, tone } = expenseClaimStatusLabel(claim.status)
   const submitErrors = fieldErrors(submitClaim.error, ['approver_user_id'])
   const cancelErrors = fieldErrors(cancelClaim.error, ['reason'])
-  const returnErrors = fieldErrors(returnClaim.error, ['comment'])
+  const returnErrors = fieldErrors(returnRequest.error, ['comment'])
   const isApplicant = user?.id === claim.employee_id
   const isApprover = user?.id === claim.approver_user_id
+  // 承認・差戻しができるのは、承認待ちで申請IDがあり、利用者が承認者のときだけ。
+  const approvableWorkflowRequestId = isApprover && claim.status === 'in_review' ? claim.workflow_request_id : null
 
   const periodLabel = claim.period_from && claim.period_to ? `${claim.period_from} 〜 ${claim.period_to}` : '対象期間未確定'
 
@@ -209,8 +213,10 @@ export function ExpenseClaimDetailPage() {
 
             {isApplicant && isExpenseClaimEditable(claim.status) && (
               <div className="flex flex-col gap-1">
+                <FormField label="承認者" htmlFor="approver" required error={submitErrors.of('approver_user_id')}>
+                  <ApproverPicker id="approver" value={approverUserId ?? claim.approver_user_id ?? undefined} onChange={setApproverUserId} />
+                </FormField>
                 <div className="flex items-center gap-2">
-                  <UserPicker id="approver" value={approverUserId ?? claim.approver_user_id ?? undefined} onChange={setApproverUserId} />
                   <Button
                     isLoading={submitClaim.isPending}
                     disabled={!(approverUserId ?? claim.approver_user_id)}
@@ -223,9 +229,6 @@ export function ExpenseClaimDetailPage() {
                     申請する
                   </Button>
                 </div>
-                {submitErrors.of('approver_user_id') && (
-                  <p className="text-xs text-destructive">{submitErrors.of('approver_user_id')}</p>
-                )}
                 {!(approverUserId ?? claim.approver_user_id) && (
                   <p className="text-xs text-muted-foreground">承認者を選択してください</p>
                 )}
@@ -274,23 +277,24 @@ export function ExpenseClaimDetailPage() {
               </ConfirmActionDialog>
             )}
 
-            {isApprover && claim.status === 'in_review' && (
+            {approvableWorkflowRequestId !== null && (
               <>
                 <Button onClick={() => setApproveOpen(true)}>承認する</Button>
                 <ConfirmActionDialog
                   open={approveOpen}
                   onOpenChange={(open) => {
                     setApproveOpen(open)
-                    if (open) approveClaim.reset()
+                    if (open) approveRequest.reset()
                   }}
                   title="この経費精算を承認しますか?"
                   description="承認すると取り消せません。申請者に承認の通知が届きます。"
                   confirmLabel="承認する"
                   confirmVariant="primary"
-                  isPending={approveClaim.isPending}
-                  error={approveClaim.error}
+                  isPending={approveRequest.isPending}
+                  error={approveRequest.error}
                   onConfirm={async () => {
-                    await approveClaim.mutateAsync()
+                    await approveRequest.mutateAsync(approvableWorkflowRequestId)
+                    invalidateClaim()
                     notify.success('経費精算を承認しました')
                   }}
                 />
@@ -299,10 +303,18 @@ export function ExpenseClaimDetailPage() {
                     <Input placeholder="差戻しコメント" value={comment} onChange={(e) => setComment(e.target.value)} />
                     <Button
                       variant="secondary"
-                      isLoading={returnClaim.isPending}
+                      isLoading={returnRequest.isPending}
                       disabled={!comment}
                       onClick={() =>
-                        returnClaim.mutate(comment, { onSuccess: () => notify.success('経費精算を差し戻しました') })
+                        returnRequest.mutate(
+                          { id: approvableWorkflowRequestId, comment },
+                          {
+                            onSuccess: () => {
+                              invalidateClaim()
+                              notify.success('経費精算を差し戻しました')
+                            },
+                          },
+                        )
                       }
                     >
                       差戻す

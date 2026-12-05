@@ -109,6 +109,7 @@ export const PaidLeaveCancellation: Story = {
       subject: {
         ...(baseRequest.subject as WorkflowRequestPaidLeaveRequestSubject),
         type: 'paid_leave_cancellation',
+        cancellation_reason: null,
         status: 'approved',
       },
     },

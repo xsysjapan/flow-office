@@ -34,6 +34,15 @@ class BackOfficeTaskBulkOperationsTest extends TestCase
 
     private static int $sourceId = 0;
 
+    /** 担当に指定できる利用者(backoffice_task.execute を持つ)。 */
+    private function makeAssignee(): User
+    {
+        $assignee = User::factory()->create();
+        $this->assignRole($assignee, Role::query()->firstOrCreate(['code' => Role::BACKOFFICE_STAFF], ['name' => 'バックオフィス担当']));
+
+        return $assignee;
+    }
+
     private function makeTask(?string $assignedUserId, string $status = 'processing', string $title = 'タスク'): BackOfficeTask
     {
         return BackOfficeTask::query()->create([
@@ -119,7 +128,7 @@ class BackOfficeTaskBulkOperationsTest extends TestCase
 
     public function test_bulk_assign_assigns_all_with_a_single_top_level_command(): void
     {
-        $assignee = User::factory()->create();
+        $assignee = $this->makeAssignee();
         $tasks = [$this->makeTask(null, 'not_started'), $this->makeTask($this->staff->id, 'processing')];
 
         $bus = $this->recordCommands();
@@ -135,7 +144,7 @@ class BackOfficeTaskBulkOperationsTest extends TestCase
 
     public function test_bulk_assign_rejects_unknown_task_ids_without_recording(): void
     {
-        $assignee = User::factory()->create();
+        $assignee = $this->makeAssignee();
         $ok = $this->makeTask(null, 'not_started');
 
         $missingA = (string) Str::uuid();
@@ -151,7 +160,7 @@ class BackOfficeTaskBulkOperationsTest extends TestCase
 
     public function test_bulk_assign_rolls_back_every_task_when_a_task_fails_in_the_handler(): void
     {
-        $assignee = User::factory()->create();
+        $assignee = $this->makeAssignee();
         $ok = $this->makeTask(null, 'not_started', 'OK');
         $bad = $this->makeTask(null, 'not_started', 'NG');
 
@@ -175,9 +184,44 @@ class BackOfficeTaskBulkOperationsTest extends TestCase
         $this->assertSame(0, $this->eventCount($bad->id));
     }
 
+    public function test_bulk_assign_records_nothing_when_the_assignee_lacks_backoffice_task_execute(): void
+    {
+        $notEligible = User::factory()->create();
+        $tasks = [$this->makeTask(null, 'not_started', 'A'), $this->makeTask(null, 'not_started', 'B')];
+
+        $response = $this->actingAs($this->staff)->postJson('/api/backoffice-tasks/bulk-assign', [
+            'task_ids' => array_map(fn ($t) => $t->id, $tasks), 'assigned_user_id' => $notEligible->id,
+        ])->assertUnprocessable()->assertJsonPath('code', 'bulk_operation_rejected');
+
+        $this->assertCount(2, $response->json('errors'));
+        foreach ($tasks as $task) {
+            $this->assertDatabaseHas('backoffice_tasks', ['id' => $task->id, 'assigned_user_id' => null]);
+            $this->assertSame(0, $this->eventCount($task->id));
+        }
+    }
+
+    public function test_bulk_assign_records_nothing_when_one_task_cannot_be_assigned(): void
+    {
+        $assignee = $this->makeAssignee();
+        $open = $this->makeTask(null, 'not_started', 'OPEN');
+        $completed = $this->makeTask(null, 'completed', 'DONE');
+
+        $response = $this->actingAs($this->staff)->postJson('/api/backoffice-tasks/bulk-assign', [
+            'task_ids' => [$open->id, $completed->id], 'assigned_user_id' => $assignee->id,
+        ])->assertUnprocessable()->assertJsonPath('code', 'bulk_operation_rejected');
+
+        $errors = $response->json('errors');
+        $this->assertCount(1, $errors);
+        $this->assertSame(['完了・取消済みのタスクは担当者を変更できません。'], $errors["items.{$completed->id}"]);
+
+        $this->assertDatabaseHas('backoffice_tasks', ['id' => $open->id, 'assigned_user_id' => null]);
+        $this->assertSame(0, $this->eventCount($open->id));
+        $this->assertSame(0, $this->eventCount($completed->id));
+    }
+
     public function test_bulk_assign_rejects_more_than_100_and_duplicates(): void
     {
-        $assignee = User::factory()->create();
+        $assignee = $this->makeAssignee();
         $task = $this->makeTask(null, 'not_started');
 
         $this->actingAs($this->staff)->postJson('/api/backoffice-tasks/bulk-assign', [

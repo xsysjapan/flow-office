@@ -1,19 +1,21 @@
 import { expect, test, type Page } from '@playwright/test'
 import { loginAs, SCENARIO_USERS } from './support/auth'
 import { apiFetch } from './support/api'
+import { toLocalIsoDate } from './support/date'
 import { pickDate, pickUser } from './support/ui'
 
 /**
  * 特別休暇の画面と契約(種別IDはUUID文字列)の結線を、画面操作だけで確かめる。
  *
- * - テスト1: 管理者が特別休暇の種類を作成し、無効化・有効化(更新)できる。
- * - テスト2: 管理者が種類を作成し、対象社員に手動付与する。従業員が特別休暇の申請画面で
+ * - 管理者が種類を作成し、対象社員に手動付与する。従業員が特別休暇の申請画面で
  *   その種類を選んで申請し、承認者が承認すると、申請一覧が「承認済み」になり残数が減る。
  *   あわせて申請し直しのクエリ(`?typeId=`)で種類IDのUUIDから種類が復元されることを確かめる。
+ * - 種類の作成・無効化・有効化の画面操作は Vitest(SpecialLeaveAdminPage.test.tsx)で確かめる
+ *   (原則16: 業務の操作を画面だけで確かめる大きなE2Eは主要導線に絞る)。
  *
- * 種類名はテストごとに一意にする(他の実行・他のspecと衝突しないように)。日付は、
- * 付与は今月1日(今日は日付選択の一致が取れないため)、申請はScenarioSeederのシフト予定期間内の
- * 翌月の平日(scenario-03と同じ考え方)。
+ * 種類名はテストごとに一意にする(他の実行・他のspecと衝突しないように)。付与日は固定日
+ * (種類はテストごとに新しく作るため、実行日や他の付与との衝突は起きない)。申請はScenarioSeederの
+ * シフト予定期間内の翌月の平日(scenario-03と同じ考え方)。
  * 承認が必要な設定(special_leave_requires_approval)は既定でtrueのため、設定の変更は行わない。
  */
 
@@ -27,16 +29,8 @@ function uniqueTypeName(prefix: string): string {
   return `${prefix}${Math.random().toString(36).slice(2, 8)}`
 }
 
-/**
- * 今月1日を"YYYY-MM-DD"で返す(付与日に使う)。今日を選ぶと、DatePickerの今日のセルの
- * アクセシブルネームが「今日、2026年11月29日日曜日」になり、`pickDate`(support/ui.ts)の
- * 「^年月日」の一致で見つからないため、今日以外の日を使う。
- */
-function firstDayOfCurrentMonth(): string {
-  const now = new Date()
-  const mm = String(now.getMonth() + 1).padStart(2, '0')
-  return `${now.getFullYear()}-${mm}-01`
-}
+/** 付与日(実行日に依存しない固定日)。種類はテストごとに新しく作るため、この日付で衝突しない。 */
+const GRANT_DATE = '2026-04-01'
 
 /**
  * ScenarioSeederのシフト予定期間(前後1か月)に収まる翌月の平日をランダムに選ぶ
@@ -51,7 +45,7 @@ function randomNextMonthWorkingDate(): string {
   while (date.getDay() === 0 || date.getDay() === 6) {
     date.setDate(date.getDate() + 1)
   }
-  return date.toISOString().slice(0, 10)
+  return toLocalIsoDate(date)
 }
 
 /** 特別休暇の種類を管理画面(`/admin/special-leave`)の「特別休暇の種類」カードから追加する。 */
@@ -62,28 +56,6 @@ async function addSpecialLeaveTypeOnAdminPage(page: Page, name: string): Promise
   await page.getByRole('button', { name: '追加する', exact: true }).click()
   await expect(page.locator('li', { hasText: name })).toBeVisible()
 }
-
-test('管理者が特別休暇の種類を作成し、無効化・有効化できる', async ({ page }) => {
-  test.setTimeout(120000)
-  const name = uniqueTypeName('E2E特別休暇種別')
-
-  await loginAs(page, SCENARIO_USERS.admin)
-  await addSpecialLeaveTypeOnAdminPage(page, name)
-
-  const row = page.locator('li', { hasText: name })
-  await expect(row.getByText('有効', { exact: true })).toBeVisible()
-  await expect(row.getByText('要付与', { exact: true })).toBeVisible()
-
-  // 無効にする(行末の「⋯」メニュー。確認なしで即実行される)。
-  await page.getByRole('button', { name: `${name}の操作` }).click()
-  await page.getByRole('menuitem', { name: '無効にする' }).click()
-  await expect(row.getByText('無効', { exact: true })).toBeVisible()
-
-  // 有効に戻す。
-  await page.getByRole('button', { name: `${name}の操作` }).click()
-  await page.getByRole('menuitem', { name: '有効にする' }).click()
-  await expect(row.getByText('有効', { exact: true })).toBeVisible()
-})
 
 test('種類を作成して手動付与し、従業員が申請・承認まで進むと残数が減り、申請し直しで種類が復元される', async ({
   browser,
@@ -106,7 +78,7 @@ test('種類を作成して手動付与し、従業員が申請・承認まで�
     await pickUser(adminPage, '付与対象', APPLICANT_NAME, APPLICANT_EMAIL, { exact: true })
     // 管理画面には付与ルールの「特別休暇の種類」も並ぶため、手動付与カードの選択欄をidで指定する。
     await adminPage.locator('#special-leave-grant-type').selectOption({ label: typeName })
-    await pickDate(adminPage, '付与日', firstDayOfCurrentMonth(), { exact: true })
+    await pickDate(adminPage, '付与日', GRANT_DATE, { exact: true })
     await adminPage.locator('#special-leave-grant-granted-days').fill('5')
     await adminPage.getByRole('button', { name: '1名に付与する', exact: true }).click()
     await adminPage.getByRole('dialog').getByRole('button', { name: '付与する', exact: true }).click()
@@ -165,12 +137,12 @@ test('種類を作成して手動付与し、従業員が申請・承認まで�
     await approvalRow.getByRole('button', { name: new RegExp(targetDate) }).click()
     await approverPage.getByRole('button', { name: '承認する' }).click()
     await approverPage.getByRole('dialog', { name: 'この申請を承認しますか?' }).getByRole('button', { name: '承認する' }).click()
-    await expect(approverPage.getByRole('status', { name: '承認済み' })).toBeVisible()
+    await expect(approverPage.getByRole('status', { name: '承認済み', exact: true })).toBeVisible()
 
     // 4. 従業員: 申請一覧が承認済みになり、残数が1日減っている。
     await applicantPage.goto('/special-leave')
     await expect(
-      applicantPage.locator('li', { hasText: targetDate }).getByRole('status', { name: '承認済み' }),
+      applicantPage.locator('li', { hasText: targetDate }).getByRole('status', { name: '承認済み', exact: true }),
     ).toBeVisible()
     await expect(applicantPage.locator('li', { hasText: typeName }).first()).toContainText(`${typeName}: 残り4日`)
 

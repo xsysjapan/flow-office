@@ -8,6 +8,9 @@ use Spatie\EventSourcing\StoredEvents\ShouldBeStored;
  * workflow_request.drafted。WorkflowRequestProjectorが集約UUID(aggregateRootUuid() =
  * workflow_requests.id)をキーに行を新規作成する。
  *
+ * `requestTypeId`は申請種別のID(UUID文字列。RequestTypeIds::uuid(code))。リリース移行(events:migrate-request-types)の前の
+ * 過去イベントには整数が入っている(移行で書き換える)。
+ *
  * 他ドメインを対象とする申請(`subjectType`が`attendance_month`/`expense_claim`)の場合、
  * 申請種別マスタを持たないため`requestTypeId`/`requestTypeCode`はnullになる。
  *
@@ -17,7 +20,7 @@ use Spatie\EventSourcing\StoredEvents\ShouldBeStored;
  * `backofficeTaskSettings`は申請種別マスタ(request_types)を持つ申請の、バックオフィスの設定の申請時点の値
  * (起票の入口がマスタの値を入れる。keys: requiresTask・taskType・assignedDepartment・requestTypeName・
  * allowedStatusTransitions)。承認時点のマスタの値ではなく、申請時点の値でバックオフィスのタスクを作る・遷移を判定するために持つ。
- * 旧いイベントには無い(null)ため、既存のイベントは リリース移行(`events:migrate-release`)の段で補う(docs/27)。
+ * 旧いイベントには無い(null)。リリース移行(docs/27 3.15。完了済み・実装は削除済み)で既存のイベントには補った。
  */
 class WorkflowRequestDrafted extends ShouldBeStored
 {
@@ -25,7 +28,7 @@ class WorkflowRequestDrafted extends ShouldBeStored
      * @param  array<string, mixed>  $formData
      */
     public function __construct(
-        public readonly ?int $requestTypeId,
+        public readonly ?string $requestTypeId,
         public readonly ?string $requestTypeCode,
         public readonly string $applicantUserId,
         public readonly string $title,

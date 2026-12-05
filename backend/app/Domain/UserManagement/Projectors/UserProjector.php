@@ -24,6 +24,7 @@ use Spatie\EventSourcing\EventHandlers\Projectors\Projector;
  */
 class UserProjector extends Projector
 {
+    /** timezone の無い旧形式のイベントはリリース移行で補正済みで、今は新しく生まれない。万一読んだときだけ止める防御の分岐。 */
     private static function uncorrectedTimezone(string $eventType): \RuntimeException
     {
         return new \RuntimeException("{$eventType}にtimezoneが無い未補正のイベントです。補正するまで利用者の表示用データは作り直せません。");

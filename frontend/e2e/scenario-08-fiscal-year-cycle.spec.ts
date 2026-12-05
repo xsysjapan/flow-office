@@ -3,6 +3,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { expect, test } from '@playwright/test'
 import { loginAs, SCENARIO_USERS } from './support/auth'
+import { toLocalIsoDate } from './support/date'
 import {
   approvePaidLeaveRequest,
   closeMonth,
@@ -312,7 +313,7 @@ test('2026年度(2026-04〜2027-03)の12か月連続サイクル', async ({ brow
         }),
       )
       if (leaveRequest) {
-        await approvePaidLeaveRequest(approverPage, leaveRequest.id)
+        await approvePaidLeaveRequest(approverPage, leaveRequest)
         totalLeaveDaysConsumed += leaveType === 'full' ? 1 : 0.5
       }
 
@@ -406,8 +407,8 @@ test.describe('境界条件の単発確認(実時刻ベースの有給バッチ)
 
     await createPaidLeaveGrant(page, {
       userId,
-      grantedOn: grantedOn.toISOString().slice(0, 10),
-      expiresOn: expiresOn.toISOString().slice(0, 10),
+      grantedOn: toLocalIsoDate(grantedOn),
+      expiresOn: toLocalIsoDate(expiresOn),
       days: 1,
       reason: 'E2Eテスト用(失効警告境界条件、失効まで90日)',
     })
@@ -437,8 +438,8 @@ test.describe('境界条件の単発確認(実時刻ベースの有給バッチ)
 
     await createPaidLeaveGrant(page, {
       userId,
-      grantedOn: grantedOn.toISOString().slice(0, 10),
-      expiresOn: expiresOn.toISOString().slice(0, 10),
+      grantedOn: toLocalIsoDate(grantedOn),
+      expiresOn: toLocalIsoDate(expiresOn),
       days: 10, // 年10日以上の付与のみ年5日取得義務の対象になる
       reason: 'E2Eテスト用(年5日取得義務警告境界条件、期限まで60日・使用日数0日)',
     })

@@ -1,4 +1,5 @@
 import type { Page } from '@playwright/test'
+import { toLocalIsoDate } from './date'
 
 const API_BASE_URL = process.env.E2E_API_BASE_URL ?? 'http://localhost:8000/api'
 
@@ -58,13 +59,13 @@ export async function apiFetch<T>(page: Page, path: string, init?: { method?: st
  * (admin/hr_staffのSanctumトークンがlocalStorageに入っている前提)
  */
 export async function grantAdditionalPaidLeave(page: Page, email: string, days: number): Promise<void> {
-  await page.evaluate(
-    async ({ apiBase, email, days }) => {
+  // 既存Grantの最新付与日はブラウザ側(トークン)で取得し、付与日の計算はNode側(toLocalIsoDate)で行う。
+  const { userId, latestActiveGrantedOn } = await page.evaluate(
+    async ({ apiBase, email }) => {
       const token = localStorage.getItem('flow-office.token')
       const headers = {
         Authorization: `Bearer ${token}`,
         Accept: 'application/json',
-        'Content-Type': 'application/json',
       }
 
       const usersResponse = await fetch(`${apiBase}/users?q=${encodeURIComponent(email)}`, { headers })
@@ -72,31 +73,42 @@ export async function grantAdditionalPaidLeave(page: Page, email: string, days: 
       const user = usersBody.data?.[0]
       if (!user) throw new Error(`E2E setup: user not found for ${email}`)
 
-      const today = new Date().toISOString().slice(0, 10)
-
       const existingGrantsResponse = await fetch(`${apiBase}/paid-leave/grants/user/${user.id}`, { headers })
       const existingGrants: Array<{ granted_on: string; status: string }> = existingGrantsResponse.ok
         ? await existingGrantsResponse.json()
         : []
-      const latestActiveGrantedOn = existingGrants
+      const latest = existingGrants
         .filter((grant) => grant.status !== 'revoked')
         .map((grant) => grant.granted_on.slice(0, 10))
         .sort()
         .at(-1)
+      return { userId: String(user.id), latestActiveGrantedOn: latest ?? null }
+    },
+    { apiBase: API_BASE_URL, email },
+  )
 
-      let grantedOn = today
-      if (latestActiveGrantedOn !== undefined && latestActiveGrantedOn >= today) {
-        const nextDay = new Date(`${latestActiveGrantedOn}T00:00:00Z`)
-        nextDay.setUTCDate(nextDay.getUTCDate() + 1)
-        grantedOn = nextDay.toISOString().slice(0, 10)
+  // 付与日は実行日(ローカル)。既存の最新付与日以降になるよう、その翌日を使う。
+  const today = new Date()
+  let grantedOn = toLocalIsoDate(today)
+  if (latestActiveGrantedOn !== null && latestActiveGrantedOn >= grantedOn) {
+    const [year, month, day] = latestActiveGrantedOn.split('-').map(Number)
+    grantedOn = toLocalIsoDate(new Date(year, month - 1, day + 1))
+  }
+  const expiresOn = `${Number(grantedOn.slice(0, 4)) + 2}-03-31`
+
+  await page.evaluate(
+    async ({ apiBase, userId, grantedOn, expiresOn, days }) => {
+      const token = localStorage.getItem('flow-office.token')
+      const headers = {
+        Authorization: `Bearer ${token}`,
+        Accept: 'application/json',
+        'Content-Type': 'application/json',
       }
-      const expiresOn = `${Number(grantedOn.slice(0, 4)) + 2}-03-31`
-
       const grantResponse = await fetch(`${apiBase}/paid-leave/grants`, {
         method: 'POST',
         headers,
         body: JSON.stringify({
-          user_id: user.id,
+          user_id: userId,
           granted_on: grantedOn,
           expires_on: expiresOn,
           granted_days: days,
@@ -107,7 +119,7 @@ export async function grantAdditionalPaidLeave(page: Page, email: string, days: 
         throw new Error(`E2E setup: failed to grant paid leave (${grantResponse.status})`)
       }
     },
-    { apiBase: API_BASE_URL, email, days },
+    { apiBase: API_BASE_URL, userId, grantedOn, expiresOn, days },
   )
 }
 
@@ -153,7 +165,7 @@ export async function fetchUserIdByEmail(page: Page, email: string): Promise<str
 export async function requestPaidLeave(
   page: Page,
   input: { targetDate: string; leaveType: 'full' | 'am_half' | 'pm_half' | 'hourly'; hours?: number; approverUserId: string; reason?: string },
-): Promise<{ id: string }> {
+): Promise<{ id: string; workflow_request_id: string | null }> {
   return apiFetch(page, '/paid-leave/requests/workflow', {
     method: 'POST',
     body: {
@@ -166,9 +178,13 @@ export async function requestPaidLeave(
   })
 }
 
-/** UC-P004: 有給申請を承認する(承認者でログイン済みの`page`から呼び出す)。 */
-export async function approvePaidLeaveRequest(page: Page, requestId: string): Promise<void> {
-  await apiFetch(page, `/paid-leave/requests/${requestId}/approve`, { method: 'POST' })
+/**
+ * UC-P004: 有給申請を承認する(承認者でログイン済みの`page`から呼び出す)。承認は共通の承認API
+ * (`POST /workflow-requests/{id}/approve`)で行い、申請IDは`requestPaidLeave`の応答の`workflow_request_id`を使う。
+ */
+export async function approvePaidLeaveRequest(page: Page, request: { workflow_request_id: string | null }): Promise<void> {
+  if (!request.workflow_request_id) throw new Error('E2E setup: paid leave request has no workflow_request_id')
+  await apiFetch(page, `/workflow-requests/${request.workflow_request_id}/approve`, { method: 'POST' })
 }
 
 /**
@@ -461,7 +477,7 @@ export async function ensureTodayClockedOut(page: Page): Promise<{ dayId: string
   return { dayId: today.id, workDate: today.work_date }
 }
 
-type MonthSummary = { id: string; year_month: string; status: string }
+type MonthSummary = { id: string; year_month: string; status: string; workflow_request_id: string | null }
 
 /**
  * UC-A008〜UC-A009: 指定した年月の月次勤怠を提出〜承認まで進める(締めまでは行わない)。
@@ -492,7 +508,9 @@ export async function submitAndApproveMonth(
   if (!month) throw new Error(`E2E setup: month ${yearMonth} not found after submit`)
 
   if (month.status === 'submitted') {
-    await apiFetch(approverPage, `/attendance-months/${month.id}/approve`, { method: 'POST' })
+    // 承認は共通の承認API。申請IDは月次一覧(GET /attendance/months/mine)の`workflow_request_id`を使う。
+    if (!month.workflow_request_id) throw new Error(`E2E setup: month ${yearMonth} has no workflow_request_id`)
+    await apiFetch(approverPage, `/workflow-requests/${month.workflow_request_id}/approve`, { method: 'POST' })
   }
 
   return { monthId: month.id }
@@ -770,6 +788,42 @@ export async function publishExpensesExternal(
       year_month: [input.yearMonth],
       provider: input.provider,
       ...(input.employeeIds ? { employee_id: input.employeeIds } : {}),
+    },
+  })
+}
+
+/**
+ * 自己承認(承認者に自分を指定)ができるよう、対象社員に承認の権限(approval.execute)を付与する。
+ * 自己承認は承認を実行できる社員だけが選べる(承認者の候補にも出る)ため、一般社員(EMPLOYEEのみ)で
+ * 自己承認を確かめるシナリオの前提として、承認ルートと同じ承認タスクスコープのbackoffice_staffを割り当てる。
+ * 既に同じ割当があれば何もしない。管理者でログイン済みの`page`で呼ぶこと。
+ */
+export async function grantApprovalPermission(page: Page, email: string): Promise<void> {
+  const userId = await fetchUserIdByEmail(page, email)
+  const roles = await apiFetch<Array<{ id: number; code: string }>>(page, '/admin/access-control/roles')
+  const role = roles.find((candidate) => candidate.code === 'backoffice_staff')
+  if (!role) throw new Error('E2E setup: role backoffice_staff not found')
+  const assignments = await apiFetch<Array<{ subject_type: string; subject_id: string; role_id: number; scope_type: string }>>(
+    page,
+    '/admin/access-control/role-assignments',
+  )
+  const exists = assignments.some(
+    (assignment) =>
+      assignment.subject_type === 'user' &&
+      assignment.subject_id === userId &&
+      assignment.role_id === role.id &&
+      assignment.scope_type === 'approval_task',
+  )
+  if (exists) return
+  await apiFetch(page, '/admin/access-control/role-assignments', {
+    method: 'POST',
+    body: {
+      subject_type: 'user',
+      subject_id: userId,
+      role_id: role.id,
+      scope_type: 'approval_task',
+      scope_group_id: null,
+      includes_descendants: false,
     },
   })
 }

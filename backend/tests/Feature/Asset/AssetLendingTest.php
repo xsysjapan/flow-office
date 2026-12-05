@@ -11,6 +11,8 @@ use App\Domain\Asset\Commands\RegisterAsset;
 use App\Domain\Asset\Commands\ReportAssetLost;
 use App\Domain\Asset\Commands\ReturnAsset;
 use App\Domain\Asset\Commands\StartAssetRepair;
+use App\Domain\Asset\Events\AssetReturned;
+use App\Domain\Asset\Projectors\AssetProjector;
 use App\Domain\EventSourcing\CommandBus;
 use App\Domain\EventSourcing\Exceptions\DomainRuleException;
 use App\Models\Asset;
@@ -19,7 +21,10 @@ use App\Models\AssetLendingStatus;
 use App\Models\AssetLoan;
 use App\Models\AssetManagementType;
 use App\Models\User;
+use Carbon\Carbon;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
+use Spatie\EventSourcing\Enums\MetaData;
 use Tests\TestCase;
 
 /**
@@ -183,6 +188,38 @@ class AssetLendingTest extends TestCase
         $loan = AssetLoan::query()->findOrFail($loaned->current_loan_id);
         $this->assertNotNull($loan->returned_at);
         $this->assertSame($borrower->id, $loan->returned_by_user_id);
+    }
+
+    public function test_returned_at_is_stored_as_a_database_datetime_without_an_offset(): void
+    {
+        // MySQL は '2026-12-05T21:20:17+00:00' を日時として受け付けない。保存値はオフセット無しのDB形式(UTC)になる。
+        $backoffice = User::factory()->create();
+        $borrower = User::factory()->create();
+        $asset = $this->registerLendingAsset($backoffice);
+        $loaned = $this->bus()->dispatch(new LendAsset($asset->id, $borrower->id, $backoffice->id));
+
+        Carbon::setTestNow(Carbon::parse('2026-12-05 21:20:17', 'UTC'));
+        try {
+            $this->bus()->dispatch(new ReturnAsset($asset->id, $loaned->current_loan_id, $borrower->id, null));
+        } finally {
+            Carbon::setTestNow();
+        }
+
+        $this->assertSame('2026-12-05 21:20:17', DB::table('asset_loans')->where('id', $loaned->current_loan_id)->value('returned_at'));
+    }
+
+    public function test_the_projector_converts_a_returned_at_with_a_non_utc_offset_to_utc(): void
+    {
+        $backoffice = User::factory()->create();
+        $borrower = User::factory()->create();
+        $asset = $this->registerLendingAsset($backoffice);
+        $loaned = $this->bus()->dispatch(new LendAsset($asset->id, $borrower->id, $backoffice->id));
+
+        $event = new AssetReturned($loaned->current_loan_id, $borrower->id, null, '2026-12-06T06:20:17+09:00');
+        $event->setMetaData([MetaData::AGGREGATE_ROOT_UUID => $asset->id]);
+        app(AssetProjector::class)->onAssetReturned($event);
+
+        $this->assertSame('2026-12-05 21:20:17', DB::table('asset_loans')->where('id', $loaned->current_loan_id)->value('returned_at'));
     }
 
     public function test_return_succeeds_even_without_a_default_location_for_backoffice_managed_assets(): void

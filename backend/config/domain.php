@@ -115,6 +115,7 @@ use App\Domain\Attendance\Commands\PublishCompanyCalendarYear;
 use App\Domain\Attendance\Commands\PublishEmployeeCalendarEntries;
 use App\Domain\Attendance\Commands\RecalculateAttendanceDailyCalculation;
 use App\Domain\Attendance\Commands\RecalculateAttendanceDayForLeave;
+use App\Domain\Attendance\Commands\SwapEmployeeSchedule;
 use App\Domain\Attendance\Commands\RecalculateAttendanceMonthSnapshot;
 use App\Domain\Attendance\Commands\RecordAttendancePunch;
 use App\Domain\Attendance\Commands\RegisterHolidayCalendarSource;
@@ -183,6 +184,7 @@ use App\Domain\Attendance\Handlers\PublishCompanyCalendarYearHandler;
 use App\Domain\Attendance\Handlers\PublishEmployeeCalendarEntriesHandler;
 use App\Domain\Attendance\Handlers\RecalculateAttendanceDailyCalculationHandler;
 use App\Domain\Attendance\Handlers\RecalculateAttendanceDayForLeaveHandler;
+use App\Domain\Attendance\Handlers\SwapEmployeeScheduleHandler;
 use App\Domain\Attendance\Handlers\RecalculateAttendanceMonthSnapshotHandler;
 use App\Domain\Attendance\Handlers\RecordAttendancePunchHandler;
 use App\Domain\Attendance\Handlers\RegisterHolidayCalendarSourceHandler;
@@ -494,18 +496,22 @@ use App\Domain\Workflow\Commands\ApproveWorkflowRequest;
 use App\Domain\Workflow\Commands\ApproveWorkflowRequests;
 use App\Domain\Workflow\Commands\CancelWorkflowRequest;
 use App\Domain\Workflow\Commands\CancelWorkflowRequests;
+use App\Domain\Workflow\Commands\CreateRequestType;
 use App\Domain\Workflow\Commands\DraftWorkflowRequest;
 use App\Domain\Workflow\Commands\RejectWorkflowRequest;
 use App\Domain\Workflow\Commands\ReturnWorkflowRequest;
 use App\Domain\Workflow\Commands\SubmitWorkflowRequest;
+use App\Domain\Workflow\Commands\UpdateRequestType;
 use App\Domain\Workflow\Handlers\ApproveWorkflowRequestHandler;
 use App\Domain\Workflow\Handlers\ApproveWorkflowRequestsHandler;
 use App\Domain\Workflow\Handlers\CancelWorkflowRequestHandler;
 use App\Domain\Workflow\Handlers\CancelWorkflowRequestsHandler;
+use App\Domain\Workflow\Handlers\CreateRequestTypeHandler;
 use App\Domain\Workflow\Handlers\DraftWorkflowRequestHandler;
 use App\Domain\Workflow\Handlers\RejectWorkflowRequestHandler;
 use App\Domain\Workflow\Handlers\ReturnWorkflowRequestHandler;
 use App\Domain\Workflow\Handlers\SubmitWorkflowRequestHandler;
+use App\Domain\Workflow\Handlers\UpdateRequestTypeHandler;
 
 return [
 
@@ -614,6 +620,8 @@ return [
         CompleteOnboardingWithLocalPassword::class => CompleteOnboardingWithLocalPasswordHandler::class,
         LinkSsoAccount::class => LinkSsoAccountHandler::class,
 
+        CreateRequestType::class => CreateRequestTypeHandler::class,
+        UpdateRequestType::class => UpdateRequestTypeHandler::class,
         DraftWorkflowRequest::class => DraftWorkflowRequestHandler::class,
         SubmitWorkflowRequest::class => SubmitWorkflowRequestHandler::class,
         ApproveWorkflowRequest::class => ApproveWorkflowRequestHandler::class,
@@ -657,6 +665,7 @@ return [
         RecalculateAttendanceDailyCalculation::class => RecalculateAttendanceDailyCalculationHandler::class,
         RecalculateAttendanceDayForLeave::class => RecalculateAttendanceDayForLeaveHandler::class,
         ReleaseLeaveFromAttendanceDay::class => ReleaseLeaveFromAttendanceDayHandler::class,
+        SwapEmployeeSchedule::class => SwapEmployeeScheduleHandler::class,
 
         CreateCompanyCalendar::class => CreateCompanyCalendarHandler::class,
         UpdateCompanyCalendar::class => UpdateCompanyCalendarHandler::class,

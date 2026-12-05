@@ -5,10 +5,10 @@ namespace Tests\Feature\BackOffice;
 use App\Domain\EventSourcing\CommandBus;
 use App\Domain\Workflow\Commands\DraftWorkflowRequest;
 use App\Models\BackOfficeTask;
-use App\Models\RequestType;
 use App\Models\Role;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Tests\Support\CreatesRequestTypes;
 use Tests\TestCase;
 
 /**
@@ -17,6 +17,7 @@ use Tests\TestCase;
  */
 class BackOfficeTaskStatusTransitionTest extends TestCase
 {
+    use CreatesRequestTypes;
     use RefreshDatabase;
 
     private function makeStaff(): User
@@ -31,7 +32,7 @@ class BackOfficeTaskStatusTransitionTest extends TestCase
     private function makeTaskWithTransitions(?array $transitions, string $initialStatus = 'not_started'): BackOfficeTask
     {
         $applicant = User::factory()->create();
-        RequestType::query()->create([
+        $this->createRequestType([
             'code' => 'business_card', 'name' => '名刺申請', 'form_schema' => [], 'is_active' => true,
             'requires_backoffice_task' => true, 'backoffice_task_type' => 'business_card',
             'allowed_status_transitions' => $transitions,

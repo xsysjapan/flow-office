@@ -22,6 +22,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Tests\Support\DraftsLegacySiblingLeaveRequests;
+use Tests\Support\ApprovesWorkflowRequests;
 use Tests\TestCase;
 
 /**
@@ -33,6 +34,7 @@ use Tests\TestCase;
  */
 class PaidLeaveRequestScenarioTest extends TestCase
 {
+    use ApprovesWorkflowRequests;
     use DraftsLegacySiblingLeaveRequests;
     use RefreshDatabase;
 
@@ -66,7 +68,7 @@ class PaidLeaveRequestScenarioTest extends TestCase
         $this->assertUsages($requestId, active: 1, confirmed: 0);
         $this->assertRemainingDays($this->employee, 10.0);
 
-        $this->actingAs($this->approver)->postJson("/api/paid-leave/requests/{$requestId}/approve")->assertOk();
+        $this->approveRequest('paid_leave', $requestId, $this->approver)->assertOk();
 
         // 承認後: 申請・ワークフローは承認済み。消化記録が確定し、残数が1日減る。
         $this->assertRequestStatus($requestId, 'approved');
@@ -85,8 +87,7 @@ class PaidLeaveRequestScenarioTest extends TestCase
         $requestId = $this->submitRequest($this->employee);
         $workflowRequestId = $this->workflowRequestIdOf($requestId);
 
-        $this->actingAs($this->approver)
-            ->postJson("/api/paid-leave/requests/{$requestId}/return", ['comment' => '日程を確認してください'])
+        $this->returnRequest('paid_leave', $requestId, $this->approver, '日程を確認してください')
             ->assertOk();
 
         // 差戻し: 申請は差戻し(終わり)。未確定の消化記録は取り消され、残数は戻る。
@@ -112,8 +113,7 @@ class PaidLeaveRequestScenarioTest extends TestCase
 
         $requestId = $this->submitRequest($this->employee);
         $workflowRequestId = $this->workflowRequestIdOf($requestId);
-        $this->actingAs($this->approver)
-            ->postJson("/api/paid-leave/requests/{$requestId}/return", ['comment' => '日程を確認してください'])
+        $this->returnRequest('paid_leave', $requestId, $this->approver, '日程を確認してください')
             ->assertOk();
 
         // 「申請し直す」: 元への参照付きの新しい申請とワークフロー。
@@ -137,7 +137,7 @@ class PaidLeaveRequestScenarioTest extends TestCase
             ->assertJsonPath('resubmission_returned.comment', '日程を確認してください')
             ->assertJsonPath('resubmission_returned.returned_by.id', $this->approver->id);
 
-        $this->actingAs($this->approver)->postJson("/api/paid-leave/requests/{$newRequestId}/approve")->assertOk();
+        $this->approveRequest('paid_leave', $newRequestId, $this->approver)->assertOk();
 
         $this->assertRequestStatus($newRequestId, 'approved');
         $this->assertWorkflowStatus($newWorkflowId, 'approved');
@@ -160,8 +160,7 @@ class PaidLeaveRequestScenarioTest extends TestCase
             'resubmission_of' => $workflowRequestId,
         ])->assertStatus(422);
 
-        $this->actingAs($this->approver)
-            ->postJson("/api/paid-leave/requests/{$requestId}/return", ['comment' => '差戻し'])->assertOk();
+        $this->returnRequest('paid_leave', $requestId, $this->approver, '差戻し')->assertOk();
 
         // 別の申請者。
         $this->actingAs($other)->postJson('/api/paid-leave/requests/workflow', [
@@ -201,7 +200,7 @@ class PaidLeaveRequestScenarioTest extends TestCase
 
         $requestId = $this->submitRequest($this->employee);
         $workflowRequestId = $this->workflowRequestIdOf($requestId);
-        $this->actingAs($this->approver)->postJson("/api/paid-leave/requests/{$requestId}/approve")->assertOk();
+        $this->approveRequest('paid_leave', $requestId, $this->approver)->assertOk();
         $this->assertRemainingDays($this->employee, 9.0);
 
         SystemSetting::current()->update(['paid_leave_requires_approval' => false]); // 承認不要の設定なら承認済みの休暇を直接取り消せる(承認が必要な設定は取消の申請から。LeaveCancellationRequestScenarioTest)
@@ -221,7 +220,7 @@ class PaidLeaveRequestScenarioTest extends TestCase
 
         $requestId = $this->submitRequest($this->employee);
         $workflowRequestId = $this->workflowRequestIdOf($requestId);
-        $this->actingAs($this->approver)->postJson("/api/paid-leave/requests/{$requestId}/approve")->assertOk();
+        $this->approveRequest('paid_leave', $requestId, $this->approver)->assertOk();
 
         $this->actingAs($this->hrUser())->postJson("/api/paid-leave/requests/{$requestId}/admin-cancel")
             ->assertOk()
@@ -280,7 +279,7 @@ class PaidLeaveRequestScenarioTest extends TestCase
             $workflowRequestIds[] = $this->workflowRequestIdOf($requestId);
         }
 
-        $this->actingAs($this->approver)->postJson("/api/paid-leave/requests/{$requestIds[0]}/approve")->assertOk();
+        $this->approveRequest('paid_leave', $requestIds[0], $this->approver)->assertOk();
 
         foreach ($requestIds as $i => $requestId) {
             $this->assertRequestStatus($requestId, 'approved');
@@ -306,11 +305,10 @@ class PaidLeaveRequestScenarioTest extends TestCase
         }
 
         // 2日目だけを差し戻す。
-        $this->actingAs($this->approver)
-            ->postJson("/api/paid-leave/requests/{$requestIds[1]}/return", ['comment' => '2日目を見直してください'])
+        $this->returnRequest('paid_leave', $requestIds[1], $this->approver, '2日目を見直してください')
             ->assertOk();
 
-        $this->actingAs($this->approver)->postJson("/api/paid-leave/requests/{$requestIds[0]}/approve")->assertOk();
+        $this->approveRequest('paid_leave', $requestIds[0], $this->approver)->assertOk();
 
         // 差戻し中の兄弟は承認されない。それ以外の申請中の兄弟は承認される。
         $this->assertRequestStatus($requestIds[0], 'approved');
@@ -328,7 +326,7 @@ class PaidLeaveRequestScenarioTest extends TestCase
 
         $requestId = $this->submitRequest($this->employee);
         $workflowRequestId = $this->workflowRequestIdOf($requestId);
-        $this->actingAs($this->approver)->postJson("/api/paid-leave/requests/{$requestId}/approve")->assertOk();
+        $this->approveRequest('paid_leave', $requestId, $this->approver)->assertOk();
 
         $storedEventCount = DB::table('stored_events')->count();
 
@@ -397,7 +395,7 @@ class PaidLeaveRequestScenarioTest extends TestCase
         $requestId = $this->submitRequest($this->employee);
         $workflowRequestId = $this->workflowRequestIdOf($requestId);
 
-        $this->actingAs($this->approver)->postJson("/api/paid-leave/requests/{$requestId}/approve")->assertOk();
+        $this->approveRequest('paid_leave', $requestId, $this->approver)->assertOk();
 
         // 残数不足でも承認は拒否しない(論点17)。充当できた0.5日だけ消化し、残りは未充当のまま確定する。
         $this->assertRequestStatus($requestId, 'approved');

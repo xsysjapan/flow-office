@@ -23,6 +23,7 @@ use App\Models\CompensatoryLeaveRequest;
 use App\Models\EntityShare;
 use App\Models\ExpenseClaim;
 use App\Models\PaidLeaveRequest;
+use App\Models\ShiftSwapRequest;
 use App\Models\SpecialLeaveRequest;
 use App\Models\User;
 use App\Models\WorkflowRequest;
@@ -194,9 +195,10 @@ class WorkflowRequestController extends Controller
         $data['subject'] = match ($workflowRequest->subject_type) {
             'attendance_month' => $this->buildAttendanceMonthSubject($workflowRequest->subject_id),
             'expense_claim' => $this->buildExpenseClaimSubject($workflowRequest->subject_id),
-            'paid_leave_request', 'paid_leave_cancellation' => $this->buildPaidLeaveRequestSubject($workflowRequest->subject_id, $workflowRequest->subject_type),
-            'special_leave_request', 'special_leave_cancellation' => $this->buildSpecialLeaveRequestSubject($workflowRequest->subject_id, $workflowRequest->subject_type),
-            'compensatory_leave_request', 'compensatory_leave_cancellation' => $this->buildCompensatoryLeaveRequestSubject($workflowRequest->subject_id, $workflowRequest->subject_type),
+            'paid_leave_request', 'paid_leave_cancellation' => $this->buildPaidLeaveRequestSubject($workflowRequest),
+            'special_leave_request', 'special_leave_cancellation' => $this->buildSpecialLeaveRequestSubject($workflowRequest),
+            'compensatory_leave_request', 'compensatory_leave_cancellation' => $this->buildCompensatoryLeaveRequestSubject($workflowRequest),
+            'shift_swap_request' => $this->buildShiftSwapRequestSubject($workflowRequest->subject_id),
             default => null,
         };
 
@@ -306,9 +308,9 @@ class WorkflowRequestController extends Controller
     /**
      * @return array<string, mixed>|null
      */
-    private function buildPaidLeaveRequestSubject(?string $subjectId, string $type = 'paid_leave_request'): ?array
+    private function buildPaidLeaveRequestSubject(WorkflowRequest $workflowRequest): ?array
     {
-        $request = PaidLeaveRequest::query()->with(['user', 'approver', 'days'])->find($subjectId);
+        $request = PaidLeaveRequest::query()->with(['user', 'approver', 'days'])->find($workflowRequest->subject_id);
 
         if ($request === null) {
             return null;
@@ -316,7 +318,7 @@ class WorkflowRequestController extends Controller
 
         return [
             // 取消の申請のワークフローでは*_leave_cancellation(元の休暇の申請の内容と取消の申請の状態を返す)。
-            'type' => $type,
+            'type' => $workflowRequest->subject_type,
             'id' => $request->id,
             'user_id' => $request->user_id,
             'status' => $request->status,
@@ -327,7 +329,9 @@ class WorkflowRequestController extends Controller
             'leave_type_label' => WorkflowRequestResource::leaveTypeLabel($request->leave_type),
             'hours' => $request->hours !== null ? (float) $request->hours : null,
             'requested_days' => (float) $request->requested_days,
+            // 申請内容の理由(元の休暇の理由)。取消の理由は下のcancellation_reason。
             'reason' => $request->reason,
+            ...$this->cancellationReasonFields($workflowRequest),
             'submitted_at' => $request->submitted_at?->toIso8601String(),
             'approved_at' => $request->approved_at?->toIso8601String(),
             'returned_at' => $request->returned_at?->toIso8601String(),
@@ -342,9 +346,9 @@ class WorkflowRequestController extends Controller
     /**
      * @return array<string, mixed>|null
      */
-    private function buildSpecialLeaveRequestSubject(?string $subjectId, string $type = 'special_leave_request'): ?array
+    private function buildSpecialLeaveRequestSubject(WorkflowRequest $workflowRequest): ?array
     {
-        $request = SpecialLeaveRequest::query()->with(['user', 'approver', 'specialLeaveType', 'days'])->find($subjectId);
+        $request = SpecialLeaveRequest::query()->with(['user', 'approver', 'specialLeaveType', 'days'])->find($workflowRequest->subject_id);
 
         if ($request === null) {
             return null;
@@ -352,7 +356,7 @@ class WorkflowRequestController extends Controller
 
         return [
             // 取消の申請のワークフローでは*_leave_cancellation(元の休暇の申請の内容と取消の申請の状態を返す)。
-            'type' => $type,
+            'type' => $workflowRequest->subject_type,
             'id' => $request->id,
             'user_id' => $request->user_id,
             'status' => $request->status,
@@ -365,7 +369,9 @@ class WorkflowRequestController extends Controller
             'special_leave_type_name' => $request->specialLeaveType?->name,
             'hours' => $request->hours !== null ? (float) $request->hours : null,
             'requested_days' => (float) $request->requested_days,
+            // 申請内容の理由(元の休暇の理由)。取消の理由は下のcancellation_reason。
             'reason' => $request->reason,
+            ...$this->cancellationReasonFields($workflowRequest),
             'submitted_at' => $request->submitted_at?->toIso8601String(),
             'approved_at' => $request->approved_at?->toIso8601String(),
             'returned_at' => $request->returned_at?->toIso8601String(),
@@ -379,6 +385,21 @@ class WorkflowRequestController extends Controller
             ),
             ...$this->leaveUsageBreakdownFields($request->user_id, SpecialLeaveRequest::class, $request->special_leave_type_id),
         ];
+    }
+
+    /**
+     * 取消の申請のワークフロー(subject_type=*_leave_cancellation)だけ、取消の理由(form_data.reason。無ければnull)を返す。
+     * 元の休暇の理由(subject.reason)とは別の項目(承認者が区別して見られるように分けている)。
+     *
+     * @return array<string, string|null>
+     */
+    private function cancellationReasonFields(WorkflowRequest $workflowRequest): array
+    {
+        if (! str_ends_with((string) $workflowRequest->subject_type, '_cancellation')) {
+            return [];
+        }
+
+        return ['cancellation_reason' => $workflowRequest->form_data['reason'] ?? null];
     }
 
     /**
@@ -423,9 +444,9 @@ class WorkflowRequestController extends Controller
     /**
      * @return array<string, mixed>|null
      */
-    private function buildCompensatoryLeaveRequestSubject(?string $subjectId, string $type = 'compensatory_leave_request'): ?array
+    private function buildCompensatoryLeaveRequestSubject(WorkflowRequest $workflowRequest): ?array
     {
-        $request = CompensatoryLeaveRequest::query()->with(['user', 'approver', 'days'])->find($subjectId);
+        $request = CompensatoryLeaveRequest::query()->with(['user', 'approver', 'days'])->find($workflowRequest->subject_id);
 
         if ($request === null) {
             return null;
@@ -433,7 +454,7 @@ class WorkflowRequestController extends Controller
 
         return [
             // 取消の申請のワークフローでは*_leave_cancellation(元の休暇の申請の内容と取消の申請の状態を返す)。
-            'type' => $type,
+            'type' => $workflowRequest->subject_type,
             'id' => $request->id,
             'user_id' => $request->user_id,
             'status' => $request->status,
@@ -444,7 +465,9 @@ class WorkflowRequestController extends Controller
             'leave_type_label' => WorkflowRequestResource::leaveTypeLabel($request->leave_type),
             'hours' => $request->hours !== null ? (float) $request->hours : null,
             'requested_days' => (float) $request->requested_days,
+            // 申請内容の理由(元の休暇の理由)。取消の理由は下のcancellation_reason。
             'reason' => $request->reason,
+            ...$this->cancellationReasonFields($workflowRequest),
             'submitted_at' => $request->submitted_at?->toIso8601String(),
             'approved_at' => $request->approved_at?->toIso8601String(),
             'returned_at' => $request->returned_at?->toIso8601String(),
@@ -453,6 +476,33 @@ class WorkflowRequestController extends Controller
             'request_group_dates' => $this->requestGroupDates(CompensatoryLeaveRequest::class, $request->request_group_id),
             'used_days_last_year' => LeaveUsageQuery::usedDaysWithinPastYear($request->user_id, CompensatoryLeaveRequest::class),
             ...$this->leaveUsageBreakdownFields($request->user_id, CompensatoryLeaveRequest::class),
+        ];
+    }
+
+    /**
+     * @return array<string, mixed>|null
+     */
+    private function buildShiftSwapRequestSubject(?string $subjectId): ?array
+    {
+        $swap = ShiftSwapRequest::query()->find($subjectId);
+
+        if ($swap === null) {
+            return null;
+        }
+
+        return [
+            'type' => 'shift_swap_request',
+            'id' => $swap->id,
+            'user_id' => $swap->user_id,
+            'status' => $swap->status,
+            'target_date' => $swap->target_date?->toDateString(),
+            'substitute_date' => $swap->substitute_date?->toDateString(),
+            'reason' => $swap->reason,
+            'return_comment' => $swap->return_comment,
+            'submitted_at' => $swap->submitted_at?->toIso8601String(),
+            'approved_at' => $swap->approved_at?->toIso8601String(),
+            'returned_at' => $swap->returned_at?->toIso8601String(),
+            'cancelled_at' => $swap->cancelled_at?->toIso8601String(),
         ];
     }
 

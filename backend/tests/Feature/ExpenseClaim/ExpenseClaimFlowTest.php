@@ -12,6 +12,7 @@ use App\Models\User;
 use App\Models\WorkflowRequest;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Spatie\EventSourcing\StoredEvents\Models\EloquentStoredEvent;
+use Tests\Support\ApprovesWorkflowRequests;
 use Tests\Support\AssertsSingleTopLevelCommand;
 use Tests\TestCase;
 
@@ -20,6 +21,7 @@ use Tests\TestCase;
  */
 class ExpenseClaimFlowTest extends TestCase
 {
+    use ApprovesWorkflowRequests;
     use AssertsSingleTopLevelCommand;
     use RefreshDatabase;
 
@@ -53,8 +55,10 @@ class ExpenseClaimFlowTest extends TestCase
         ]);
         $submit->assertOk()->assertJsonPath('status', 'in_review');
 
-        $approve = $this->actingAs($approver)->postJson("/api/expense-claims/{$claimId}/approve");
-        $approve->assertOk()->assertJsonPath('status', 'approved')->assertJsonPath('total_amount', 500);
+        $approve = $this->approveRequest('expense_claim', $claimId, $approver);
+        $approve->assertOk()->assertJsonPath('status', 'approved');
+        $this->actingAs($employee)->getJson("/api/expense-claims/{$claimId}")
+            ->assertOk()->assertJsonPath('status', 'approved')->assertJsonPath('total_amount', 500);
 
         $task = BackOfficeTask::query()->where('source_type', 'expense_claim')->where('source_id', $claimId)->first();
         $this->assertNotNull($task, 'バックオフィスタスクが自動生成されていること');
@@ -85,7 +89,7 @@ class ExpenseClaimFlowTest extends TestCase
         $this->actingAs($employee)->postJson("/api/expense-claims/{$claimId}/submit", [
             'approver_user_id' => $approver->id,
         ]);
-        $this->actingAs($approver)->postJson("/api/expense-claims/{$claimId}/approve");
+        $this->approveRequest('expense_claim', $claimId, $approver);
 
         $task = BackOfficeTask::query()->where('source_type', 'expense_claim')->where('source_id', $claimId)->firstOrFail();
 
@@ -293,7 +297,7 @@ class ExpenseClaimFlowTest extends TestCase
             'approver_user_id' => $approver->id,
         ])->assertOk();
 
-        $this->actingAs($stranger)->postJson("/api/expense-claims/{$claimId}/approve")->assertStatus(422);
+        $this->approveRequest('expense_claim', $claimId, $stranger)->assertStatus(422);
     }
 
     public function test_submitting_without_any_item_fails(): void

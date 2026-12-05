@@ -14,13 +14,17 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Spatie\EventSourcing\StoredEvents\Models\EloquentStoredEvent;
+use Tests\Support\GrantsApprovalPermission;
 use Tests\TestCase;
+use Tests\Support\ApprovesWorkflowRequests;
 
 /**
  * UC-A001〜UC-A011: 打刻から月次締めまでの一連の流れ。
  */
 class AttendanceFlowTest extends TestCase
 {
+    use ApprovesWorkflowRequests;
+    use GrantsApprovalPermission;
     use RefreshDatabase;
 
     public function test_clock_in_break_and_clock_out_calculates_overtime_and_late_night(): void
@@ -292,7 +296,7 @@ class AttendanceFlowTest extends TestCase
             'reason' => '提出済み後の編集テスト(拒否されるべき)',
         ])->assertStatus(422);
 
-        $this->actingAs($approver)->postJson("/api/attendance-months/{$monthId}/approve")
+        $this->approveRequest('attendance_month', $monthId, $approver)
             ->assertOk()->assertJsonPath('status', 'approved');
 
         $previousMonthDay = AttendanceDay::query()->create([
@@ -345,9 +349,7 @@ class AttendanceFlowTest extends TestCase
         ])->assertSuccessful();
         $monthId = AttendanceMonth::query()->where('user_id', $employee->id)->where('year_month', $yearMonth)->first()->id;
 
-        $this->actingAs($approver)->postJson("/api/attendance-months/{$monthId}/return", [
-            'comment' => '休憩時間の入力に不備があります',
-        ])->assertOk()->assertJsonPath('status', 'returned');
+        $this->returnRequest('attendance_month', $monthId, $approver, '休憩時間の入力に不備があります')->assertOk()->assertJsonPath('status', 'returned');
 
         $monthResponse = $this->actingAs($employee)->getJson("/api/attendance/months/{$yearMonth}");
         $monthResponse->assertSuccessful();
@@ -408,6 +410,8 @@ class AttendanceFlowTest extends TestCase
     public function test_submitting_a_month_with_self_as_approver_skips_approval(): void
     {
         $employee = User::factory()->create();
+        // 自己承認は承認の権限(approval.execute)があるときだけ。
+        $this->grantApprovalPermission($employee, 'global');
         $today = Carbon::today($employee->timezone);
         $yearMonth = $today->format('Y-m');
 
@@ -417,6 +421,20 @@ class AttendanceFlowTest extends TestCase
         $this->actingAs($employee)->postJson("/api/attendance/months/{$yearMonth}/submit", [
             'approver_user_id' => $employee->id,
         ])->assertSuccessful()->assertJsonPath('status', 'approved');
+    }
+
+    /** 承認の権限が無い申請者は、自分を承認者にした月次提出が承認者欄の422になり、月次勤怠は作られない。 */
+    public function test_submitting_a_month_with_self_as_approver_without_the_permission_is_rejected(): void
+    {
+        $employee = User::factory()->create();
+        $yearMonth = Carbon::today($employee->timezone)->format('Y-m');
+        $this->actingAs($employee)->postJson('/api/attendance/clock-in')->assertSuccessful();
+        $this->actingAs($employee)->postJson('/api/attendance/clock-out')->assertSuccessful();
+        $this->revokeApprovalBaseline($employee);
+
+        $this->postJson("/api/attendance/months/{$yearMonth}/submit", ['approver_user_id' => $employee->id])
+            ->assertStatus(422)->assertJsonValidationErrors(['approver_user_id']);
+        $this->assertNull(AttendanceMonth::query()->where('user_id', $employee->id)->where('year_month', $yearMonth)->first());
     }
 
     /**
@@ -466,7 +484,7 @@ class AttendanceFlowTest extends TestCase
         $this->actingAs($approver)->getJson('/api/attendance/months/to-approve')->assertJsonCount(1, 'data');
         $this->actingAs($admin)->getJson('/api/attendance/months/to-approve')->assertJsonCount(0, 'data');
 
-        $this->actingAs($approver)->postJson("/api/attendance-months/{$monthId}/approve")->assertOk();
+        $this->approveRequest('attendance_month', $monthId, $approver)->assertOk();
 
         // 承認後: 承認者(admin・hr_staffではない)の一覧からは消えるが、adminには
         // 自分が承認者かどうかに関わらず締め処理待ちとして表示される。

@@ -2,7 +2,6 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   addExpenseItem,
   addExpenseItemsBulk,
-  approveExpenseClaim,
   cancelExpenseClaim,
   createExpenseClaim,
   deleteExpenseClaim,
@@ -10,7 +9,6 @@ import {
   fetchExpenseClaim,
   fetchExpenseClaimHistory,
   fetchMyExpenseClaims,
-  returnExpenseClaim,
   submitExpenseClaim,
   updateExpenseClaimTitle,
   updateExpenseItem,
@@ -18,7 +16,6 @@ import {
 } from '../api/expenseClaims'
 
 const LIST_KEY = ['expense-claims', 'mine']
-const TO_APPROVE_KEY = ['expense-claims', 'to-approve']
 const detailKey = (id: string) => ['expense-claims', id]
 const historyKey = (id: string) => ['expense-claims', id, 'history']
 
@@ -45,10 +42,10 @@ export function useExpenseClaimHistory(id: string | undefined) {
 function invalidateClaimQueries(queryClient: ReturnType<typeof useQueryClient>, id: string) {
   void queryClient.invalidateQueries({ queryKey: detailKey(id) })
   void queryClient.invalidateQueries({ queryKey: LIST_KEY })
-  void queryClient.invalidateQueries({ queryKey: TO_APPROVE_KEY })
 }
 
-function useInvalidateClaim(id: string) {
+/** 経費の詳細・一覧を再取得する。承認・差戻しは共通の承認API(useWorkflowRequests)で行うため、その成功後に呼ぶ。 */
+export function useInvalidateClaim(id: string) {
   const queryClient = useQueryClient()
   return () => invalidateClaimQueries(queryClient, id)
 }
@@ -115,24 +112,6 @@ export function useSubmitExpenseClaim(claimId: string, resubmissionOf?: string) 
   return useMutation({
     mutationFn: (approverUserId?: string) =>
       resubmissionOf ? submitExpenseClaim(claimId, approverUserId, resubmissionOf) : submitExpenseClaim(claimId, approverUserId),
-    onSuccess: invalidate,
-  })
-}
-
-export function useApproveExpenseClaim(claimId: string) {
-  const invalidate = useInvalidateClaim(claimId)
-
-  return useMutation({
-    mutationFn: () => approveExpenseClaim(claimId),
-    onSuccess: invalidate,
-  })
-}
-
-export function useReturnExpenseClaim(claimId: string) {
-  const invalidate = useInvalidateClaim(claimId)
-
-  return useMutation({
-    mutationFn: (comment: string) => returnExpenseClaim(claimId, comment),
     onSuccess: invalidate,
   })
 }

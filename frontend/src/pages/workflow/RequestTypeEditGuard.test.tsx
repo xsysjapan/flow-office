@@ -11,7 +11,7 @@ import { RequestTypeEditPage } from './RequestTypeEditPage'
 vi.mock('../../lib/notify', () => ({ notify: { success: vi.fn() } }))
 
 const created: RequestType = {
-  id: 2,
+  id: '00000000-0000-4000-8000-000000000002',
   code: 'new_type',
   name: '新規種別',
   description: null,
@@ -23,7 +23,6 @@ const created: RequestType = {
   requires_backoffice_task: false,
   backoffice_task_type: null,
   backoffice_department: null,
-  export_amount_field: null,
   allowed_status_transitions: null,
   is_active: true,
 }

@@ -95,14 +95,6 @@ export function submitExpenseClaim(claimId: string, approverUserId?: string, res
   })
 }
 
-export function approveExpenseClaim(claimId: string): Promise<ExpenseClaim> {
-  return apiFetch(`/expense-claims/${claimId}/approve`, { method: 'POST' })
-}
-
-export function returnExpenseClaim(claimId: string, comment: string): Promise<ExpenseClaim> {
-  return apiFetch(`/expense-claims/${claimId}/return`, { method: 'POST', body: { comment } })
-}
-
 export function cancelExpenseClaim(claimId: string, reason: string): Promise<ExpenseClaim> {
   return apiFetch(`/expense-claims/${claimId}/cancel`, { method: 'POST', body: { reason } })
 }

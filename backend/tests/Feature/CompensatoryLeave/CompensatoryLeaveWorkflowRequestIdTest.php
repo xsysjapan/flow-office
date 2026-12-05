@@ -8,6 +8,8 @@ use App\Models\SystemSetting;
 use App\Models\User;
 use App\Models\WorkStyle;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Str;
+use Tests\Support\ApprovesWorkflowRequests;
 use Tests\TestCase;
 
 /**
@@ -16,6 +18,7 @@ use Tests\TestCase;
  */
 class CompensatoryLeaveWorkflowRequestIdTest extends TestCase
 {
+    use ApprovesWorkflowRequests;
     use CompensatoryLeaveTestHelpers;
     use RefreshDatabase;
 
@@ -32,17 +35,17 @@ class CompensatoryLeaveWorkflowRequestIdTest extends TestCase
 
         $this->actingAs($employee)->getJson('/api/compensatory-leave/requests/mine')
             ->assertOk()->assertJsonPath('data.0.workflow_request_id', $workflowRequestId);
-        $this->actingAs($approver)->getJson('/api/compensatory-leave/requests/to-approve')
-            ->assertOk()->assertJsonPath('0.workflow_request_id', $workflowRequestId);
-        $this->actingAs($approver)->postJson("/api/compensatory-leave/requests/{$requestId}/approve")
-            ->assertOk()->assertJsonPath('workflow_request_id', $workflowRequestId);
+        $this->actingAs($approver)->getJson('/api/workflow-requests/to-approve')
+            ->assertOk()->assertJsonPath('data.0.id', $workflowRequestId);
+        $this->approveRequest('compensatory_leave', $requestId, $approver)
+            ->assertOk()->assertJsonPath('id', $workflowRequestId);
     }
 
     /**
-     * ワークフローとの対応(leave_request_workflow_links)が無い場合、承認・差戻しは黙って何もせず
-     * 200を返してはいけない(承認・差戻しはworkflow_requestsを読まず対応表だけで申請を特定する)。
+     * 共通の承認API(対応表に無いワークフロー・存在しないワークフローのID)では、代休申請の状態は変わらない。
+     * 承認・差戻しは対象の申請を経由せず、ワークフローIDだけで行うため、存在しないIDは何もせず失敗させる。
      */
-    public function test_approval_and_return_fail_when_there_is_no_corresponding_workflow_request(): void
+    public function test_approval_and_return_of_an_unknown_workflow_request_do_not_change_the_request(): void
     {
         $this->enableCompensatoryLeave();
         $this->makeCompensatoryWorkStyle();
@@ -50,10 +53,10 @@ class CompensatoryLeaveWorkflowRequestIdTest extends TestCase
         $approver = User::factory()->create();
 
         $requestId = $this->requestCompensatoryLeave($employee, $approver, '2026-09-10');
-        LeaveRequestWorkflowLink::query()->where('leave_request_id', $requestId)->delete();
+        $unknownId = (string) Str::uuid();
 
-        $this->actingAs($approver)->postJson("/api/compensatory-leave/requests/{$requestId}/approve")->assertStatus(422);
-        $this->actingAs($approver)->postJson("/api/compensatory-leave/requests/{$requestId}/return", ['comment' => '差戻し'])->assertStatus(422);
+        $this->actingAs($approver)->postJson('/api/workflow-requests/'.$unknownId.'/approve')->assertNotFound();
+        $this->actingAs($approver)->postJson('/api/workflow-requests/'.$unknownId.'/return', ['comment' => '差戻し'])->assertNotFound();
 
         $this->assertSame('submitted', CompensatoryLeaveRequest::query()->findOrFail($requestId)->status);
     }

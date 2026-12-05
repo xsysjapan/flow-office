@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 import { loginAs, SCENARIO_USERS } from './support/auth'
 import { recordAttendancePunch, submitAndApproveMonth } from './support/api'
+import { toLocalIsoDate } from './support/date'
 import { goToAttendanceWeekContaining, pickDate, pickTime } from './support/ui'
 
 /**
@@ -36,7 +37,7 @@ function nthOfMonthsAhead(monthsAhead: number, dayOfMonth: number, jitterDays = 
   // 実績があってもテストの期待するステータステキストが表示されないため平日にずらす。
   if (date.getDay() === 6) date.setDate(date.getDate() + 2)
   else if (date.getDay() === 0) date.setDate(date.getDate() + 1)
-  return date.toISOString().slice(0, 10)
+  return toLocalIsoDate(date)
 }
 
 /**

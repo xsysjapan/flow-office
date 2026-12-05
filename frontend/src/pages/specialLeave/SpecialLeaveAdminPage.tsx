@@ -537,6 +537,9 @@ function ManualGrantCard() {
   const [requestId, setRequestId] = useState(() => crypto.randomUUID())
 
   const bulkGrant = useBulkGrantSpecialLeave()
+  // 手動付与(バックエンドの検証が項目キーで返す422を、対応する項目の下に出す)。
+  const grantErrors = fieldErrors(bulkGrant.error, ['user_ids', 'user_ids.*', 'group_id', 'special_leave_type_id', 'granted_on', 'expires_on', 'granted_days', 'grant_reason'] as const)
+  const grantTargetError = grantErrors.ofAny('user_ids')[0] ?? grantErrors.of('group_id')
   const revokeGrant = useRevokeSpecialLeaveGrant()
   const changeGrantedDays = useChangeSpecialLeaveGrantedDays()
 
@@ -576,7 +579,7 @@ function ManualGrantCard() {
 
   return (
     <Card title="手動付与">
-      <FormField label="付与対象" htmlFor="special-leave-grant-target-users" required>
+      <FormField label="付与対象" htmlFor="special-leave-grant-target-users" required error={grantTargetError}>
         <GrantTargetPicker
           idPrefix="special-leave-grant-target"
           onResolvedChange={(ids, mode, labels, groupId) => {
@@ -589,7 +592,7 @@ function ManualGrantCard() {
       </FormField>
 
       <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
-        <FormField label="特別休暇の種類" htmlFor="special-leave-grant-type" required>
+        <FormField label="特別休暇の種類" htmlFor="special-leave-grant-type" required error={grantErrors.of('special_leave_type_id')}>
           <NativeSelect
             id="special-leave-grant-type"
             value={specialLeaveTypeId ?? ''}
@@ -604,15 +607,15 @@ function ManualGrantCard() {
           </NativeSelect>
         </FormField>
 
-        <FormField label="付与日" htmlFor="special-leave-grant-granted-on" required>
+        <FormField label="付与日" htmlFor="special-leave-grant-granted-on" required error={grantErrors.of('granted_on')}>
           <DatePicker id="special-leave-grant-granted-on" value={grantedOn || undefined} onChange={(date) => setGrantedOn(date ?? '')} />
         </FormField>
 
-        <FormField label="失効日(空欄なら失効しない)" htmlFor="special-leave-grant-expires-on">
+        <FormField label="失効日(空欄なら失効しない)" htmlFor="special-leave-grant-expires-on" error={grantErrors.of('expires_on')}>
           <DatePicker id="special-leave-grant-expires-on" value={expiresOn || undefined} onChange={(date) => setExpiresOn(date ?? '')} />
         </FormField>
 
-        <FormField label="付与日数" htmlFor="special-leave-grant-granted-days" required>
+        <FormField label="付与日数" htmlFor="special-leave-grant-granted-days" required error={grantErrors.of('granted_days')}>
           <Input
             id="special-leave-grant-granted-days"
             type="number"
@@ -621,7 +624,7 @@ function ManualGrantCard() {
           />
         </FormField>
 
-        <FormField label="付与理由" htmlFor="special-leave-grant-reason">
+        <FormField label="付与理由" htmlFor="special-leave-grant-reason" error={grantErrors.of('grant_reason')}>
           <Input id="special-leave-grant-reason" value={grantReason} onChange={(e) => setGrantReason(e.target.value)} />
         </FormField>
       </div>

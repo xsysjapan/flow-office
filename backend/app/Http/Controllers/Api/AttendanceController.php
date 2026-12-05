@@ -21,17 +21,14 @@ use App\Domain\Attendance\Services\AttendanceDayDefaultsResolver;
 use App\Domain\Attendance\Services\AttendanceEditGuard;
 use App\Domain\Attendance\Services\FlexSettlementSummaryCalculator;
 use App\Domain\Attendance\Services\MonthlyOvertimeCalculator;
-use App\Domain\Attendance\Services\PaidLeaveApprovalGuard;
 use App\Domain\Attendance\Services\PrescribedScheduleTotalsCalculator;
 use App\Domain\Attendance\Services\ProvisionalScheduleCalculator;
+use App\Domain\Attendance\Services\SpecialLeaveBalanceWarningPolicy;
 use App\Domain\Attendance\Services\WeeklyOvertimeCalculator;
 use App\Domain\Attendance\Services\WeeklyPatternResolver;
 use App\Domain\EventSourcing\CommandBus;
-use App\Domain\EventSourcing\Exceptions\DomainRuleException;
 use App\Domain\Export\Services\AttendanceExportScope;
-use App\Domain\Workflow\Commands\ApproveWorkflowRequest;
 use App\Domain\Workflow\Commands\DraftWorkflowRequest;
-use App\Domain\Workflow\Commands\ReturnWorkflowRequest;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\AttendanceDayResource;
 use App\Http\Resources\AttendanceMonthResource;
@@ -39,12 +36,8 @@ use App\Http\Resources\EmployeeCalendarEntryResource;
 use App\Models\AttendanceDay;
 use App\Models\AttendanceMonth;
 use App\Models\AttendanceMonthStatus;
-use App\Models\AttendanceSpecialLeaveShortage;
 use App\Models\EmployeeCalendarEntry;
-use App\Models\SpecialLeaveType;
 use App\Models\SystemSetting;
-use App\Models\WorkflowRequest;
-use App\Models\WorkflowRequestStatus;
 use App\Models\WorkLocationType;
 use App\Support\LocalDateTime;
 use Illuminate\Http\JsonResponse;
@@ -759,37 +752,8 @@ class AttendanceController extends Controller
      */
     private function specialLeaveBalanceWarnings(string $userId, string $yearMonth): array
     {
-        // 勤怠側のビュー(特別休暇口座のイベントから作る)を読む。承認(確定)で充当できなかった日数が残っている行が対象。
-        // 種別名・残数を要する種別かは表示のための読み取りとして特別休暇の種別マスタから引く。
-        $shortages = AttendanceSpecialLeaveShortage::query()
-            ->where('user_id', $userId)
-            ->whereBetween('work_date', ["{$yearMonth}-01", "{$yearMonth}-31"])
-            ->where('unallocated_days', '>', 0)
-            ->orderBy('work_date')
-            ->get();
-
-        $types = SpecialLeaveType::query()
-            ->whereIn('id', $shortages->pluck('special_leave_type_id')->unique()->all())
-            ->get()
-            ->keyBy('id');
-
-        return $shortages
-            ->filter(fn (AttendanceSpecialLeaveShortage $shortage): bool => (bool) $types->get($shortage->special_leave_type_id)?->requires_grant)
-            ->map(fn (AttendanceSpecialLeaveShortage $shortage) => [
-                'special_leave_request_id' => $shortage->special_leave_request_id,
-                'special_leave_type_id' => $shortage->special_leave_type_id,
-                'special_leave_type_name' => $types->get($shortage->special_leave_type_id)?->name,
-                'used_on' => $shortage->work_date,
-                'requested_days' => (float) $shortage->used_days,
-                'used_minutes' => $shortage->used_minutes,
-                'message' => sprintf(
-                    '%s の%sは付与残数不足のため、承認済みですが特別休暇残数へ消化反映されていません。',
-                    $shortage->work_date,
-                    $types->get($shortage->special_leave_type_id)?->name ?? '特別休暇',
-                ),
-            ])
-            ->values()
-            ->all();
+        // 対象の判定(付与の要否)と文言は Service が行う(原則9)。種別は勤怠側の読み取りビューから引く。
+        return app(SpecialLeaveBalanceWarningPolicy::class)->warningsFor($userId, $yearMonth);
     }
 
     #[OA\Post(
@@ -798,34 +762,20 @@ class AttendanceController extends Controller
         summary: '月次勤怠を提出する',
         tags: ['勤怠'],
         parameters: [new OA\Parameter(name: 'yearMonth', in: 'path', required: true, schema: new OA\Schema(type: 'string'))],
-        requestBody: new OA\RequestBody(required: true, content: new OA\JsonContent(required: ['approver_user_id'], properties: [new OA\Property(property: 'approver_user_id', type: 'string', format: 'uuid'), new OA\Property(property: 'resubmission_of', type: 'string', format: 'uuid', nullable: true, description: '「申請し直す」の元の(差戻しされた)申請のワークフローID')])),
-        responses: [new OA\Response(response: 200, description: 'Successful response'), new OA\Response(response: 401, description: 'Unauthenticated')],
+        requestBody: new OA\RequestBody(required: true, content: new OA\JsonContent(properties: [new OA\Property(property: 'approver_user_id', type: 'string', format: 'uuid', nullable: true, description: '承認者。承認が必要な設定では必須(未指定は422)。承認不要の設定では指定しても無視される'), new OA\Property(property: 'resubmission_of', type: 'string', format: 'uuid', nullable: true, description: '「申請し直す」の元の(差戻しされた)申請のワークフローID')])),
+        responses: [new OA\Response(response: 200, description: 'Successful response'), new OA\Response(response: 401, description: 'Unauthenticated'), new OA\Response(response: 422, description: 'Validation error')],
     )]
     public function submitMonth(
         Request $request,
         string $yearMonth,
         CommandBus $commandBus,
-        PaidLeaveApprovalGuard $paidLeaveApprovalGuard,
     ): AttendanceMonthResource {
-        // system_settings.attendance_requires_approval=falseの場合でも、月次勤怠申請は
-        // (PaidLeaveと異なり)workflow_requestのオーケストレーションを経由させたまま、
-        // 承認者省略時のプレースホルダIDだけを立てる。実際の自動承認はSubmitAttendanceMonthHandlerが
-        // ExpenseClaimのapproval_skip_thresholdと同じ仕組みで行う。
-        $requiresApproval = SystemSetting::current()->attendance_requires_approval;
-
+        // 承認要否の判定・承認者の必須チェック・承認前のガードは提出Handler
+        // (SubmitAttendanceMonthHandler)が行う。ここでは設定を読まない。
         $data = $request->validate([
-            'approver_user_id' => [$requiresApproval ? 'required' : 'nullable', 'string', 'exists:users,id'],
-            'resubmission_of' => ['nullable', 'string', 'exists:workflow_requests,id'],
+            'approver_user_id' => ['nullable', 'string', 'exists:users,id'],
+            'resubmission_of' => ['nullable', 'string'],
         ]);
-
-        // AttendanceMonthAggregate::submit()のapproverUserIdは非null必須のため、指定が無い場合は
-        // 申請者自身のIDをプレースホルダとして使う(PaidLeaveControllerと同じ理由。このパスの
-        // 申請は即座にapprovedになるため、実質的な承認者としては使われない)。
-        $approverUserId = $data['approver_user_id'] ?? $request->user()->id;
-
-        // workflow_requestの下書きを作る前に検証し、提出失敗時の孤立した申請を残さない。
-        // Handler側でも同じGuardを実行し、API以外のCommand実行経路にも制約を適用する。
-        $paidLeaveApprovalGuard->ensureApproved($request->user()->id, $yearMonth);
 
         // 月次勤怠申請はworkflow_requestの下書き作成を起点にする。集約ID(subject_id)だけを
         // 先に確定させ、実際の提出(attendance_month.submitted/locked/shared)と
@@ -837,7 +787,7 @@ class AttendanceController extends Controller
             applicantUserId: $request->user()->id,
             title: "{$yearMonth} 月次勤怠",
             formData: [],
-            approverUserId: $approverUserId,
+            approverUserId: $data['approver_user_id'] ?? null,
             subjectType: 'attendance_month',
             subjectId: $attendanceMonthId,
             resubmissionOf: $data['resubmission_of'] ?? null,
@@ -873,63 +823,6 @@ class AttendanceController extends Controller
         }
 
         return new AttendanceMonthResource($attendanceMonth->load(['user', 'approver']));
-    }
-
-    #[OA\Post(
-        path: '/attendance-months/{attendanceMonth}/approve',
-        operationId: 'attendanceMonths.approve',
-        summary: '月次勤怠を承認する',
-        tags: ['勤怠'],
-        parameters: [new OA\Parameter(name: 'attendanceMonth', in: 'path', required: true, schema: new OA\Schema(type: 'integer'))],
-        responses: [new OA\Response(response: 200, description: 'Successful response'), new OA\Response(response: 401, description: 'Unauthenticated')],
-    )]
-    public function approveMonth(Request $request, AttendanceMonth $attendanceMonth, CommandBus $commandBus): AttendanceMonthResource
-    {
-        $workflowRequest = $this->submittedWorkflowRequestFor($attendanceMonth);
-
-        if ($workflowRequest === null) {
-            throw new DomainRuleException('この月の申請が見つかりません。');
-        }
-        $commandBus->dispatch(new ApproveWorkflowRequest($workflowRequest->id, $request->user()->id));
-
-        return new AttendanceMonthResource($attendanceMonth->refresh()->load('approver'));
-    }
-
-    #[OA\Post(
-        path: '/attendance-months/{attendanceMonth}/return',
-        operationId: 'attendanceMonths.return',
-        summary: '月次勤怠を差し戻す',
-        tags: ['勤怠'],
-        parameters: [new OA\Parameter(name: 'attendanceMonth', in: 'path', required: true, schema: new OA\Schema(type: 'integer'))],
-        requestBody: new OA\RequestBody(required: true, content: new OA\JsonContent(required: ['comment'], properties: [new OA\Property(property: 'comment', type: 'string')])),
-        responses: [new OA\Response(response: 200, description: 'Successful response'), new OA\Response(response: 401, description: 'Unauthenticated')],
-    )]
-    public function returnMonth(Request $request, AttendanceMonth $attendanceMonth, CommandBus $commandBus): AttendanceMonthResource
-    {
-        $data = $request->validate(['comment' => ['required', 'string']]);
-
-        $workflowRequest = $this->submittedWorkflowRequestFor($attendanceMonth);
-
-        if ($workflowRequest === null) {
-            throw new DomainRuleException('この月の申請が見つかりません。');
-        }
-        $commandBus->dispatch(new ReturnWorkflowRequest($workflowRequest->id, $request->user()->id, $data['comment']));
-
-        return new AttendanceMonthResource($attendanceMonth->refresh()->load('approver'));
-    }
-
-    /**
-     * 月次勤怠に紐づく提出済みのworkflow_request(申請本体)を取得する。提出経路が
-     * DraftWorkflowRequest起点になっているため必ず存在する。無ければnullを返し、呼び出し側が422にする。
-     */
-    private function submittedWorkflowRequestFor(AttendanceMonth $attendanceMonth): ?WorkflowRequest
-    {
-        return WorkflowRequest::query()
-            ->where('subject_type', 'attendance_month')
-            ->where('subject_id', $attendanceMonth->id)
-            ->where('status', WorkflowRequestStatus::SUBMITTED)
-            ->latest('submitted_at')
-            ->first();
     }
 
     /**
@@ -989,7 +882,7 @@ class AttendanceController extends Controller
     {
         $data = $request->validate([
             'reason' => ['required', 'string'],
-            'workflow_request_id' => ['nullable', 'string', 'exists:workflow_requests,id'],
+            'workflow_request_id' => ['nullable', 'string'],
         ]);
 
         $commandBus->dispatch(new RevertApprovedAttendanceMonth(

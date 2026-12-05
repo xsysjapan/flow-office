@@ -12,6 +12,7 @@ use App\Models\Role;
 use App\Models\User;
 use App\Models\WorkStyle;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Tests\Support\ApprovesWorkflowRequests;
 use Tests\TestCase;
 
 /**
@@ -20,6 +21,7 @@ use Tests\TestCase;
  */
 class PaidLeaveAdminCancelRequestTest extends TestCase
 {
+    use ApprovesWorkflowRequests;
     use RefreshDatabase;
 
     private function createWorkingDayShift(User $user, string $date): void
@@ -66,7 +68,7 @@ class PaidLeaveAdminCancelRequestTest extends TestCase
             'approver_user_id' => $approver->id,
         ])->assertCreated()->json('id');
 
-        $this->actingAs($approver)->postJson("/api/paid-leave/requests/{$requestId}/approve")->assertOk();
+        $this->approveRequest('paid_leave', $requestId, $approver)->assertOk();
 
         $grant = PaidLeaveGrant::query()->where('user_id', $employee->id)->firstOrFail();
         $this->assertSame('9.0', (string) $grant->remaining_days);
@@ -136,7 +138,7 @@ class PaidLeaveAdminCancelRequestTest extends TestCase
                 'approver_user_id' => $approver->id,
             ])->assertCreated()->json('id');
 
-            $this->actingAs($approver)->postJson("/api/paid-leave/requests/{$requestId}/approve")->assertOk();
+            $this->approveRequest('paid_leave', $requestId, $approver)->assertOk();
         }
 
         $this->assertSame(2, PaidLeaveUsage::query()->where('user_id', $employee->id)->count());
@@ -170,7 +172,7 @@ class PaidLeaveAdminCancelRequestTest extends TestCase
         }
 
         // 08-10: 承認済み、08-11: 申請中のまま、08-12: 申請後に取消(行は is_cancelled=true で残る)。
-        $this->actingAs($approver)->postJson("/api/paid-leave/requests/{$requestIds['2026-08-10']}/approve")->assertOk();
+        $this->approveRequest('paid_leave', $requestIds['2026-08-10'], $approver)->assertOk();
         $this->actingAs($employee)->postJson("/api/paid-leave/requests/{$requestIds['2026-08-12']}/cancel")->assertOk();
 
         $response = $this->actingAs($hr)->getJson("/api/paid-leave/usages/user/{$employee->id}");

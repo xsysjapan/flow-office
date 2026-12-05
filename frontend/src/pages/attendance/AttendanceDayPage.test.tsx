@@ -51,6 +51,7 @@ const zeroMonthlyCalculationTotals: AttendanceMonthlyCalculationTotals = {
 }
 
 const notSubmittedMonth: AttendanceMonth = {
+  workflow_request_id: null,
   id: 'month-1',
   user_id: 'user-1',
   year_month: date.slice(0, 7),
@@ -692,6 +693,7 @@ describe('AttendanceDayPage', () => {
       links: { next: null, prev: null },
     }
     const createdRequest: ShiftSwapRequest = {
+      workflow_request_id: null,
       id: 'shift-swap-1',
       user_id: 'user-1',
       status: 'submitted',

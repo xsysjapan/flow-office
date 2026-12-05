@@ -57,6 +57,7 @@ function withQuery(children: ReactNode) {
 
 function draftClaim(): ExpenseClaim {
   return {
+    workflow_request_id: null,
     id: 'claim-1',
     employee_id: 'applicant-1',
     period_from: null,

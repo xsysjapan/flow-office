@@ -213,6 +213,7 @@ describe('AttendanceReferencePage', () => {
 
   it('lets an admin with attendance.month_reopen reopen a closed month', async () => {
     const closedMonth: AttendanceMonth = {
+      workflow_request_id: null,
       id: 'month-1',
       user_id: targetUser.id,
       year_month: formatDate(new Date()).slice(0, 7),
@@ -250,6 +251,7 @@ describe('AttendanceReferencePage', () => {
 
   it('lets an admin with backoffice_task.execute close a not-yet-closed month', async () => {
     const approvedMonth: AttendanceMonth = {
+      workflow_request_id: null,
       id: 'month-2',
       user_id: targetUser.id,
       year_month: formatDate(new Date()).slice(0, 7),
@@ -284,6 +286,7 @@ describe('AttendanceReferencePage', () => {
 
   it('lets an admin with attendance.export download CSV/Excel for the selected employee', async () => {
     const approvedMonth: AttendanceMonth = {
+      workflow_request_id: null,
       id: 'month-3',
       user_id: targetUser.id,
       year_month: formatDate(new Date()).slice(0, 7),
@@ -336,6 +339,7 @@ describe('AttendanceReferencePage', () => {
 
     function mockMonthStatusForRevert(status: AttendanceMonthStatus) {
       const month: AttendanceMonth = {
+        workflow_request_id: null,
         id: `month-revert-${status}`,
         user_id: targetUser.id,
         year_month: formatDate(new Date()).slice(0, 7),
@@ -411,6 +415,7 @@ describe('AttendanceReferencePage', () => {
 
     function attendanceMonthWithStatus(status: AttendanceMonthStatus): AttendanceMonth {
       return {
+        workflow_request_id: null,
         id: `month-${status}`,
         user_id: targetUser.id,
         year_month: formatDate(new Date()).slice(0, 7),
@@ -574,6 +579,7 @@ describe('AttendanceReferencePage', () => {
 
     it('shows the reopen reason error once under the reason field', async () => {
       const closedMonth: AttendanceMonth = {
+        workflow_request_id: null,
         id: 'month-1',
         user_id: targetUser.id,
         year_month: formatDate(new Date()).slice(0, 7),

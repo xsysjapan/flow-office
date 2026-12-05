@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { loginAs, SCENARIO_USERS } from './support/auth'
+import { toLocalIsoDate } from './support/date'
 import {
   approvePaidLeaveRequest,
   closeMonth,
@@ -113,7 +114,7 @@ test('§5-14: 有給消化と月60時間超残業判定の同一月内共存', a
       approverUserId: approverId,
       reason: 'E2Eテスト全休(§5-14)',
     })
-    await approvePaidLeaveRequest(approverPage, fullRequest.id)
+    await approvePaidLeaveRequest(approverPage, fullRequest)
 
     const halfRequest = await requestPaidLeave(employeePage, {
       targetDate: halfLeaveDate,
@@ -121,7 +122,7 @@ test('§5-14: 有給消化と月60時間超残業判定の同一月内共存', a
       approverUserId: approverId,
       reason: 'E2Eテスト午前半休(§5-14)',
     })
-    await approvePaidLeaveRequest(approverPage, halfRequest.id)
+    await approvePaidLeaveRequest(approverPage, halfRequest)
 
     // (b) 別の日で法定外残業を積み上げて月60時間を超えさせる。
     for (const date of overtimeDates) {
@@ -407,7 +408,7 @@ test('§5-16: 月次締め後もバックオフィス処理(交通費精算・�
     const amount = String(4000 + Math.floor(Math.random() * 5000))
     const usageDate = new Date()
     usageDate.setDate(usageDate.getDate() + 1000 + Math.floor(Math.random() * 8000))
-    const usageDateStr = usageDate.toISOString().slice(0, 10)
+    const usageDateStr = toLocalIsoDate(usageDate)
 
     await applicantPage.goto('/expenses/new')
     await applicantPage.getByRole('button', { name: '個別に登録する' }).click()

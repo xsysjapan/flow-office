@@ -45,7 +45,7 @@ const workStyleAssignments: UserWorkStyleMonthlyAssignment[] = ['2026-05', '2026
 }))
 
 const revertType: RequestType = {
-  id: 2,
+  id: '00000000-0000-4000-8000-000000000002',
   code: 'attendance_confirmation_revert',
   name: '勤怠確定取消依頼',
   description: null,
@@ -60,7 +60,6 @@ const revertType: RequestType = {
   requires_backoffice_task: true,
   backoffice_task_type: 'attendance_confirmation_revert',
   backoffice_department: null,
-  export_amount_field: null,
   allowed_status_transitions: null,
   is_active: true,
 }
@@ -72,6 +71,7 @@ const emptyUsers: Paginated<User> = {
 }
 
 const month: AttendanceMonth = {
+  workflow_request_id: null,
   id: 'month-1',
   user_id: 'user-1',
   year_month: yearMonth,

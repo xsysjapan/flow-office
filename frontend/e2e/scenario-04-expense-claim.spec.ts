@@ -3,6 +3,7 @@ import { fileURLToPath } from 'node:url'
 import { expect, test, type Page } from '@playwright/test'
 import { loginAs, SCENARIO_USERS } from './support/auth'
 import { fetchExpensesCsv } from './support/api'
+import { toLocalIsoDate } from './support/date'
 import { pickDate, pickUser } from './support/ui'
 
 const CURRENT_DIR = path.dirname(fileURLToPath(import.meta.url))
@@ -28,7 +29,7 @@ function randomFutureDate(): string {
   const daysAhead = 1000 + Math.floor(Math.random() * 8000)
   const date = new Date()
   date.setDate(date.getDate() + daysAhead)
-  return date.toISOString().slice(0, 10)
+  return toLocalIsoDate(date)
 }
 
 /** UC-X004: 新規作成の入口で「個別に経費登録」を選び、経費区分選択ステップへ進む。 */
@@ -170,7 +171,7 @@ test('経費精算(交通費)の新規作成〜申請〜承認〜経理タスク
     from.setDate(from.getDate() - 1)
     const to = new Date(today)
     to.setDate(to.getDate() + 1)
-    const csv = await fetchExpensesCsv(accountingPage, from.toISOString().slice(0, 10), to.toISOString().slice(0, 10))
+    const csv = await fetchExpensesCsv(accountingPage, toLocalIsoDate(from), toLocalIsoDate(to))
     expect(csv).toContain(amount)
     expect(csv).toContain('completed')
 
@@ -310,9 +311,9 @@ test('経費精算(まとめて登録)の新規作成〜複数区分明細入力
   // claim.period_from/period_toは保存済み明細のusage_dateの最小値・最大値から自動算出される
   // (原則2)。承認一覧の行は期間表示で特定するため、3件の日付を昇順で固定しておく。
   const baseDate = new Date(`${randomFutureDate()}T00:00:00`)
-  const usageDateStr1 = baseDate.toISOString().slice(0, 10)
-  const usageDateStr2 = new Date(baseDate.getTime() + 1 * 86400000).toISOString().slice(0, 10)
-  const usageDateStr3 = new Date(baseDate.getTime() + 2 * 86400000).toISOString().slice(0, 10)
+  const usageDateStr1 = toLocalIsoDate(baseDate)
+  const usageDateStr2 = toLocalIsoDate(new Date(baseDate.getTime() + 1 * 86400000))
+  const usageDateStr3 = toLocalIsoDate(new Date(baseDate.getTime() + 2 * 86400000))
   const title = suggestedBulkTitles()[1] // "YYYY年M月分交通費"
 
   const applicantContext = await browser.newContext()

@@ -9,12 +9,14 @@ use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use Tests\TestCase;
+use Tests\Support\ApprovesWorkflowRequests;
 
 /**
  * UC-A008/UC-A010: 月次勤怠の提出時ロック・承認者への共有、差戻し時の解除。
  */
 class AttendanceMonthLockAndShareTest extends TestCase
 {
+    use ApprovesWorkflowRequests;
     use RefreshDatabase;
 
     public function test_submitting_a_month_locks_the_period_and_shares_it_with_the_approver(): void
@@ -85,9 +87,7 @@ class AttendanceMonthLockAndShareTest extends TestCase
         ])->assertSuccessful();
         $monthId = AttendanceMonth::query()->where('user_id', $employee->id)->where('year_month', $yearMonth)->firstOrFail()->id;
 
-        $this->actingAs($approver)->postJson("/api/attendance-months/{$monthId}/return", [
-            'comment' => '差戻しテスト',
-        ])->assertOk()->assertJsonPath('status', 'returned');
+        $this->returnRequest('attendance_month', $monthId, $approver, '差戻しテスト')->assertOk()->assertJsonPath('status', 'returned');
 
         $lock = AttendanceLock::query()->where('user_id', $employee->id)->first();
         $this->assertNotNull($lock->unlocked_at);
