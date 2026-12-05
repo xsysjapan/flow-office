@@ -49,3 +49,8 @@ PR(ブランチ `claude/great-turing-6ul4k2`)の全体レビュー(2026-11-29)�
 - D3: MySQL 8 の環境で動かす場合の再確認(本番は 5.7.27。リハーサルは 5.7.44 で成功)。
 - D4: テストの高速化の残り(C)。作り直し(`ReadModelRebuilder`)・移行のテストは1件 1.5〜12 秒。並列実行で GitHub の Backend Tests は約 275 秒に収まったので行っていない。`ReadModelFingerprinter` の表の定義の調査(外部キー・主キー・列の型)をプロセス内でキャッシュする、テストで比べる表を絞る、などはプロファイルしてから(変更セット `20261204-test-speed-and-migration-cleanup`)。
 - D5: 本番のリリース移行が済んだ後、リリース移行の実装(`ReleaseMigrator`・各 Migrator・検出器・`RebuildBlockers`・複合シナリオのテスト・補正待ちの仕組みのうち一回限りのもの)を削除する(docs/27 に実行の記録を残す)。
+
+## E. 2026-12-05 の変更セットで見送った候補
+
+- E1: **承認種類ごとに「誰が承認できるか」を設定できる仕組み**(ワークフロー作成)。現状は承認ルートの `approval.execute`(global・approval_task)で一律。`20261205-self-approval-requires-permission` は、承認者の判定を `EffectiveAccessResolver` の1か所に集め、将来この仕組みへ差し替えやすくしてある。
+- E2: **バックオフィスのタスクの領域(部署と権限の対応)の定義**。単件・一括の担当変更と、`changeStatus` が、タスクの領域を見ずに誰でも任意のタスクを触れる。`20261205-candidates-cleanup-b-c` は担当者の検証のみ行う。
