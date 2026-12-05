@@ -280,6 +280,12 @@ AIやMCPサーバー側に重複実装しない。
     `attendance_confirmation_revert_workflow_links`)を`workflow_request.drafted`から作り、承認・差戻し・取消・確定取消依頼の
     Reactorはその表だけを読む(`workflow_requests`・`request_types`を読まない)。業務のCommandを発行するReactorは業務の`Reactors/`へ移した。
     アーキテクチャテスト`WorkflowTablesNotReadByOtherContextsTest`が他の文脈のコードを検査する。
+  - 振替休日の承認が勤怠の集約(`EmployeeCalendarEntryAggregate`)を直接書いていた違反は是正済み(変更セット`20261205-month-submit-guard-and-shiftswap-reactor`、
+    2026-12-05。この節に元の記述は無く、是正の記録として足す): `ShiftSwapRequestApprover`は承認の記録(`shift_swap.request_approved`)だけを行い、
+    勤怠文脈のReactor(`EmployeeScheduleOnShiftSwapRequestApprovedReactor`)が勤怠の振替休日ビュー(`attendance_shift_swap_requests`)から社員・日付を引いて
+    `SwapEmployeeSchedule`で勤務予定を入れ替える(両日の締め判定・実績判定・振替先日の行の作成も勤怠側。失敗は承認ごと取り消す)。
+    アーキテクチャテスト`ShiftSwapDoesNotWriteAttendanceEntriesTest`が、ShiftSwap文脈が`EmployeeCalendarEntryAggregate`を参照しないこと、勤務予定のモデルを
+    書かないことを検査する。残り: 申請時の検証(`RequestShiftSwapHandler`)は勤務予定(`employee_calendar_entries`)を読む(読み取りのみ。別の変更で勤怠側の読み取りビューへ置き換える)。
   - 備品の貸出の申請とバックオフィスのタスク作成は、対応表(`asset_loan_workflow_links`・`backoffice_workflow_task_settings`)を読むように直した
     (解消。変更セット `20261129-workflow-link-tables`。申請時点の設定と移行は docs/27 の3.13)。バックオフィスの遷移の判定も申請時点の設定で行う。
   - 原則15の残りの候補(未解消。別の変更で扱う): Controller・Consoleの`workflow_requests`の読み取り(`ExpenseClaimController::submittedWorkflowRequestId`・

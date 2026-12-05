@@ -2,8 +2,9 @@
 
 namespace App\Domain\ShiftSwap\Handlers;
 
-use App\Domain\Attendance\Services\AttendanceEditGuard;
+use App\Domain\Attendance\Services\ShiftSwappableDayPolicy;
 use App\Domain\Attendance\Services\WorkStyleFallbackResolver;
+use App\Domain\Attendance\Support\AttendanceShiftSwapRequests;
 use App\Domain\EventSourcing\Contracts\Command;
 use App\Domain\EventSourcing\Contracts\CommandHandler;
 use App\Domain\EventSourcing\Exceptions\DomainRuleException;
@@ -11,7 +12,6 @@ use App\Domain\Leave\Support\LeaveApprovalRequirement;
 use App\Domain\ShiftSwap\Aggregates\ShiftSwapRequestAggregate;
 use App\Domain\ShiftSwap\Commands\RequestShiftSwap;
 use App\Domain\ShiftSwap\Services\ShiftSwapRequestApprover;
-use App\Models\AttendanceDay;
 use App\Models\EmployeeCalendarEntry;
 use App\Models\ShiftSwapRequest;
 use App\Models\WorkStyle;
@@ -40,7 +40,8 @@ class RequestShiftSwapHandler implements CommandHandler
 
     public function __construct(
         private readonly WorkStyleFallbackResolver $workStyleFallbackResolver,
-        private readonly AttendanceEditGuard $guard,
+        private readonly ShiftSwappableDayPolicy $swappable,
+        private readonly AttendanceShiftSwapRequests $pendingShiftSwaps,
         private readonly LeaveApprovalRequirement $approvalRequirement,
         private readonly ShiftSwapRequestApprover $approver,
     ) {}
@@ -123,8 +124,16 @@ class RequestShiftSwapHandler implements CommandHandler
             throw new DomainRuleException('休日を含む週は既に所定労働時間が週40時間に達しているため振替できません。');
         }
 
-        $this->assertSwappable($command->userId, $command->targetDate);
-        $this->assertSwappable($command->userId, $command->substituteDate);
+        $this->swappable->assertSwappable($command->userId, $command->targetDate);
+        $this->swappable->assertSwappable($command->userId, $command->substituteDate);
+
+        // 同じ日付に申請中の振替休日がある申請は拒む(二重申請で二重に入れ替わるのを防ぐ。勤怠の振替休日ビューで判定)。
+        if ($this->pendingShiftSwaps->hasPendingOnAnyDate($command->userId, [
+            $targetDate->toDateString(),
+            $substituteDate->toDateString(),
+        ])) {
+            throw new DomainRuleException('同じ日付に申請中の振替休日があります。先にその申請の承認・差戻し・取下げを済ませてください。');
+        }
 
         $requestId = $command->requestId ?? (string) Str::uuid();
 
@@ -154,24 +163,6 @@ class RequestShiftSwapHandler implements CommandHandler
         // (ルートCLAUDE.md「操作経路と業務ロジックを分離する」)
 
         return ShiftSwapRequest::query()->findOrFail($requestId);
-    }
-
-    /**
-     * 既に勤務実績がある、または編集不可(締め後・提出済み以降の月次等)の日は
-     * 振替対象にできない(EditEmployeeCalendarEntryHandlerと同じ考え方)。
-     */
-    private function assertSwappable(string $userId, string $date): void
-    {
-        $day = AttendanceDay::query()
-            ->where('user_id', $userId)
-            ->whereDate('work_date', $date)
-            ->first();
-
-        if ($day?->actual_start_at !== null) {
-            throw new DomainRuleException('既に勤務実績がある日を振替対象にすることはできません。');
-        }
-
-        $this->guard->assertMutable($day, $userId, $date);
     }
 
     /**

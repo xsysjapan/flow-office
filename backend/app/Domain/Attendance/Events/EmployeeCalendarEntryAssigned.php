@@ -41,5 +41,7 @@ class EmployeeCalendarEntryAssigned extends ShouldBeStored
         public readonly ?string $entryType = null,
         public readonly ?string $sourceType = null,
         public readonly ?string $bulkOperationId = null,
+        // 振替休日の承認による入れ替えの申請ID(冪等性の判定用)。任意項目で、旧イベントは null として読める。
+        public readonly ?string $shiftSwapRequestId = null,
     ) {}
 }

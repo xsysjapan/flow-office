@@ -5,7 +5,7 @@ namespace App\Domain\Attendance\Handlers;
 use App\Domain\Attendance\Aggregates\AttendanceMonthAggregate;
 use App\Domain\Attendance\Commands\SubmitAttendanceMonth;
 use App\Domain\Attendance\Services\MonthlyOvertimeCalculator;
-use App\Domain\Attendance\Services\PaidLeaveApprovalGuard;
+use App\Domain\Attendance\Services\LeaveApprovalGuard;
 use App\Domain\Attendance\Services\WeeklyOvertimeAllocationGuard;
 use App\Domain\EventSourcing\Contracts\Command;
 use App\Domain\EventSourcing\Contracts\CommandHandler;
@@ -28,7 +28,7 @@ class SubmitAttendanceMonthHandler implements CommandHandler
 {
     public function __construct(
         private readonly MonthlyOvertimeCalculator $monthlyOvertimeCalculator,
-        private readonly PaidLeaveApprovalGuard $paidLeaveApprovalGuard,
+        private readonly LeaveApprovalGuard $leaveApprovalGuard,
         private readonly WeeklyOvertimeAllocationGuard $weeklyOvertimeAllocationGuard,
     ) {}
 
@@ -49,7 +49,7 @@ class SubmitAttendanceMonthHandler implements CommandHandler
             throw new DomainRuleException('勤務中・休憩中の日があるため提出できません。退勤してから提出してください。');
         }
 
-        $this->paidLeaveApprovalGuard->ensureApproved($command->userId, $command->yearMonth);
+        $this->leaveApprovalGuard->ensureApproved($command->userId, $command->yearMonth);
         $this->weeklyOvertimeAllocationGuard->ensureAllocated($command->userId, $command->yearMonth);
 
         // 月次勤怠申請(workflow_requestの下書きが先に作られる経路)では、subject_idとして

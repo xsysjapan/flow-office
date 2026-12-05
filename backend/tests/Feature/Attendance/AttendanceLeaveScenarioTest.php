@@ -512,7 +512,7 @@ class AttendanceLeaveScenarioTest extends TestCase
 
         $this->actingAs($employee)->postJson('/api/attendance/months/2026-08/submit', ['approver_user_id' => $approver->id])
             ->assertUnprocessable()
-            ->assertJsonPath('message', '対象月に未承認の有給申請があります。有給申請の承認を完了してから月次勤怠を提出してください。');
+            ->assertJsonPath('message', '対象月に承認待ちの休暇申請があります。承認・差戻し・取下げを済ませてから月次勤怠を提出してください。');
         $this->assertSame(0, DB::table('attendance_months')->where('user_id', $employee->id)->count());
 
         // 差し戻された有給は申請前の状態のため、月次提出を妨げない。

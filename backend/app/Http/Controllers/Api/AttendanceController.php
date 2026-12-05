@@ -21,7 +21,7 @@ use App\Domain\Attendance\Services\AttendanceDayDefaultsResolver;
 use App\Domain\Attendance\Services\AttendanceEditGuard;
 use App\Domain\Attendance\Services\FlexSettlementSummaryCalculator;
 use App\Domain\Attendance\Services\MonthlyOvertimeCalculator;
-use App\Domain\Attendance\Services\PaidLeaveApprovalGuard;
+use App\Domain\Attendance\Services\LeaveApprovalGuard;
 use App\Domain\Attendance\Services\PrescribedScheduleTotalsCalculator;
 use App\Domain\Attendance\Services\ProvisionalScheduleCalculator;
 use App\Domain\Attendance\Services\WeeklyOvertimeCalculator;
@@ -805,7 +805,7 @@ class AttendanceController extends Controller
         Request $request,
         string $yearMonth,
         CommandBus $commandBus,
-        PaidLeaveApprovalGuard $paidLeaveApprovalGuard,
+        LeaveApprovalGuard $leaveApprovalGuard,
     ): AttendanceMonthResource {
         // system_settings.attendance_requires_approval=falseの場合でも、月次勤怠申請は
         // (PaidLeaveと異なり)workflow_requestのオーケストレーションを経由させたまま、
@@ -825,7 +825,7 @@ class AttendanceController extends Controller
 
         // workflow_requestの下書きを作る前に検証し、提出失敗時の孤立した申請を残さない。
         // Handler側でも同じGuardを実行し、API以外のCommand実行経路にも制約を適用する。
-        $paidLeaveApprovalGuard->ensureApproved($request->user()->id, $yearMonth);
+        $leaveApprovalGuard->ensureApproved($request->user()->id, $yearMonth);
 
         // 月次勤怠申請はworkflow_requestの下書き作成を起点にする。集約ID(subject_id)だけを
         // 先に確定させ、実際の提出(attendance_month.submitted/locked/shared)と

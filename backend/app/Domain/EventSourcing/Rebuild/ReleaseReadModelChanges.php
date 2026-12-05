@@ -42,7 +42,7 @@ final class ReleaseReadModelChanges
     }
 
     /**
-     * このリリースで新設した派生テーブル(休暇の申請の日の子テーブル・ワークフローの対応表・バックオフィスの設定)。
+     * このリリースで新設した派生テーブル(休暇の申請の日の子テーブル・ワークフローの対応表・バックオフィスの設定・勤怠の振替休日ビュー)。
      *
      * @return list<string>
      */
@@ -58,6 +58,7 @@ final class ReleaseReadModelChanges
             'attendance_confirmation_revert_workflow_links',
             'asset_loan_workflow_links',
             'backoffice_workflow_task_settings',
+            'attendance_shift_swap_requests',
         ];
     }
 

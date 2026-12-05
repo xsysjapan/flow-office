@@ -115,6 +115,7 @@ use App\Domain\Attendance\Commands\PublishCompanyCalendarYear;
 use App\Domain\Attendance\Commands\PublishEmployeeCalendarEntries;
 use App\Domain\Attendance\Commands\RecalculateAttendanceDailyCalculation;
 use App\Domain\Attendance\Commands\RecalculateAttendanceDayForLeave;
+use App\Domain\Attendance\Commands\SwapEmployeeSchedule;
 use App\Domain\Attendance\Commands\RecalculateAttendanceMonthSnapshot;
 use App\Domain\Attendance\Commands\RecordAttendancePunch;
 use App\Domain\Attendance\Commands\RegisterHolidayCalendarSource;
@@ -183,6 +184,7 @@ use App\Domain\Attendance\Handlers\PublishCompanyCalendarYearHandler;
 use App\Domain\Attendance\Handlers\PublishEmployeeCalendarEntriesHandler;
 use App\Domain\Attendance\Handlers\RecalculateAttendanceDailyCalculationHandler;
 use App\Domain\Attendance\Handlers\RecalculateAttendanceDayForLeaveHandler;
+use App\Domain\Attendance\Handlers\SwapEmployeeScheduleHandler;
 use App\Domain\Attendance\Handlers\RecalculateAttendanceMonthSnapshotHandler;
 use App\Domain\Attendance\Handlers\RecordAttendancePunchHandler;
 use App\Domain\Attendance\Handlers\RegisterHolidayCalendarSourceHandler;
@@ -657,6 +659,7 @@ return [
         RecalculateAttendanceDailyCalculation::class => RecalculateAttendanceDailyCalculationHandler::class,
         RecalculateAttendanceDayForLeave::class => RecalculateAttendanceDayForLeaveHandler::class,
         ReleaseLeaveFromAttendanceDay::class => ReleaseLeaveFromAttendanceDayHandler::class,
+        SwapEmployeeSchedule::class => SwapEmployeeScheduleHandler::class,
 
         CreateCompanyCalendar::class => CreateCompanyCalendarHandler::class,
         UpdateCompanyCalendar::class => UpdateCompanyCalendarHandler::class,

@@ -1009,8 +1009,8 @@ SQLだけで推測変換しないため、日次実績とイベント履歴か�
 - submitted_at
 - approved_at
 - returned_at
-- return_comment(差戻し理由。`attendance_month.returned`で設定し、再提出でnullに戻す)
-- revert_comment(未提出に戻した理由。`attendance.month_confirmation_reverted`で設定し、再提出でnullに戻す。UC-A018)
+- return_comment(差戻し理由。`attendance_month.returned`で設定し、提出でnullに戻す)
+- revert_comment(未提出に戻した理由。`attendance.month_confirmation_reverted`で設定し、提出でnullに戻す。UC-A018)
 - closed_at
 - snapshot_json
 - created_at / updated_at
@@ -1248,7 +1248,12 @@ Aggregateをreplayして行う(docs/changesets/20260906-paid-leave-domain-redesi
 - requested_days (取得日数。full=1.0、half=0.5、hourly=hours÷所定労働時間から計算。期間・複数日は日の数)
 - reason
 - submitted_at / approved_at / returned_at / cancelled_at
+- cancellation_workflow_request_id (nullable。承認済みの休暇の取消の申請(ワークフロー)の最新のID。変更セット`20261128-leave-cancellation-request`)
+- cancellation_status (nullable。取消の申請の状態。申請中は`submitted`、終わりは`approved`(承認)・`returned`(差戻し)・`cancelled`(取下げ))
 - created_at / updated_at
+
+特別休暇(`special_leave_requests`)・代休(`compensatory_leave_requests`)も、`cancellation_workflow_request_id`・`cancellation_status`を同じ意味で持つ
+(休暇3種の申請の表。値は`App\Domain\Leave\Support\LeaveCancellationRequestStatus`)。
 
 汎用申請(workflow_requests)・バックオフィス処理(backoffice_tasks)と同様、独立した
 ステータス系列で管理する (docs/09-usecases-paid-leave.md UC-P003/UC-P004)。申請の状態の正は
@@ -1365,7 +1370,8 @@ Aggregateをreplayして行う)。
 テーブル(`*_usages`・`*_usage_allocations`)の行は口座集約のイベント(`*_account.*`)から作る。
 
 - `leave_request_workflow_links` (Projection。休暇申請文脈): workflow_request_id (PK)、leave_kind
-  (paid/special/compensatory)、leave_request_id (index)。ワークフローIDから休暇申請を引く対応表。
+  (paid/special/compensatory)、leave_request_id (index)、purpose (`request`=休暇の申請のワークフロー、`cancellation`=承認済みの休暇の取消の申請のワークフロー。既定`request`。
+  取消の申請の行の`leave_request_id`は元の休暇の申請ID)。ワークフローIDから休暇申請を引く対応表。
   `workflow_request.drafted`と各休暇の`*.shared`から作り、`workflow_requests`を読まない。
 - 業務の対応表(原則15。変更セット`20261129-workflow-link-tables`。Projection。各文脈が持つ。主キーは`workflow_request_id`(ワークフローのUUID)で、
   `workflow_request.drafted`から`updateOrCreate`で作る。承認・差戻し・取消の Reactor はこの表だけを読む):
@@ -1383,9 +1389,18 @@ Aggregateをreplayして行う)。
   - リリース時(対応表を新設した配備)は、既存の申請から作るため`read-models:rebuild`で全件作り直す(対応表は空で始まるため必須)。
 - `attendance_day_leaves` (Projection。勤怠の休暇ビュー): id、leave_kind、leave_request_id、user_id、
   work_date、unit (full/am_half/pm_half/hourly)、hours、minutes、special_leave_type_id、workflow_request_id、
-  request_status (submitted/approved/returned/cancelled)、timestamps。unique(leave_kind, leave_request_id, work_date)、index(user_id, work_date)。期間・複数日の申請は日ごとに1行。
+  request_status (submitted/approved/returned/cancelled)、cancellation_status (nullable。取消の申請中は`submitted`、終わったら`null`)、timestamps。unique(leave_kind, leave_request_id, work_date)、index(user_id, work_date)。期間・複数日の申請は日ごとに1行。
   差戻し・取消では行を削除せずrequest_statusを更新する(その申請の全行を更新する)(画面で履歴を追えるようにするため)。
   読み手は申請中・承認済みの行だけを扱う。`work_type`・勤怠日の休暇値の代わりに休暇の有無・種類・取得単位を持つ。
+- `attendance_shift_swap_requests` (Projection。勤怠の振替休日ビュー。変更セット`20261205-month-submit-guard-and-shiftswap-reactor`): id、
+  request_id (uuid。振替休日申請のID。一意)、employee_id (uuid)、target_date (date)、substitute_date (date)、
+  status (pending/approved/returned/cancelled)、timestamps。unique(request_id)、index(employee_id, status)(明示名)。外部キーは付けない。
+  `AttendanceShiftSwapRequestProjector`が振替休日申請文脈のイベント(`shift_swap.requested`で作成、`request_approved`/`request_returned`/
+  `request_cancelled`で status を更新)だけから作る。承認・差戻し・取消でも行は削除せず、承認後も日付を保持する。
+  読み手は月次勤怠の提出ガード(申請中=pendingで target_date または substitute_date が対象月に入る行。月をまたぐ振替は両月)、
+  申請時の二重申請の判定(同じ日付のpendingがあれば拒否)、承認時の勤務予定の入れ替えのReactor(社員・対象日・振替先日を引く)。
+  ShiftSwap文脈の`shift_swap_requests`は他の文脈が読まない。リリース時は新設の派生テーブルとして`ReleaseReadModelChanges::emptyBeforeTables()`に載せ、
+  `events:migrate-release`の作り直しで既存の申請から作られる。
 - `attendance_special_leave_shortages` (Projection。勤怠側の特別休暇の残数不足ビュー。マイグレーション`2026_10_11_000003`): usage_id (PK)、
   user_id、work_date、special_leave_request_id、special_leave_type_id、used_days、used_minutes (nullable)、
   unallocated_days (承認で確定したときの未充当日数。0より大きい行が残数不足)。index(user_id, work_date)(明示名`att_sl_shortages_user_date_index`)。

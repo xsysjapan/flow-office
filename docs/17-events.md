@@ -78,7 +78,7 @@
 - `workflow_request.approved`
 - `workflow_request.returned`
 - `workflow_request.cancelled`
-- `workflow_request.rejected` (編集・再提出不可の終端状態。`RejectWorkflowRequest`/
+- `workflow_request.rejected` (編集・再申請不可の終端状態。`RejectWorkflowRequest`/
   `WorkflowRequestRejected`。全申請種別で共通利用可能な汎用機能だが、現時点では備品貸出申請
   (`asset_loan`)のみが却下ボタンをUIに露出する。docs/34-usecases-asset-management.md参照)
 
@@ -134,7 +134,14 @@
   標準の勤務形態(is_system_generated=true)も対象。code・is_default・is_system_generatedは
   このイベントでは変更しない)
 - `employee_calendar_entry.assigned` (UC-C003のカレンダー基準一括生成、UC-C004のシフトパターン
-  日別割当、UC-C008のローテーションからの一括生成のいずれからも発生する)
+  日別割当、UC-C008のローテーションからの一括生成、振替休日の承認による勤務予定の入れ替えのいずれからも発生する。
+  任意項目`shiftSwapRequestId`は振替休日の入れ替えのときだけ振替休日申請のIDを持つ(それ以外と旧イベントはnull)。
+  集約は適用済みの申請IDを保持し、同じ申請IDの再適用は何も記録しない(入れ替えの冪等性)。
+  `SpecialLeaveAttendanceRateProjector`・`AbstractLeaveAttendanceRateProjector`が購読する)
+- 振替休日申請(`shift_swap.requested`・`request_approved`・`request_returned`・`request_cancelled`)の購読: 勤怠文脈の
+  `AttendanceShiftSwapRequestProjector`(勤怠の振替休日ビューを作る)が4つとも、`EmployeeScheduleOnShiftSwapRequestApprovedReactor`が
+  `request_approved`だけを受けて`SwapEmployeeSchedule`を発行し、勤務予定を入れ替える(`employee_calendar_entry.assigned`を2件
+  (振替先日の行が未展開なら作成のための1件を加えて)記録する。締め済み・勤務実績あり・働き方を特定できない場合は422で承認ごと取り消す)
 - `employee_calendar_entry.plan_changed` (1か月単位変形労働時間制の所定労働時間の事後編集)
 - `employee_calendar_entry.published` (UC-C004 手順6: 3交代制シフト表を公開する)
 - `employee_calendar_entry.unpublished` (UC-C013: 従業員予定の公開を取り消して下書きに戻す。対象日に
@@ -339,9 +346,9 @@ docs/changesets/20260906-paid-leave-domain-redesign/spec.md)で、旧`paid_leave
   差戻し。申請前の状態に戻り、残数側は未確定の消化記録を取り消す。
 - `paid_leave_request.resubmitted` → `PaidLeaveRequestLifecycleResubmitted`(resubmittedByUserId,
   userId, targetDate, leaveType, hours, requestedDays, approverUserId, reason, requestGroupId,
-  workflowRequestId)。差戻しからの再提出(内容は変えない。残数側は新しい消化記録を作る)。
+  workflowRequestId)。過去のイベントとして読めるだけで、新規には記録しない(差戻しされた休暇は「再申請」で新しい申請を作る)。
 - `paid_leave_request.cancelled` → `PaidLeaveRequestLifecycleCancelled`(cancelledByUserId, reason, userId)。
-  申請中・差戻し・承認済みからの取消。承認済みの取消でも承認(ワークフロー)は取り消さない(設計原則13)。
+  申請中・承認済みからの取消。承認済みの取消でも承認(ワークフロー)は取り消さない(設計原則13)。
 - `paid_leave_request.cancellation_requested` → `PaidLeaveRequestLifecycleCancellationRequested`(userId, workflowRequestId, approverUserId, reason)。
   承認済みの休暇の取消の申請の開始(変更セット`20261128-leave-cancellation-request`)。workflowRequestIdは取消の申請のワークフロー
   (subject_type=`paid_leave_cancellation`、subject_idは元の休暇の申請ID)。休暇の状態は変わらない。申請中は2つ目を出せない。
@@ -510,8 +517,8 @@ docs/changesets/20260906-paid-leave-schedule-assessment/spec.md参照)。
 
 - `special_leave.requested`
 - `special_leave.request_shared` (申請の提出。申請・承認文脈のReactorがワークフローを提出する)
-- `special_leave.request_resubmitted` (`SpecialLeaveRequestResubmitted`。差戻しされた申請の再申請。
-  同じ内容で申請中に戻し、残数側は新しい消化記録を作る。論点8)
+- `special_leave.request_resubmitted` (`SpecialLeaveRequestResubmitted`。過去のイベントとして読めるだけで、新規には記録しない。
+  差戻しされた申請の再申請は新しい申請になる。論点8)
 - `special_leave.request_approved`
 - `special_leave.request_returned`
 - `special_leave.request_cancelled`
@@ -550,8 +557,8 @@ docs/changesets/20260906-paid-leave-schedule-assessment/spec.md参照)。
 
 - `compensatory_leave.requested`
 - `compensatory_leave.request_shared`
-- `compensatory_leave.request_resubmitted` (`CompensatoryLeaveRequestResubmitted`。差戻しされた申請の
-  再申請。論点8)
+- `compensatory_leave.request_resubmitted` (`CompensatoryLeaveRequestResubmitted`。過去のイベントとして読めるだけで、
+  新規には記録しない。差戻しされた申請の再申請は新しい申請になる。論点8)
 - `compensatory_leave.request_approved`
 - `compensatory_leave.request_returned`
 - `compensatory_leave.request_cancelled`
