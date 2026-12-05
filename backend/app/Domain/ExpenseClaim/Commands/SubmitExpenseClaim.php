@@ -11,7 +11,7 @@ class SubmitExpenseClaim implements Command
 {
     public function __construct(
         public readonly string $claimId,
-        public readonly string $approverUserId,
+        public readonly ?string $approverUserId,
         public readonly string $submittedByUserId,
     ) {}
 }

@@ -19,7 +19,8 @@ class AttendanceMonthSubmitted extends ShouldBeStored
     public function __construct(
         public readonly string $userId,
         public readonly string $yearMonth,
-        public readonly string $approverUserId,
         public readonly array $snapshot,
+        // 承認不要の提出ではnull。過去のイベントは値を持つ。
+        public readonly ?string $approverUserId = null,
     ) {}
 }

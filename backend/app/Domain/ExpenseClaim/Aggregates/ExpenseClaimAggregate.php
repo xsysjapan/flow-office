@@ -124,7 +124,7 @@ class ExpenseClaimAggregate extends AggregateRoot
         return $this;
     }
 
-    public function submit(string $approverUserId, string $submittedByUserId, bool $autoApproved = false): self
+    public function submit(?string $approverUserId, string $submittedByUserId, bool $autoApproved = false): self
     {
         $this->recordThat(new ExpenseClaimSubmitted(
             approverUserId: $approverUserId,

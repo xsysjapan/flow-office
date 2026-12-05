@@ -28,7 +28,7 @@ class AttendanceMonthAggregate extends AggregateRoot
     public function submit(
         string $userId,
         string $yearMonth,
-        string $approverUserId,
+        ?string $approverUserId,
         array $snapshot,
         string $periodStartDate,
         string $periodEndDate,
@@ -69,7 +69,7 @@ class AttendanceMonthAggregate extends AggregateRoot
     /**
      * 対象月の日次勤怠一式を承認者へ開示する。通常はsubmit()内から呼ばれる。
      */
-    public function share(string $sharedWithUserId, string $sharedByUserId, bool $autoApproved = false): self
+    public function share(?string $sharedWithUserId, string $sharedByUserId, bool $autoApproved = false): self
     {
         $this->recordThat(new AttendanceMonthShared(
             sharedWithUserId: $sharedWithUserId,

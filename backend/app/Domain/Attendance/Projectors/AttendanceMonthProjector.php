@@ -175,6 +175,11 @@ class AttendanceMonthProjector extends Projector
      */
     public function onAttendanceMonthShared(AttendanceMonthShared $event): void
     {
+        // 承認不要の提出(承認者なし)は開示先が無いため、共有の記録を作らない。
+        if ($event->sharedWithUserId === null) {
+            return;
+        }
+
         $alreadyShared = EntityShare::query()
             ->where('shareable_type', 'attendance_month')
             ->where('shareable_id', $event->aggregateRootUuid())

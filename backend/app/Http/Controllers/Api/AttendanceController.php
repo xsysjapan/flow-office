@@ -21,7 +21,6 @@ use App\Domain\Attendance\Services\AttendanceDayDefaultsResolver;
 use App\Domain\Attendance\Services\AttendanceEditGuard;
 use App\Domain\Attendance\Services\FlexSettlementSummaryCalculator;
 use App\Domain\Attendance\Services\MonthlyOvertimeCalculator;
-use App\Domain\Attendance\Services\LeaveApprovalGuard;
 use App\Domain\Attendance\Services\PrescribedScheduleTotalsCalculator;
 use App\Domain\Attendance\Services\ProvisionalScheduleCalculator;
 use App\Domain\Attendance\Services\SpecialLeaveBalanceWarningPolicy;
@@ -763,34 +762,20 @@ class AttendanceController extends Controller
         summary: '月次勤怠を提出する',
         tags: ['勤怠'],
         parameters: [new OA\Parameter(name: 'yearMonth', in: 'path', required: true, schema: new OA\Schema(type: 'string'))],
-        requestBody: new OA\RequestBody(required: true, content: new OA\JsonContent(required: ['approver_user_id'], properties: [new OA\Property(property: 'approver_user_id', type: 'string', format: 'uuid'), new OA\Property(property: 'resubmission_of', type: 'string', format: 'uuid', nullable: true, description: '「申請し直す」の元の(差戻しされた)申請のワークフローID')])),
-        responses: [new OA\Response(response: 200, description: 'Successful response'), new OA\Response(response: 401, description: 'Unauthenticated')],
+        requestBody: new OA\RequestBody(required: true, content: new OA\JsonContent(properties: [new OA\Property(property: 'approver_user_id', type: 'string', format: 'uuid', nullable: true, description: '承認者。承認が必要な設定では必須(未指定は422)。承認不要の設定では指定しても無視される'), new OA\Property(property: 'resubmission_of', type: 'string', format: 'uuid', nullable: true, description: '「申請し直す」の元の(差戻しされた)申請のワークフローID')])),
+        responses: [new OA\Response(response: 200, description: 'Successful response'), new OA\Response(response: 401, description: 'Unauthenticated'), new OA\Response(response: 422, description: 'Validation error')],
     )]
     public function submitMonth(
         Request $request,
         string $yearMonth,
         CommandBus $commandBus,
-        LeaveApprovalGuard $leaveApprovalGuard,
     ): AttendanceMonthResource {
-        // system_settings.attendance_requires_approval=falseの場合でも、月次勤怠申請は
-        // (PaidLeaveと異なり)workflow_requestのオーケストレーションを経由させたまま、
-        // 承認者省略時のプレースホルダIDだけを立てる。実際の自動承認はSubmitAttendanceMonthHandlerが
-        // ExpenseClaimのapproval_skip_thresholdと同じ仕組みで行う。
-        $requiresApproval = SystemSetting::current()->attendance_requires_approval;
-
+        // 承認要否の判定・承認者の必須チェック・承認前のガードは提出Handler
+        // (SubmitAttendanceMonthHandler)が行う。ここでは設定を読まない。
         $data = $request->validate([
-            'approver_user_id' => [$requiresApproval ? 'required' : 'nullable', 'string', 'exists:users,id'],
+            'approver_user_id' => ['nullable', 'string', 'exists:users,id'],
             'resubmission_of' => ['nullable', 'string'],
         ]);
-
-        // AttendanceMonthAggregate::submit()のapproverUserIdは非null必須のため、指定が無い場合は
-        // 申請者自身のIDをプレースホルダとして使う(PaidLeaveControllerと同じ理由。このパスの
-        // 申請は即座にapprovedになるため、実質的な承認者としては使われない)。
-        $approverUserId = $data['approver_user_id'] ?? $request->user()->id;
-
-        // workflow_requestの下書きを作る前に検証し、提出失敗時の孤立した申請を残さない。
-        // Handler側でも同じGuardを実行し、API以外のCommand実行経路にも制約を適用する。
-        $leaveApprovalGuard->ensureApproved($request->user()->id, $yearMonth);
 
         // 月次勤怠申請はworkflow_requestの下書き作成を起点にする。集約ID(subject_id)だけを
         // 先に確定させ、実際の提出(attendance_month.submitted/locked/shared)と
@@ -802,7 +787,7 @@ class AttendanceController extends Controller
             applicantUserId: $request->user()->id,
             title: "{$yearMonth} 月次勤怠",
             formData: [],
-            approverUserId: $approverUserId,
+            approverUserId: $data['approver_user_id'] ?? null,
             subjectType: 'attendance_month',
             subjectId: $attendanceMonthId,
             resubmissionOf: $data['resubmission_of'] ?? null,

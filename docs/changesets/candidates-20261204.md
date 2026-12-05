@@ -63,7 +63,7 @@ PR(ブランチ `claude/great-turing-6ul4k2`)の全体レビュー(2026-11-29)�
 
 ## 2026-12-05 対応状況
 
-2026-12-05 に変更セットで対応済み: A1・A3(`20261205-month-submit-guard-and-shiftswap-reactor`)、A2(`20261205-self-approval-requires-permission`)、A4・A5・A6(`20261205-resubmission-via-new-request-screen`)、A7(コードは現状維持、docs/27 に記述を追加)、B6・B7・B8・C1〜C9(`20261205-candidates-cleanup-b-c`。B8 は担当者の検証のみ)。E4・E5(`20261205-leave-resubmission-reason-and-lookup`。C5 は別の変更セット)。B2(`20261205-approval-api-unification`)。保留: 代休の有効期限(`20261205-compensatory-leave-validity-from-work-date`)。未対応のまま: B1・B4・B5・B9〜B11・D 群。
+2026-12-05 に変更セットで対応済み: A1・A3(`20261205-month-submit-guard-and-shiftswap-reactor`)、A2(`20261205-self-approval-requires-permission`)、A4・A5・A6(`20261205-resubmission-via-new-request-screen`)、A7(コードは現状維持、docs/27 に記述を追加)、B6・B7・B8・C1〜C9(`20261205-candidates-cleanup-b-c`。B8 は担当者の検証のみ)。E4・E5(`20261205-leave-resubmission-reason-and-lookup`。C5 は別の変更セット)。B2(`20261205-approval-api-unification`)。B1(`20261205-approval-requirement-in-handlers`)。保留: 代休の有効期限(`20261205-compensatory-leave-validity-from-work-date`)。未対応のまま: B4・B5・B9〜B11・D 群。
 
 ### 2026-12-05 追記: リリース移行の削除(`20261205-release-migration-removal`)
 - D5: 完了。リリース移行の一回限りの実装(Migrator・Planner・検出器・`RebuildBlockers`・`CorrectionPendingService`・補正待ちの frontend・`MigrateReleaseCommand` ほか)を削除した。削除の直前のコミットは `7a1fbea`(docs/27 3.15 から参照)。

@@ -17,6 +17,7 @@ use App\Models\AttendanceMonthStatus;
 use App\Models\SystemSetting;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 
 /**
  * UC-A008: 月次勤怠を提出する。出勤中・休憩中のまま確定していない日(打刻漏れ・退勤忘れ)が
@@ -65,8 +66,15 @@ class SubmitAttendanceMonthHandler implements CommandHandler
         // Workflow側のReactorが承認権限の判定を省く根拠にする。
         $autoApprove = ! SystemSetting::current()->attendance_requires_approval;
 
+        // 承認要否の判定はここ(Handler)で行う。承認要で承認者が無ければ提出させない。
+        // 承認不要なら、指定されていても承認者は記録せずnullにする。
+        if (! $autoApprove && $command->approverUserId === null) {
+            throw ValidationException::withMessages(['approver_user_id' => ['承認者を指定してください。']]);
+        }
+        $approverUserId = $autoApprove ? null : $command->approverUserId;
+
         $aggregate = AttendanceMonthAggregate::retrieve($monthId)
-            ->submit($command->userId, $command->yearMonth, $command->approverUserId, $snapshot, $periodStart, $periodEnd, $command->workflowRequestId, autoApproved: $autoApprove);
+            ->submit($command->userId, $command->yearMonth, $approverUserId, $snapshot, $periodStart, $periodEnd, $command->workflowRequestId, autoApproved: $autoApprove);
 
         if ($autoApprove) {
             $aggregate->approve(approvedByUserId: null);

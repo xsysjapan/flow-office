@@ -1,6 +1,6 @@
 # 承認要否の判定を Controller から Handler に移し、プレースホルダの承認者を廃止する(B1)
 
-ステータス: 検討中
+ステータス: 完了
 
 ## 変更要望(原文)
 「代休・産休以外の残タスクを全て対応してください。」(2026-12-05)。対象: `candidates-20261204.md` の B1(承認の要否の判定が Controller に残っている。原則9・17)。承認API統一(`20261205-approval-api-unification`)の設計レビューで、承認者 null の許容が連鎖全体に及ぶと分かり、別の変更セットに分離した。
@@ -76,4 +76,11 @@ backend(Command・Aggregate・イベント・Handler・Reactor・Controller・Op
 - 設計レビュー(独立, 2026-12-05)の指摘と対応: 重大(承認者 null の許容が連鎖全体に及ぶ→B1 を別の変更セットに分離、`StoredEventCorrector` は過去への挿入ができない→末尾追記に変更、migration での ID 置換は旧整数と code の対応が消える→型変更のみにして運用コマンドで書き換え、`drafted_at` は同一秒で順序が決まらない→`stored_event_id`、再生成の順序の矛盾→`release-order-20261205.md` で固定)と要修正(確認事項の丸投げの解消・E5 の所有者チェックの先例の誤り・E4 の builder の署名・CI の検証手順・規約の原則1の改訂など)を反映した。
 
 ## 実装結果
-未着手。
+- 型: `SubmitAttendanceMonth`・`SubmitExpenseClaim`・各 Aggregate の `submit`・`WorkflowRequestAggregate::submit`・`AttendanceMonthSubmitted`・`ExpenseClaimSubmitted`・`WorkflowRequestSubmitted` の `approverUserId` を `?string`(イベントは末尾の既定 null。旧イベントは値があるので読める)に。**仕様の型一覧に無い追加**: `AttendanceMonthShared`・`ExpenseClaimShared` の `sharedWithUserId` も `?string`(Shared が連鎖の起点で承認者をそのまま渡すため)。2つの Projector は `sharedWithUserId` が null のとき `entity_shares` を作らない(承認者がいないので開示先が無い)。
+- Reactor: 月次・経費の Drafted Reactor の null skip を削除。振替は変更なし。
+- Handler: 月次・経費の Handler が `!$autoApprove && approver===null` で `ValidationException`(`approver_user_id`「承認者を指定してください。」)。承認不要のときは承認者が指定されても null で提出(承認の記録者も null)。`SubmitWorkflowRequestHandler` は `viaReactor && autoApproval` のとき承認者を null にし `$isSelfApproval=false`(承認は既存の `approvedByUserId=null` の Reactor 経路)。承認依頼通知は承認者 null では送らない。
+- Controller: `submitMonth`・`submit` から設定の参照・required/nullable の切替・プレースホルダ・月次の `LeaveApprovalGuard` 先行呼び出しを削除(`approver_user_id` は常に nullable。Guard は Handler の1か所)。OpenAPI 更新。
+- 承認不要で承認者を指定した場合、`workflow_request.drafted` には指定された承認者が残るが、Submitted で null になり ReadModel も null で上書きされる(仕様どおり)。
+- テスト: `ApprovalRequirementInHandlersTest`(17件。権限を外した一般社員を含む。承認要+承認者なし→422で下書きも残らない、承認要+承認者あり→承認待ち、承認不要→提出と同時に承認済み・記録者 null、承認者を指定しても無視、閾値自動承認、自己承認の権限なし→422〔A2の回帰〕、月次の Guard 失敗で下書きごと巻き戻る、null の Submitted/Shared の再生)、`ApprovalNotRequiredRebuildTest`(承認不要・承認要を混ぜた履歴の作り直しで差分なし・2回目 changed_tables=0)。既存テストの修正は不要だった。
+- 検証(メインで再実行): backend 全件をCI相当で 2667件 PASS、E2E(scenario-02・04・99)17件 PASS。
+- 未実施: MCP のテスト(`mcp/tests/Feature/Mcp/MonthlyAttendanceDraftFlowTest.php`)は `mcp/vendor` が無く未実行(送る項目は変わらず互換のはず。mcp の依存を入れた環境で確認する)。

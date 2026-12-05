@@ -51,7 +51,7 @@ class WorkflowRequestAggregate extends AggregateRoot
         return $this;
     }
 
-    public function submit(string $approverUserId, string $submittedByUserId): self
+    public function submit(?string $approverUserId, string $submittedByUserId): self
     {
         $this->recordThat(new WorkflowRequestSubmitted(
             approverUserId: $approverUserId,
