@@ -188,6 +188,10 @@
   られない間(出勤のみ・休憩開始のみ等)に、最新の打刻から`attendance_days.status`のみを
   反映する。WEB画面・端末のどちらの打刻でも発生しうる。既に退勤済みの日には発生しない)
 - `attendance_month.submitted`
+- `attendance_month.shared` (提出時に対象月の日次勤怠一式を承認者へ開示する。payloadは`sharedWithUserId`・`sharedByUserId`・
+  `autoApproved`。`autoApproved`は承認不要設定(`attendance_requires_approval=false`)による自動承認の提出かを表し、
+  Workflow側の`SubmitWorkflowRequestOnAttendanceMonthSharedReactor`が承認権限の判定を省く根拠に使う。
+  過去のイベントには無いため既定値`false`で読む。変更セット`20261205-approval-not-required-submit-fix`)
 - `attendance_month.approved`
 - `attendance_month.returned`
 - `attendance_month.closed`
@@ -423,6 +427,10 @@ AggregateIdは特別休暇の口座と同じく種類ごとの派生IDを使う�
   自文脈の対応表に行が無ければ何もしない(別の業務の申請)。
 - 業務 → 申請: 経費・振替休日・月次勤怠の提出・取消の業務側のイベントを、`SubmitWorkflowRequestOn…`・`CancelWorkflowRequestOn…`の
   Workflow側Reactorが受ける(従来どおり。`viaReactor`で往復しない)。
+- `expense_claim.shared` (提出時に明細を含むclaim全体を承認者へ開示する。payloadは`sharedWithUserId`・`sharedByUserId`・
+  `autoApproved`。`autoApproved`は承認不要設定・`approval_skip_threshold`以下による自動承認の提出かを表し、
+  `SubmitWorkflowRequestOnExpenseClaimSharedReactor`が`autoApproval`として渡す。過去のイベントには無いため既定値`false`で読む。
+  変更セット`20261205-approval-not-required-submit-fix`)
 
 ## 休暇まわりの連携(購読関係、原則15)
 

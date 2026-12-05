@@ -81,6 +81,10 @@
 - 新しい DB の `migrate`(`StoredEventTimestampColumns` を使うマイグレーションを含む)が通る。
 - docs/27 に「移行完了・削除済み・tag からの参照方法・実行記録」があり、`backend/CLAUDE.md` に旧形式のDBの扱いが書かれている。
 
+## 補足(設計レビューの指摘)
+- `StoredEventBackfillMigrator::renumber`・`EventStoreRebuildWriter`・`StoredEventAutoIncrement` は、`stored_events` の作り直し(id の振り直し・過去へのイベントの挿入)の参照実装でもあった。削除後は git tag `release-migration-final` にだけ残るため、`.claude/skills/data-correction/SKILL.md` に「過去への挿入が必要な場合の参照実装は tag `release-migration-final`」と追記する。`StoredEventCorrector`(REWRITE・DELETE のみ)は残す。
+- `ReadModelOrphans` の削除により、本番の孤児27件は最初の `read-models:rebuild` で `changed_tables` に出る。想定の差分として docs/27 に注記し、B11 の調査 SQL はそれより前に実行する(`docs/changesets/release-order-20261205.md`)。
+
 ## 対象外
 - 旧形式を読む互換コードの削除(論点4。コメントの更新のみ)。
 - `HolidayCalendarSourceProjector` など「移行とは別系統の互換」、端末アプリの旧キー(変更セット `20261123-boolean-column-naming` の論点9・10)。
@@ -92,3 +96,16 @@
 
 ## モック・アセット
 なし
+
+## 実装対象
+backend(削除と参照の除去・`ReadModelRebuilder` の整理・テストの削除と調整)、frontend(補正待ちの削除)、docs・skill・git tag。
+
+## 検証方法
+`cd backend && DB_DATABASE=:memory: php vendor/bin/phpunit --no-progress`(全件。CIと同じ条件も)、`php artisan migrate:fresh --seed`、`php artisan read-models:rebuild --dry-run`、`cd frontend && npx vitest run --project unit`・型チェック・lint、AppLayout を通る E2E spec のみ。削除前後の `ReadModelRebuilderTest`・`ReadModelRebuildCommandTest` の所要時間を記録。
+
+## レビュー履歴
+- 初版(2026-12-05)
+- 設計レビュー(独立, 2026-12-05)の指摘と対応: 重大(承認者 null の許容が連鎖全体に及ぶ→B1 を別の変更セットに分離、`StoredEventCorrector` は過去への挿入ができない→末尾追記に変更、migration での ID 置換は旧整数と code の対応が消える→型変更のみにして運用コマンドで書き換え、`drafted_at` は同一秒で順序が決まらない→`stored_event_id`、再生成の順序の矛盾→`release-order-20261205.md` で固定)と要修正(確認事項の丸投げの解消・E5 の所有者チェックの先例の誤り・E4 の builder の署名・CI の検証手順・規約の原則1の改訂など)を反映した。
+
+## 実装結果
+未着手。

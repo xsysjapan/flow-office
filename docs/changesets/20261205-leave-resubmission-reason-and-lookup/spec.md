@@ -37,9 +37,9 @@
 ### 論点2: E5 — 個別取得 API
 - 選択肢: A. 個別 GET を足し、本人の申請以外は404(存在を知らせない)。B. 本人以外は403。C. 足さない(一覧走査のまま)。
 - 決定: A(404)。
-- 理由: 一覧走査は件数に比例して遅くなる。404 にして他人の申請の存在を漏らさない。既存の個別 GET(`/shift-swap/requests/{id}` ほか)の所有者チェックのパターンに揃える(実装時に確認し、異なる場合は報告する)。
-- 内容: `GET /paid-leave/requests/{id}`・`/special-leave/requests/{id}`・`/compensatory-leave/requests/{id}`(本人のみ。承認者の閲覧は共通の `/workflow-requests/{id}` を使う)。応答は取消 API と同じ Resource(`->refresh()->load(...)`)。権限は各 `mine` と同じ(有給は `ability:leave:self:read`。特別休暇・代休のグループ側の権限を確認し、同等のものを付ける)。`frontend/src/api/{paidLeave,specialLeave,compensatoryLeave}.ts` に取得関数、`useLeaveRequestLookup.ts` を個別取得に置き換える。OpenAPI 追加。
-- 未確定・要確認事項: 特別休暇・代休の `mine` のルートグループの権限を確認する。
+- 理由: 一覧走査は件数に比例して遅くなる。404 にして他人の申請の存在を漏らさない。所有者チェックの先例は無い(`ShiftSwapRequestController::show`〔:169-171〕は所有者チェックをしていない。既存の問題として `candidates-20261204.md` に E8 として起票する)ので、各 `show` で `$request->user()->id === $leaveRequest->user_id` を確かめて404にする。
+- 内容: `GET /paid-leave/requests/{id}`・`/special-leave/requests/{id}`・`/compensatory-leave/requests/{id}`(本人のみ。承認者の閲覧は共通の `/workflow-requests/{id}` を使う)。応答は取消 API と同じ Resource(`->refresh()->load(...)`)。権限は、3種とも `ability:leave:self:read` を新しい `show` のルートに付ける(特別休暇・代休の `mine`〔`routes/api.php:471,498`〕にはルート単体の権限が無く、有給のみ `:431` に付いている。`mine` 側の権限の揃え直しは対象外)。個別 GET のルートは、静的ルート(`mine`・`to-approve`)より後に置く。`frontend/src/api/{paidLeave,specialLeave,compensatoryLeave}.ts` に取得関数、`useLeaveRequestLookup.ts` を個別取得に置き換える。OpenAPI 追加。
+- 未確定・要確認事項: なし(権限・順序は上のとおり決定)。
 
 ### 論点3: C5 — E2E の日付
 - 決定: JST でずれる箇所(`scenario-04`:31,173,313-315、`scenario-06`:39、`scenario-08`:409,410,440,441、`scenario-09`:410、`scenario-13`:91、`scenario-99`:342,346,534)は、`toLocalIsoDate` を使う。`scenario-10:307` も `toLocalIsoDate(tomorrow)` に直す。`scenario-10:351` の日時(`slice(0,16)`)は、`support/date.ts` に `toLocalIsoDateTimeMinutes`(ローカルの `YYYY-MM-DDTHH:mm`)を足して使う。UTC で統一済みの `scenario-07` の `formatDateUtc` と `scenario-08:472` は、UTC のまま(`Date.UTC`・`getUTCDay` で統一されており、ずれない)残す。
@@ -47,7 +47,7 @@
 - 未確定・要確認事項: なし
 
 ## 仕様確定事項(まとめ)
-1. 【E4 backend】`WorkflowRequestController` の取消 subject の builder 3種に `cancellation_reason`(`form_data['reason'] ?? null`)。OpenAPI 更新。テスト: 3種それぞれで取消の申請を作り、取消 subject の `cancellation_reason` が取消の理由で `reason` が元の休暇の理由であること、取消の理由が無い場合は null。
+1. 【E4 backend】`WorkflowRequestController` の取消 subject の builder 3種(`buildPaidLeaveRequestSubject(?string $subjectId, string $type)`:311 と特別休暇・代休の builder :356・:437 付近)は、`subject_id` だけを受け取り `form_data` を持つ `WorkflowRequest` を受け取らないため、署名を `WorkflowRequest`(または `form_data`)を受け取る形に変え、取消用の分岐で `cancellation_reason`(`form_data['reason'] ?? null`)を返す。OpenAPI 更新。テスト: 3種それぞれで取消の申請を作り、取消 subject の `cancellation_reason` が取消の理由で `reason` が元の休暇の理由であること、取消の理由が無い場合は null。
 2. 【E4 frontend】`types.ts`・`resubmission.ts`(取消分岐は `cancellation_reason` を渡す)・`resubmission.test.ts`・承認者向けの取消の subject の表示(論点1のラベル確認後)。`LeaveCancelFromResubmission` のテストで、前回の取消の理由が初期値に入ること。
 3. 【E5 backend】3種の `show`(本人のみ。他人は404)・ルート・OpenAPI・Feature テスト(本人は取得でき、他人は404、存在しない ID は404、権限が無ければ403)。
 4. 【E5 frontend】3つの API の取得関数・`useLeaveRequestLookup.ts` の置き換え(一覧走査の削除)・テスト。
@@ -64,8 +64,24 @@
 - 承認者向けの取消表示の大幅な作り直し(ラベルの追加のみ)。個別取得 API の承認者向け閲覧(共通の `/workflow-requests/{id}` を使う)。
 - `scenario-07` の UTC 統一ヘルパーのローカル化。
 
+## 実施順
+休暇3種の Controller・routes・テストは `20261205-approval-api-unification` も変更するため、本変更を先に行う(`docs/changesets/release-order-20261205.md`)。
+
 ## ドキュメントへの影響
 仕様確定事項6のとおり。
 
 ## モック・アセット
 なし
+
+## 実装対象
+backend(`WorkflowRequestController` の取消 subject・休暇3種の `show`・routes・OpenAPI・テスト)、frontend(types・resubmission・LeaveCancelFromResubmission・承認者向けの取消表示・`useLeaveRequestLookup`・api)、E2E の日付ヘルパーと対象 spec。
+
+## 検証方法
+`cd backend && DB_DATABASE=:memory: php vendor/bin/phpunit --no-progress`(全件)、`cd frontend && npx vitest run --project unit`・型チェック・lint、`TZ=Asia/Tokyo` と `TZ=UTC` での `npx tsc`、`scenario-04`・`scenario-10` の E2E のみ。
+
+## レビュー履歴
+- 初版(2026-12-05)
+- 設計レビュー(独立, 2026-12-05)の指摘と対応: 重大(承認者 null の許容が連鎖全体に及ぶ→B1 を別の変更セットに分離、`StoredEventCorrector` は過去への挿入ができない→末尾追記に変更、migration での ID 置換は旧整数と code の対応が消える→型変更のみにして運用コマンドで書き換え、`drafted_at` は同一秒で順序が決まらない→`stored_event_id`、再生成の順序の矛盾→`release-order-20261205.md` で固定)と要修正(確認事項の丸投げの解消・E5 の所有者チェックの先例の誤り・E4 の builder の署名・CI の検証手順・規約の原則1の改訂など)を反映した。
+
+## 実装結果
+未着手。

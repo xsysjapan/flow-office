@@ -64,3 +64,16 @@
 
 ## モック・アセット
 なし
+
+## 実装対象
+backend(migration・モデル・Projector・Service・Controller・MonthlyOvertimeCalculator・AttendanceExcelBuilder・テスト)、docs。
+
+## 検証方法
+`cd backend && DB_DATABASE=:memory: php vendor/bin/phpunit --no-progress`(全件。CIと同じ条件も)。
+
+## レビュー履歴
+- 初版(2026-12-05)
+- 設計レビュー(独立, 2026-12-05)の指摘と対応: 重大(承認者 null の許容が連鎖全体に及ぶ→B1 を別の変更セットに分離、`StoredEventCorrector` は過去への挿入ができない→末尾追記に変更、migration での ID 置換は旧整数と code の対応が消える→型変更のみにして運用コマンドで書き換え、`drafted_at` は同一秒で順序が決まらない→`stored_event_id`、再生成の順序の矛盾→`release-order-20261205.md` で固定)と要修正(確認事項の丸投げの解消・E5 の所有者チェックの先例の誤り・E4 の builder の署名・CI の検証手順・規約の原則1の改訂など)を反映した。
+
+## 実装結果
+未着手。

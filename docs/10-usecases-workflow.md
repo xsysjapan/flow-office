@@ -167,7 +167,7 @@ Projectorと集約が今までどおり読む(作り直しで同じ状態にな�
   `GET /api/users/search?permission=approval.execute&matches_any_scope=1`)だけを表示する。
   自己承認(承認者に申請者本人を指定)は、申請者がこの権限を持つときだけ提出と同時に承認される。権限が無ければ
   `SubmitWorkflowRequestHandler`が提出の前に`approver_user_id`の422(「自分自身を承認者にするには、承認を実行する権限が必要です。」)で拒否し、
-  Reactor経由の提出でも連鎖全体が巻き戻る。承認不要設定・自動承認の別経路は対象外(変更セット `20261205-self-approval-requires-permission`)。
+  Reactor経由の提出でも連鎖全体が巻き戻る。承認不要設定(月次勤怠・経費精算の`*_requires_approval=false`、経費の`approval_skip_threshold`以下)による自動承認は、承認者に申請者本人を指定していても権限を問わず提出と同時に承認される(提出イベントの`autoApproved`を`SubmitWorkflowRequest`の`autoApproval`として渡し、`viaReactor`のときだけ権限の判定を省く。変更セット `20261205-approval-not-required-submit-fix`)。承認要の設定で自分自身を承認者にする場合は従来どおり権限が必要。
 - `requires_backoffice_task` が true の申請種別は、最終承認時に
   [11章 バックオフィス処理](./11-usecases-backoffice.md) の UC-B001 でタスクを自動生成する。
   タスクの処理区分・担当部署・題名・遷移マスタは、**起票の時点**の申請種別マスタの値を起票イベント(`workflow_request.drafted`の`backofficeTaskSettings`)に
