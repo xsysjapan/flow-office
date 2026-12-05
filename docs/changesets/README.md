@@ -14,6 +14,7 @@
 
 | フォルダ | タイトル | ステータス |
 |---|---|---|
+| [20261205-approval-not-required-submit-fix](./20261205-approval-not-required-submit-fix/spec.md) | 承認不要設定のとき、承認権限のない社員が月次勤怠・経費精算を提出できない不具合の修正 | 検討中 |
 | [20261205-release-migration-removal](./20261205-release-migration-removal/spec.md) | リリース移行の一回限りの実装の削除と、残る作り直しのテスト高速化(D5・B5・B9・B10・D4) | 検討中 |
 | [20261205-compensatory-leave-validity-from-work-date](./20261205-compensatory-leave-validity-from-work-date/spec.md) | 代休の有効期限を休日出勤日からN日(既定90日)にし、システム設定で変更できるようにする(保留: 代休のフローを再検討中) | 検討中 |
 | [20261205-candidates-cleanup-b-c](./20261205-candidates-cleanup-b-c/spec.md) | 候補 B・C 群の小さな是正(B6〜B8・C1〜C9) | 完了 |
