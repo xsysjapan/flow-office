@@ -68,6 +68,7 @@ frontend/src/components/<ComponentName>/
 ## チェックリスト (実装後)
 
 - [ ] `.stories.tsx` があり、代表的なprops組み合わせごとにstoryがある
+- [ ] 項目名・ラベルを表示する部品は、渡されたキー・コードをそのまま描画せず、論理名(日本語)への対応表を経由する。対応表に無い値で物理名が出ないことを`.test.tsx`で確かめた(`ui-interaction-patterns` §2.29)
 - [ ] `.test.tsx` があり、`npm run test` で通る
 - [ ] 部品の分岐・表示・文言・並び順は`.test.tsx`で確かめ、判定・変換・整形のロジックは部品に埋め込まず関数・hookに出してテストで直接呼べるようにした(E2Eで確かめない。`frontend/CLAUDE.md`「テストの方針」。ユーザーの指示(2026-11-24))
 - [ ] `npm run test:storybook` (storyをブラウザで描画するテスト) も通る

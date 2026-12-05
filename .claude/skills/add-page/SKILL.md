@@ -100,6 +100,7 @@ account/integrations/notifications等) にドメインごとに分けて置き�
 
 - [ ] ページは`apiFetch`を直接呼ばず、hooksだけを使っている
 - [ ] ローディング/エラー表示が`LoadingState`/`ErrorMessage`で統一されている
+- [ ] 画面に出す項目名・ラベル・選択肢の表示文字・列見出しが全て論理名(日本語)で、物理名(キー・コード・ID)を生表示していない。新しい項目は表示名・表示方法をユーザーに確認した(`ui-interaction-patterns` §2.29)
 - [ ] `ui-interaction-patterns`のImplementation Checklistを通した(用語・保存/キャンセル/
       戻る・Empty/Error/Permission・URL状態・行クリック挙動)
 - [ ] 管理画面(`/admin`配下)は`PageHeader`(見出し+説明文。title省略時は`pageHierarchy`のtitle)を置き、管理画面以外はCardのtitleを画面名にする(h1は置かない。`ui-interaction-patterns` §2.1)
