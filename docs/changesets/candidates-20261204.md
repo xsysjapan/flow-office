@@ -11,7 +11,7 @@ PR(ブランチ `claude/great-turing-6ul4k2`)の全体レビュー(2026-11-29)�
 | A3 | **振替休日の承認が勤怠の集約を直接書き換える**(原則15の違反)。承認時の締め判定が無く、月次提出のガードも振替休日の申請中を見ない。申請→月次提出→承認の順で、締めた月の勤務予定が入れ替わる(要確認) | `ShiftSwapRequestApprover.php:46-98`(`EmployeeCalendarEntryAggregate`・`employee_calendar_entries` を直接読み書き)、`RequestShiftSwapHandler.php:174`(締め判定は申請時だけ) | 承認のイベントを勤怠の文脈の Reactor が受けて勤務予定を入れ替える。最低限、承認時にも締めを判定する |
 | A4 | **差し戻された取消の申請に「申請し直す」が出る**。押すと必ず422(元の申請と同じ種類でないため)。docs/09:375 は、取消の申請のやり直しは休暇の画面の「取消を申請する」から | `WorkflowRequestDetailPage.tsx:248-270`、`utils/resubmission.ts:20-52`(`*_cancellation` は `null`) | `*_cancellation` のときは「申請し直す」を出さず、休暇の画面の取消の操作へ案内する。テストを足す |
 | A5 | 同じ差し戻された申請から何度でも「申請し直す」ができる(元が既に申請し直されたかを確かめない) | `DraftWorkflowRequestHandler.php:77-101` | 許すなら現状でよい。重複を防ぐなら元ごとに1回 |
-| A6 | `correction-pending:recheck` は CLI のみ(管理画面から実行できない)。data-correction の「運用コマンドは管理画面から」と別扱い | `RecheckCorrectionPendingCommand.php` | 管理画面に出すか判断 |
+| A6 | `correction-pending:recheck` は CLI のみ(管理画面から実行できない)。data-correction の「運用コマンドは管理画面から」と別扱い | `RecheckCorrectionPendingCommand.php` | 削除済み(20261205-resubmission-via-new-request-screen) |
 | A7 | 補正待ちの検出が例外になると「補正待ちでない」(APIを開ける)。安全側(止める)にするかは未決 | `CorrectionPendingService`(全APIを503にしないための現状維持) | 運用で判断 |
 
 ## B. 設計・コードの整理(原則・性能)

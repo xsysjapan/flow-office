@@ -644,14 +644,14 @@ WHERE w.subject_type = 'shift_swap_request' AND w.status = 'submitted' AND s.sta
 | S2 | 【SSH】`php artisan down --retry=60`(方式Aの配備の区間。(b)6)。以後、利用者の書き込みを止める | 503 になること | ― |
 | S3 | 【SSH】DB全体のダンプ **D1** を取る: `mysqldump --single-transaction --routines --default-character-set=utf8mb4 <DB名> > <ファイル>`(`--default-character-set` を付ける。5.7 の既定は utf8 で、4バイト文字が壊れるおそれがある)。ファイル名と大きさを控える | 終了コード0。ファイルの大きさ | 取れなければ中止する(`up` で戻す) |
 | S4 | 【SSH・デプロイ】frontend・backend・mcp を同じ窓で配備する(`deploy.yml`。main への push か `workflow_dispatch`)。`activate-release.sh` は `current` を切り替える**前に** `migrate --force` を実行する。このリリースの migration は18本: `2026_11_23_000001`・`2026_11_28_000010`〜`000040`(5本)・`2026_11_29_000010`〜`000070`(10本)・`2026_12_04_000010`・`000020`(2本。(a)。`device_heartbeats` の新設と `devices` の2列の移動、時刻列の ON UPDATE の除去) | 各 migration が DONE。`storage/logs` に出る `is_confirmed <> confirmed` の件数(3.8 の手順3。0件の想定)。最後に `== done: current -> <release>` | migrate が途中で失敗すると `current` は旧のまま、スキーマは途中まで変わっている(MySQL の DDL は戻らない)。D1 を復元して止める((d)) |
-| S5 | 【SSH】`php artisan up`。`current` の切り替えの後、旧項目名のイベント等が残るので、補正待ち(API 503 `code=correction_pending`)に入る | 一般利用者の API が503(`code=correction_pending`)。管理者はログインでき、運用コマンドの画面が開く | 補正待ちにならない(API が通る)なら `down` に戻し、原因を調べる。判定は【SSH】`php artisan correction-pending:recheck` でも確かめられる |
+| S5 | 【SSH】`php artisan up`。`current` の切り替えの後、旧項目名のイベント等が残るので、補正待ち(API 503 `code=correction_pending`)に入る | 一般利用者の API が503(`code=correction_pending`)。管理者はログインでき、運用コマンドの画面が開く | 補正待ちにならない(API が通る)なら `down` に戻し、原因を調べる。判定は【SSH】`php artisan tinker` で `$s = app(\App\Services\EventSourcing\CorrectionPendingService::class); $s->forget(); var_dump($s->isPending());` でも確かめられる(完了記録を消して再判定する。データは書き換えない) |
 | S6 | 【画面】「リリース移行(旧形式のデータの一括補正)」(`events:migrate-release`)を**試し実行**する(`--execute` を付けない)。CLI: `php artisan events:migrate-release` | タイムゾーンの確認(事前検査)の行(警告が出ないこと)。段ごとの要約(真偽値・一括操作・利用者・申請時点の設定・付与ルール・特別休暇の種別)。孤児の行(`孤児 N 行(表): …` の各行。無ければ `孤児行: なし`。件数は (b)3 の値と照らす)。利用者の設定値の「補えない」が**0**。「試し実行(データは変更していません…)」と「変更のあったテーブル: N 件」。表の名前は実行記録の `changed_table_names` で確かめ、許可の外の表が無いこと。「検証に失敗」が無いこと | 例外のメッセージを読む(「ロールバックしたため…」)。原因を直して S6 からやり直す。試し実行はバックアップ表を作らず、何も変えない |
 | S7 | 試し実行の結果(S6 の件数・補えない件数・変わる表)をユーザーに示し、本実行の許可を得る。許可の日時と内容を、変更セット `20261129-migration-review-fixes` の実装結果に書く | ― | 許可が無ければ、補正待ちのまま止める(利用者の API は503のまま) |
 | S8 | 【画面】同じコマンドを `--execute` 付きで実行する。CLI: `php artisan events:migrate-release --execute`。待ち時間(`READ_MODEL_REBUILD_CLAIM_WAIT_SECONDS`、既定60秒)の後、バックアップ表(`stored_events_backup_release_*`・`stored_event_corrections_backup_release_*`)を作り、1つのトランザクションで全段・作り直し・検証を行う | 「補正し、ReadModelを1回作り直して、検証に合格しました。」。バックアップ表の名前(控える)。AUTO_INCREMENT の同期の行(MySQL のみ。コミットの後に出る)。変更のあったテーブルの一覧。合格すると補正待ちが解ける(記録を消す)。以後、利用者の API が開く | 失敗は全て戻る(バックアップ表は残る。`stored_events`・ReadModel は変わらない)。原因を直して S6 から |
 | S9 | 【SQL】S8 の直後に、検証SQL(下の V1〜V4)を実行する。利用者の操作が始まるので、なるべく早く行う | V1 が S0 の基準値と一致。V2 が0件。V3 が基準A・基準B・件数と一致。V4 が0件 | 一致しなければ、(d) の戻し方を含めて判断する。原因が分かるまで利用者への案内を止める |
 | S10 | 【画面】「データの作り直し(ReadModel)」を試し実行する。CLI: `php artisan read-models:rebuild --dry-run` | 変更のあったテーブル **0件**(拒否されない) | 0件でなければ、変わった表を調べて、変更セットの実装結果に記録し、ユーザーに報告する |
 | S11 | 【画面】V5 の画面の確認を1件ずつ行う(下) | 下のとおり | 下のとおり |
-| S12 | 【SSH】`php artisan correction-pending:recheck`(任意。判定の記録を消して全件を走査し直す。データは書き換えない) | 「補正待ちではありません。」 | 「補正待ちです」なら、陽性の検出器を (e) の方法で調べ、S6 からやり直す |
+| S12 | 【SSH】同S5の tinker の手順(任意。完了記録を `forget()` で消して全件を走査し直す。データは書き換えない)。`true` なら補正待ち | `false`(補正待ちではない) | 「補正待ちです」なら、陽性の検出器を (e) の方法で調べ、S6 からやり直す |
 | S13 | 変更セット `20261129-migration-review-fixes` の実装結果に、基準値・試し実行の差分・本実行の日時・件数・バックアップ表の名前・突き合わせの結果を書く | ― | ― |
 
 - `read-models:rebuild` の**本実行**(`--dry-run` なし)は、この手順では使わない。作り直しは `events:migrate-release` の中で1回行われる。
@@ -720,7 +720,7 @@ V5(画面。1件ずつ): 有給の指定・承認・取消、年5日取得義務
 - **通るAPI**(`BlockDuringReadModelRebuild`): `auth/*`(ログイン・認証。メソッド問わず)、GET `maintenance-status`・`auth/me`・`access/me`・`onboarding/status`・`admin/commands`・`admin/command-runs`、
   POST `admin/commands/{command}/runs`(運用コマンドの依頼)。他は503(`code=correction_pending`)。端末の打刻 `POST /device-punches` も503になる(docs/23)。
 - **画面**: 管理者のログイン、運用コマンド画面(一覧・実行の依頼・実行記録の出力)。全画面の上部に補正待ちの案内、管理者には運用コマンドへのリンク。
-- **使うもの**: 運用コマンド「リリース移行(旧形式のデータの一括補正)」(`events:migrate-release`)の試し実行と本実行。【SSH】`correction-pending:recheck`(管理画面には出ない。CLIだけ)。
+- **使うもの**: 運用コマンド「リリース移行(旧形式のデータの一括補正)」(`events:migrate-release`)の試し実行と本実行。【SSH】`php artisan tinker` での `CorrectionPendingService::forget()`(完了記録を消す。管理画面には出ない。CLIだけ)。
 - **補正待ちの間は実行しないもの**(運用コマンドの実行役は、補正待ちでも任意の運用コマンドを実行する。`AdminCommandRunner` は種類を制限しない):
   - 作り直し(`read-models:rebuild`。試し実行を含む)と `projections:rebuild`: 検出器の拒否で止まるが、使わない(移行の後に使う)。
   - 「勤怠計算Projection再構築」(`attendance:rebuild-calculation-projections`): 真偽値の検査だけで拒否する。他の検出器の検査は無い。
@@ -729,8 +729,8 @@ V5(画面。1件ずつ): 有給の指定・承認・取消、年5日取得義務
     業務のイベントを書く。移行の途中の状態に書くと、移行の計画・検証とずれる。
   - 個別の移行コマンド(7つ)は削除済み(履歴として残す)。このリリースでは `events:migrate-release` 1本で実行する。`ReadModelRebuildRunService::MAINTENANCE_COMMANDS` から削除した個別コマンド名の `admin_command_runs` の `running` 記録が本番に残っていると、メンテナンス中として検出されない。配備の前に `queued`・`running` が 0 件であることを確認する(S0)。
 - **完了の記録(永続化)**: 全検出器が0だった判定を、検出器の一覧の版とともに永続化する(`correction-pending:complete`。版が変わると、自動で再判定される)。
-  以後は全件の走査を行わない。記録は次のときに消え、次の判定で全件を1回走査し直す: `events:migrate-release --execute` の成功時、管理画面の運用コマンドが終わったとき(成功・失敗とも)、`correction-pending:recheck`。
-- **再判定**: 移行の外で新しい保留が生まれた疑いがあるときは、【SSH】`php artisan correction-pending:recheck` を実行する(記録を消して全件を走査し、結果を表示する。データは書き換えない)。
+  以後は全件の走査を行わない。記録は次のときに消え、次の判定で全件を1回走査し直す: `events:migrate-release --execute` の成功時、管理画面の運用コマンドが終わったとき(成功・失敗とも)、【SSH】tinker での `forget()` の呼び出し(ロールバック後・`stored_events` の復元後は、この手順で消して再判定する)。
+- **再判定**: 移行の外で新しい保留が生まれた疑いがあるときは、【SSH】`php artisan tinker` で `$s = app(\App\Services\EventSourcing\CorrectionPendingService::class); $s->forget(); var_dump($s->isPending());` を実行する(記録を消して全件を走査し、結果を表示する。データは書き換えない)。旧コードへのロールバック後・`stored_events` の復元後((d)・(e))も、完了記録が残るため同じ手順で再判定する。
 - **検出の例外**: 走査が例外を投げたときは「補正待ちでない」として扱い、APIを止めない。理由: 補正待ちは全APIを503にするため、検出器の障害(DB・キャッシュの一時的な障害を含む)で全体を止めない。
   旧形式の作り直しは `RebuildBlockers` で別に拒否されるので、誤った作り直しは起きない。
   留意: 例外の間は、旧形式のデータが残ったまま業務のAPIが動く。S5 で補正待ちに入ったことを確かめてから、利用者の操作を開く。

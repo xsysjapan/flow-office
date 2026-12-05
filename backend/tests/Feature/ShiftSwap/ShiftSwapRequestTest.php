@@ -469,4 +469,32 @@ class ShiftSwapRequestTest extends TestCase
         $this->actingAs($approver)->getJson("/api/workflow-requests/{$newWorkflow->id}")
             ->assertOk()->assertJsonPath('resubmission_returned.comment', '振替先を再検討してください');
     }
+
+    public function test_workflow_show_returns_the_shift_swap_subject_for_resubmission(): void
+    {
+        $employee = User::factory()->create();
+        $approver = User::factory()->create();
+        $workStyle = $this->createWorkStyle(legalHolidayRule: WorkStyle::LEGAL_HOLIDAY_RULE_FOUR_WEEKS_FOUR_DAYS);
+        $this->createWeekdays($employee, $workStyle);
+        $this->createLegalHolidayAssignment($employee, $workStyle, '2026-08-16');
+
+        $swapId = $this->actingAs($employee)->postJson('/api/shift-swap/requests/workflow', [
+            'target_date' => '2026-08-16',
+            'substitute_date' => '2026-08-24',
+            'approver_user_id' => $approver->id,
+            'reason' => '私用のため',
+        ])->assertCreated()->json('id');
+        $workflowId = WorkflowRequest::query()->where('subject_id', $swapId)->value('id');
+
+        $this->actingAs($approver)->postJson("/api/workflow-requests/{$workflowId}/return", ['comment' => '再検討'])->assertOk();
+
+        $this->actingAs($employee)->getJson("/api/workflow-requests/{$workflowId}")
+            ->assertOk()
+            ->assertJsonPath('subject_type', 'shift_swap_request')
+            ->assertJsonPath('subject.type', 'shift_swap_request')
+            ->assertJsonPath('subject.id', $swapId)
+            ->assertJsonPath('subject.target_date', '2026-08-16')
+            ->assertJsonPath('subject.substitute_date', '2026-08-24')
+            ->assertJsonPath('subject.reason', '私用のため');
+    }
 }

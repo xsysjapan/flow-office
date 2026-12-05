@@ -106,16 +106,18 @@ class CorrectionPendingCompletionTest extends TestCase
         $this->assertTrue($this->service()->isPending(), '移行・補正の終了で記録を消すと、次の判定で見つかる');
     }
 
-    public function test_the_recheck_command_scans_again_and_reports_the_result(): void
+    public function test_forget_makes_the_next_judgement_scan_again_in_both_directions(): void
     {
         $this->assertFalse($this->service()->isPending());
         $this->insertLegacyGrantRule();
 
-        $this->artisan('correction-pending:recheck')->expectsOutputToContain('補正待ちです')->assertExitCode(0);
+        $this->assertFalse($this->service()->isPending(), '完了の記録が永続化され、残る間は再判定しない');
+        $this->service()->forget();
         $this->assertTrue($this->service()->isPending());
 
         $this->removeLegacyGrantRule();
-        $this->artisan('correction-pending:recheck')->expectsOutputToContain('補正待ちではありません')->assertExitCode(0);
+        $this->assertTrue($this->service()->isPending(), '保留の判定も記録が残る間は変わらない(forgetするまで)');
+        $this->service()->forget();
         $this->assertFalse($this->service()->isPending());
         $this->assertSame(0, DB::table('paid_leave_grant_rules')->count(), 'データは書き換えない(行は消したまま)');
     }

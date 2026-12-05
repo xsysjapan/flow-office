@@ -115,6 +115,79 @@ class WorkflowRequestReturnedIsFinalTest extends TestCase
         ])->assertCreated()->assertJsonPath('resubmission_of', $id);
     }
 
+    public function test_store_with_resubmission_of_copies_attachments_and_submits_in_the_following_request(): void
+    {
+        $id = $this->returnedRequest();
+
+        $newId = $this->actingAs($this->applicant)->postJson('/api/workflow-requests', [
+            'request_type_code' => $this->requestType->code, 'title' => '再申請', 'form_data' => ['amount' => 1200],
+            'approver_user_id' => $this->approver->id, 'resubmission_of' => $id,
+        ])->assertCreated()->json('id');
+
+        $this->assertSame(1, Attachment::query()->where('owner_type', 'workflow_request')->where('owner_id', $newId)->count());
+        $this->assertSame('receipt.pdf', Attachment::query()->where('owner_id', $newId)->value('file_name'));
+        $this->assertSame(1, Attachment::query()->where('owner_id', $id)->count());
+
+        // 続けて提出しても、添付必須の判定に通る。
+        $this->actingAs($this->applicant)->postJson("/api/workflow-requests/{$newId}/submit")
+            ->assertOk()->assertJsonPath('status', 'submitted');
+    }
+
+    public function test_store_with_resubmission_of_copies_nothing_when_the_origin_has_no_attachments(): void
+    {
+        $noAttachment = RequestType::query()->create([
+            'code' => 'plain_request', 'name' => '添付なし', 'form_schema' => [],
+            'requires_backoffice_task' => false, 'requires_attachment' => false, 'is_active' => true,
+        ]);
+        $origin = $this->actingAs($this->applicant)->postJson('/api/workflow-requests', [
+            'request_type_code' => $noAttachment->code, 'title' => '元', 'form_data' => [], 'approver_user_id' => $this->approver->id,
+        ])->assertCreated()->json('id');
+        $this->actingAs($this->applicant)->postJson("/api/workflow-requests/{$origin}/submit")->assertOk();
+        $this->actingAs($this->approver)->postJson("/api/workflow-requests/{$origin}/return", ['comment' => '修正'])->assertOk();
+
+        $newId = $this->actingAs($this->applicant)->postJson('/api/workflow-requests', [
+            'request_type_code' => $noAttachment->code, 'title' => '再', 'form_data' => [], 'resubmission_of' => $origin,
+        ])->assertCreated()->json('id');
+
+        $this->assertSame(0, Attachment::query()->where('owner_type', 'workflow_request')->where('owner_id', $newId)->count());
+    }
+
+    public function test_store_with_resubmission_of_is_rejected_for_a_non_returned_or_another_users_origin(): void
+    {
+        $returned = $this->returnedRequest();
+        $stranger = User::factory()->create();
+
+        $this->actingAs($stranger)->postJson('/api/workflow-requests', [
+            'request_type_code' => $this->requestType->code, 'title' => 'x', 'form_data' => [], 'resubmission_of' => $returned,
+        ])->assertStatus(422);
+
+        $draft = $this->actingAs($this->applicant)->postJson('/api/workflow-requests', [
+            'request_type_code' => $this->requestType->code, 'title' => '下書き', 'form_data' => [],
+        ])->assertCreated()->json('id');
+        $this->actingAs($this->applicant)->postJson('/api/workflow-requests', [
+            'request_type_code' => $this->requestType->code, 'title' => 'x', 'form_data' => [], 'resubmission_of' => $draft,
+        ])->assertStatus(422);
+    }
+
+    public function test_the_same_returned_origin_can_be_resubmitted_twice(): void
+    {
+        $id = $this->returnedRequest();
+
+        $ids = [];
+        foreach ([1, 2] as $n) {
+            $ids[] = $newId = $this->actingAs($this->applicant)->postJson('/api/workflow-requests', [
+                'request_type_code' => $this->requestType->code, 'title' => "再申請{$n}", 'form_data' => [],
+                'approver_user_id' => $this->approver->id, 'resubmission_of' => $id,
+            ])->assertCreated()->json('id');
+            $this->actingAs($this->applicant)->postJson("/api/workflow-requests/{$newId}/submit")
+                ->assertOk()->assertJsonPath('status', 'submitted');
+        }
+
+        $this->assertNotSame($ids[0], $ids[1]);
+        $this->assertSame(2, WorkflowRequest::query()->where('resubmission_of', $id)->count());
+        $this->assertSame('returned', WorkflowRequest::query()->findOrFail($id)->status);
+    }
+
     public function test_resubmit_draft_is_422_when_the_request_type_was_deactivated_after_the_return(): void
     {
         $id = $this->returnedRequest();

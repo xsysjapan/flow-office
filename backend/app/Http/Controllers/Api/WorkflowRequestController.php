@@ -23,6 +23,7 @@ use App\Models\CompensatoryLeaveRequest;
 use App\Models\EntityShare;
 use App\Models\ExpenseClaim;
 use App\Models\PaidLeaveRequest;
+use App\Models\ShiftSwapRequest;
 use App\Models\SpecialLeaveRequest;
 use App\Models\User;
 use App\Models\WorkflowRequest;
@@ -197,6 +198,7 @@ class WorkflowRequestController extends Controller
             'paid_leave_request', 'paid_leave_cancellation' => $this->buildPaidLeaveRequestSubject($workflowRequest->subject_id, $workflowRequest->subject_type),
             'special_leave_request', 'special_leave_cancellation' => $this->buildSpecialLeaveRequestSubject($workflowRequest->subject_id, $workflowRequest->subject_type),
             'compensatory_leave_request', 'compensatory_leave_cancellation' => $this->buildCompensatoryLeaveRequestSubject($workflowRequest->subject_id, $workflowRequest->subject_type),
+            'shift_swap_request' => $this->buildShiftSwapRequestSubject($workflowRequest->subject_id),
             default => null,
         };
 
@@ -453,6 +455,33 @@ class WorkflowRequestController extends Controller
             'request_group_dates' => $this->requestGroupDates(CompensatoryLeaveRequest::class, $request->request_group_id),
             'used_days_last_year' => LeaveUsageQuery::usedDaysWithinPastYear($request->user_id, CompensatoryLeaveRequest::class),
             ...$this->leaveUsageBreakdownFields($request->user_id, CompensatoryLeaveRequest::class),
+        ];
+    }
+
+    /**
+     * @return array<string, mixed>|null
+     */
+    private function buildShiftSwapRequestSubject(?string $subjectId): ?array
+    {
+        $swap = ShiftSwapRequest::query()->find($subjectId);
+
+        if ($swap === null) {
+            return null;
+        }
+
+        return [
+            'type' => 'shift_swap_request',
+            'id' => $swap->id,
+            'user_id' => $swap->user_id,
+            'status' => $swap->status,
+            'target_date' => $swap->target_date?->toDateString(),
+            'substitute_date' => $swap->substitute_date?->toDateString(),
+            'reason' => $swap->reason,
+            'return_comment' => $swap->return_comment,
+            'submitted_at' => $swap->submitted_at?->toIso8601String(),
+            'approved_at' => $swap->approved_at?->toIso8601String(),
+            'returned_at' => $swap->returned_at?->toIso8601String(),
+            'cancelled_at' => $swap->cancelled_at?->toIso8601String(),
         ];
     }
 
