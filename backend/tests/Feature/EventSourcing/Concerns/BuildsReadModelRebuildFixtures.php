@@ -12,6 +12,7 @@ use Database\Seeders\UserManagementSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabaseState;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Laravel\Sanctum\Sanctum;
 
 /**
  * ReadModelの作り直しのテストの前提データ(すべてCommand経由で作る。イベントから作り直せる行だけにする)。
@@ -61,6 +62,19 @@ trait BuildsReadModelRebuildFixtures
         app(CommandBus::class)->dispatch(new AddMembership($user->id, $groupId, 'member', false, null));
 
         return $user;
+    }
+
+    /**
+     * HTTPの操作を、イベントで作った利用者として行う(`Sanctum::actingAs($user, ['*'])`)。
+     * `TestCase::actingAs`は、イベントを経ない役割の割当を直接書く(ReadModelの作り直しで差分になる)ため、
+     * 作り直しのテストでは使わない。権限は、利用者の所属グループにイベントで付いた役割で決まる
+     * (`createEventUser`は標準の利用者グループ、`createEventAdmin`は管理者のグループに入る)。
+     */
+    protected function actingAsEventUser(User $user): static
+    {
+        Sanctum::actingAs($user, ['*']);
+
+        return $this;
     }
 
     protected function clearRebuildHeartbeat(): void

@@ -32,6 +32,30 @@ class LeaveRequestDatesTest extends TestCase
         LeaveRequestDates::normalize([], 'full');
     }
 
+    /** @return list<string> 2026-08-01 から連続する n 日(重複・形式の検査を通る日の一覧) */
+    private static function consecutiveDays(int $count): array
+    {
+        return array_map(
+            static fn (int $i): string => date('Y-m-d', strtotime('2026-08-01 +'.$i.' days')),
+            range(0, $count - 1),
+        );
+    }
+
+    public function test_forty_days_is_the_maximum_and_is_accepted(): void
+    {
+        $days = self::consecutiveDays(LeaveRequestDates::MAX_DATES);
+
+        $this->assertCount(40, $days);
+        $this->assertSame($days, LeaveRequestDates::normalize($days, 'full'));
+    }
+
+    public function test_forty_one_days_is_rejected_with_the_limit_message(): void
+    {
+        $this->expectException(DomainRuleException::class);
+        $this->expectExceptionMessage('一度に申請できるのは40日までです。');
+        LeaveRequestDates::normalize(self::consecutiveDays(LeaveRequestDates::MAX_DATES + 1), 'full');
+    }
+
     public function test_a_duplicate_day_is_rejected(): void
     {
         $this->expectException(DomainRuleException::class);

@@ -229,7 +229,7 @@ class ReleaseBooleanPropertyRulesTest extends TestCase
         $bus->dispatch(new SetPaidLeaveAutoGrantEnabled($this->worker->id, false, $actor));
 
         // システム設定・外部連携(監査イベントのみ。正データは直接更新)。
-        $this->actingAs($this->admin);
+        $this->actingAsEventUser($this->admin);
         $this->putJson('/api/admin/system-settings', ['default_timezone' => 'Asia/Tokyo', 'prohibits_self_privileged_role_assignment' => true])->assertOk();
         $connection = $this->postJson('/api/admin/external-integration-connections', [
             'provider' => 'freee', 'name' => 'freee', 'auth_type' => 'api_key', 'api_key' => 'secret', 'publishing_enabled' => true,

@@ -115,6 +115,30 @@ class WorkflowRequestReturnedIsFinalTest extends TestCase
         ])->assertCreated()->assertJsonPath('resubmission_of', $id);
     }
 
+    public function test_resubmit_draft_is_422_when_the_request_type_was_deactivated_after_the_return(): void
+    {
+        $id = $this->returnedRequest();
+        $this->requestType->update(['is_active' => false]);
+
+        $this->actingAs($this->applicant)->postJson("/api/workflow-requests/{$id}/resubmit-draft")
+            ->assertUnprocessable()
+            ->assertJsonPath('message', '申請種別 [general_request] は存在しないか無効です。');
+
+        $this->assertSame(1, WorkflowRequest::query()->count());
+        $this->assertSame('returned', WorkflowRequest::query()->findOrFail($id)->status);
+    }
+
+    public function test_store_with_an_unknown_request_type_code_is_422(): void
+    {
+        $this->actingAs($this->applicant)->postJson('/api/workflow-requests', [
+            'request_type_code' => 'no_such_request_type', 'title' => 'x', 'form_data' => [],
+        ])
+            ->assertUnprocessable()
+            ->assertJsonPath('message', '申請種別 [no_such_request_type] は存在しないか無効です。');
+
+        $this->assertSame(0, WorkflowRequest::query()->count());
+    }
+
     private function returnedRequest(): string
     {
         $draft = $this->actingAs($this->applicant)->postJson('/api/workflow-requests', [

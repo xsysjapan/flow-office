@@ -54,7 +54,7 @@ class LeaveCancellationRebuildTest extends TestCase
     public function test_cancellation_requests_in_every_outcome_are_the_same_after_a_rebuild(): void
     {
         $employee = $this->createEventUser('Employee C');
-        $approver = $this->createEventUser('Approver C');
+        $approver = $this->createEventAdmin('Approver C');
         $workStyle = $this->makeCompensatoryWorkStyle();
         foreach (['2026-08-10', '2026-08-11', '2026-08-12', '2026-08-13'] as $date) {
             $this->makeCompensatoryWorkingDayShift($employee, $workStyle, $date);
@@ -63,15 +63,15 @@ class LeaveCancellationRebuildTest extends TestCase
 
         $ids = [];
         foreach (['2026-08-10', '2026-08-11', '2026-08-12', '2026-08-13'] as $date) {
-            $id = $this->actingAs($employee)->postJson('/api/paid-leave/requests/workflow', [
+            $id = $this->actingAsEventUser($employee)->postJson('/api/paid-leave/requests/workflow', [
                 'dates' => [$date], 'leave_type' => 'full', 'approver_user_id' => $approver->id,
             ])->assertCreated()->json('id');
-            $this->actingAs($approver)->postJson("/api/paid-leave/requests/{$id}/approve")->assertOk();
+            $this->actingAsEventUser($approver)->postJson("/api/paid-leave/requests/{$id}/approve")->assertOk();
             $ids[$date] = $id;
         }
 
         $workflowOf = function (string $requestId) use ($employee, $approver): string {
-            return $this->actingAs($employee)->postJson("/api/paid-leave/requests/{$requestId}/cancellation-requests", [
+            return $this->actingAsEventUser($employee)->postJson("/api/paid-leave/requests/{$requestId}/cancellation-requests", [
                 'approver_user_id' => $approver->id,
             ])->assertCreated()->json('cancellation.workflow_request_id');
         };
@@ -80,9 +80,9 @@ class LeaveCancellationRebuildTest extends TestCase
         $approved = $workflowOf($ids['2026-08-10']);
         $returned = $workflowOf($ids['2026-08-11']);
         $withdrawn = $workflowOf($ids['2026-08-12']);
-        $this->actingAs($approver)->postJson("/api/workflow-requests/{$approved}/approve")->assertOk();
-        $this->actingAs($approver)->postJson("/api/workflow-requests/{$returned}/return", ['comment' => '見直し'])->assertOk();
-        $this->actingAs($employee)->postJson("/api/workflow-requests/{$withdrawn}/cancel", ['reason' => '取りやめ'])->assertOk();
+        $this->actingAsEventUser($approver)->postJson("/api/workflow-requests/{$approved}/approve")->assertOk();
+        $this->actingAsEventUser($approver)->postJson("/api/workflow-requests/{$returned}/return", ['comment' => '見直し'])->assertOk();
+        $this->actingAsEventUser($employee)->postJson("/api/workflow-requests/{$withdrawn}/cancel", ['reason' => '取りやめ'])->assertOk();
         $workflowOf($ids['2026-08-13']);
 
         $before = $this->snapshot();

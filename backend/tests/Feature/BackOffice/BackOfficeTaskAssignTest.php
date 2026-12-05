@@ -6,6 +6,7 @@ use App\Domain\BackOffice\Commands\AssignBackOfficeTask;
 use App\Domain\BackOffice\Commands\ChangeBackOfficeTaskStatus;
 use App\Domain\BackOffice\Commands\CreateBackOfficeTaskFromApproval;
 use App\Domain\EventSourcing\CommandBus;
+use App\Domain\EventSourcing\Exceptions\DomainRuleException;
 use App\Domain\Workflow\Commands\DraftWorkflowRequest;
 use App\Models\BackOfficeTask;
 use App\Models\Notification;
@@ -38,6 +39,19 @@ class BackOfficeTaskAssignTest extends TestCase
         $this->assignRole($staff, Role::query()->create(['code' => Role::ACCOUNTING_STAFF, 'name' => '経理担当者']));
 
         return $staff;
+    }
+
+    /**
+     * 担当に指定できる利用者(backoffice_task.execute を持つ)。
+     *
+     * @param  array<string, mixed>  $attributes
+     */
+    private function makeAssignee(array $attributes = []): User
+    {
+        $assignee = User::factory()->create($attributes);
+        $this->assignRole($assignee, Role::query()->firstOrCreate(['code' => Role::BACKOFFICE_STAFF], ['name' => 'バックオフィス担当']));
+
+        return $assignee;
     }
 
     /**
@@ -121,7 +135,7 @@ class BackOfficeTaskAssignTest extends TestCase
     public function test_assigning_a_not_started_task_records_assigned_and_status_changed(): void
     {
         $staff = $this->makeStaff();
-        $assignee = User::factory()->create();
+        $assignee = $this->makeAssignee();
         $task = $this->makeTask();
         $version = $this->latestVersion($task);
 
@@ -148,8 +162,8 @@ class BackOfficeTaskAssignTest extends TestCase
     public function test_reassigning_a_processing_task_changes_only_the_assignee(): void
     {
         $staff = $this->makeStaff();
-        $first = User::factory()->create();
-        $second = User::factory()->create();
+        $first = $this->makeAssignee();
+        $second = $this->makeAssignee();
         $task = $this->makeTask();
         $this->setAssignee($task, $first, $staff);
         $this->changeStatus($task, 'processing', $staff);
@@ -170,7 +184,7 @@ class BackOfficeTaskAssignTest extends TestCase
     public function test_assigning_an_unassigned_processing_task_keeps_its_status(): void
     {
         $staff = $this->makeStaff();
-        $assignee = User::factory()->create();
+        $assignee = $this->makeAssignee();
         $task = $this->makeTask();
         $this->changeStatus($task, 'processing', $staff);
         $version = $this->latestVersion($task);
@@ -189,7 +203,7 @@ class BackOfficeTaskAssignTest extends TestCase
     public function test_assigning_keeps_not_started_when_the_request_type_does_not_allow_in_review(): void
     {
         $staff = $this->makeStaff();
-        $assignee = User::factory()->create();
+        $assignee = $this->makeAssignee();
         $task = $this->makeTask([
             'not_started' => ['processing'],
             'in_review' => ['processing'],
@@ -209,7 +223,7 @@ class BackOfficeTaskAssignTest extends TestCase
     public function test_assigning_the_same_assignee_records_nothing_and_notifies_nobody(): void
     {
         $staff = $this->makeStaff();
-        $assignee = User::factory()->create();
+        $assignee = $this->makeAssignee();
         $task = $this->makeTask();
         $this->setAssignee($task, $assignee, $staff);
         $version = $this->latestVersion($task);
@@ -224,8 +238,8 @@ class BackOfficeTaskAssignTest extends TestCase
     public function test_completed_task_cannot_be_assigned_even_to_the_same_assignee(): void
     {
         $staff = $this->makeStaff();
-        $assignee = User::factory()->create();
-        $other = User::factory()->create();
+        $assignee = $this->makeAssignee();
+        $other = $this->makeAssignee();
         $task = $this->makeTask();
         $this->setAssignee($task, $assignee, $staff);
         $this->changeStatus($task, 'completed', $staff);
@@ -247,8 +261,8 @@ class BackOfficeTaskAssignTest extends TestCase
     public function test_reassigning_notifies_the_new_and_the_previous_assignee(): void
     {
         $staff = $this->makeStaff();
-        $first = User::factory()->create();
-        $second = User::factory()->create(['name' => '新担当 太郎']);
+        $first = $this->makeAssignee();
+        $second = $this->makeAssignee(['name' => '新担当 太郎']);
         $task = $this->makeTask();
         $this->setAssignee($task, $first, $staff);
         $this->changeStatus($task, 'processing', $staff);
@@ -265,7 +279,7 @@ class BackOfficeTaskAssignTest extends TestCase
     public function test_previous_assignee_is_not_notified_when_the_actor_is_the_previous_assignee(): void
     {
         $staff = $this->makeStaff();
-        $second = User::factory()->create();
+        $second = $this->makeAssignee();
         $task = $this->makeTask();
         $this->setAssignee($task, $staff, $staff);
         $this->changeStatus($task, 'processing', $staff);
@@ -274,5 +288,48 @@ class BackOfficeTaskAssignTest extends TestCase
 
         $this->assertSame(1, $this->notificationsTo($second, 'タスク割当'));
         $this->assertSame(0, $this->notificationsTo($staff, 'タスク担当変更'));
+    }
+
+    public function test_assignee_without_backoffice_task_execute_is_rejected_by_the_api_and_nothing_changes(): void
+    {
+        $staff = $this->makeStaff();
+        $notEligible = User::factory()->create();
+        $task = $this->makeTask();
+        $version = $this->latestVersion($task);
+
+        $this->assignViaApi($staff, $task, $notEligible)
+            ->assertUnprocessable()
+            ->assertJsonPath('message', '担当者にはバックオフィスタスクの処理権限が必要です。');
+
+        $this->assertSame($version, $this->latestVersion($task));
+        $this->assertDatabaseHas('backoffice_tasks', [
+            'id' => $task->id, 'status' => 'not_started', 'assigned_user_id' => null,
+        ]);
+        $this->assertSame(0, $this->notificationsTo($notEligible, 'タスク割当'));
+    }
+
+    public function test_handler_rejects_an_assignee_without_backoffice_task_execute_before_any_change(): void
+    {
+        $staff = $this->makeStaff();
+        $previous = $this->makeAssignee();
+        $notEligible = User::factory()->create();
+        $task = $this->makeTask();
+        $this->setAssignee($task, $previous, $staff);
+        $version = $this->latestVersion($task);
+
+        try {
+            $this->bus()->dispatch(new AssignBackOfficeTask(
+                backOfficeTaskId: $task->id,
+                assignedUserId: $notEligible->id,
+                assignedByUserId: $staff->id,
+            ));
+            $this->fail('DomainRuleExceptionが投げられること');
+        } catch (DomainRuleException $e) {
+            $this->assertSame('担当者にはバックオフィスタスクの処理権限が必要です。', $e->getMessage());
+        }
+
+        $this->assertSame($version, $this->latestVersion($task));
+        $this->assertDatabaseHas('backoffice_tasks', ['id' => $task->id, 'assigned_user_id' => $previous->id]);
+        $this->assertSame(0, $this->notificationsTo($previous, 'タスク担当変更'));
     }
 }
