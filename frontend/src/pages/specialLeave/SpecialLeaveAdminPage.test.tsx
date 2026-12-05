@@ -98,6 +98,25 @@ describe('SpecialLeaveAdminPage', () => {
     await waitFor(() => expect(notify.success).toHaveBeenCalledWith('誕生日休暇を無効にしました'))
   })
 
+  it('shows the active and grant-required status of a type and re-enables an inactive one from the row menu', async () => {
+    const update = vi
+      .spyOn(specialLeaveApi, 'updateSpecialLeaveType')
+      .mockResolvedValue({ ...birthdayType, is_active: true })
+    renderPage([{ ...birthdayType, is_active: false }])
+
+    const row = (await screen.findByRole('button', { name: '誕生日休暇の操作' })).closest('li') as HTMLElement
+    expect(within(row).getByText('無効', { exact: true })).toBeInTheDocument()
+    expect(within(row).getByText('要付与', { exact: true })).toBeInTheDocument()
+
+    await userEvent.click(within(row).getByRole('button', { name: '誕生日休暇の操作' }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: '有効にする' }))
+
+    await waitFor(() =>
+      expect(update).toHaveBeenCalledWith('0196a5c4-1111-7000-8000-000000000001', { name: '誕生日休暇', is_active: true, requires_grant: true }),
+    )
+    await waitFor(() => expect(notify.success).toHaveBeenCalledWith('誕生日休暇を有効にしました'))
+  })
+
   it('creates a new special leave type with the entered name', async () => {
     vi.spyOn(specialLeaveApi, 'createSpecialLeaveType').mockResolvedValue({ id: '0196a5c4-2222-7000-8000-000000000002', name: 'リフレッシュ休暇', is_active: true, requires_grant: true })
     renderPage([])
@@ -205,6 +224,40 @@ describe('SpecialLeaveAdminPage', () => {
         steps: undefined,
       }),
     )
+  })
+
+  it('shows the keyed 422 of the manual grant form under its field', async () => {
+    const paginatedUsers: Paginated<User> = {
+      data: [targetUser],
+      meta: { current_page: 1, last_page: 1, total: 1 },
+      links: { next: null, prev: null },
+    }
+    vi.spyOn(usersApi, 'searchUsers').mockResolvedValue(paginatedUsers)
+    vi.spyOn(specialLeaveApi, 'fetchSpecialLeaveGrantsForUser').mockResolvedValue([])
+    const bulkSpy = vi.spyOn(specialLeaveApi, 'bulkGrantSpecialLeave').mockRejectedValue(
+      new ApiError(422, '入力内容に誤りがあります。', { granted_days: ['付与日数は0.5日以上で入力してください。'] }),
+    )
+
+    renderPage()
+    await screen.findByText('誕生日休暇: 誕生日休暇ルール')
+
+    await userEvent.click(screen.getByLabelText('付与対象'))
+    await userEvent.type(await screen.findByPlaceholderText('氏名またはメールアドレスで検索'), '対象')
+    await userEvent.click(await screen.findByRole('option', { name: '対象社員(taisho@example.com)' }))
+    await userEvent.selectOptions(screen.getAllByLabelText('特別休暇の種類')[1], '誕生日休暇')
+    await pickDate(userEvent.setup(), '付与日', '2026-07-01')
+    await userEvent.type(screen.getAllByLabelText('付与日数')[1], '3')
+    await userEvent.click(screen.getByRole('button', { name: '1名に付与する' }))
+    const dialog = await screen.findByRole('dialog')
+    await userEvent.click(within(dialog).getByRole('button', { name: '付与する' }))
+
+    // 項目の下(付与日数)に出す。ダイアログのエラー一覧にも同じ文言が出るため、項目の要素で確かめる。
+    await waitFor(() =>
+      expect(document.getElementById('special-leave-grant-granted-days-error')).toHaveTextContent('付与日数は0.5日以上で入力してください。'),
+    )
+    expect(notify.success).not.toHaveBeenCalled()
+    // 後続のテストが呼び出し回数を数えるため、このテストの spy は戻す。
+    bulkSpy.mockRestore()
   })
 
   it('grants special leave in one bulk call (without an expiry date) after the confirmation', async () => {

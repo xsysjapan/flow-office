@@ -315,6 +315,26 @@ describe('PaidLeavePolicyPage', () => {
       expect(screen.getByLabelText('付与日数', { selector: '#grant-granted-days' })).toHaveValue(10)
     })
 
+    it('shows the keyed 422 of the grant form under its field', async () => {
+      vi.spyOn(usersApi, 'searchUsers').mockResolvedValue(paginatedUsers)
+      vi.spyOn(paidLeaveApi, 'fetchPaidLeaveGrantsForUser').mockResolvedValue([])
+      vi.spyOn(paidLeaveApi, 'bulkGrantPaidLeave').mockRejectedValue(
+        new ApiError(422, '入力内容に誤りがあります。', { expires_on: ['失効日は付与日より後の日付にしてください。'] }),
+      )
+
+      renderPage()
+      await fillForm()
+      await userEvent.click(screen.getByRole('button', { name: '1名に付与する' }))
+      const dialog = await screen.findByRole('dialog')
+      await userEvent.click(within(dialog).getByRole('button', { name: '付与する' }))
+
+      // 項目の下(失効日)に出す。ダイアログのエラー一覧にも同じ文言が出るため、項目の要素で確かめる。
+      await waitFor(() =>
+        expect(document.getElementById('grant-expires-on-error')).toHaveTextContent('失効日は付与日より後の日付にしてください。'),
+      )
+      expect(notify.success).not.toHaveBeenCalled()
+    })
+
     it('sends group_id (not the members) when a group is specified', async () => {
       vi.spyOn(usersApi, 'searchUsers').mockResolvedValue(paginatedUsers)
       vi.spyOn(groupsApi, 'fetchGroups').mockResolvedValue([{ id: 'group-1', name: '営業部' }])

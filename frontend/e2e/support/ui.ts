@@ -54,7 +54,8 @@ export async function pickDate(
   }
   await dialog.getByRole("option", { name: `${year}年${month}月` }).click();
   await dialog
-    .getByRole("button", { name: new RegExp(`^${year}年${month}月${day}日`) })
+    // 今日のセルの名前は「今日、2026年11月29日日曜日」になるため、「今日、」の接頭辞も許す。
+    .getByRole("button", { name: new RegExp(`^(今日、)?${year}年${month}月${day}日`) })
     .click();
 }
 

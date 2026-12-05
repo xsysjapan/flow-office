@@ -2,6 +2,7 @@ import { expect, test, type Page } from '@playwright/test'
 import { loginAs, SCENARIO_USERS } from './support/auth'
 import { grantAdditionalPaidLeave } from './support/api'
 import { pickDate, pickUser } from './support/ui'
+import { toLocalIsoDate } from './support/date'
 
 /**
  * docs/testing/scenario-tests.md シナリオ3(勤怠管理中の有給消化)。
@@ -35,7 +36,7 @@ function randomWorkingDate(): string {
   while (date.getDay() === 0 || date.getDay() === 6) {
     date.setDate(date.getDate() + 1)
   }
-  return date.toISOString().slice(0, 10)
+  return toLocalIsoDate(date)
 }
 
 /** frontend/src/utils/weekDates.ts の mondayOf と同じ規則で、月曜始まりの週数の差を求める。 */

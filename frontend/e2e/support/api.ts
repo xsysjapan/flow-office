@@ -1,4 +1,5 @@
 import type { Page } from '@playwright/test'
+import { toLocalIsoDate } from './date'
 
 const API_BASE_URL = process.env.E2E_API_BASE_URL ?? 'http://localhost:8000/api'
 
@@ -58,13 +59,13 @@ export async function apiFetch<T>(page: Page, path: string, init?: { method?: st
  * (admin/hr_staffのSanctumトークンがlocalStorageに入っている前提)
  */
 export async function grantAdditionalPaidLeave(page: Page, email: string, days: number): Promise<void> {
-  await page.evaluate(
-    async ({ apiBase, email, days }) => {
+  // 既存Grantの最新付与日はブラウザ側(トークン)で取得し、付与日の計算はNode側(toLocalIsoDate)で行う。
+  const { userId, latestActiveGrantedOn } = await page.evaluate(
+    async ({ apiBase, email }) => {
       const token = localStorage.getItem('flow-office.token')
       const headers = {
         Authorization: `Bearer ${token}`,
         Accept: 'application/json',
-        'Content-Type': 'application/json',
       }
 
       const usersResponse = await fetch(`${apiBase}/users?q=${encodeURIComponent(email)}`, { headers })
@@ -72,31 +73,42 @@ export async function grantAdditionalPaidLeave(page: Page, email: string, days: 
       const user = usersBody.data?.[0]
       if (!user) throw new Error(`E2E setup: user not found for ${email}`)
 
-      const today = new Date().toISOString().slice(0, 10)
-
       const existingGrantsResponse = await fetch(`${apiBase}/paid-leave/grants/user/${user.id}`, { headers })
       const existingGrants: Array<{ granted_on: string; status: string }> = existingGrantsResponse.ok
         ? await existingGrantsResponse.json()
         : []
-      const latestActiveGrantedOn = existingGrants
+      const latest = existingGrants
         .filter((grant) => grant.status !== 'revoked')
         .map((grant) => grant.granted_on.slice(0, 10))
         .sort()
         .at(-1)
+      return { userId: String(user.id), latestActiveGrantedOn: latest ?? null }
+    },
+    { apiBase: API_BASE_URL, email },
+  )
 
-      let grantedOn = today
-      if (latestActiveGrantedOn !== undefined && latestActiveGrantedOn >= today) {
-        const nextDay = new Date(`${latestActiveGrantedOn}T00:00:00Z`)
-        nextDay.setUTCDate(nextDay.getUTCDate() + 1)
-        grantedOn = nextDay.toISOString().slice(0, 10)
+  // 付与日は実行日(ローカル)。既存の最新付与日以降になるよう、その翌日を使う。
+  const today = new Date()
+  let grantedOn = toLocalIsoDate(today)
+  if (latestActiveGrantedOn !== null && latestActiveGrantedOn >= grantedOn) {
+    const [year, month, day] = latestActiveGrantedOn.split('-').map(Number)
+    grantedOn = toLocalIsoDate(new Date(year, month - 1, day + 1))
+  }
+  const expiresOn = `${Number(grantedOn.slice(0, 4)) + 2}-03-31`
+
+  await page.evaluate(
+    async ({ apiBase, userId, grantedOn, expiresOn, days }) => {
+      const token = localStorage.getItem('flow-office.token')
+      const headers = {
+        Authorization: `Bearer ${token}`,
+        Accept: 'application/json',
+        'Content-Type': 'application/json',
       }
-      const expiresOn = `${Number(grantedOn.slice(0, 4)) + 2}-03-31`
-
       const grantResponse = await fetch(`${apiBase}/paid-leave/grants`, {
         method: 'POST',
         headers,
         body: JSON.stringify({
-          user_id: user.id,
+          user_id: userId,
           granted_on: grantedOn,
           expires_on: expiresOn,
           granted_days: days,
@@ -107,7 +119,7 @@ export async function grantAdditionalPaidLeave(page: Page, email: string, days: 
         throw new Error(`E2E setup: failed to grant paid leave (${grantResponse.status})`)
       }
     },
-    { apiBase: API_BASE_URL, email, days },
+    { apiBase: API_BASE_URL, userId, grantedOn, expiresOn, days },
   )
 }
 

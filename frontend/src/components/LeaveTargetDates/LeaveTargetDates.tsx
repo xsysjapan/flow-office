@@ -1,4 +1,5 @@
 import { X } from 'lucide-react'
+import { LEAVE_REQUEST_MAX_DATES, exceedsLeaveDateLimit, workingDateCount } from '../../utils/leaveDates'
 
 interface LeaveTargetDatesProps {
   /** 選んだ日(昇順)。 */
@@ -12,6 +13,9 @@ interface LeaveTargetDatesProps {
 /** 休暇の申請で選んだ日の一覧。勤務予定の無い日はその場で示す(送信は呼び出し側で止める)。 */
 export function LeaveTargetDates({ dates, nonWorkingDates = [], onRemove }: LeaveTargetDatesProps) {
   if (dates.length === 0) return null
+
+  const workingCount = workingDateCount(dates, nonWorkingDates)
+  const exceedsLimit = exceedsLeaveDateLimit(dates, nonWorkingDates)
 
   return (
     <div className="flex flex-col gap-1.5">
@@ -40,6 +44,14 @@ export function LeaveTargetDates({ dates, nonWorkingDates = [], onRemove }: Leav
         ))}
       </ul>
       {dates.length > 1 && <p className="text-xs text-muted-foreground">{dates.length}日分を1つの申請として送信します。</p>}
+      <p className={exceedsLimit ? 'text-xs text-destructive' : 'text-xs text-muted-foreground'}>
+        勤務日 {workingCount}日 / 上限{LEAVE_REQUEST_MAX_DATES}日
+      </p>
+      {exceedsLimit && (
+        <p role="alert" className="text-xs text-destructive">
+          一度に申請できるのは{LEAVE_REQUEST_MAX_DATES}日までです。日付を減らしてから送信してください。
+        </p>
+      )}
       {nonWorkingDates.map((date) => (
         <p key={date} role="alert" className="text-xs text-destructive">
           {date}は勤務予定日ではないため申請できません。
