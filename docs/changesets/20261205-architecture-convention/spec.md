@@ -1,6 +1,6 @@
 # CQRS・Event Sourcing 適用規約の追加(業務マスター・業務設定の扱い)
 
-ステータス: 実装中
+ステータス: 完了
 
 ## 変更要望(原文)
 ユーザーが提示した規約案(2026-12-05)。要旨: 「業務上の事実と意思決定は、すべてイベントとして記録する。単なる文字列の入力・表示補助だけを、業務データにおける例外として認める。」「データの複雑さではなく、業務ドメインに属するかどうかで ES の要否を判断する」「『マスターだからESの対象外』『設定だから汎用的な仕組みで管理する』という考え方を廃止する」。全文は `assets/convention-draft.md` に保存する(下記)。
@@ -69,4 +69,5 @@ docs(`CLAUDE.md`・`docs/03`・`docs/16`・candidates・skill の参照)のみ�
 - 設計レビュー(独立, 2026-12-05)の指摘と対応: 重大(承認者 null の許容が連鎖全体に及ぶ→B1 を別の変更セットに分離、`StoredEventCorrector` は過去への挿入ができない→末尾追記に変更、migration での ID 置換は旧整数と code の対応が消える→型変更のみにして運用コマンドで書き換え、`drafted_at` は同一秒で順序が決まらない→`stored_event_id`、再生成の順序の矛盾→`release-order-20261205.md` で固定)と要修正(確認事項の丸投げの解消・E5 の所有者チェックの先例の誤り・E4 の builder の署名・CI の検証手順・規約の原則1の改訂など)を反映した。
 
 ## 実装結果
-未着手。
+- `CLAUDE.md` に原則18を追加し、原則1の例外(参照用名称マスター/非業務設定/`device_heartbeats`等の技術的な記録)と原則2の参照を改訂。`docs/03-architecture.md` の3.2を書き直し、3.11(適用規約)を新設。`docs/16-database-schema.md` に分類表(要確認: holiday_calendar_sources・holiday_calendar_events・system_settings)、`add-domain-event`・`add-projection` スキルに規約を反映(コミット 5192397、docs/16 は 5bf1c89)。
+- 既知の違反(docs/16 の `expense_categories` が非ES・system_settings の業務設定)は候補 E6・E7 で順に是正する。規約の「メリット・デメリット」は 3.11 に含めていない。
