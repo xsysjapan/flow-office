@@ -28,8 +28,10 @@ import {
   groupStatusLabel,
   membershipKindLabel,
   shiftDayTypeLabel,
+  fieldOwnerLabel,
   userFieldKeyLabel,
   userSourceTypeLabel,
+  workDayKindLabel,
 } from './statusLabels'
 
 function buildEvent(eventType: string, payload: Record<string, unknown>): StoredEvent {
@@ -444,6 +446,18 @@ describe('enum value labels (内部コードを画面に出さない)', () => {
     expect(userFieldKeyLabel('account_status')).toBe('アカウント状態')
     expect(userFieldKeyLabel('hire_date')).toBe('入社日')
     expect(userFieldKeyLabel('custom_field')).toBe('custom_field')
+  })
+
+  it('maps field owner (authority type) codes to display names', () => {
+    expect(fieldOwnerLabel('LOCAL')).toBe('ローカル')
+    expect(fieldOwnerLabel('EXTERNAL_HR')).toBe('外部HR')
+    expect(fieldOwnerLabel('UNKNOWN')).toBe('UNKNOWN')
+  })
+
+  it('maps bulk-edit work day kinds to Japanese labels', () => {
+    expect(workDayKindLabel('WORK')).toBe('勤務日')
+    expect(workDayKindLabel('OFF')).toBe('休日')
+    expect(workDayKindLabel('LEAVE')).toBe('休暇日')
   })
 
   it('does not treat Object prototype keys as known values', () => {

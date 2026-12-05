@@ -141,7 +141,7 @@ export function BulkActionDialog({
         <ul className="list-disc pl-5 text-sm text-foreground">
           {(rejected.items ?? []).map((item, index) => (
             <li key={`${item.id}-${index}`}>
-              {item.label ?? itemLabels?.[item.id] ?? item.id}: {item.message}
+              {item.label ?? itemLabels?.[item.id] ?? '対象(名称不明)'}: {item.message}
             </li>
           ))}
         </ul>

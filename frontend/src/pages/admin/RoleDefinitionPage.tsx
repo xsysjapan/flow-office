@@ -520,7 +520,7 @@ function RoleDetail({
           </FormField>
         </FormSection>
 
-        <FormSection title="Permission">
+        <FormSection title="アクセス権限">
           <div className="mb-4 grid gap-3">
             {permissionGroups.map(([resource, items]) => (
               <fieldset className="rounded-md border p-3" key={resource}>

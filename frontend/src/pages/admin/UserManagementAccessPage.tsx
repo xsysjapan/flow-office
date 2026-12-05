@@ -48,7 +48,11 @@ import {
   membershipChangeStatusLabel,
 } from "../../utils/membershipChangeLabels";
 import { isValidPositiveIntIdParam } from "../../utils/searchParamValidators";
-import { groupStatusLabel, userFieldKeyLabel } from '../../utils/statusLabels'
+import {
+  fieldOwnerLabel,
+  groupStatusLabel,
+  userFieldKeyLabel,
+} from '../../utils/statusLabels'
 
 const IDENTITY_ERROR_KEYS = [
   "provider",
@@ -430,13 +434,13 @@ export function UserManagementAccessPage({
                 />
               </FormField>
               <FormField
-                label="Provider"
+                label="連携先"
                 htmlFor="identity-form-provider"
                 error={identityOf("provider")}
               >
                 <Input
                   id="identity-form-provider"
-                  placeholder="Provider"
+                  placeholder="連携先"
                   value={identityForm.provider}
                   onChange={(e) =>
                     setIdentityForm({
@@ -447,13 +451,13 @@ export function UserManagementAccessPage({
                 />
               </FormField>
               <FormField
-                label="Tenant ID"
+                label="テナントID"
                 htmlFor="identity-form-tenant-id"
                 error={identityOf("external_tenant_id")}
               >
                 <Input
                   id="identity-form-tenant-id"
-                  placeholder="Tenant ID"
+                  placeholder="テナントID"
                   value={identityForm.external_tenant_id}
                   onChange={(e) =>
                     setIdentityForm({
@@ -464,13 +468,13 @@ export function UserManagementAccessPage({
                 />
               </FormField>
               <FormField
-                label="Subject ID"
+                label="外部ID"
                 htmlFor="identity-form-subject-id"
                 error={identityOf("external_subject_id")}
               >
                 <Input
                   id="identity-form-subject-id"
-                  placeholder="Subject ID"
+                  placeholder="外部ID"
                   value={identityForm.external_subject_id}
                   onChange={(e) =>
                     setIdentityForm({
@@ -612,14 +616,16 @@ export function UserManagementAccessPage({
                         {
                           onSuccess: () =>
                             notify.success(
-                              `${a.field_key}の管理元を変更しました`,
+                              `${userFieldKeyLabel(a.field_key)}の管理元を変更しました`,
                             ),
                         },
                       )
                     }
                   >
-                    <option value="LOCAL">LOCAL</option>
-                    <option value="EXTERNAL_HR">EXTERNAL_HR</option>
+                    <option value="LOCAL">{fieldOwnerLabel("LOCAL")}</option>
+                    <option value="EXTERNAL_HR">
+                      {fieldOwnerLabel("EXTERNAL_HR")}
+                    </option>
                   </NativeSelect>
                 </div>
               ))}
@@ -1216,7 +1222,8 @@ export function UserManagementAccessPage({
                         <TableCell className="min-w-64 whitespace-normal break-words">
                           {Object.entries(row.diff).map(([key, value]) => (
                             <div key={key}>
-                              {key}: {String(value.before ?? "")} →{" "}
+                              {userFieldKeyLabel(key)}:{" "}
+                              {String(value.before ?? "")} →{" "}
                               {String(value.after ?? "")}
                             </div>
                           ))}

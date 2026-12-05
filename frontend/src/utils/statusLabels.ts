@@ -803,3 +803,24 @@ const userFieldKeyLabels: Record<string, string> = {
 export function userFieldKeyLabel(fieldKey: string): string {
   return labelOrRaw(userFieldKeyLabels, fieldKey)
 }
+
+const workDayKindLabels: Record<'WORK' | 'OFF' | 'LEAVE', string> = {
+  WORK: '勤務日',
+  OFF: '休日',
+  LEAVE: '休暇日',
+}
+
+/** 個別指定編集の勤務区分(`schedule_state`)。値の型は3種に限定しているため未定義の生表示は起きない。 */
+export function workDayKindLabel(kind: 'WORK' | 'OFF' | 'LEAVE'): string {
+  return workDayKindLabels[kind]
+}
+
+const fieldOwnerLabels: Record<string, string> = {
+  LOCAL: 'ローカル',
+  EXTERNAL_HR: '外部HR',
+}
+
+/** 項目の管理元(`field_authorities.authority_type`)の表示名。option の value(コード)は変えない。 */
+export function fieldOwnerLabel(authorityType: string): string {
+  return labelOrRaw(fieldOwnerLabels, authorityType)
+}

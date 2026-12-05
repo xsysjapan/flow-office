@@ -202,6 +202,13 @@ describe('PaidLeaveSchedulePage', () => {
     expect(screen.getAllByText(/継続\d+か月分/)).toHaveLength(2)
   })
 
+  it('names the selection checkbox without the user id when the user name is unknown', async () => {
+    renderPage({ entries: [{ ...eligibleEntry, user_name: null }] })
+
+    expect(await screen.findByRole('checkbox', { name: '社員(名前不明)を選択' })).toBeInTheDocument()
+    expect(screen.queryByRole('checkbox', { name: /user-1/ })).not.toBeInTheDocument()
+  })
+
   it('shows a WorkStyle settings link only for NeedsReview rows, and no checkbox for them', async () => {
     renderPage()
 

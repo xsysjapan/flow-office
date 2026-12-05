@@ -30,7 +30,7 @@ export function BulkOperationError({ error, labels, fallback }: BulkOperationErr
         <ul className="list-disc pl-4">
           {(error.items ?? []).map((item, index) => (
             <li key={`${item.id}-${index}`}>
-              {item.label ?? labels?.[item.id] ?? item.id}: {item.message}
+              {item.label ?? labels?.[item.id] ?? '対象(名称不明)'}: {item.message}
             </li>
           ))}
         </ul>

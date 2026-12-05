@@ -392,7 +392,7 @@ export function PaidLeaveSchedulePage() {
                           <Checkbox
                             checked={selected}
                             onCheckedChange={() => toggleRow(entry.id)}
-                            aria-label={`${entry.user_name ?? entry.user_id}を選択`}
+                            aria-label={`${entry.user_name ?? '社員(名前不明)'}を選択`}
                           />
                         )}
                       </TableCell>

@@ -302,8 +302,10 @@ export function DeviceDetailModal({ device, open: controlledOpen, onOpenChange }
             {issuePairingClaim.data ? (
               <div className="text-xs text-foreground">
                 <DevicePairingQr claimToken={issuePairingClaim.data.claim_token} claimUrl={issuePairingClaim.data.claim_url} />
-                <p className="mt-2 break-all font-mono">{issuePairingClaim.data.claim_url}</p>
-                <p className="mt-2 break-all font-mono">{issuePairingClaim.data.claim_token}</p>
+                <p className="mt-2 font-medium text-muted-foreground">ペアリングURL</p>
+                <p className="break-all font-mono">{issuePairingClaim.data.claim_url}</p>
+                <p className="mt-2 font-medium text-muted-foreground">ペアリングコード</p>
+                <p className="break-all font-mono">{issuePairingClaim.data.claim_token}</p>
                 <p className="mt-1">
                   (一度のみ表示・5分で失効します。画面を撮影・共有しないでください)
                 </p>

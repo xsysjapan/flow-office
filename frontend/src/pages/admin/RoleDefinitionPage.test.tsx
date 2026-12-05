@@ -157,7 +157,8 @@ describe("RoleDefinitionPage", () => {
     expect(
       await screen.findByRole("heading", { name: "バックオフィス担当者" }),
     ).toBeInTheDocument();
-    expect(screen.getByText("Permission")).toBeInTheDocument();
+    expect(screen.getByText("アクセス権限")).toBeInTheDocument();
+    expect(screen.queryByText("Permission")).not.toBeInTheDocument();
     expect(screen.getByText("Feature構成")).toBeInTheDocument();
   });
 
