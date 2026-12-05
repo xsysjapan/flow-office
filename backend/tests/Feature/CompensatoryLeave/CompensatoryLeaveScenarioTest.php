@@ -2,13 +2,13 @@
 
 namespace Tests\Feature\CompensatoryLeave;
 
+use App\Domain\Attendance\Aggregates\AttendanceMonthAggregate;
 use App\Domain\CompensatoryLeave\Commands\ApproveCompensatoryLeaveRequest;
 use App\Domain\EventSourcing\CommandBus;
 use App\Models\AttendanceDay;
 use App\Models\AttendanceDayLeave;
 use App\Models\AttendanceDaySource;
-use App\Models\AttendanceMonth;
-use App\Models\AttendanceMonthStatus;
+use App\Models\AttendanceLock;
 use App\Models\CompensatoryLeaveGrant;
 use App\Models\CompensatoryLeaveRequest;
 use App\Models\CompensatoryLeaveUsage;
@@ -337,11 +337,12 @@ class CompensatoryLeaveScenarioTest extends TestCase
         $pendingWorkflowId = $this->workflowIdOf($pending);
         $returnedWorkflowId = $this->workflowIdOf($returned);
 
-        $this->actingAs($employee)->postJson('/api/attendance/months/2026-09/submit', [
-            'approver_user_id' => User::factory()->create()->id,
-        ])->assertSuccessful();
-        $this->assertSame(AttendanceMonthStatus::SUBMITTED, AttendanceMonth::query()
-            ->where('user_id', $employee->id)->where('year_month', '2026-09')->value('status'));
+        // 申請中の休暇がある月は月次提出できない(LeaveApprovalGuard)ため、期間ロック(attendance_locks)で9月を締める。
+        // 単独のロックCommand/APIは無いので、ロックイベントを集約から記録し、Projectorにロック行を作らせる。
+        AttendanceMonthAggregate::retrieve((string) Str::uuid())
+            ->lock($employee->id, '2026-09-01', '2026-09-30', $approver->id)
+            ->persist();
+        $this->assertTrue(AttendanceLock::hasActiveLockCovering($employee->id, '2026-09-10'));
 
         $this->makeCompensatoryWorkingDayShift($employee, WorkStyle::query()->firstOrFail(), '2026-09-12');
         $before = $this->compensatoryStateOf($employee, $grant->id);
