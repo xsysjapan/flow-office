@@ -55,7 +55,7 @@
 ## UC-W003-2: 承認者が申請を却下する
 
 `workflow_requests`本体が持つ汎用機能(全申請種別で共通利用可能。
-`changesets/20260830-equipment-management/spec.md`論点2-2)。編集・再提出不可の終端状態
+`changesets/20260830-equipment-management/spec.md`論点2-2)。編集・再申請不可の終端状態
 `REJECTED`へ遷移する点で、「申請し直す」で新しい申請を作れる差戻し(UC-W004)とは異なる(却下は申請し直さない。
 どちらも終わりの状態で、同じワークフローは提出も取消もできない)。
 
@@ -157,7 +157,11 @@ Projectorと集約が今までどおり読む(作り直しで同じ状態にな�
   (スキル [add-workflow-request-type](../.claude/skills/add-workflow-request-type/SKILL.md) 参照)。
 - 承認者は固定ルートではなく、申請ごとに任意の社員を `approver_user_id` として指定する。
   承認操作は、対象申請の承認タスクに割り当てられ、かつ`approval.execute` Permissionを持つ場合
-  に許可する。承認者候補にはこのPermissionを持つ有効なUserだけを表示する。
+  に許可する。承認者候補にはこのPermissionを持つUser(承認ルートと同じ範囲: globalまたはapproval_taskスコープ。
+  `GET /api/users/search?permission=approval.execute&matches_any_scope=1`)だけを表示する。
+  自己承認(承認者に申請者本人を指定)は、申請者がこの権限を持つときだけ提出と同時に承認される。権限が無ければ
+  `SubmitWorkflowRequestHandler`が提出の前に`approver_user_id`の422(「自分自身を承認者にするには、承認を実行する権限が必要です。」)で拒否し、
+  Reactor経由の提出でも連鎖全体が巻き戻る。承認不要設定・自動承認の別経路は対象外(変更セット `20261205-self-approval-requires-permission`)。
 - `requires_backoffice_task` が true の申請種別は、最終承認時に
   [11章 バックオフィス処理](./11-usecases-backoffice.md) の UC-B001 でタスクを自動生成する。
   タスクの処理区分・担当部署・題名・遷移マスタは、**起票の時点**の申請種別マスタの値を起票イベント(`workflow_request.drafted`の`backofficeTaskSettings`)に

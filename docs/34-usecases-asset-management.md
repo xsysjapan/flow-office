@@ -109,7 +109,7 @@ UC-L05と同じ確定パターンで、`POST /assets/bulk`を`operation=self_ret
 **事前条件**: 対象備品が`lending_method=approval`であること。
 
 1. 社員が対象備品を選び、利用目的(`purpose`)を入力する
-2. 承認者を`asset.manage`権限保有者から選択する
+2. 承認者を`approval.execute`権限保有者(承認ルートと同じ範囲)から選択する
 3. `request_types.code=asset_loan`の`workflow_requests`を作成・提出する
    (`form_data = {asset_id, purpose}`。既存の`DraftWorkflowRequest`/`SubmitWorkflowRequest`
    をそのまま使う)

@@ -2,6 +2,7 @@
 
 namespace App\Domain\Workflow\Handlers;
 
+use App\Domain\AccessControl\Services\EffectiveAccessResolver;
 use App\Domain\EventSourcing\Contracts\Command;
 use App\Domain\EventSourcing\Contracts\CommandHandler;
 use App\Domain\EventSourcing\Exceptions\DomainRuleException;
@@ -19,6 +20,8 @@ use Illuminate\Validation\ValidationException;
  */
 class SubmitWorkflowRequestHandler implements CommandHandler
 {
+    public function __construct(private EffectiveAccessResolver $access) {}
+
     public function handle(Command $command): WorkflowRequest
     {
         assert($command instanceof SubmitWorkflowRequest);
@@ -67,6 +70,16 @@ class SubmitWorkflowRequestHandler implements CommandHandler
         // requires_approval=falseによる自動承認の専用センチネルとして各Reactorが「対向ドメイン側で
         // 既に承認済み」の判定に使っているため、ここで転用すると二重承認の抑止が誤作動する)。
         $isSelfApproval = $approverUserId === $submittedByUserId;
+
+        // 自己承認は承認の権限(承認ルートが通す範囲: global・approval_task)を持つ提出者だけに認める。
+        // 提出(イベントの記録)の前に拒否する。Reactor経由でも提出者(initiatedByUserId)で判定し、
+        // 例外で連鎖全体(元の申請を含む)が巻き戻る。
+        if ($isSelfApproval) {
+            $submitter = User::find($submittedByUserId);
+            if ($submitter === null || ! $this->access->hasPermissionInAnyScope($submitter, 'approval.execute')) {
+                throw ValidationException::withMessages(['approver_user_id' => ['自分自身を承認者にするには、承認を実行する権限が必要です。']]);
+            }
+        }
 
         $aggregate = WorkflowRequestAggregate::retrieve($workflowRequest->id)
             ->submit(approverUserId: $approverUserId, submittedByUserId: $submittedByUserId);

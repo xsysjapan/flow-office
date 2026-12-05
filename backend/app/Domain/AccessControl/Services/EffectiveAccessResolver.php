@@ -8,6 +8,9 @@ use Illuminate\Support\Facades\DB;
 
 class EffectiveAccessResolver
 {
+    /** 承認ルート(hasPermission をリソース指定なしで呼んだ場合)が通すスコープ。 */
+    private const ROUTE_PERMISSION_SCOPES = ['global', 'approval_task'];
+
     /** @return array{features: array<int, array<string, mixed>>, roles: array<int, array<string, mixed>>, permissions: array<int, array<string, mixed>>} */
     public function explain(User $user): array
     {
@@ -231,6 +234,28 @@ class EffectiveAccessResolver
         return $this->activeAssignmentsFor($user, $permission)->contains('scope_type', 'global');
     }
 
+    /**
+     * 承認ルート(EnsureEffectivePermission の resource モード)と同じ範囲(global・approval_task)で
+     * 指定Permissionを保有するか。group・self スコープは対象外。
+     * 承認の権限(自己承認・承認者候補)の判定はここに集める。
+     */
+    public function hasPermissionInAnyScope(User $user, string $permission): bool
+    {
+        return $this->activeAssignmentsFor($user, $permission)
+            ->whereIn('scope_type', self::ROUTE_PERMISSION_SCOPES)
+            ->isNotEmpty();
+    }
+
+    /**
+     * hasPermissionInAnyScope が真になる利用者のID一覧(承認者候補の絞り込み用)。
+     *
+     * @return Collection<int, string>
+     */
+    public function userIdsWithPermissionInAnyScope(string $permission): Collection
+    {
+        return $this->userIdsWithPermissionInScopes($permission, self::ROUTE_PERMISSION_SCOPES);
+    }
+
     /** @return Collection<int, string> */
     public function permittedGroupIds(User $user, string $permission): Collection
     {
@@ -263,6 +288,15 @@ class EffectiveAccessResolver
      */
     public function userIdsWithGlobalPermission(string $permission): Collection
     {
+        return $this->userIdsWithPermissionInScopes($permission, ['global']);
+    }
+
+    /**
+     * @param  array<int, string>  $scopeTypes
+     * @return Collection<int, string>
+     */
+    private function userIdsWithPermissionInScopes(string $permission, array $scopeTypes): Collection
+    {
         $now = now();
 
         $assignments = DB::table('role_assignments')
@@ -274,7 +308,7 @@ class EffectiveAccessResolver
                     ->on('permission_scope_types.scope_type', '=', 'role_assignments.scope_type');
             })
             ->where('permissions.code', $permission)
-            ->where('role_assignments.scope_type', 'global')
+            ->whereIn('role_assignments.scope_type', $scopeTypes)
             ->where('roles.status', 'active')
             ->where('role_assignments.status', 'active')
             ->where(fn ($q) => $q->whereNull('starts_at')->orWhere('starts_at', '<=', $now))

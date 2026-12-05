@@ -27,6 +27,7 @@ use Tests\Feature\SpecialLeave\SpecialLeaveTestHelpers;
 use Tests\Support\AssertsSingleTopLevelCommand;
 use Tests\TestCase;
 use Tests\Support\CreatesSpecialLeaveTypes;
+use Tests\Support\GrantsApprovalPermission;
 
 /**
  * 承認済みの休暇の取消を、承認の設定に従って取消の申請にする(段階③c)の業務シナリオテスト(domain-testスキル。
@@ -42,6 +43,7 @@ class LeaveCancellationRequestScenarioTest extends TestCase
 
     use AssertsSingleTopLevelCommand;
     use CompensatoryLeaveTestHelpers;
+    use GrantsApprovalPermission;
     use RefreshDatabase;
     use SpecialLeaveTestHelpers;
 
@@ -289,6 +291,8 @@ class LeaveCancellationRequestScenarioTest extends TestCase
     public function test_naming_oneself_as_the_approver_cancels_the_leave_on_the_spot(): void
     {
         $requestId = $this->approvedPaidLeave();
+        // 自己承認は承認の権限(approval.execute)があるときだけ。
+        $this->grantApprovalPermission($this->employee, 'global');
 
         $this->actingAs($this->employee)->postJson("/api/paid-leave/requests/{$requestId}/cancellation-requests", ['approver_user_id' => $this->employee->id])
             ->assertCreated()->assertJsonPath('status', 'cancelled')->assertJsonPath('cancellation.status', 'approved');
@@ -296,6 +300,46 @@ class LeaveCancellationRequestScenarioTest extends TestCase
         $this->assertSame('approved', WorkflowRequest::query()->findOrFail($this->cancellationWorkflowId($requestId))->status);
         $this->assertEqualsWithDelta(10.0, $this->remaining(), 0.0001);
         $this->assertSame(0, AttendanceDay::query()->where('user_id', $this->employee->id)->count());
+    }
+
+    public function test_naming_oneself_as_the_approver_without_the_permission_is_rejected_and_nothing_changes(): void
+    {
+        $requestId = $this->approvedPaidLeave();
+        $this->actingAs($this->employee);
+        $this->revokeApprovalBaseline($this->employee);
+        $workflowCount = WorkflowRequest::query()->count();
+
+        $this->postJson("/api/paid-leave/requests/{$requestId}/cancellation-requests", ['approver_user_id' => $this->employee->id])
+            ->assertStatus(422)->assertJsonValidationErrors(['approver_user_id']);
+
+        // 連鎖全体が巻き戻り、休暇は承認済みのまま・取消の申請のワークフローも残らない。
+        $this->assertSame($workflowCount, WorkflowRequest::query()->count());
+        $this->assertNull($this->cancellationWorkflowIdOrNull($requestId));
+        $this->assertSame('approved', PaidLeaveRequest::query()->findOrFail($requestId)->status);
+        $this->assertEqualsWithDelta(7.0, $this->remaining(), 0.0001);
+        $this->assertSame(3, AttendanceDay::query()->where('user_id', $this->employee->id)->count());
+    }
+
+    public function test_a_paid_leave_request_naming_oneself_is_rejected_without_the_permission_and_approved_with_it(): void
+    {
+        $this->actingAs($this->employee);
+        $this->revokeApprovalBaseline($this->employee);
+        $workflowCount = WorkflowRequest::query()->count();
+
+        $this->postJson('/api/paid-leave/requests/workflow', [
+            'dates' => self::DATES, 'leave_type' => 'full', 'approver_user_id' => $this->employee->id,
+        ])->assertStatus(422)->assertJsonValidationErrors(['approver_user_id']);
+
+        $this->assertSame($workflowCount, WorkflowRequest::query()->count());
+        $this->assertSame(0, PaidLeaveRequest::query()->where('user_id', $this->employee->id)->count());
+        $this->assertSame(0, AttendanceDay::query()->where('user_id', $this->employee->id)->count());
+        $this->assertEqualsWithDelta(10.0, $this->remaining(), 0.0001);
+
+        $this->grantApprovalPermission($this->employee, 'approval_task');
+        $this->postJson('/api/paid-leave/requests/workflow', [
+            'dates' => self::DATES, 'leave_type' => 'full', 'approver_user_id' => $this->employee->id,
+        ])->assertCreated()->assertJsonPath('status', 'approved');
+        $this->assertEqualsWithDelta(7.0, $this->remaining(), 0.0001);
     }
 
     // ---- H4: 取消の申請のワークフローが元の休暇の申請の連鎖に作用しない ----

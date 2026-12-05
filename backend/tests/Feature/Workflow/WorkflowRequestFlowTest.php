@@ -10,6 +10,7 @@ use App\Models\WorkflowRequest;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Carbon;
+use Tests\Support\GrantsApprovalPermission;
 use Tests\TestCase;
 
 /**
@@ -17,6 +18,7 @@ use Tests\TestCase;
  */
 class WorkflowRequestFlowTest extends TestCase
 {
+    use GrantsApprovalPermission;
     use RefreshDatabase;
 
     public function test_draft_submit_approve_creates_backoffice_task(): void
@@ -97,6 +99,8 @@ class WorkflowRequestFlowTest extends TestCase
     public function test_submitting_with_self_as_approver_skips_approval(): void
     {
         $applicant = User::factory()->create();
+        // 自己承認は承認の権限(approval.execute)があるときだけ。
+        $this->grantApprovalPermission($applicant, 'global');
 
         $requestType = RequestType::query()->create([
             'code' => 'general_request',
@@ -122,6 +126,34 @@ class WorkflowRequestFlowTest extends TestCase
         // 自分自身への「承認してください」通知は送られない。
         $notifications = $this->actingAs($applicant)->getJson('/api/notifications/mine')->json('data');
         $this->assertCount(0, $notifications);
+    }
+
+    public function test_submitting_with_self_as_approver_without_the_permission_is_rejected(): void
+    {
+        $applicant = User::factory()->create();
+        $requestType = RequestType::query()->create([
+            'code' => 'general_request',
+            'name' => '一般申請',
+            'form_schema' => [],
+            'requires_backoffice_task' => false,
+            'is_active' => true,
+        ]);
+        $draft = $this->actingAs($applicant)->postJson('/api/workflow-requests', [
+            'request_type_code' => $requestType->code,
+            'title' => 'テスト申請',
+            'form_data' => [],
+            'approver_user_id' => $applicant->id,
+        ])->json();
+        $this->revokeApprovalBaseline($applicant);
+
+        $this->postJson("/api/workflow-requests/{$draft['id']}/submit")
+            ->assertStatus(422)->assertJsonValidationErrors(['approver_user_id']);
+        $this->assertSame('draft', WorkflowRequest::query()->findOrFail($draft['id'])->status);
+
+        // approval_task スコープのみでも、承認ルートと同じ範囲なので自己承認できる。
+        $this->grantApprovalPermission($applicant, 'approval_task');
+        $this->postJson("/api/workflow-requests/{$draft['id']}/submit")
+            ->assertOk()->assertJsonPath('status', 'approved');
     }
 
     public function test_show_includes_attachments(): void

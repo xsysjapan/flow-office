@@ -14,6 +14,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Spatie\EventSourcing\StoredEvents\Models\EloquentStoredEvent;
+use Tests\Support\GrantsApprovalPermission;
 use Tests\TestCase;
 
 /**
@@ -21,6 +22,7 @@ use Tests\TestCase;
  */
 class AttendanceFlowTest extends TestCase
 {
+    use GrantsApprovalPermission;
     use RefreshDatabase;
 
     public function test_clock_in_break_and_clock_out_calculates_overtime_and_late_night(): void
@@ -408,6 +410,8 @@ class AttendanceFlowTest extends TestCase
     public function test_submitting_a_month_with_self_as_approver_skips_approval(): void
     {
         $employee = User::factory()->create();
+        // 自己承認は承認の権限(approval.execute)があるときだけ。
+        $this->grantApprovalPermission($employee, 'global');
         $today = Carbon::today($employee->timezone);
         $yearMonth = $today->format('Y-m');
 
@@ -417,6 +421,20 @@ class AttendanceFlowTest extends TestCase
         $this->actingAs($employee)->postJson("/api/attendance/months/{$yearMonth}/submit", [
             'approver_user_id' => $employee->id,
         ])->assertSuccessful()->assertJsonPath('status', 'approved');
+    }
+
+    /** 承認の権限が無い申請者は、自分を承認者にした月次提出が承認者欄の422になり、月次勤怠は作られない。 */
+    public function test_submitting_a_month_with_self_as_approver_without_the_permission_is_rejected(): void
+    {
+        $employee = User::factory()->create();
+        $yearMonth = Carbon::today($employee->timezone)->format('Y-m');
+        $this->actingAs($employee)->postJson('/api/attendance/clock-in')->assertSuccessful();
+        $this->actingAs($employee)->postJson('/api/attendance/clock-out')->assertSuccessful();
+        $this->revokeApprovalBaseline($employee);
+
+        $this->postJson("/api/attendance/months/{$yearMonth}/submit", ['approver_user_id' => $employee->id])
+            ->assertStatus(422)->assertJsonValidationErrors(['approver_user_id']);
+        $this->assertNull(AttendanceMonth::query()->where('user_id', $employee->id)->where('year_month', $yearMonth)->first());
     }
 
     /**
