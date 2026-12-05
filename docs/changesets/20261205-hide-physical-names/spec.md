@@ -90,4 +90,5 @@ frontend/src配下: `ApprovalDetailPanel`、`UserManagementAccessPage`、`Calend
 - 実装済み(コミット済み): No.3,4,5,7,8,9,10,19,20,21,24。No.11は実装済み(未コミット→本コミットで反映)。
 - 検証: `npx vitest run --project unit`(変更した9ファイル群で159件PASS、No.11で52件PASS)、`tsc -p tsconfig.app.json --noEmit` src/エラー0件。E2Eは流していない。
 - 未実装: No.1・2(保留)、No.23(文言再確認待ち)。
-- 注意: No.9は`useUsersByIds`の件数上限(対象社員が多いと名前不明になり得る)を未確認。
+- 注意(確認済み): `GET /api/users`の`ids[]`は最大100件(`UserController`のバリデーション)。一括操作のプレビュー対象が101人以上だと名前の取得がエラーになり、全員「社員(名前不明)」になる。分割取得にするかはユーザー確認待ち。
+- No.9の読み込み中表示(「読み込み中…」)を実装済み(`previewUsers.isLoading`で判定。vitest 8件PASS、tsc src/エラー0件を私も再実行して確認)。

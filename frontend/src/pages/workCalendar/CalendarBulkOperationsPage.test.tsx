@@ -254,6 +254,22 @@ describe('CalendarBulkOperationsPage', () => {
     expect(screen.queryByRole('cell', { name: 'user-1' })).not.toBeInTheDocument()
   })
 
+  it('shows the loading label instead of the user id while the user name is being fetched', async () => {
+    vi.spyOn(calendarBulkOperationsApi, 'previewCalendarBulkOperation').mockResolvedValue(previewResult)
+
+    renderPage()
+    // IDでの社員名の解決を未解決のままにして、取得中の表示を確かめる。
+    vi.mocked(usersApi.searchUsers).mockImplementation(async (_query, _perPage, _permission, ids) =>
+      ids ? new Promise(() => {}) : paginatedUsers,
+    )
+    await previewCalendarApply()
+
+    const previewTable = await screen.findByRole('table')
+    expect(await within(previewTable).findByRole('cell', { name: '読み込み中…' })).toBeInTheDocument()
+    expect(within(previewTable).queryByRole('cell', { name: 'user-1' })).not.toBeInTheDocument()
+    expect(within(previewTable).queryByRole('cell', { name: '社員(名前不明)' })).not.toBeInTheDocument()
+  })
+
   it('reverts an applied operation from the history list', async () => {
     vi.spyOn(calendarBulkOperationsApi, 'revertCalendarBulkOperation').mockResolvedValue({
       ...appliedOperation,

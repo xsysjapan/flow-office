@@ -378,7 +378,10 @@ export function CalendarBulkOperationsPage() {
                 <TableBody>
                   {preview.data.targets.map((target) => (
                     <TableRow key={`${target.user_id}-${target.work_date}`}>
-                      <TableCell>{previewUserNames.get(target.user_id) ?? '社員(名前不明)'}</TableCell>
+                      <TableCell>
+                        {previewUserNames.get(target.user_id) ??
+                          (previewUsers.isLoading ? '読み込み中…' : '社員(名前不明)')}
+                      </TableCell>
                       <TableCell>{target.work_date}</TableCell>
                       <TableCell>{target.conflict ? 'あり' : 'なし'}</TableCell>
                       <TableCell>
