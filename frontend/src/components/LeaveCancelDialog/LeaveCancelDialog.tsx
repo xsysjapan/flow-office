@@ -6,7 +6,8 @@ import { notify } from '../../lib/notify'
 import { ConfirmActionDialog } from '../ConfirmActionDialog/ConfirmActionDialog'
 import { FormField } from '../FormField/FormField'
 import { Input } from '../ui/input'
-import { UserPicker } from '../UserPicker/UserPicker'
+import { ApproverPicker } from '../ApproverPicker/ApproverPicker'
+import { fieldErrorOf, nonFieldError } from '../../utils/fieldErrors'
 import { type LeaveCancelMode } from '../../utils/leaveCancel'
 
 export type LeaveKind = 'paid' | 'special' | 'compensatory'
@@ -28,7 +29,7 @@ export interface LeaveCancelDialogProps {
 
 /**
  * 休暇の取消の確認(制御モード)。承認が必要な設定の承認済みの休暇は、承認者を選んで取消を申請する
- * (SKILL.md §2.12 の確認 Dialog。承認者の選択は休暇の申請の画面と同じ UserPicker)。
+ * (SKILL.md §2.12 の確認 Dialog。承認者の選択は休暇の申請の画面と同じ ApproverPicker)。
  * 422(承認が必要な休暇を直接取り消す・取消の申請中・締められた日を含む等)は Dialog の error に出す。
  */
 export function LeaveCancelDialog({ kind, requestId, mode, periodLabel, leaveName, open, onOpenChange, onDone }: LeaveCancelDialogProps) {
@@ -44,6 +45,10 @@ export function LeaveCancelDialog({ kind, requestId, mode, periodLabel, leaveNam
   const cancel = kind === 'special' ? cancelSpecial : kind === 'compensatory' ? cancelCompensatory : cancelPaid
   const requestCancellation = kind === 'special' ? requestSpecial : kind === 'compensatory' ? requestCompensatory : requestPaid
   const active = mode === 'request' ? requestCancellation : cancel
+
+  // 承認者欄を描く(取消の申請)ときだけ、承認者の422を欄の下に出す。残りは Dialog 全体のエラーに出す。
+  const approverError = mode === 'request' ? fieldErrorOf(active.error, 'approver_user_id') : undefined
+  const rest = nonFieldError(active.error, mode === 'request' ? ['approver_user_id'] : [])
 
   const target = periodLabel ? `${periodLabel}の${leaveName}` : leaveName
 
@@ -91,13 +96,13 @@ export function LeaveCancelDialog({ kind, requestId, mode, periodLabel, leaveNam
       confirmVariant={mode === 'request' ? 'primary' : 'danger'}
       confirmDisabled={mode === 'request' && !approverUserId}
       isPending={active.isPending}
-      error={active.error ?? undefined}
+      error={rest ?? undefined}
       onConfirm={handleConfirm}
     >
       {mode === 'request' && (
         <div className="flex flex-col gap-3">
-          <FormField label="承認者" htmlFor={`leave-cancel-approver-${requestId}`} required>
-            <UserPicker id={`leave-cancel-approver-${requestId}`} value={approverUserId} onChange={setApproverUserId} />
+          <FormField label="承認者" htmlFor={`leave-cancel-approver-${requestId}`} required error={approverError}>
+            <ApproverPicker id={`leave-cancel-approver-${requestId}`} value={approverUserId} onChange={setApproverUserId} />
           </FormField>
           <FormField label="理由(任意)" htmlFor={`leave-cancel-reason-${requestId}`}>
             <Input id={`leave-cancel-reason-${requestId}`} value={reason} onChange={(e) => setReason(e.target.value)} />

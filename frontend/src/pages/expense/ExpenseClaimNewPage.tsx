@@ -20,7 +20,7 @@ import { FormField } from '../../components/FormField/FormField'
 import { FormLayout } from '../../components/FormLayout/FormLayout'
 import { LoadingState } from '../../components/LoadingState/LoadingState'
 import { SingleExpenseItemForm } from '../../components/SingleExpenseItemForm/SingleExpenseItemForm'
-import { UserPicker } from '../../components/UserPicker/UserPicker'
+import { ApproverPicker } from '../../components/ApproverPicker/ApproverPicker'
 import { Checkbox } from '../../components/ui/checkbox'
 import { Input } from '../../components/ui/input'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../components/ui/table'
@@ -1116,7 +1116,7 @@ function SavedItemsAndSubmit({
         <FormLayout>
           {approvalRequired && (
             <FormField label="承認者" htmlFor="approver" required error={submitErrors.of('approver_user_id')}>
-              <UserPicker id="approver" value={approverUserId} onChange={onApproverChange} />
+              <ApproverPicker id="approver" value={approverUserId} onChange={onApproverChange} />
             </FormField>
           )}
           {!approvalRequired && (

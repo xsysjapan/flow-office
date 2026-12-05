@@ -40,7 +40,7 @@ import {
 } from '../../components/ui/dropdown-menu'
 import { Input } from '../../components/ui/input'
 import { NativeSelect } from '../../components/ui/native-select'
-import { UserPicker } from '../../components/UserPicker/UserPicker'
+import { ApproverPicker } from '../../components/ApproverPicker/ApproverPicker'
 import type {
   AttendanceDay,
   AttendanceDayDefaults,
@@ -1255,7 +1255,7 @@ function ShiftSwapRequestDialog({
 
           {approvalRequired && (
             <FormField label="承認者" htmlFor="shift-swap-approver" required error={swapErrors.of('approver_user_id')}>
-              <UserPicker id="shift-swap-approver" value={approverUserId} onChange={setApproverUserId} />
+              <ApproverPicker id="shift-swap-approver" value={approverUserId} onChange={setApproverUserId} />
             </FormField>
           )}
 

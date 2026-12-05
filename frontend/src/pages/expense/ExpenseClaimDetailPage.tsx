@@ -11,7 +11,7 @@ import { ConfirmActionDialog } from '../../components/ConfirmActionDialog/Confir
 import { ErrorMessage } from '../../components/ErrorMessage/ErrorMessage'
 import { FormField } from '../../components/FormField/FormField'
 import { LoadingState } from '../../components/LoadingState/LoadingState'
-import { UserPicker } from '../../components/UserPicker/UserPicker'
+import { ApproverPicker } from '../../components/ApproverPicker/ApproverPicker'
 import { Input } from '../../components/ui/input'
 import { Separator } from '../../components/ui/separator'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../components/ui/table'
@@ -209,8 +209,10 @@ export function ExpenseClaimDetailPage() {
 
             {isApplicant && isExpenseClaimEditable(claim.status) && (
               <div className="flex flex-col gap-1">
+                <FormField label="承認者" htmlFor="approver" required error={submitErrors.of('approver_user_id')}>
+                  <ApproverPicker id="approver" value={approverUserId ?? claim.approver_user_id ?? undefined} onChange={setApproverUserId} />
+                </FormField>
                 <div className="flex items-center gap-2">
-                  <UserPicker id="approver" value={approverUserId ?? claim.approver_user_id ?? undefined} onChange={setApproverUserId} />
                   <Button
                     isLoading={submitClaim.isPending}
                     disabled={!(approverUserId ?? claim.approver_user_id)}
@@ -223,9 +225,6 @@ export function ExpenseClaimDetailPage() {
                     申請する
                   </Button>
                 </div>
-                {submitErrors.of('approver_user_id') && (
-                  <p className="text-xs text-destructive">{submitErrors.of('approver_user_id')}</p>
-                )}
                 {!(approverUserId ?? claim.approver_user_id) && (
                   <p className="text-xs text-muted-foreground">承認者を選択してください</p>
                 )}

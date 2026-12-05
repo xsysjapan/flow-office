@@ -6,6 +6,7 @@ import {
   ensureTodayClockedOut,
   fetchAttendancePunches,
   grantAdditionalPaidLeave,
+  grantApprovalPermission,
   recordAttendancePunch,
   submitApproveAndCloseFixedMonth,
 } from "./support/api";
@@ -532,6 +533,14 @@ test("§5-19: 承認者に自分自身を指定した申請は提出と同時に
   test.setTimeout(60000);
   const title = `E2Eテスト自己承認確認_${Math.floor(Math.random() * 100000)}`;
 
+  // 自己承認は承認の権限(approval.execute)を持つ社員だけが選べる。一般社員(EMPLOYEEのみ)の
+  // 申請者へ、管理者コンテキストから承認の権限を付与しておく(申請者本人のセッションには影響させない)。
+  const adminContext = await page.context().browser()!.newContext();
+  const adminPage = await adminContext.newPage();
+  await loginAs(adminPage, SCENARIO_USERS.admin);
+  await grantApprovalPermission(adminPage, "kenta.takahashi@example.com");
+  await adminContext.close();
+
   await loginAs(page, SCENARIO_USERS.punchEmployee);
   await page.goto("/requests/new");
   await page.getByLabel("申請種別").selectOption({ label: "一般申請" });
@@ -583,6 +592,8 @@ test("§5-19: 承認者に自分自身を指定した有給申請は提出と同
   const adminPage = await adminContext.newPage();
   await loginAs(adminPage, SCENARIO_USERS.admin);
   await grantAdditionalPaidLeave(adminPage, "kenta.takahashi@example.com", 5);
+  // 自己承認は承認の権限(approval.execute)を持つ社員だけが選べるため、申請者へ付与しておく。
+  await grantApprovalPermission(adminPage, "kenta.takahashi@example.com");
   await adminContext.close();
 
   await loginAs(page, SCENARIO_USERS.punchEmployee);

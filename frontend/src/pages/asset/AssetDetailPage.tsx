@@ -16,6 +16,7 @@ import { ErrorMessage } from '../../components/ErrorMessage/ErrorMessage'
 import { FormField } from '../../components/FormField/FormField'
 import { LoadingState } from '../../components/LoadingState/LoadingState'
 import { PermissionDenied } from '../../components/PermissionDenied/PermissionDenied'
+import { ApproverPicker } from '../../components/ApproverPicker/ApproverPicker'
 import { UserPicker } from '../../components/UserPicker/UserPicker'
 import { Input } from '../../components/ui/input'
 import { NativeSelect } from '../../components/ui/native-select'
@@ -190,8 +191,8 @@ function LendAssetDialog({ asset }: { asset: Asset }) {
 
 /**
  * 貸出申請フォーム(UC-L07)。approval方式・available状態の資産に対し、利用目的と
- * 承認者を指定して申請する。承認者はspec 論点10の通り`asset.manage`権限保有者に絞る
- * (`UserPicker`の`permission`propで`GET /users/search?permission=asset.manage`に絞り込む)。
+ * 承認者を指定して申請する。承認者は承認を実行できる社員(`approval.execute`)だけを
+ * `ApproverPicker`で選ばせる。
  */
 function AssetLoanRequestDialog({ asset }: { asset: Asset }) {
   const createRequest = useCreateWorkflowRequest()
@@ -242,12 +243,7 @@ function AssetLoanRequestDialog({ asset }: { asset: Asset }) {
         <Textarea id="asset-loan-purpose" value={purpose} onChange={(e) => setPurpose(e.target.value)} />
       </FormField>
       <FormField label="承認者" htmlFor="asset-loan-approver" required error={submitted && !approverUserId ? '承認者を選択してください。' : of('approver_user_id')}>
-        <UserPicker
-          id="asset-loan-approver"
-          value={approverUserId}
-          onChange={setApproverUserId}
-          permission="asset.manage"
-        />
+        <ApproverPicker id="asset-loan-approver" value={approverUserId} onChange={setApproverUserId} />
       </FormField>
     </ConfirmActionDialog>
   )

@@ -773,3 +773,39 @@ export async function publishExpensesExternal(
     },
   })
 }
+
+/**
+ * 自己承認(承認者に自分を指定)ができるよう、対象社員に承認の権限(approval.execute)を付与する。
+ * 自己承認は承認を実行できる社員だけが選べる(承認者の候補にも出る)ため、一般社員(EMPLOYEEのみ)で
+ * 自己承認を確かめるシナリオの前提として、承認ルートと同じ承認タスクスコープのbackoffice_staffを割り当てる。
+ * 既に同じ割当があれば何もしない。管理者でログイン済みの`page`で呼ぶこと。
+ */
+export async function grantApprovalPermission(page: Page, email: string): Promise<void> {
+  const userId = await fetchUserIdByEmail(page, email)
+  const roles = await apiFetch<Array<{ id: number; code: string }>>(page, '/admin/access-control/roles')
+  const role = roles.find((candidate) => candidate.code === 'backoffice_staff')
+  if (!role) throw new Error('E2E setup: role backoffice_staff not found')
+  const assignments = await apiFetch<Array<{ subject_type: string; subject_id: string; role_id: number; scope_type: string }>>(
+    page,
+    '/admin/access-control/role-assignments',
+  )
+  const exists = assignments.some(
+    (assignment) =>
+      assignment.subject_type === 'user' &&
+      assignment.subject_id === userId &&
+      assignment.role_id === role.id &&
+      assignment.scope_type === 'approval_task',
+  )
+  if (exists) return
+  await apiFetch(page, '/admin/access-control/role-assignments', {
+    method: 'POST',
+    body: {
+      subject_type: 'user',
+      subject_id: userId,
+      role_id: role.id,
+      scope_type: 'approval_task',
+      scope_group_id: null,
+      includes_descendants: false,
+    },
+  })
+}

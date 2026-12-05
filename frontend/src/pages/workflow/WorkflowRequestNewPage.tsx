@@ -12,7 +12,7 @@ import { FormLayout } from '../../components/FormLayout/FormLayout'
 import { LoadingState } from '../../components/LoadingState/LoadingState'
 import { Input } from '../../components/ui/input'
 import { NativeSelect } from '../../components/ui/native-select'
-import { UserPicker } from '../../components/UserPicker/UserPicker'
+import { ApproverPicker } from '../../components/ApproverPicker/ApproverPicker'
 import { useBackTarget, useKeepBackState, useSearchParamsKeepingBackState } from '../../navigation/backState'
 import { notify } from '../../lib/notify'
 import { fieldErrors } from '../../utils/fieldErrors'
@@ -162,7 +162,7 @@ function WorkflowRequestNewForm({ requestTypes, initial }: { requestTypes: Reque
           ))}
 
           <FormField label="承認者" htmlFor="approver" required error={of('approver_user_id')}>
-            <UserPicker id="approver" value={approverUserId} onChange={setApproverUserId} />
+            <ApproverPicker id="approver" value={approverUserId} onChange={setApproverUserId} />
           </FormField>
 
           {(!requestTypeCode || !title) && (

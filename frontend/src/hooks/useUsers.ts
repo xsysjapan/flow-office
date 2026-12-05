@@ -47,6 +47,7 @@ export function useUserSearch(
   query?: string,
   perPage?: number,
   permission?: string,
+  matchesAnyScope?: boolean,
 ) {
   return useQuery({
     queryKey: [
@@ -55,8 +56,12 @@ export function useUserSearch(
       query ?? "",
       perPage ?? "default",
       permission ?? "",
+      ...(matchesAnyScope ? ["any-scope"] : []),
     ],
-    queryFn: () => searchUsers(query, perPage, permission),
+    queryFn: () =>
+      matchesAnyScope
+        ? searchUsers(query, perPage, permission, undefined, true)
+        : searchUsers(query, perPage, permission),
     placeholderData: keepPreviousData,
   });
 }

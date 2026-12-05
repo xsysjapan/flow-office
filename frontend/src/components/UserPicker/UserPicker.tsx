@@ -18,6 +18,8 @@ export interface UserPickerProps {
    * (例: 備品貸出申請の承認者を`asset.manage`保有者に絞る)。
    */
   permission?: string
+  /** 真にすると、`permission`をglobalに加えて承認タスクスコープで持つ社員も対象にする(承認者の選択用。`ApproverPicker`が指定する)。 */
+  matchesAnyScope?: boolean
 }
 
 /**
@@ -30,11 +32,12 @@ export function UserPicker({
   onChange,
   placeholder = '氏名またはメールアドレスで検索',
   permission,
+  matchesAnyScope,
 }: UserPickerProps) {
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
   const [selectedLabel, setSelectedLabel] = useState<{ id: string; label: string }>()
-  const { data } = useUserSearch(query, 100, permission)
+  const { data } = useUserSearch(query, 100, permission, matchesAnyScope)
   const suggestions = data?.data ?? []
 
   // 一覧から選んだ手元のラベルがvalueと一致しないとき(URL復元・リロード・親から値が変わった)だけIDから取得する。

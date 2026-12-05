@@ -21,7 +21,7 @@ import { Pagination } from '../../components/Pagination/Pagination'
 import { Input } from '../../components/ui/input'
 import { NativeSelect } from '../../components/ui/native-select'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../components/ui/table'
-import { UserPicker } from '../../components/UserPicker/UserPicker'
+import { ApproverPicker } from '../../components/ApproverPicker/ApproverPicker'
 import type { PaidLeaveType } from '../../api/types'
 import { useAppSettings } from '../../contexts/useAppSettings'
 import {
@@ -262,7 +262,7 @@ function SpecialLeaveRequestForm() {
 
         {approvalRequired ? (
           <FormField label="承認者" htmlFor="special-leave-approver" required error={of('approver_user_id')}>
-            <UserPicker id="special-leave-approver" value={approverUserId} onChange={setApproverUserId} />
+            <ApproverPicker id="special-leave-approver" value={approverUserId} onChange={setApproverUserId} />
           </FormField>
         ) : (
           <p className="text-xs text-muted-foreground sm:col-span-2">

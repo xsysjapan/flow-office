@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import { ApiError } from '../../api/client'
 import * as paidLeaveApi from '../../api/paidLeave'
+import * as usersApi from '../../api/users'
 import type { PaidLeaveRequest } from '../../api/types'
 import { leaveCancelMode } from '../../utils/leaveCancel'
 import { LeaveCancelDialog, type LeaveCancelDialogProps } from './LeaveCancelDialog'
@@ -73,6 +74,30 @@ describe('LeaveCancelDialog', () => {
     await userEvent.click(screen.getByRole('button', { name: '取り消す' }))
 
     expect(await screen.findByText(/承認が必要な休暇の取消は、取消の申請から/)).toBeInTheDocument()
+    expect(onDone).not.toHaveBeenCalled()
+  })
+
+  it('shows the approver_user_id 422 once under the approver field, and keeps other messages in the dialog', async () => {
+    vi.spyOn(usersApi, 'searchUsers').mockResolvedValue({
+      data: [{ id: 'approver-1', name: '承認者花子', email: 'hanako@example.com', department: null, job_title: null }],
+      meta: { current_page: 1, last_page: 1, total: 1 },
+      links: { next: null, prev: null },
+    })
+    vi.spyOn(paidLeaveApi, 'requestPaidLeaveCancellation').mockRejectedValue(
+      new ApiError(422, '最初のエラーの文です。', {
+        approver_user_id: ['自分自身を承認者にするには、承認を実行する権限が必要です。'],
+        unknown_key: ['その他のエラー'],
+      }),
+    )
+    const { onDone } = renderDialog({ mode: 'request' })
+
+    await userEvent.click(screen.getByLabelText('承認者'))
+    await userEvent.click(await screen.findByRole('option', { name: '承認者花子(hanako@example.com)' }))
+    await userEvent.click(screen.getByRole('button', { name: '取消を申請する' }))
+
+    expect(await screen.findAllByText('自分自身を承認者にするには、承認を実行する権限が必要です。')).toHaveLength(1)
+    expect(screen.getAllByText('その他のエラー')).toHaveLength(1)
+    expect(screen.getByLabelText('承認者')).toHaveAttribute('aria-invalid', 'true')
     expect(onDone).not.toHaveBeenCalled()
   })
 

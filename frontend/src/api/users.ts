@@ -25,15 +25,24 @@ export function fetchUsers(
  * `permission`を指定すると、globalスコープで当該Permissionを保有するユーザーのみに
  * 絞り込む(例: 備品貸出申請の承認者を`asset.manage`保有者に絞る)。
  * `ids`を指定すると、そのIDの社員だけを返す(IDから氏名を引く用途。`per_page`省略時は件数ぶん返る)。
+ * `matchesAnyScope`を真にすると、`permission`をglobalに加えて承認タスク(approval_task)スコープで
+ * 持つ社員も対象にする(承認ルートが通す人と同じ範囲。承認者の選択で使う)。
  */
 export function searchUsers(
   query?: string,
   perPage?: number,
   permission?: string,
   ids?: string[],
+  matchesAnyScope?: boolean,
 ): Promise<Paginated<UserSearchResult>> {
   return apiFetch("/users/search", {
-    query: { q: query, per_page: perPage, permission, ids },
+    query: {
+      q: query,
+      per_page: perPage,
+      permission,
+      ids,
+      matches_any_scope: matchesAnyScope,
+    },
   });
 }
 
