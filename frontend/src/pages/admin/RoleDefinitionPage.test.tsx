@@ -162,6 +162,20 @@ describe("RoleDefinitionPage", () => {
     expect(screen.getByText("Feature構成")).toBeInTheDocument();
   });
 
+  it("shows the permission group headings as Japanese names, not raw resources", async () => {
+    renderPage();
+
+    await userEvent.click(
+      await screen.findByRole("row", {
+        name: /バックオフィス担当者の詳細を開く/,
+      }),
+    );
+
+    expect(await screen.findByRole("group", { name: "勤怠" })).toBeInTheDocument();
+    expect(screen.queryByRole("group", { name: "attendance" })).not.toBeInTheDocument();
+    expect(screen.queryByText("attendance")).not.toBeInTheDocument();
+  });
+
   it("has one save button that is disabled until something changes", async () => {
     renderPage({ initialPath: "/admin/access/roles?roleId=2" });
     await screen.findByDisplayValue("バックオフィス担当者");

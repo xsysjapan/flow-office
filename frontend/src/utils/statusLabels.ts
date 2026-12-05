@@ -815,6 +815,40 @@ export function workDayKindLabel(kind: 'WORK' | 'OFF' | 'LEAVE'): string {
   return workDayKindLabels[kind]
 }
 
+const permissionResourceLabels: Record<string, string> = {
+  user: 'ユーザー',
+  group: 'グループ',
+  group_type: 'グループ種別',
+  role: 'ロール',
+  feature: '機能',
+  external_identity: '外部ID',
+  field_authority: '項目の管理元',
+  authentication_key: '認証キー',
+  external_hr: '外部HR取込',
+  backoffice_task: 'バックオフィスタスク',
+  attendance: '勤怠',
+  leave: '休暇',
+  expense: '経費',
+  expense_preset: '共有経費プリセット',
+  expense_category: '経費区分',
+  request_type: '申請種別',
+  attendance_reminder_exclusion: '勤怠未提出の督促除外',
+  device: '共有端末',
+  external_integration_connection: '外部連携設定',
+  audit_log: '監査ログ',
+  approval: '承認',
+  system_settings: 'システム設定',
+  admin_command: '運用コマンド',
+  asset: '備品',
+}
+
+// 権限グループ(resource)の見出し用。未定義の値は物理名を出さず「その他」にする(§2.29)。
+export function permissionResourceLabel(resource: string): string {
+  return Object.prototype.hasOwnProperty.call(permissionResourceLabels, resource)
+    ? permissionResourceLabels[resource]
+    : 'その他'
+}
+
 const fieldOwnerLabels: Record<string, string> = {
   LOCAL: 'ローカル',
   EXTERNAL_HR: '外部HR',
