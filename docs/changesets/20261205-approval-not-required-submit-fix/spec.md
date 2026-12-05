@@ -1,6 +1,6 @@
 # 承認不要設定のとき、承認権限のない社員が月次勤怠・経費精算を提出できない不具合の修正
 
-ステータス: 検討中
+ステータス: 実装中
 
 ## 変更要望(原文)
 「代休・産休以外の残タスクを全て対応してください。」(2026-12-05)の調査(B1)で発見した不具合。ユーザーへ報告し、修正は B1・B2 の変更セットとは切り離して先に行う。
@@ -26,22 +26,23 @@
 
 ### 論点1: 修正の方針
 - 選択肢:
-  - A. `SubmitWorkflowRequestHandler` で、提出者の自己承認が「承認不要設定による自動承認」に当たるとき、権限チェックを免除する。判定は、subject が月次勤怠なら `attendance_requires_approval=false`、経費精算なら `expense_claim_requires_approval=false` または全明細が `approval_skip_threshold` 以下、のとき。判定の置き場所は Handler(原則9)で、設定の参照は専用のクラス(例: `Workflow/Support/ApprovalNotRequired`)にまとめる。
-  - B. Controller・Reactor が、承認不要のときはプレースホルダを入れず承認者を null で下書きし、`SubmitWorkflowRequestHandler` が承認不要のとき null の承認者を許す(B1 の本体)。
+  - A. 各ドメインの提出 Handler(`SubmitAttendanceMonthHandler`・`SubmitExpenseClaimHandler`)が既に決めている「承認不要による自動承認か」を、提出イベント(`AttendanceMonthShared`・`ExpenseClaimShared`)に任意の項目 `autoApproved`(既定 false)として記録し、Workflow 側の Reactor が `SubmitWorkflowRequest` の任意項目 `autoApproval` に写す。`SubmitWorkflowRequestHandler` は `autoApproval=true` かつ `viaReactor` のとき自己承認の権限チェックを行わない。
+  - B. `SubmitWorkflowRequestHandler` が設定値・経費の明細を読んで判定する(Workflow が他文脈の設定・明細を読むことになり原則15に反する)。
   - C. 自己承認の権限チェックを撤回する(A2 の決定を覆す)。
 - 決定: A。
-- 理由: 不具合を最小の変更で止められる。B は B1・B2 の変更セット(入口の変更・プレースホルダ廃止)の一部として行う。C は A2 のユーザー決定(「自己承認は承認者が approval.execute を持つときだけ」)に反する。
-- 未確定・要確認事項: 閾値自動承認の経路がプレースホルダを使っているかを実装時に確かめる(使っていれば同じ免除に含める。使っていなければ変更しない)。
+- 理由: 「承認不要か」の判断は各ドメインの Handler が既に行っている(`$autoApprove`。月次は `attendance_requires_approval`、経費は `expense_claim_requires_approval` と `approval_skip_threshold`)。その結果をイベントに載せて連鎖(コレオグラフィー、原則15)で渡せば、Workflow は他文脈を読まず、閾値自動承認も同じ修正で直る。判定を複製しない。任意項目で既定 false のため、過去のイベントの再生・作り直しは影響を受けない(Reactor は再生されない)。B は原則15違反、C は A2 のユーザー決定に反する。
+- 未確定・要確認事項: なし(閾値自動承認の経路は `$autoApprove` に含まれるため同時に直る)。
 
 ### 論点2: 承認不要の判定と、自己承認(承認者に申請者本人を指定した場合)の区別
 - 決定: 承認不要設定による自動承認は、権限を問わず通す(「業務ルールとして承認が要らない」ため)。承認要の設定で承認者に申請者本人を指定した自己承認は、従来どおり承認権限を要求する(A2)。同じプレースホルダ(申請者本人)でも、設定が承認不要なら前者、承認要なら後者として扱う。
 - 理由: プレースホルダだけでは区別できないため、設定値で判定する。
 
 ## 仕様確定事項(まとめ)
-1. `SubmitWorkflowRequestHandler` の `$isSelfApproval` の権限チェックの前に、「承認不要設定による自己承認か」を判定するクラス(`Workflow/Support/ApprovalNotRequired`。名前の衝突は `Glob` で確認)を呼ぶ。承認不要に当たる場合は権限チェックを行わない(それ以外の処理・`approvedByUserId` の扱いは変えない)。
-2. 判定: subject_type が `attendance_month` かつ `SystemSetting::current()->attendance_requires_approval === false`、または subject_type が `expense_claim` かつ(`expense_claim_requires_approval === false` または閾値による自動承認の条件。閾値の判定は経費の既存の判定(`SubmitExpenseClaimHandler.php:53-58`)を共有できる形で参照する。複製しない)。設定の参照は Workflow 文脈から他文脈のテーブルを読むことになるため、`system_settings`(設定、他文脈共通の参照可能な設定)の読み取りとして原則15に反しないことを実装時に確かめる(経費の明細は読まず、閾値の判定は経費のイベントを購読した対応表・読み取りビューに頼る必要がある場合は、閾値の経路を対象外にして論点1の未確定事項として報告する)。
-3. テスト: 既に追加済みの `tests/Feature/Workflow/ApprovalNotRequiredWithoutPermissionTest.php`(4ケース)が全て PASS する。加えて、承認要設定で承認者に申請者本人を指定し承認権限が無い場合は従来どおり422になること(A2 の回帰)を、月次勤怠・経費精算で1ケースずつ足す。
-4. `20261205-self-approval-requires-permission/spec.md:18` の「別経路で権限が無くても通る」の記述に、実際は同じ経路であり本変更で承認不要設定のみ免除した旨の追記を行う。
+1. `AttendanceMonthShared`・`ExpenseClaimShared` に、任意項目 `bool $autoApproved = false` を足す(既存のコンストラクタ引数の後ろ。過去イベントは項目が無くても読める)。`AttendanceMonthAggregate`・`ExpenseClaimAggregate` の `submit(...)` に任意引数 `autoApproved`(既定 false)を足して記録する。`SubmitAttendanceMonthHandler`(承認不要の判定は :68-70 付近)・`SubmitExpenseClaimHandler`(`$autoApprove`、:53-58)は、判定結果をこの引数で渡す(既に `approve(null)` を呼ぶ条件と同じ値)。判定は複製せず Handler の既存の値を使う。
+2. `SubmitWorkflowRequest` に任意項目 `bool $autoApproval = false` を足す。`SubmitWorkflowRequestOnAttendanceMonthSharedReactor`・`...OnExpenseClaimSharedReactor` は `$event->autoApproved` を `autoApproval` に渡す。
+3. `SubmitWorkflowRequestHandler` の自己承認の権限チェックは、`$command->viaReactor && $command->autoApproval` のとき行わない。それ以外(承認要設定で承認者に自分自身を指定した場合を含む)は従来どおり承認権限を要求する(A2)。`viaReactor` が無い API 経由の呼び出しは `autoApproval` を指定できない(Controller・FormRequest は `autoApproval` を受け取らない)。
+4. テスト: `assets/ApprovalNotRequiredWithoutPermissionTest.php.txt` を `backend/tests/Feature/Workflow/ApprovalNotRequiredWithoutPermissionTest.php` へ戻し、4ケース全て PASS させる。加えて、(a) 承認要設定で承認者に申請者本人を指定し承認権限が無い場合は、月次勤怠・経費精算とも従来どおり422になる(A2 の回帰)、(b) 経費精算で承認要設定のまま全明細が `approval_skip_threshold` 以下の場合、承認権限のない一般社員が提出でき承認済みになる(閾値自動承認)、(c) `autoApproved` が無い過去形式のイベントを再生しても `ExpenseClaim`・`AttendanceMonth` の Projector が壊れない(既定 false)、を足す。既存の `AttendanceMonthApprovalNotRequiredTest`・`ExpenseClaimFlowTest` などは変更せず PASS を維持する。
+5. docs: `docs/17-events.md` の `attendance_month.shared`・`expense_claim.shared` の payload に `autoApproved` を足す。`20261205-self-approval-requires-permission/spec.md:18` に訂正の追記(実際は同じ経路を通っていた)。
 
 ## 受け入れ条件
 - 承認権限のない一般社員が、承認不要設定の月次勤怠・経費精算を提出でき、提出と同時に承認済みになる(`ApprovalNotRequiredWithoutPermissionTest` の4ケースが PASS)。
@@ -53,7 +54,7 @@
 - 代休・休暇の承認不要の経路(入口を分けておりプレースホルダを使わない)。
 
 ## ドキュメントへの影響
-`docs/changesets/20261205-self-approval-requires-permission/spec.md`(記述の訂正の追記)、`docs/10-usecases-workflow.md`(自己承認と承認不要の違いが書かれていれば追記。無ければ変更なし)。
+`docs/changesets/20261205-self-approval-requires-permission/spec.md`(記述の訂正の追記)、`docs/17-events.md`(`autoApproved`)、`docs/10-usecases-workflow.md`(自己承認と承認不要の違いが書かれていれば追記。無ければ変更なし)。
 
 ## モック・アセット
 - [assets/ApprovalNotRequiredWithoutPermissionTest.php.txt](./assets/ApprovalNotRequiredWithoutPermissionTest.php.txt): 不具合を再現する失敗するテスト(4ケース中2件が現状で失敗)。CIを落とさないため `tests/` には置かず `.txt` で保存した。実装時に `backend/tests/Feature/Workflow/ApprovalNotRequiredWithoutPermissionTest.php` へ戻す。
