@@ -30,7 +30,7 @@
 
 ### 論点1: guard(`RebuildBlockers`・検出器6つ)を残すか
 - 選択肢: A. 残して文言を「削除済み」に直す。B. 外す。
-- 決定: B(外す)。ただし削除前に git tag `release-migration-final` を付け、旧コードを履歴から戻せるようにする。
+- 決定: B(外す)。ただし削除前に 削除の直前のコミット `7a1fbea`(旧コードを含む)を docs/27 に記録し、履歴から旧コードを参照できるようにする(タグの push はこの環境で拒否されたため、コミットSHAで参照する)。
 - 理由: 本番の移行は完了し、guard の検出対象(旧形式の行・イベント)はもう新しく生まれない。残すと検出器の全件走査(毎分)と死んだコードが残る。旧形式のDB(古い開発・ステージング・e2e)は `migrate:fresh --seed` で作り直せばよい。
 - 未確定・要確認事項: 本番以外に、旧形式のまま残すステージング等のDBがあるか(あれば削除前に移行が必要)。ユーザーの「前回のデータ移行は完了した」を根拠に、無いものとして進める。
 
@@ -59,11 +59,11 @@
 - 理由: 検出器・移行の実装自体が無くなる。
 
 ### 論点7: docs/27 の扱い
-- 決定: docs/27 の 3.15 の冒頭に「移行は完了済み。実装は削除済み(git tag `release-migration-final` から参照)」の注記を足し、手順の本文は履歴として残す。末尾に実行の記録の節を足す。実行日時はリポジトリに無いので「本番実行済み(日時は運用記録を参照)」とする。3.7〜3.14 の `events:migrate-release` と補正待ちの言及は、履歴である旨の注記で足りる。
+- 決定: docs/27 の 3.15 の冒頭に「移行は完了済み。実装は削除済み(コミット `7a1fbea` から参照)」の注記を足し、手順の本文は履歴として残す。末尾に実行の記録の節を足す。実行日時はリポジトリに無いので「本番実行済み(日時は運用記録を参照)」とする。3.7〜3.14 の `events:migrate-release` と補正待ちの言及は、履歴である旨の注記で足りる。
 - 理由: 手順書は同じ失敗を繰り返さないための記録として残す価値がある。
 
 ## 仕様確定事項(まとめ)
-1. 削除前に git tag `release-migration-final` を作成して push する。
+1. 削除の直前のコミットは `7a1fbea`(タグは作らない。docs/27 に SHA を記録する)。
 2. app の削除: `Rebuild/` 配下の移行専用 29 ファイル、`MigrateReleaseCommand`、`RebuildBlockers`・`LegacyDataDetector`・検出器6つ、`CorrectionPendingService`、`ReadModelDiffer`、`RepairCancelledAttendanceMonthsCommand`。残す: `ReadModelRebuilder`・`ReadModelFingerprinter`・`ReadModelTableLister`・`LeaveUsageId`・`StoredEventTimestampColumns`・`EventRestorabilityChecker`・`Correction/*`。
 3. 参照の除去: `ReadModelRebuilder`(`$handled`・`preservedTables`・`projectorsWritingOnly`・`preserved_tables`)、`ReadModelFingerprinter`(`excludeOrphans`・`excludeColumns`)、`ReadModelRebuildRunService`(`RELEASE_COMMAND_NAME`・`MAINTENANCE_COMMANDS` から移行を外す・`forget()`)、`AdminCommandRunner`(`finally` の `forget()`)、`RebuildReadModelsCommand`・`RebuildProjectionsCommand`・`RebuildAttendanceCalculationProjectionsCommand`(guard 呼び出し)、`routes/console.php`(skip クロージャと `->skip`)、`BlockDuringReadModelRebuild`(補正待ちの分岐と `CORRECTION_PENDING_*`)。
 4. frontend: `api/correctionPending.ts`(+test)、`api/client.ts` の補正待ち処理、`CorrectionPendingBanner`、`AppLayout.tsx` の参照、`MaintenanceGate.correctionPending.test.tsx` を削除・除去する。
@@ -82,7 +82,7 @@
 - docs/27 に「移行完了・削除済み・tag からの参照方法・実行記録」があり、`backend/CLAUDE.md` に旧形式のDBの扱いが書かれている。
 
 ## 補足(設計レビューの指摘)
-- `StoredEventBackfillMigrator::renumber`・`EventStoreRebuildWriter`・`StoredEventAutoIncrement` は、`stored_events` の作り直し(id の振り直し・過去へのイベントの挿入)の参照実装でもあった。削除後は git tag `release-migration-final` にだけ残るため、`.claude/skills/data-correction/SKILL.md` に「過去への挿入が必要な場合の参照実装は tag `release-migration-final`」と追記する。`StoredEventCorrector`(REWRITE・DELETE のみ)は残す。
+- `StoredEventBackfillMigrator::renumber`・`EventStoreRebuildWriter`・`StoredEventAutoIncrement` は、`stored_events` の作り直し(id の振り直し・過去へのイベントの挿入)の参照実装でもあった。削除後は コミット `7a1fbea` にだけ残るため、`.claude/skills/data-correction/SKILL.md` に「過去への挿入が必要な場合の参照実装は コミット `7a1fbea`」と追記する。`StoredEventCorrector`(REWRITE・DELETE のみ)は残す。
 - `ReadModelOrphans` の削除により、本番の孤児27件は最初の `read-models:rebuild` で `changed_tables` に出る。想定の差分として docs/27 に注記し、B11 の調査 SQL はそれより前に実行する(`docs/changesets/release-order-20261205.md`)。
 
 ## 対象外
