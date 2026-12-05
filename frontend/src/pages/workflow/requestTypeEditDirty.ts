@@ -11,7 +11,6 @@ export interface RequestTypeFormValues {
   requiresBackOfficeTask: boolean
   backOfficeTaskType: string
   backOfficeDepartment: string
-  exportAmountField: string
   allowedStatusTransitionsJson: string
   isActive: boolean
   formSchema: RequestFormFieldSchema[]
@@ -28,7 +27,6 @@ export const INITIAL_REQUEST_TYPE_FORM: RequestTypeFormValues = {
   requiresBackOfficeTask: false,
   backOfficeTaskType: '',
   backOfficeDepartment: '',
-  exportAmountField: '',
   allowedStatusTransitionsJson: '',
   isActive: true,
   formSchema: [],
@@ -47,7 +45,6 @@ export function requestTypeToForm(type: RequestType): RequestTypeFormValues {
     requiresBackOfficeTask: type.requires_backoffice_task,
     backOfficeTaskType: type.backoffice_task_type ?? '',
     backOfficeDepartment: type.backoffice_department ?? '',
-    exportAmountField: type.export_amount_field ?? '',
     allowedStatusTransitionsJson: type.allowed_status_transitions
       ? JSON.stringify(type.allowed_status_transitions, null, 2)
       : '',

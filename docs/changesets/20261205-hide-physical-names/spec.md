@@ -93,6 +93,7 @@ frontend/src配下: `ApprovalDetailPanel`、`UserManagementAccessPage`、`Calend
 - 実装済み: `useUsersByIds`の100件ずつ分割取得(`utils/chunkIds.ts`、`hooks/useUsers.ts`)。戻り値の形は変えず、meta/linksは結合後の件数・次ページなしに固定。どれかのチャンクが失敗したらhook全体がエラー。vitest 69件PASS、tsc src/エラー0件を私も再実行して確認(250件→3回、1000件→10回の呼び出しをテスト)。
 - 実装済み: No.1・2(`components/WorkflowRequestFormDataView`新設。汎用申請を「申請内容」として`form_schema`のlabelで表示、schema外のキーは出さない、subject_type付きの申請は入力内容欄を出さない。`WorkflowRequestDetailPage`・`ApprovalDetailPanel`に適用。asset_loanは対象備品欄の下に同じ見出しで続けて表示する`showHeading`propを追加)。vitest 133件PASS・tsc src/エラー0件を私も再実行して確認。e2e/配下に入力内容・form_dataの文言を確認するspecは無いため(grep)、E2Eは流していない。
 - 未対応: `WorkflowRequestDetailPage.stories.tsx`と`ApprovalsPage.stories.tsx`/`.test.tsx`のダミーデータは`form_schema`が空/`request_type`無しのため、申請内容欄が出ない表示になる(テストは通る)。
-- 未実装: No.23(文言の再確認待ち)、No.23(文言再確認待ち)。
+- 実装済み: No.23(`RequestTypeEditPage`・`requestTypeEditDirty.ts`から金額項目欄を削除。vitest 82件PASS、tsc src/エラー0件を私も再実行して確認)。backendはキー無し更新時に既存値を残すと読めるが実DBでは未確認。既に値が入っている申請種別は画面から値を確認できなくなる(CSV出力では読まれないため実害なし)。
+- 全24件の決定・実装が完了。ステータスを完了にする前に、ドキュメントへの影響(§2.29)の突き合わせと、原因調査・ワークフロー改善(別途)を行う、No.23(文言再確認待ち)。
 - 注意(確認済み): `GET /api/users`の`ids[]`は最大100件(`UserController`のバリデーション)。一括操作のプレビュー対象が101人以上だと名前の取得がエラーになり、全員「社員(名前不明)」になる。→ 100件ずつ分割取得に決定(上表「9追加2」)。
 - No.9の読み込み中表示(「読み込み中…」)を実装済み(`previewUsers.isLoading`で判定。vitest 8件PASS、tsc src/エラー0件を私も再実行して確認)。

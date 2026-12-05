@@ -59,7 +59,6 @@ export function RequestTypeEditPage() {
   const [requiresBackOfficeTask, setRequiresBackOfficeTask] = useState(false)
   const [backOfficeTaskType, setBackOfficeTaskType] = useState('')
   const [backOfficeDepartment, setBackOfficeDepartment] = useState('')
-  const [exportAmountField, setExportAmountField] = useState('')
   const [allowedStatusTransitionsJson, setAllowedStatusTransitionsJson] = useState('')
   const [allowedStatusTransitionsError, setAllowedStatusTransitionsError] = useState('')
   const [isActive, setIsActive] = useState(true)
@@ -78,7 +77,6 @@ export function RequestTypeEditPage() {
     requiresBackOfficeTask,
     backOfficeTaskType,
     backOfficeDepartment,
-    exportAmountField,
     allowedStatusTransitionsJson,
     isActive,
     formSchema: toData(),
@@ -97,7 +95,6 @@ export function RequestTypeEditPage() {
     setRequiresBackOfficeTask(existing.requires_backoffice_task)
     setBackOfficeTaskType(existing.backoffice_task_type ?? '')
     setBackOfficeDepartment(existing.backoffice_department ?? '')
-    setExportAmountField(existing.export_amount_field ?? '')
     setAllowedStatusTransitionsJson(
       existing.allowed_status_transitions ? JSON.stringify(existing.allowed_status_transitions, null, 2) : '',
     )
@@ -147,7 +144,6 @@ export function RequestTypeEditPage() {
       ? [
           'backoffice_task_type',
           'backoffice_department',
-          'export_amount_field',
           'allowed_status_transitions',
         ]
       : []),
@@ -178,7 +174,6 @@ export function RequestTypeEditPage() {
       requires_backoffice_task: requiresBackOfficeTask,
       backoffice_task_type: requiresBackOfficeTask ? backOfficeTaskType || undefined : undefined,
       backoffice_department: requiresBackOfficeTask ? backOfficeDepartment || undefined : undefined,
-      export_amount_field: requiresBackOfficeTask ? exportAmountField || undefined : undefined,
       allowed_status_transitions: requiresBackOfficeTask ? allowedStatusTransitions : undefined,
       is_active: isActive,
     }
@@ -299,18 +294,6 @@ export function RequestTypeEditPage() {
                   id="backoffice-department"
                   value={backOfficeDepartment}
                   onChange={(e) => setBackOfficeDepartment(e.target.value)}
-                />
-              </FormField>
-
-              <FormField
-                label="会計/振込CSVの金額項目(form_dataのキー。空欄ならCSV対象外)"
-                htmlFor="export-amount-field"
-                error={of('export_amount_field')}
-              >
-                <Input
-                  id="export-amount-field"
-                  value={exportAmountField}
-                  onChange={(e) => setExportAmountField(e.target.value)}
                 />
               </FormField>
 
