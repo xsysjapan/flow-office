@@ -1399,8 +1399,7 @@ Aggregateをreplayして行う)。
   `request_cancelled`で status を更新)だけから作る。承認・差戻し・取消でも行は削除せず、承認後も日付を保持する。
   読み手は月次勤怠の提出ガード(申請中=pendingで target_date または substitute_date が対象月に入る行。月をまたぐ振替は両月)、
   申請時の二重申請の判定(同じ日付のpendingがあれば拒否)、承認時の勤務予定の入れ替えのReactor(社員・対象日・振替先日を引く)。
-  ShiftSwap文脈の`shift_swap_requests`は他の文脈が読まない。リリース時は新設の派生テーブルとして`ReleaseReadModelChanges::emptyBeforeTables()`に載せ、
-  `events:migrate-release`の作り直しで既存の申請から作られる。
+  ShiftSwap文脈の`shift_swap_requests`は他の文脈が読まない。リリース時は新設の派生テーブルとして、リリース移行(完了済み・実装は削除済み。docs/27 3.15)の作り直しで既存の申請から作った。
 - `attendance_special_leave_shortages` (Projection。勤怠側の特別休暇の残数不足ビュー。マイグレーション`2026_10_11_000003`): usage_id (PK)、
   user_id、work_date、special_leave_request_id、special_leave_type_id、used_days、used_minutes (nullable)、
   unallocated_days (承認で確定したときの未充当日数。0より大きい行が残数不足)。index(user_id, work_date)(明示名`att_sl_shortages_user_date_index`)。
@@ -1705,11 +1704,35 @@ ReadModelの作り直し(`read-models:rebuild`)の実行の記録。運用の記
 | 分類 | テーブル | 特徴 |
 |---|---|---|
 | EventStore (正) | `stored_events` | 全ドメインイベントの唯一の正。削除・改変しない。 |
-| マスタ | `request_types`, `company_calendars`, `company_calendar_years`, `company_calendar_days`, `company_calendar_day_sources`, `holiday_calendar_sources`, `holiday_calendar_events`, `employment_categories`, `work_styles`, `shift_patterns`, `rotation_patterns`, `rotation_pattern_items`, `system_settings`, `device_roles`, `device_scopes`, `agreement_36_rules`, `expense_categories` | 管理者が設定する参照データ。`system_settings`は直接更新するが監査イベントを記録する。 |
+| マスタ | `request_types`, `company_calendars`, `company_calendar_years`, `company_calendar_days`, `company_calendar_day_sources`, `holiday_calendar_sources`, `holiday_calendar_events`, `employment_categories`, `work_styles`, `shift_patterns`, `rotation_patterns`, `rotation_pattern_items`, `system_settings`, `device_roles`, `device_scopes`, `agreement_36_rules`, `expense_categories` | 管理者が設定するデータ。規約上の分類は下表(CLAUDE.md 原則18・docs/03 3.11)。`system_settings`は直接更新するが監査イベントを記録する(業務設定は例外ではなく候補E6で移す対象)。 |
 | 正データ (書き込み対象) | `users`, `workflow_requests`, `backoffice_tasks`, `employee_calendar_entries`, `employee_rotation_assignments`, `calendar_bulk_operations`, `calendar_bulk_operation_targets`, `attendance_days`, `attendance_breaks`, `attendance_leave_segments`, `legal_holiday_designations`, `paid_leave_grants`, `attachments`, `authentication_keys`, `application_integrations`, `integration_scopes`, `monthly_attendance_drafts`, `attendance_import_sessions`, `attendance_import_items`, `field_provenances`, `expense_claims`, `expense_items` | Command経由でのみ更新。 |
 | 参考ログ (正ではない) | `attendance_punches` | 矛盾があっても記録される生ログ。矛盾なく組み立てられた場合のみ正データ (`attendance_days`) に反映される。 |
 | 観測値(直接書く。イベントを経ない) | `device_heartbeats` | 端末の疎通確認の状態(`POST /devices/heartbeat` が直接書く)。業務の事実ではなく、Projector も書かないため、作り直しの対象外(`ReadModelTableLister` に入らない)。 |
 | Projection (再生成可能) | `devices`(owner_type を問わない)・`paid_leave_usages`・`authentication_key_device_rules`(イベントが正。表はProjectorが書くReadModel。`authentication_key_device_rules`は書き手が無く読み取りのみ), `attendance_daily_calculations`, `attendance_months`, `notifications`, `paid_leave_requests`(休暇申請文脈のProjector)、`attendance_day_leaves`・`leave_request_workflow_links`・出勤率ビュー・代休の付与ビュー(下記「休暇まわりの新設テーブル」) | `stored_events` + 正データから再計算できる派生データ。`projections:rebuild`で再生成できる。 |
+
+#### マスタの規約上の分類(CQRS・Event Sourcing 適用規約。docs/03 3.11)
+
+分類: 業務マスター(イベント管理) / 参照用名称マスター(規約2の6条件を全て満たす。イベント管理の対象外) / 非業務設定(技術設定。対象外) / 技術的な記録。判断できないものは「要確認」とし、本表では分類を確定させない。
+
+| テーブル | 規約上の分類 | 根拠・備考 |
+|---|---|---|
+| `request_types` | 業務マスター | 申請種別(適用例: 必要)。申請の識別・制御に使う。現状は直接更新しており是正は別の変更セット `20261205-request-type-events`。 |
+| `company_calendars` | 業務マスター | 会社カレンダー(適用例: 必要)。営業日・休日の決定。spatie方式のアグリゲートでイベント管理済み。 |
+| `company_calendar_years` | 業務マスター | 会社カレンダーの年度。同上。 |
+| `company_calendar_days` | 業務マスター | 会社カレンダーの日。同上。 |
+| `company_calendar_day_sources` | 業務マスター | 会社カレンダー日の生成元。休日判定の根拠になるため業務データ。 |
+| `holiday_calendar_sources` | 要確認 | 祝日iCalendarの取得元(外部サービスの接続先として非業務設定に当たる面がある)と、休日判定の入力としての面がある。どちらに置くかは未決定。 |
+| `holiday_calendar_events` | 要確認 | 祝日iCalendarの同期結果。休日判定に使われるため業務データに当たる面がある。`holiday_calendar_sources` と合わせて未決定。 |
+| `employment_categories` | 業務マスター | 雇用区分。残業計算・適用除外の判断の入力に当たる(docs/16 の記述では単独では決定しない)。判断への影響があるため業務ドメイン。 |
+| `work_styles` | 業務マスター | 勤務形態(適用例: 必要)。勤怠計算。 |
+| `shift_patterns` | 業務マスター | 勤務予定の基になるパターン。勤怠の判断に使う。 |
+| `rotation_patterns` | 業務マスター | 交代制勤務のローテーションパターン。勤務予定に影響。 |
+| `rotation_pattern_items` | 業務マスター | 同上(`rotation_patterns` の明細)。 |
+| `system_settings` | 要確認 | 項目ごとに業務設定と非業務設定が混在する。業務設定の項目は例外ではなくE6で各ドメインのイベントへ移す。項目ごとの分類は E6 の変更セットで行い、本変更では分類しない。 |
+| `device_roles` | 業務マスター | 端末の役割。端末の操作の権限に当たる(適用例: ロール・権限 = 必要)。 |
+| `device_scopes` | 業務マスター | 外部端末に付与するAPIスコープ。権限に当たる。 |
+| `agreement_36_rules` | 業務マスター | 36協定の上限ルール。残業の制約に当たる(原則8: 法務判断の値)。 |
+| `expense_categories` | 業務マスター | 経費種別(適用例: 必要)。現状は `expense_categories` 節のとおりイベント管理の対象外で直接更新しており、規約上は違反。是正は候補E7で扱う。 |
 
 会社カレンダー・従業員予定関連(`company_calendars`/`company_calendar_years`/`company_calendar_days`/
 `employee_calendar_entries`/`calendar_bulk_operations`等)の状態変更は、既存の

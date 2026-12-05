@@ -29,8 +29,8 @@
 - 利用者の作成系の5種類(`user.created_manually`・`user.onboarded_as_admin`・`user.created_from_sso_login`・`user.synced_from_ms365`・
   `external_hr.import_applied`(`is_new`が true の行の`rows[i].timezone`))は、記録時に解決したタイムゾーンをイベントに持つ。Projectorは
   システム設定を読まず、行を作るときにタイムゾーンが無ければ例外にする(未補正のイベント)。`externalTenantId`は、イベントの値をそのまま使い
-  (null なら null)、再生時の設定値には切り替えない。旧イベントのキーは運用コマンド`events:migrate-release`で補う
-  (変更セット`20261124-user-projection-settings-at-replay`)。補うまで、ReadModelの作り直しは拒否される。
+  (null なら null)、再生時の設定値には切り替えない。旧イベントのキーはリリース移行(docs/27 3.15。完了済み・実装は削除済み)で補った
+  (変更セット`20261124-user-projection-settings-at-replay`)。
 - `external_identity.linked`
 - `external_identity.unlinked`
 - `user.field_authority_changed`
@@ -72,7 +72,7 @@
   任意項目`backofficeTaskSettings`(既定null): 申請種別マスタを持つ申請の、バックオフィスの設定の**申請時点**の値
   (keys: `requiresTask`・`taskType`・`assignedDepartment`・`requestTypeName`・`allowedStatusTransitions`)。起票の入口
   (`DraftWorkflowRequestHandler`)がマスタの値を入れる。承認でタスクを作る・遷移を判定するときは、この値(表`backoffice_workflow_task_settings`)を使う(11章)。
-  旧いイベントには無い。`events:migrate-release`で、移行の時点のマスタの値を足す(docs/27 3.13)。
+  旧いイベントには無かった。リリース移行(完了済み・実装は削除済み)で、移行の時点のマスタの値を足した(docs/27 3.13)。
   履歴の表示(`workflow_request_history_entries`)は起票者と時刻だけを使うため、この項目で変わらない。
 - `workflow_request.submitted`
 - `workflow_request.approved`
@@ -124,8 +124,7 @@
 - `calendar_bulk_operation.reverted` (一括操作の取消。除外件数を含む。
   `revertedTargetIds`・`excludedTargetIds`は、決定的ID〔操作ID+適用イベントの`targets`内の
   0始まりの位置のUUIDv5。`CalendarBulkOperationProjector::TARGET_ID_NAMESPACE`〕を指し、
-  ReadModelを作り直しても変わらない。過去分は補正コマンド
-  `events:migrate-release`で書き換えた。変更セット`20261123-rebuild-drift-fixes`)
+  ReadModelを作り直しても変わらない。過去分はリリース移行(完了済み・実装は削除済み。docs/27 3.15)で書き換えた。変更セット`20261123-rebuild-drift-fixes`)
 - `work_style.created`
 - `work_style.default_changed` (会社のデフォルト働き方の切り替え。既存デフォルトの解除も
   同一イベントの`previous_default_work_style_id`に記録する。初回オンボーディングで
@@ -547,7 +546,7 @@ docs/changesets/20260906-paid-leave-schedule-assessment/spec.md参照)。
   Projectorが`special_leave_types`を更新する(行が無ければ何もしない)。更新の履歴は残る。
 - 種別IDを持つイベント(`special_leave.requested`・`special_leave.request_*`・`special_leave_grant_rule.created`・
   `special_leave_account.grant_registered`・`special_leave_account.usage_designated`)の種別IDは文字列(UUID)。
-  種別の移行(`events:migrate-release`)より前の旧イベントは整数のまま残るが、読み取り時に文字列へ直す(`string|int`を受けて`(string)`に正規化する)。
+  種別の移行(リリース移行。完了済み・実装は削除済み)より前の旧イベントは整数だった。読み取り時に文字列へ直す互換を残している(`string|int`を受けて`(string)`に正規化する)。
   移行で`stored_events`のpayloadを書き換えるため、移行の後は全て文字列になる。
 
 ### 特別休暇の付与ルール(1ルール=1集約。集約IDはルールのUUID。`App\Domain\SpecialLeave\Events\`)

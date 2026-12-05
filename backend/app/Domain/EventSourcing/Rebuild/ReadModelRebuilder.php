@@ -33,26 +33,20 @@ class ReadModelRebuilder
     public const TIME_LIMIT_MESSAGE = '時間の上限を超えたため中止しました。';
 
     /**
-     * @param  float|null  $startedAt  時間の上限の起点(`microtime(true)`)。外側の処理(移行など)からの合計で上限を適用するときに渡す。既定は呼び出した時点
-     * @param  list<class-string<LegacyDataDetector>>  $handled  移行が処理する検出器(その検出器の旧形式の行は、移行がイベントを書いた後に作り直す)。
-     *                                                         空(通常の作り直し)なら、どれか1つでも保留中(件数が0でない)なら拒否する。
-     *                                                         移行が渡したとき、処理しない保留中の検出器は、破壊的なら拒否せずその表を保持する(作り直しの対象から外し、
-     *                                                         その表を書くProjectorも再生しない)。破壊的でない保留中の検出器は従来どおり拒否する。
-     * @return array{dry_run: bool, tables: list<array{table: string, before: int, after: int, changed: bool}>, changed_tables: int, preserved_tables: list<string>}
+     * @param  float|null  $startedAt  時間の上限の起点(`microtime(true)`)。外側の処理からの合計で上限を適用するときに渡す。既定は呼び出した時点
+     * @return array{dry_run: bool, tables: list<array{table: string, before: int, after: int, changed: bool}>, changed_tables: int}
      */
-    public function rebuild(bool $dryRun, ?float $startedAt = null, array $handled = []): array
+    public function rebuild(bool $dryRun, ?float $startedAt = null): array
     {
-        $preserved = RebuildBlockers::preservedTables($handled);
-        $skippedProjectors = $this->projectorsWritingOnly($preserved);
-
         $startedAt ??= microtime(true);
         $limitSeconds = (int) config('read_model_rebuild.time_limit_minutes', 180) * 60;
 
         $allTables = $this->existingTables();
-        $rebuildTables = array_values(array_diff($allTables, $preserved));
+        // 前後で別のインスタンス(スキーマ調査の結果だけを、それぞれの中で使い回す。内容のキャッシュは前後で共有しない)。
+        $beforeFingerprinter = new ReadModelFingerprinter;
         $before = [];
         foreach ($allTables as $table) {
-            $before[$table] = (new ReadModelFingerprinter)->fingerprint($table);
+            $before[$table] = $beforeFingerprinter->fingerprint($table);
             self::heartbeat();
         }
 
@@ -62,16 +56,14 @@ class ReadModelRebuilder
         try {
             DB::beginTransaction();
 
-            foreach ($rebuildTables as $table) {
+            foreach ($allTables as $table) {
                 DB::table($table)->delete();
             }
             self::heartbeat();
 
             $count = 0;
             $projectionist = app(Projectionist::class);
-            $projectors = $projectionist->getProjectors()
-                ->reject(fn (object $projector) => in_array($projector::class, $skippedProjectors, true));
-            $projectionist->replay($projectors, 0, function () use (&$count, $startedAt, $limitSeconds): void {
+            $projectionist->replay($projectionist->getProjectors(), 0, function () use (&$count, $startedAt, $limitSeconds): void {
                 if (++$count % self::HEARTBEAT_EVENT_INTERVAL === 0) {
                     self::heartbeat();
                     $this->assertWithinTimeLimit($startedAt, $limitSeconds);
@@ -80,8 +72,9 @@ class ReadModelRebuilder
             self::heartbeat();
 
             $rows = [];
+            $afterFingerprinter = new ReadModelFingerprinter;
             foreach ($allTables as $table) {
-                $after = (new ReadModelFingerprinter)->fingerprint($table);
+                $after = $afterFingerprinter->fingerprint($table);
                 $rows[] = [
                     'table' => $table,
                     'before' => (int) ($before[$table]['count'] ?? 0),
@@ -94,7 +87,6 @@ class ReadModelRebuilder
                 'dry_run' => $dryRun,
                 'tables' => $rows,
                 'changed_tables' => count(array_filter($rows, fn (array $row) => $row['changed'])),
-                'preserved_tables' => $preserved,
             ];
 
             $this->assertWithinTimeLimit($startedAt, $limitSeconds);
@@ -114,41 +106,6 @@ class ReadModelRebuilder
         }
 
         return $summary;
-    }
-
-    /**
-     * 保持する表だけを書くProjectorのクラス名(再生から外す)。保持する表と保持しない表の両方を書くProjectorがあれば止める
-     * (外すと保持しない表が作れなくなるため)。
-     *
-     * @param  list<string>  $preserved
-     * @return list<class-string>
-     */
-    private function projectorsWritingOnly(array $preserved): array
-    {
-        if ($preserved === []) {
-            return [];
-        }
-
-        $origins = (new ReadModelTableLister)->tables(app_path('Domain'));
-        $tablesOf = [];
-        foreach ($origins as $table => $files) {
-            foreach ($files as $file) {
-                $tablesOf[$file][] = $table;
-            }
-        }
-
-        $classes = [];
-        foreach ($preserved as $table) {
-            foreach ($origins[$table] ?? [] as $file) {
-                $outside = array_values(array_diff($tablesOf[$file], $preserved));
-                if ($outside !== []) {
-                    throw new RuntimeException("保持する表({$table})と、保持しない表(".implode(', ', $outside).')を書くProjectorがあります: '.$file);
-                }
-                $classes[] = 'App\\Domain\\'.str_replace(['/', '.php'], ['\\', ''], $file);
-            }
-        }
-
-        return array_values(array_unique($classes));
     }
 
     /** 作り直しで空にするテーブル(DBに存在するもの)。 */

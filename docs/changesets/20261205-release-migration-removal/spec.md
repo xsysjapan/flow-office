@@ -1,6 +1,6 @@
 # リリース移行の一回限りの実装の削除と、残る作り直しのテスト高速化(D5・B5・B9・B10・D4)
 
-ステータス: 実装中
+ステータス: 完了
 
 ## 変更要望(原文)
 「D4は対応をお願いします。前回のデータ移行は完了したので移行コマンドは削除しても構いません。もしくは今後の改修のために残しても構いませんが無駄なテストは削除してください」「D5はその線引きで進めてください」(2026-12-05)。線引き: 一回限りの移行の実装は消し、データ補正・移行の汎用の運用コマンド基盤(`data-correction`・`MAINTENANCE_COMMANDS`・`AdminCommandRunner`)と、作り直しの基盤(`ReadModelRebuilder`・`ReadModelFingerprinter`・`read-models:rebuild`)は残す。
@@ -108,4 +108,9 @@ backend(削除と参照の除去・`ReadModelRebuilder` の整理・テストの
 - 設計レビュー(独立, 2026-12-05)の指摘と対応: 重大(承認者 null の許容が連鎖全体に及ぶ→B1 を別の変更セットに分離、`StoredEventCorrector` は過去への挿入ができない→末尾追記に変更、migration での ID 置換は旧整数と code の対応が消える→型変更のみにして運用コマンドで書き換え、`drafted_at` は同一秒で順序が決まらない→`stored_event_id`、再生成の順序の矛盾→`release-order-20261205.md` で固定)と要修正(確認事項の丸投げの解消・E5 の所有者チェックの先例の誤り・E4 の builder の署名・CI の検証手順・規約の原則1の改訂など)を反映した。
 
 ## 実装結果
-未着手。
+- 削除: `EventSourcing/Rebuild/` の移行専用33ファイル(Migrators/Planners/Detectors/RebuildBlockers/ReadModelDiffer/ReadModelOrphans など)、`MigrateReleaseCommand`・`RepairCancelledAttendanceMonthsCommand`・`CorrectionPendingService`、移行専用テスト22ファイル、frontend の補正待ち(`correctionPending` API・`CorrectionPendingBanner`・関連テスト)。残したのは `ReadModelFingerprinter`・`ReadModelRebuilder`・`ReadModelTableLister`・`LeaveUsageId`・`StoredEventTimestampColumns`・`EventRestorabilityChecker`・`Correction/*`・`AdminCommandRunner`。
+- D4: `ReadModelFingerprinter` の `excludeColumns`(移行専用)を外し、1インスタンス内でスキーマ情報を再利用。冪等性テスト(2回連続の作り直しで2回目の changed_tables=0)を追加。所要時間は誤差の範囲(ReadModelRebuilderTest 19.1秒→20.0秒)で、支配的なのは replay 自体。
+- テストの扱い: `SsoTenantIdReplayTest` は、移行なしでは timezone の無い旧イベントを replay できず残せる期待値が無いため、旧イベントのテストを削除(記録した tenant が replay で保たれる1件目は残る)。`ReadModelFingerprinterTest` は `excludeColumns` のテスト1件を削除。`StoredEventMysqlSafetyTest` は UPDATE 走査の下限を 8→2 に変更。
+- 検証: 関連テスト(ReadModel・StoredEvent・AdminCommand・SsoTenantId・Fingerprint)99件 PASS(CI相当の.envあり)。削除クラス名の参照は backend/frontend/e2e で0件。
+- 参照: 削除前の実装はコミット `7a1fbea`。`.claude/skills/data-correction/SKILL.md` に参照実装として追記。
+- 未実施: AppLayout を通る E2E(補正待ちバナーの削除のみで画面の主導線は不変。リリース前の全件で確認)。`ReadModelRebuilder::rebuild` の `$startedAt` は呼び出し元が無くなったが残した。

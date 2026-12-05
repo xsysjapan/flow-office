@@ -550,6 +550,12 @@ WHERE w.subject_type = 'shift_swap_request' AND w.status = 'submitted' AND s.sta
 
 ### 3.15 このリリースのデータ移行(統合手順)
 
+> **移行は完了済み。実装は削除済み(コミット `7a1fbea` から参照)**。以下の手順・用語(`events:migrate-release`・補正待ち・検出器・`RebuildBlockers`・`CorrectionPendingService` 等)は履歴として残す。
+> 旧形式のDB(古い開発・ステージング・e2e)は `php artisan migrate:fresh --seed` で作り直す。`read-models:rebuild` は旧形式の検出による拒否をしない。
+> 削除した旧実装の参照: `git show 7a1fbea:backend/app/Domain/EventSourcing/Rebuild/ReleaseMigrator.php` など。
+> `ReadModelOrphans`(孤児行の除外)を削除したため、本番の孤児行(下の (g) 12。27件)は、最初の `read-models:rebuild` の `changed_tables` に出る。想定の差分である。孤児の調査SQL(B11)はその前に実行する(`docs/changesets/release-order-20261205.md`)。
+> 変更セット: `docs/changesets/20261205-release-migration-removal/spec.md`。
+
 このリリースは、`origin/main` から HEAD を**1回の配備**で入れ、旧形式のデータを**運用コマンド `events:migrate-release` 1本**で補正する。
 3.7〜3.14 の個別の手順は、この統合手順に置き換わる(個別の手順は、個別のコマンドで移行した旧来の記録として残す)。
 統合の設計: 変更セット `20261129-migration-review-fixes`(1本のリリース移行・1トランザクション・作り直し1回・全段の検証の和)。
@@ -779,6 +785,10 @@ V5(画面。1件ずつ): 有給の指定・承認・取消、年5日取得義務
     マイグレーションを先に流す理由: (iii) の検査は (i) が済んでいるときだけ通る。(i) は S4 の `migrate --force` で `current` の切り替えの前に流れ、移行(S8)はその後に行う。S4 で外れていないと、S8 が中止して補正待ちが解けない。
 12. **孤児行(親の無い子の行)**: 本番(2026-12-04 のダンプで確認。件数も一致)では、`attendance_breaks` 8 行・`attendance_daily_calculations` 19 行が、親の `attendance_days` が無い状態で残っていた(作り直し後の行数は (b)3)。作り直しはイベントから再生するため、これらは再生成されず消える(移行の出力に表ごとに件数が出る。(a))。
     原因: 現行コードに孤児を作る経路は見つからない(勤怠日の削除は `AttendanceDayProjector::onAttendanceDayDeleted` が子行を明示的に消す)。コミット `5a7d2154`(子行の明示的な削除を入れた。作者日付 2026-11-24)より前の、子行を cascade に頼っていた時期の処理の残骸と推定する。推定であり、本番で生まれた時期は未確認。孤児を生む経路の修正は本変更の対象外(調査して報告するまで)。
+
+#### (h) 実行の記録
+
+本番実行済み(日時は運用記録を参照)。実装は上の注記のとおり削除済み(コミット `7a1fbea` から参照)。
 
 ## 4. frontend/ のデプロイ手順
 

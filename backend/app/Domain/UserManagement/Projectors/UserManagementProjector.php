@@ -49,6 +49,7 @@ class UserManagementProjector extends Projector
                 DB::table('users')->where('id', $row['user_id'])->update($attributes);
             } else {
                 $attributes['id'] = $row['user_id'];
+                // timezone の無い旧形式はリリース移行で補正済みで、今は新しく生まれない。万一読んだときだけ止める防御の分岐。
                 $attributes['timezone'] = $row['timezone'] ?? throw new \RuntimeException('external_hr.import_appliedの新規行にtimezoneが無い未補正のイベントです。補正するまで利用者の表示用データは作り直せません。');
                 $attributes['usage_start_date'] = $event->createdAt()->toDateString();
                 $attributes['created_at'] = $event->createdAt();

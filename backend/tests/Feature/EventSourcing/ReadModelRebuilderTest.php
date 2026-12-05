@@ -108,6 +108,23 @@ class ReadModelRebuilderTest extends TestCase
         $this->assertTrue($this->foreignKeysEnabled());
     }
 
+    public function test_rebuilding_twice_in_a_row_changes_no_tables_the_second_time(): void
+    {
+        $admin = $this->createEventAdmin();
+        $this->userWithRevokedGrant($admin);
+
+        $first = (new ReadModelRebuilder)->rebuild(false);
+        $second = (new ReadModelRebuilder)->rebuild(false);
+
+        $this->assertFalse($first['dry_run']);
+        $this->assertSame(0, $second['changed_tables']);
+        foreach ($second['tables'] as $row) {
+            $this->assertFalse($row['changed'], $row['table']);
+            $this->assertSame($row['before'], $row['after'], $row['table']);
+        }
+        $this->assertGreaterThan(0, $this->tableRow($second, 'paid_leave_grants')['after']);
+    }
+
     public function test_rebuild_does_not_touch_the_event_store_or_reference_tables(): void
     {
         $admin = $this->createEventAdmin();

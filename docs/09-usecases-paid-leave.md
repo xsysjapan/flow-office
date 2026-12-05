@@ -296,6 +296,8 @@ dispatchする。原則17)。判定は`App\Domain\Leave\Support\LeaveApprovalReq
 
 自分の申請一覧(`GET /paid-leave/requests/mine`)は、対象日の降順(同じ日はidの降順)に20件ずつのページングで返す(応答は`{ data, links, meta }`。`page`・`target_date`(`Y-m-d`。指定するとその日の申請だけ)を受ける)。画面のページ番号はURLの`requestPage`に載る。
 
+自分の申請1件の取得は`GET /paid-leave/requests/{id}`(特別休暇・代休も`/special-leave/requests/{id}`・`/compensatory-leave/requests/{id}`)で、応答は一覧の1件と同じ形。権限は`leave:self:read`。本人以外の申請と存在しないIDは404(存在を知らせない)。承認者の閲覧は共通の`GET /workflow-requests/{id}`を使う(変更セット`20261205-leave-resubmission-reason-and-lookup`)。
+
 申請そのものの進行状況(`paid_leave_requests.status`: submitted → approved / returned /
 cancelled)は独立ステータス系列として引き続き管理するが、実際にGrantへどう充当するか
 (Allocation)を決めるのは常に`PaidLeaveAccountAggregate`である。申請時点では
@@ -366,6 +368,7 @@ cancelled)は独立ステータス系列として引き続き管理するが、�
 - **再申請**: 差戻しから申請詳細の「申請し直す」で、元の内容(日・取得単位・時間・理由・承認者)を入れた休暇の画面を開き、
   送ると**新しい休暇の申請とワークフロー**を作る(`resubmission_of`で元の差戻しを指す)。新しい申請は新しい消化記録を作る。
   取消の申請(`*_cancellation`)が差し戻されたときの「申請し直す」は、取消の対象の休暇の画面(`/paid-leave`・`/special-leave`・`/compensatory-leave`)を、取消のダイアログを元の理由・承認者を入れた状態で開く。取消の申請は`resubmission_of`を持たない新しいワークフローで、元の休暇が取消できない状態(取消済み・取消の申請中・締め済み等)なら押せない理由を出す(変更セット`20261205-resubmission-via-new-request-screen`)。
+  取消のダイアログの理由欄には前回の取消の理由(取消の申請の`subject.cancellation_reason`)を入れる(元の休暇の理由`subject.reason`ではない。取消の理由が無ければ空欄。変更セット`20261205-leave-resubmission-reason-and-lookup`)。承認者の詳細では「申請内容の理由」(元の休暇の理由)と「取消の理由」を分けて表示する。
   内容は新しい申請で変えられる。差し戻された休暇は終わりのため、月次提出のガードの対象外。旧い「差戻し→再提出」の履歴
   (`*_resubmitted`イベント・`LeaveUsageId`の回数)は、集約・Projectorが今までどおり読む。
 - **取消(申請中・承認済み)**: 申請者または管理者が取り消すと、休暇申請が取消になり、残数側が消化記録を取り消す
@@ -954,9 +957,8 @@ UC-P003で説明した申請者本人による取消(`POST /paid-leave/requests/
 - 種別(`special_leave_types`)は1種別=1集約(`SpecialLeaveTypeAggregate`)。集約IDは種別のUUID(Handlerが発番する)。
   作成は`special_leave_type.created`、更新は`special_leave_type.updated`(name・isActive・requiresGrant の全項目。省略した項目は現在値を入れる)で記録し、
   表はProjectorが書く。履歴は残る。`POST`・`PUT /special-leave/types`は1つのCommand(`CreateSpecialLeaveType`・`UpdateSpecialLeaveType`)だけを発行する。
-- 種別IDは、種別を参照するすべての表・イベント・API・画面で文字列(UUID)。旧い連番の種別は、運用コマンド「特別休暇の種別のイベント化」
-  (`events:migrate-release`)でイベントにし、参照を読み替える(`docs/27-release-runbook.md` 3.14)。
-- 移行の前は、旧い種別の行が残るため作り直し(`read-models:rebuild`)は拒否する。種別の移行は、付与ルール・付与表の移行とどちらが先でもよい
+- 種別IDは、種別を参照するすべての表・イベント・API・画面で文字列(UUID)。旧い連番の種別は、リリース移行(完了済み・実装は削除済み)でイベントにし、参照を読み替えた(`docs/27-release-runbook.md` 3.14)。
+- 種別の移行は完了済み(旧形式の検出による作り直しの拒否も削除済み)。
   (どちらの移行も、他方が処理しない旧い表は作り直さずに保持する)。
 
 ## 代休(`App\Domain\CompensatoryLeave`)

@@ -55,12 +55,19 @@ PR(ブランチ `claude/great-turing-6ul4k2`)の全体レビュー(2026-11-29)�
 - E1: **承認種類ごとに「誰が承認できるか」を設定できる仕組み**(ワークフロー作成)。現状は承認ルートの `approval.execute`(global・approval_task)で一律。`20261205-self-approval-requires-permission` は、承認者の判定を `EffectiveAccessResolver` の1か所に集め、将来この仕組みへ差し替えやすくしてある。
 - E2: **バックオフィスのタスクの領域(部署と権限の対応)の定義**。単件・一括の担当変更と、`changeStatus` が、タスクの領域を見ずに誰でも任意のタスクを触れる。`20261205-candidates-cleanup-b-c` は担当者の検証のみ行う。
 - E3: **産休などのユーザー単位の非在籍区間**(休職・産休中の勤怠・有給付与・代休の期限・承認者の候補への影響を含む)。要件・論点の整理から始める。
-- E4: 取消の申請の差戻しからの「申請し直す」で、前回の取消の理由を引き継ぐ(現状は元の休暇の理由)。取消の subject に取消の理由を足す。
-- E5: 休暇3種の申請の個別取得 API(`useLeaveRequestLookup` が自分の申請一覧を先頭から探している)。
+- E4: 取消の申請の差戻しからの「申請し直す」で、前回の取消の理由を引き継ぐ(現状は元の休暇の理由)。取消の subject に取消の理由を足す。【完了: `20261205-leave-resubmission-reason-and-lookup`】
+- E5: 休暇3種の申請の個別取得 API(`useLeaveRequestLookup` が自分の申請一覧を先頭から探している)。【完了: `20261205-leave-resubmission-reason-and-lookup`】
 - E6: `system_settings` の業務設定(承認の要否・閾値・締め日など)を各ドメインのイベント(`ApprovalRequirementChanged` など)へ移す。項目ごとに業務/非業務を分類してから(CQRS・ES 適用規約。`20261205-architecture-convention`)。E1(承認種類ごとの承認者設定)は規約4(承認条件はドメインのルールとして明示的にモデル化)と関連する。
 - E7: 既存のマスター・設定の棚卸し(経費種別・備品種別・グループ種別・勤務形態・会社カレンダー・承認ルート・ロールなどが、規約の適用例の表どおりイベント化されているかを確認し、違反を候補に起票する)。
 - E8: `ShiftSwapRequestController::show`(:169-171)が所有者チェックをしておらず、認証済みなら誰でも他人の振替休日の申請を取得できる(既存の問題)。本人・承認者・権限者以外は404にする。
 
 ## 2026-12-05 対応状況
 
-2026-12-05 に変更セットで対応済み: A1・A3(`20261205-month-submit-guard-and-shiftswap-reactor`)、A2(`20261205-self-approval-requires-permission`)、A4・A5・A6(`20261205-resubmission-via-new-request-screen`)、A7(コードは現状維持、docs/27 に記述を追加)、B6・B7・B8・C1〜C9(`20261205-candidates-cleanup-b-c`。B8 は担当者の検証のみ)。保留: 代休の有効期限(`20261205-compensatory-leave-validity-from-work-date`)。未対応のまま: B1〜B5・B9〜B11・D 群。
+2026-12-05 に変更セットで対応済み: A1・A3(`20261205-month-submit-guard-and-shiftswap-reactor`)、A2(`20261205-self-approval-requires-permission`)、A4・A5・A6(`20261205-resubmission-via-new-request-screen`)、A7(コードは現状維持、docs/27 に記述を追加)、B6・B7・B8・C1〜C9(`20261205-candidates-cleanup-b-c`。B8 は担当者の検証のみ)。E4・E5(`20261205-leave-resubmission-reason-and-lookup`。C5 は別の変更セット)。保留: 代休の有効期限(`20261205-compensatory-leave-validity-from-work-date`)。未対応のまま: B1〜B5・B9〜B11・D 群。
+
+### 2026-12-05 追記: リリース移行の削除(`20261205-release-migration-removal`)
+- D5: 完了。リリース移行の一回限りの実装(Migrator・Planner・検出器・`RebuildBlockers`・`CorrectionPendingService`・補正待ちの frontend・`MigrateReleaseCommand` ほか)を削除した。削除の直前のコミットは `7a1fbea`(docs/27 3.15 から参照)。
+- B5: 不要(D5 により検出器・補正待ちの実装自体が無くなった)。
+- B9: 不要(D5 により移行の実装自体が無くなった)。
+- B10: 不要(D5 により移行の実装自体が無くなった)。
+- D4: 完了。`ReadModelRebuilder` の表ごとの `new ReadModelFingerprinter` を、前後それぞれ1インスタンスにまとめ、スキーマ調査(`getColumns`・`getForeignKeys`・`getIndexes`)だけをインスタンス内で使い回すようにした(内容のキャッシュは前後で共有しない)。
