@@ -14,7 +14,7 @@
 
 | フォルダ | タイトル | ステータス |
 |---|---|---|
-| [20261205-hide-physical-names](./20261205-hide-physical-names/spec.md) | 画面の物理名生表示の是正(24件を1件ずつ確認) | 検討中 |
+| [20261205-hide-physical-names](./20261205-hide-physical-names/spec.md) | 画面の物理名生表示の是正(24件を1件ずつ確認) | 実装中 |
 | [20261128-returned-is-final](./20261128-returned-is-final/spec.md) | 段階③a: 差戻しを申請の最終の結果にし、再申請は新しいワークフローにする | 完了 |
 | [20261128-leave-cancellation-request](./20261128-leave-cancellation-request/spec.md) | 段階③c: 承認済みの休暇の取消を、承認の設定に従って取消の申請にする | 完了 |
 | [20261128-period-leave-request](./20261128-period-leave-request/spec.md) | 段階③b: 期間・複数日の休暇を1つの申請にする | 完了 |
