@@ -13,7 +13,7 @@ import { WorkflowRequestNewPage } from './WorkflowRequestNewPage'
 vi.mock('../../lib/notify', () => ({ notify: { success: vi.fn() } }))
 
 const expenseType: RequestType = {
-  id: 1,
+  id: '00000000-0000-4000-8000-000000000001',
   code: 'expense_reimbursement',
   name: '経費精算',
   description: null,
@@ -25,7 +25,6 @@ const expenseType: RequestType = {
   requires_backoffice_task: false,
   backoffice_task_type: null,
   backoffice_department: null,
-  export_amount_field: null,
   allowed_status_transitions: null,
   is_active: true,
 }

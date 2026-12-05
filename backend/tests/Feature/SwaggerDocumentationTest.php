@@ -59,6 +59,12 @@ class SwaggerDocumentationTest extends TestCase
         $requestTypeBody = $document['paths']['/request-types']['post']['requestBody']['content']['application/json']['schema'];
         $this->assertArrayHasKey('form_schema', $requestTypeBody['properties']);
         $this->assertArrayHasKey('requires_backoffice_task', $requestTypeBody['properties']);
+        $this->assertArrayNotHasKey('export_amount_field', $requestTypeBody['properties'], '廃止した項目はOpenAPIに載せない');
+
+        $requestTypeUpdate = $document['paths']['/request-types/{requestType}']['put'];
+        $this->assertSame('uuid', $requestTypeUpdate['parameters'][0]['schema']['format'], '申請種別のIDはUUID');
+        $this->assertNotContains('code', $requestTypeUpdate['requestBody']['content']['application/json']['schema']['required'], 'codeは更新で変更できない(必須にしない)');
+        $this->assertArrayNotHasKey('export_amount_field', $requestTypeUpdate['requestBody']['content']['application/json']['schema']['properties']);
 
         $attachmentBody = $document['paths']['/attachments']['post']['requestBody']['content'];
         $this->assertArrayHasKey('multipart/form-data', $attachmentBody);

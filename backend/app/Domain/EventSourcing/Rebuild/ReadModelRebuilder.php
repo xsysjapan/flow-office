@@ -32,12 +32,17 @@ class ReadModelRebuilder
 
     public const TIME_LIMIT_MESSAGE = '時間の上限を超えたため中止しました。';
 
+    public const REQUEST_TYPES_GUARD_MESSAGE = 'request_types に行がありますが、申請種別の作成イベント(request_type.created)が1件もありません。作り直すと申請種別の行が消えるため中止しました。'
+        .'先に運用コマンド events:migrate-request-types を実行してください(docs/27-release-runbook.md 3.16)。';
+
     /**
      * @param  float|null  $startedAt  時間の上限の起点(`microtime(true)`)。外側の処理からの合計で上限を適用するときに渡す。既定は呼び出した時点
      * @return array{dry_run: bool, tables: list<array{table: string, before: int, after: int, changed: bool}>, changed_tables: int}
      */
     public function rebuild(bool $dryRun, ?float $startedAt = null): array
     {
+        $this->assertRequestTypesAreMigrated();
+
         $startedAt ??= microtime(true);
         $limitSeconds = (int) config('read_model_rebuild.time_limit_minutes', 180) * 60;
 
@@ -106,6 +111,24 @@ class ReadModelRebuilder
         }
 
         return $summary;
+    }
+
+    /**
+     * 保護の検査(一時的): request_types に行があるのに request_type.created が1件も無ければ拒否する。
+     * 申請種別の作成イベントが無い旧い行を、request_types を書く Projector が配備された状態で作り直すと、行が消えるため。
+     * 運用コマンド events:migrate-request-types の本番の実行の記録の後に、この検査と定数を削除する
+     * (docs/27-release-runbook.md 3.16、docs/changesets/release-order-20261205.md「再生成の保護」)。
+     */
+    private function assertRequestTypesAreMigrated(): void
+    {
+        if (! Schema::hasTable('request_types') || ! DB::table('request_types')->exists()) {
+            return;
+        }
+        if (DB::table('stored_events')->where('event_class', 'request_type.created')->exists()) {
+            return;
+        }
+
+        throw new RuntimeException(self::REQUEST_TYPES_GUARD_MESSAGE);
     }
 
     /** 作り直しで空にするテーブル(DBに存在するもの)。 */

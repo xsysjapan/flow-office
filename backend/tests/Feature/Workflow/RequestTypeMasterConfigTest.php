@@ -3,11 +3,11 @@
 namespace Tests\Feature\Workflow;
 
 use App\Models\Attachment;
-use App\Models\RequestType;
 use App\Models\Role;
 use App\Models\User;
 use App\Models\WorkflowRequest;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Tests\Support\CreatesRequestTypes;
 use Tests\TestCase;
 
 /**
@@ -15,11 +15,12 @@ use Tests\TestCase;
  */
 class RequestTypeMasterConfigTest extends TestCase
 {
+    use CreatesRequestTypes;
     use RefreshDatabase;
 
     public function test_a_user_without_an_eligible_role_cannot_draft_the_request_type(): void
     {
-        $requestType = RequestType::query()->create([
+        $requestType = $this->createRequestType([
             'code' => 'executive_only', 'name' => '役員専用申請', 'form_schema' => [], 'is_active' => true,
             'eligible_role_codes' => [Role::ADMIN],
         ]);
@@ -34,7 +35,7 @@ class RequestTypeMasterConfigTest extends TestCase
 
     public function test_a_user_with_an_eligible_role_can_draft_the_request_type(): void
     {
-        $requestType = RequestType::query()->create([
+        $requestType = $this->createRequestType([
             'code' => 'admin_only', 'name' => '管理者専用申請', 'form_schema' => [], 'is_active' => true,
             'eligible_role_codes' => [Role::ADMIN],
         ]);
@@ -50,7 +51,7 @@ class RequestTypeMasterConfigTest extends TestCase
 
     public function test_submitting_without_an_attachment_fails_when_the_request_type_requires_one(): void
     {
-        $requestType = RequestType::query()->create([
+        $requestType = $this->createRequestType([
             'code' => 'business_card', 'name' => '名刺申請', 'form_schema' => [], 'is_active' => true,
             'requires_attachment' => true,
         ]);
@@ -68,7 +69,7 @@ class RequestTypeMasterConfigTest extends TestCase
 
     public function test_submitting_with_an_attachment_succeeds_when_the_request_type_requires_one(): void
     {
-        $requestType = RequestType::query()->create([
+        $requestType = $this->createRequestType([
             'code' => 'business_card', 'name' => '名刺申請', 'form_schema' => [], 'is_active' => true,
             'requires_attachment' => true,
         ]);

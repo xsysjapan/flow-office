@@ -14,8 +14,11 @@ vi.mock('../../lib/notify', () => ({
   notify: { success: vi.fn() },
 }))
 
+const EXPENSE_TYPE_ID = '00000000-0000-4000-8000-000000000001'
+const NEW_TYPE_ID = '00000000-0000-4000-8000-000000000002'
+
 const expenseType: RequestType = {
-  id: 1,
+  id: EXPENSE_TYPE_ID,
   code: 'expense_reimbursement',
   name: '経費精算',
   description: null,
@@ -27,7 +30,6 @@ const expenseType: RequestType = {
   requires_backoffice_task: true,
   backoffice_task_type: 'expense_reimbursement',
   backoffice_department: null,
-  export_amount_field: null,
   allowed_status_transitions: null,
   is_active: true,
 }
@@ -68,7 +70,7 @@ describe('RequestTypeEditPage', () => {
   })
 
   it('returns to the recorded origin (with its query) when cancelled', async () => {
-    renderPage('/admin/request-types/1', [expenseType], {
+    renderPage(`/admin/request-types/${EXPENSE_TYPE_ID}`, [expenseType], {
       backTo: { pathname: '/admin/request-types', search: '?x=1', hash: '' },
     })
 
@@ -82,7 +84,7 @@ describe('RequestTypeEditPage', () => {
   })
 
   it('prefills the form and disables the code field in edit mode', async () => {
-    renderPage('/admin/request-types/1')
+    renderPage(`/admin/request-types/${EXPENSE_TYPE_ID}`)
 
     expect(await screen.findByLabelText('コード')).toHaveValue('expense_reimbursement')
     expect(screen.getByLabelText('コード')).toBeDisabled()
@@ -91,7 +93,7 @@ describe('RequestTypeEditPage', () => {
   })
 
   it('does not show the CSV amount field even when back office task is required', async () => {
-    renderPage('/admin/request-types/1')
+    renderPage(`/admin/request-types/${EXPENSE_TYPE_ID}`)
 
     expect(await screen.findByLabelText('コード')).toHaveValue('expense_reimbursement')
     expect(screen.getByLabelText('バックオフィス処理を発生させる')).toBeChecked()
@@ -110,7 +112,7 @@ describe('RequestTypeEditPage', () => {
   })
 
   it('removes a schema row', async () => {
-    renderPage('/admin/request-types/1')
+    renderPage(`/admin/request-types/${EXPENSE_TYPE_ID}`)
     await screen.findByDisplayValue('amount')
 
     await userEvent.click(screen.getByRole('button', { name: '削除' }))
@@ -119,7 +121,11 @@ describe('RequestTypeEditPage', () => {
   })
 
   it('creates a new request type and navigates back to the list', async () => {
-    vi.spyOn(requestTypesApi, 'createRequestType').mockResolvedValue({ ...expenseType, id: 2, code: 'new_type' })
+    vi.spyOn(requestTypesApi, 'createRequestType').mockResolvedValue({
+      ...expenseType,
+      id: NEW_TYPE_ID,
+      code: 'new_type',
+    })
     renderPage('/admin/request-types/new')
 
     await userEvent.type(await screen.findByLabelText('コード'), 'new_type')
@@ -147,16 +153,31 @@ describe('RequestTypeEditPage', () => {
     expect(notify.success).toHaveBeenCalledWith('申請種別を保存しました')
   })
 
+  it('shows the code read-only in edit mode and does not send it on update', async () => {
+    vi.spyOn(requestTypesApi, 'updateRequestType').mockResolvedValue(expenseType)
+    renderPage(`/admin/request-types/${EXPENSE_TYPE_ID}`)
+
+    const codeInput = await screen.findByLabelText('コード')
+    expect(codeInput).toHaveValue('expense_reimbursement')
+    expect(codeInput).toBeDisabled()
+
+    await userEvent.click(screen.getByRole('button', { name: '保存' }))
+
+    await waitFor(() => expect(requestTypesApi.updateRequestType).toHaveBeenCalledTimes(1))
+    const [calledId, calledInput] = vi.mocked(requestTypesApi.updateRequestType).mock.calls[0]
+    expect(calledId).toBe(EXPENSE_TYPE_ID)
+    expect(calledInput).not.toHaveProperty('code')
+  })
+
   it('updates an existing request type', async () => {
     vi.spyOn(requestTypesApi, 'updateRequestType').mockResolvedValue(expenseType)
-    renderPage('/admin/request-types/1')
+    renderPage(`/admin/request-types/${EXPENSE_TYPE_ID}`)
 
     await screen.findByDisplayValue('経費精算')
     await userEvent.click(screen.getByRole('button', { name: '保存' }))
 
     await waitFor(() =>
-      expect(requestTypesApi.updateRequestType).toHaveBeenCalledWith(1, {
-        code: 'expense_reimbursement',
+      expect(requestTypesApi.updateRequestType).toHaveBeenCalledWith(EXPENSE_TYPE_ID, {
         name: '経費精算',
         description: undefined,
         form_schema: [{ key: 'amount', label: '金額', type: 'number', required: true }],

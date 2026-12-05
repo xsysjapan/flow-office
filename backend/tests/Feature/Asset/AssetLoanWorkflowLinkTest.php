@@ -11,9 +11,9 @@ use App\Models\AssetLendingMethod;
 use App\Models\AssetLoanRequest;
 use App\Models\AssetLoanWorkflowLink;
 use App\Models\AssetManagementType;
-use App\Models\RequestType;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Tests\Support\CreatesRequestTypes;
 use Tests\TestCase;
 
 /**
@@ -22,6 +22,7 @@ use Tests\TestCase;
  */
 class AssetLoanWorkflowLinkTest extends TestCase
 {
+    use CreatesRequestTypes;
     use RefreshDatabase;
 
     private function bus(): CommandBus
@@ -31,7 +32,7 @@ class AssetLoanWorkflowLinkTest extends TestCase
 
     private function ensureAssetLoanType(): void
     {
-        RequestType::query()->firstOrCreate(['code' => 'asset_loan'], [
+        $this->createRequestTypeIfMissing(['code' => 'asset_loan'] + [
             'name' => '備品貸出申請',
             'form_schema' => [],
             'requires_backoffice_task' => false,
@@ -99,7 +100,7 @@ class AssetLoanWorkflowLinkTest extends TestCase
     public function test_a_draft_of_another_request_type_with_an_asset_id_records_no_link(): void
     {
         $applicant = User::factory()->create();
-        RequestType::query()->create([
+        $this->createRequestType([
             'code' => 'general_request', 'name' => '一般申請', 'form_schema' => [], 'requires_backoffice_task' => false, 'is_active' => true,
         ]);
         $asset = $this->registerApprovalAsset(User::factory()->create());

@@ -11,9 +11,9 @@ use App\Models\AssetLendingMethod;
 use App\Models\AssetLoanRequest;
 use App\Models\AssetLoanWorkflowLink;
 use App\Models\AssetManagementType;
-use App\Models\RequestType;
 use Illuminate\Foundation\Testing\DatabaseMigrations;
 use Tests\Feature\EventSourcing\Concerns\BuildsReadModelRebuildFixtures;
+use Tests\Support\CreatesRequestTypes;
 use Tests\TestCase;
 
 /**
@@ -22,6 +22,7 @@ use Tests\TestCase;
  */
 class AssetLoanWorkflowLinkRebuildTest extends TestCase
 {
+    use CreatesRequestTypes;
     use BuildsReadModelRebuildFixtures;
     use DatabaseMigrations;
 
@@ -46,7 +47,7 @@ class AssetLoanWorkflowLinkRebuildTest extends TestCase
 
     public function test_the_link_and_the_loan_request_are_the_same_after_a_read_model_rebuild(): void
     {
-        RequestType::query()->create([
+        $this->createRequestType([
             'code' => 'asset_loan', 'name' => '備品貸出申請', 'form_schema' => [], 'requires_backoffice_task' => false, 'is_active' => true,
         ]);
         $backoffice = $this->createEventUser('Asset Backoffice');

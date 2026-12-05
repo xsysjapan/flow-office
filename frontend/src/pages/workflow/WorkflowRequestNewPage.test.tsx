@@ -23,7 +23,7 @@ vi.mock('../../auth/useAuth', () => ({
 }))
 
 const expenseType: RequestType = {
-  id: 1,
+  id: '00000000-0000-4000-8000-000000000001',
   code: 'expense_reimbursement',
   name: '経費精算',
   description: null,
@@ -35,13 +35,12 @@ const expenseType: RequestType = {
   requires_backoffice_task: true,
   backoffice_task_type: 'expense_reimbursement',
   backoffice_department: null,
-  export_amount_field: null,
   allowed_status_transitions: null,
   is_active: true,
 }
 
 const revertType: RequestType = {
-  id: 2,
+  id: '00000000-0000-4000-8000-000000000002',
   code: 'attendance_confirmation_revert',
   name: '勤怠確定取消依頼',
   description: null,
@@ -56,7 +55,6 @@ const revertType: RequestType = {
   requires_backoffice_task: true,
   backoffice_task_type: 'attendance_confirmation_revert',
   backoffice_department: null,
-  export_amount_field: null,
   allowed_status_transitions: null,
   is_active: true,
 }

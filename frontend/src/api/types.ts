@@ -223,7 +223,8 @@ export interface PublicSystemSettings {
 }
 
 export interface RequestType {
-  id: number;
+  /** 申請種別のID(UUID文字列)。 */
+  id: string;
   code: string;
   name: string;
   description: string | null;
@@ -238,8 +239,6 @@ export interface RequestType {
   backoffice_task_type: string | null;
   /** UC-B001 手順4: バックオフィスタスクの初期処理部署。 */
   backoffice_department: string | null;
-  /** UC-B004 手順5: 会計/振込CSV出力の対象にする場合、金額として扱うform_dataのキー。 */
-  export_amount_field: string | null;
   /** UC-B003: task_typeごとのステータス遷移({from_status: [to_status, ...]})。nullなら制限なし。 */
   allowed_status_transitions: Record<string, string[]> | null;
   is_active: boolean;

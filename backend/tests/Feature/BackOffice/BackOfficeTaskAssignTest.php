@@ -10,12 +10,12 @@ use App\Domain\EventSourcing\Exceptions\DomainRuleException;
 use App\Domain\Workflow\Commands\DraftWorkflowRequest;
 use App\Models\BackOfficeTask;
 use App\Models\Notification;
-use App\Models\RequestType;
 use App\Models\Role;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Collection;
 use Spatie\EventSourcing\StoredEvents\Models\EloquentStoredEvent;
+use Tests\Support\CreatesRequestTypes;
 use Tests\TestCase;
 
 /**
@@ -24,6 +24,7 @@ use Tests\TestCase;
  */
 class BackOfficeTaskAssignTest extends TestCase
 {
+    use CreatesRequestTypes;
     use RefreshDatabase;
 
     /** 申請種別の遷移マスタ(既定)。not_started→in_review を許可する。 */
@@ -62,7 +63,7 @@ class BackOfficeTaskAssignTest extends TestCase
     private function makeTask(array $transitions = self::DEFAULT_TRANSITIONS): BackOfficeTask
     {
         $applicant = User::factory()->create();
-        $requestType = RequestType::query()->create([
+        $requestType = $this->createRequestType([
             'code' => 'business_card', 'name' => '名刺申請', 'form_schema' => [], 'is_active' => true,
             'requires_backoffice_task' => true, 'backoffice_task_type' => 'business_card',
             'allowed_status_transitions' => $transitions,

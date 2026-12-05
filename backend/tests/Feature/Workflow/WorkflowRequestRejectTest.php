@@ -8,13 +8,13 @@ use App\Domain\Workflow\Commands\ApproveWorkflowRequest;
 use App\Domain\Workflow\Commands\DraftWorkflowRequest;
 use App\Domain\Workflow\Commands\RejectWorkflowRequest;
 use App\Domain\Workflow\Commands\SubmitWorkflowRequest;
-use App\Models\RequestType;
 use App\Models\User;
 use App\Models\WorkflowRequest;
 use App\Models\WorkflowRequestHistoryEntry;
 use App\Models\WorkflowRequestStatus;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Str;
+use Tests\Support\CreatesRequestTypes;
 use Tests\TestCase;
 
 /**
@@ -22,6 +22,7 @@ use Tests\TestCase;
  */
 class WorkflowRequestRejectTest extends TestCase
 {
+    use CreatesRequestTypes;
     use RefreshDatabase;
 
     private function bus(): CommandBus
@@ -34,7 +35,7 @@ class WorkflowRequestRejectTest extends TestCase
         $applicant = User::factory()->create();
         $approver = User::factory()->create();
 
-        $requestType = RequestType::query()->create([
+        $requestType = $this->createRequestType([
             'code' => 'general_request',
             'name' => '一般申請',
             'form_schema' => [],
@@ -87,7 +88,7 @@ class WorkflowRequestRejectTest extends TestCase
     {
         $applicant = User::factory()->create();
         $approver = User::factory()->create();
-        $requestType = RequestType::query()->create([
+        $requestType = $this->createRequestType([
             'code' => 'general_request',
             'name' => '一般申請',
             'form_schema' => [],

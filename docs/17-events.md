@@ -66,7 +66,9 @@
 
 ## Workflow (汎用申請)
 
-- `workflow_request.drafted` (任意項目`resubmissionOf`: 「申請し直す」で作った新しい申請の元(差戻しされたワークフローID)。
+- `request_type.created` → `RequestTypeCreated`(code・name・description・formSchema・requiresAttachment・attachmentMaxSizeKb・attachmentAllowedExtensions・eligibleRoleCodes・requiresBackofficeTask・backofficeTaskType・backofficeDepartment・allowedStatusTransitions・isActive の全項目。`export_amount_field`は持たない)。集約IDは`uuid5(NAMESPACE_URL, 'request-type:'.code)`(Handlerが`RequestTypeIds::uuid(code)`で決める)。同じ`code`の再作成は`DomainRuleException`(API 422)。
+- `request_type.updated` → `RequestTypeUpdated`(同じ全項目。省略された項目は集約の現在値を書く。差分にしない。無効化・有効化は`isActive`の更新)。`code`は変更できない(変更は拒否される)。`RequestTypeProjector`が`request_types`を作る。
+- `workflow_request.drafted` (`requestTypeId`は申請種別のUUID文字列(`uuid5(code)`)。過去のイベントの整数は運用コマンド`events:migrate-request-types`でUUIDに書き換える(docs/27 3.17)。任意項目`resubmissionOf`: 「申請し直す」で作った新しい申請の元(差戻しされたワークフローID)。
   既定null。差戻しは最終の結果で同じワークフローは提出し直せないため、再申請は新しいワークフローになる。
   過去の「差戻し→同じワークフローで`workflow_request.submitted`」の並びは旧イベントとして読み続ける。10章 UC-W004)
   任意項目`backofficeTaskSettings`(既定null): 申請種別マスタを持つ申請の、バックオフィスの設定の**申請時点**の値

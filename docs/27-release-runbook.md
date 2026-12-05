@@ -790,6 +790,52 @@ V5(画面。1件ずつ): 有給の指定・承認・取消、年5日取得義務
 
 本番実行済み(日時は運用記録を参照)。実装は上の注記のとおり削除済み(コミット `7a1fbea` から参照)。
 
+### 3.16 勤怠の特別休暇の種別の読み取りビュー(変更セット `20261205-attendance-special-leave-type-view`)のリリース手順
+
+- 新しい表`attendance_special_leave_types`を作るマイグレーションを流す(`php artisan migrate --force`)。
+- **デプロイ後に`php artisan read-models:rebuild`を実行する**(管理画面の運用コマンドの「データの作り直し(ReadModel)」を試し実行してから実行してもよい)。
+  ビューは特別休暇の種別のイベントから作るため、作り直しで埋まる。作り直しまでの短い間は、残数警告は対象外(種別が見つからないため)、
+  月次の特別休暇の内訳・Exportの種別名は空欄になる(IDは出さない)。
+- 作り直しの後、`read-models:rebuild --dry-run` で変更のあるテーブルが0件(差分0)であることを確かめる。
+- frontendは変更しない(APIの応答の形は変わらない)。
+
+### 3.17 申請種別のイベント化とIDのUUID化(変更セット `20261205-request-type-events`)のリリース手順
+
+申請種別(`request_types`)を、1種別=1集約のイベント(`request_type.created`・`.updated`)にし、IDを`uuid5(code)`のUUIDにする。
+スキーマ(マイグレーション)とデータ(運用コマンド)を分ける。**backendとfrontendは同じリリースで配置する**(APIの`id`が文字列になる)。
+
+1. **デプロイ前の確認(記録のため。0でも止まらない)**: 起票イベントのうち、`requestTypeId`が非nullで`requestTypeCode`がnullの件数。
+   `SELECT COUNT(*) FROM stored_events WHERE event_class='workflow_request.drafted' AND JSON_EXTRACT(event_properties,'$.requestTypeId') IS NOT NULL AND JSON_EXTRACT(event_properties,'$.requestTypeCode') IS NULL;`
+   (0でなくても、運用コマンドが`request_types`の「旧ID→code」で書き換えるので止まらない。)
+2. **マイグレーション**(`php artisan migrate --force`。`2026_12_05_000020_change_request_type_ids_to_uuid`): `request_types.id`・`workflow_requests.request_type_id`を
+   char(36)にし(外部キーは外して付け直す)、`export_amount_field`列を削除する。**行の値は変えない**(`request_types.id`は '1','2'… のまま。運用コマンドが対応に使う)。
+   `down()`は、UUIDの値が入った行があると失敗してよい(データが無い状態の往復はCI(`migrate-mysql`・`migrate-mysql57`)で通る)。
+3. **作り直しの保護**: 作成イベントの無い`request_types`の行がある間は、`read-models:rebuild`(試し実行を含む)が拒否される
+   (`ReadModelRebuilder::REQUEST_TYPES_GUARD_MESSAGE`。`request_types`を書くProjectorが配備された状態で作り直すと行が消えるため)。
+   ステップ4の実行の記録の後に、この検査・`MIGRATE_REQUEST_TYPES_COMMAND_NAME`・移行の実装(`RequestTypeEventMigrator`・`MigrateRequestTypesCommand`)を削除する。
+4. **運用コマンド`events:migrate-request-types`(管理画面の運用コマンド「申請種別のイベント化(移行)」)**:
+   - 本番の実行は**ユーザーの明示的な許可を得てから**行う。先に**試し実行**(既定。何も書き換えない)の結果(対象件数・旧ID→code→新しいIDの対応・問題)をユーザーに示す。
+   - 問題(`code`の欠落・重複、`request_types`に無い整数の`requestTypeId`、起票イベントの`requestTypeCode`と現在の`code`の食い違い)があれば、何も書かずに止まる(推測で補わない。原因を確認する)。
+   - 実行(`--execute`。実行中は全API 503のメンテナンス。日次バッチの時刻(1:00〜2:20)を避ける): (a) 過去の`workflow_request.drafted`の`requestTypeId`(整数)を、
+     `StoredEventCorrector`のREWRITEでUUIDに書き換える(バックアップ表`stored_events_backup_reqtypes_*`を作る)。(b) 1トランザクションで、作成イベントの無い行に
+     `request_type.created`を`RequestTypeAggregate`経由で末尾に追記し、ReadModelを作り直し、移行前後の`request_types`の内容(`id`・日時以外)と
+     `workflow_requests.request_type_id`の対応(旧整数→UUID)を検証する(合わなければ(b)を全て戻す)。(a)は(b)より前に確定するが、再実行しても同じ結果になる(2回目は「対象なし」)。
+     注意: 作成イベントの発生時刻は追記時刻になるため、`request_types.created_at`・`updated_at`は移行時刻になる(過去には挿入できない)。
+   - 実行の後に`read-models:rebuild --dry-run`で変更のあるテーブルが0件(差分0)であることを確かめる。
+5. **本番SQL(過去の手順)の注記**: 旧手順の`t.id = w.request_type_id`の結合は、この変更の前の形(整数のID)の履歴として残す。移行後は`request_types.id`・`workflow_requests.request_type_id`はともにUUID。
+
+#### 実行記録(本番)
+
+| 項目 | 記録 |
+|---|---|
+| 実行日時 | (未実施。ユーザーの明示的な許可の後に記入) |
+| 許可を得た日時・方法 | |
+| 試し実行の結果(対象件数・対応・問題) | |
+| 起票イベントの`requestTypeCode`がnullの件数(確認SQL) | |
+| 本実行の結果(書き換え件数・追記件数・バックアップ表の名前) | |
+| 実行後の`read-models:rebuild --dry-run`(変更のあるテーブル数) | |
+| 保護の検査・移行の実装を削除した日・コミット | |
+
 ## 4. frontend/ のデプロイ手順
 
 ```
@@ -934,6 +980,10 @@ cron設置後、`schedule:run`が実際に1分毎に発火しているか、DB�
   `migrate`→`migrate:rollback`→`migrate`を通して検証するようにした(sqliteだけの
   `tests`ジョブでは検知できないため、必ずMySQLで確認する)。このジョブが失敗する場合、
   本番デプロイでも同じ理由で失敗する。
+  本番の MySQL は 5.7.27 のため、同じ `tests.yml` の `migrate-mysql57` ジョブ(`mysql:5.7`)で `migrate`→`migrate:rollback`→`migrate` に加え、
+  `tests/Feature/EventSourcing`・`tests/Unit/EventSourcing` を `backend/phpunit.mysql.xml` で実行する(並列なし。変更セット
+  `20261205-ci-mysql57-and-orphan-investigation`)。`explicit_defaults_for_timestamp` は本番の実測値(0=OFF。3.15 (b) の確認)に合わせ、
+  MySQL 5.7 の既定のまま変更しない。
 - **マイグレーションの外部キー参照順序**: 参照先テーブルを作るマイグレーションより後に
   参照元を実行してしまうと、SQLiteでは無警告で通るがMySQLでは外部キーエラーになる。
 - **composer.json(`^8.3`)とcomposer.lockの不一致**: 現状`composer.lock`はsymfony系が

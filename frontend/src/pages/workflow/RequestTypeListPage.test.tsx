@@ -8,7 +8,7 @@ import { RequestTypeListPage } from './RequestTypeListPage'
 
 const requestTypes: RequestType[] = [
   {
-    id: 1,
+    id: '00000000-0000-4000-8000-000000000001',
     code: 'expense_reimbursement',
     name: '経費精算',
     description: null,
@@ -20,12 +20,11 @@ const requestTypes: RequestType[] = [
     requires_backoffice_task: true,
     backoffice_task_type: 'expense_reimbursement',
     backoffice_department: null,
-    export_amount_field: null,
     allowed_status_transitions: null,
     is_active: true,
   },
   {
-    id: 2,
+    id: '00000000-0000-4000-8000-000000000002',
     code: 'address_change',
     name: '住所変更',
     description: null,
@@ -37,7 +36,6 @@ const requestTypes: RequestType[] = [
     requires_backoffice_task: false,
     backoffice_task_type: null,
     backoffice_department: null,
-    export_amount_field: null,
     allowed_status_transitions: null,
     is_active: false,
   },

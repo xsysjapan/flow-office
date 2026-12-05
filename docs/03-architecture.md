@@ -30,6 +30,7 @@ Projection は画面表示用の派生データであり、再生成可能なも
 - **参照用名称マスター**(イベント管理の対象外。3.11 規約2の6条件を全て満たすもの): 直接の作成・更新・削除を認める。現時点で該当する既存テーブルは確認されていない(docs/16 の「マスタの規約上の分類」)。
 - **非業務設定**(技術設定。3.11 規約5): 管理者専用APIから直接更新し、変更の監査記録を `stored_events` へ同一トランザクションで残す(監査記録はドメインイベントとは独立。対象は `system_settings` のうち技術設定の項目。例: メール・外部接続先・メンテナンスモード)。
   - `system_settings` の**業務設定**(承認の要否・閾値・締め日・休暇の扱いなど)は例外ではない。各業務ドメインのイベントへ移す対象である(候補 E6。項目ごとの業務/非業務の分類は E6 の変更セットで行う)。
+- 申請種別マスタ(`request_types`)は、これらの例外ではない。`request_type.created/updated`のイベントで管理し、`RequestTypeProjector`だけが書く(変更セット `20261205-request-type-events`。以前は管理画面から直接書いており違反だった。アーキテクチャテスト `RequestTypesWrittenOnlyByProjectorTest` で Controller・Seeder・テストの直接書き込みが無いことを検査)。
 - **技術的な記録**: `device_heartbeats`(端末の疎通確認の状態。最終通信日時・アプリのバージョン)。業務の事実ではない観測値のため、イベント化せず直接書く。Projector が書かないので作り直しの対象外。非業務設定に準ずる扱い。
 
 ## 3.3 勤怠の正は日次実績・勤務予定・有給付与
@@ -293,9 +294,14 @@ AIやMCPサーバー側に重複実装しない。
   - 原則15の残りの候補(未解消。別の変更で扱う): Controller・Consoleの`workflow_requests`の読み取り(`ExpenseClaimController::submittedWorkflowRequestId`・
     `ShiftSwapRequestController`・`AttendanceController::submittedWorkflowRequestFor`・`BackOfficeTaskController`の`loadMorph`・
     `RepairCancelledAttendanceMonthsCommand`)は、「提出済み」などの状態を引くため対象外として残す(変更セット `20261129-workflow-link-tables` の対象外)。
-  - 特別休暇の種別の読み取り(未解消。別の変更セットで扱う。変更セット `20261129-special-leave-type-events`): 勤怠の月次集計(`MonthlyOvertimeCalculator`)・
-    勤怠の休暇の一覧(`AttendanceController`)・Export(`AttendanceExcelBuilder`)は、特別休暇の種別の表(`special_leave_types`。特別休暇の文脈のProjectionだが
-    他の文脈が直接読む)を読む。種別の表は作り直しでのみ変わるため、読み取りの整合は保たれるが、対応表(勤怠の文脈の読み取りビュー)への置き換えは未了。
+  - 特別休暇の種別の読み取り(是正済み。変更セット `20261205-attendance-special-leave-type-view`、2026-12-05。元の課題は変更セット `20261129-special-leave-type-events` で残した B3): 勤怠の特別休暇の残数警告(`AttendanceController`・`SpecialLeaveBalanceWarningPolicy`)・
+    月次の時間外計算(`MonthlyOvertimeCalculator`)・Export(`AttendanceExcelBuilder`)は、特別休暇の種別の表(`special_leave_types`)を読まず、勤怠文脈の読み取りビュー
+    (`attendance_special_leave_types`)を読む。ビューは特別休暇の種別のイベント(`special_leave_type.created`・`updated`)を`AttendanceSpecialLeaveTypeProjector`が購読して作る(原則15の形)。
+    アーキテクチャテスト`AttendanceDoesNotReadSpecialLeaveTypesTest`が、勤怠・Exportの`special_leave_types`・`SpecialLeaveType`の参照を検査する。
+  - 申請種別マスタ(`request_types`)の直接書き込み(是正済み。変更セット `20261205-request-type-events`、2026-12-05。元の記述はこの節に無く、是正の記録として足す): 以前は`RequestTypeController::store/update`・
+    `RequestTypeSeeder`・テストが`request_types`を直接書いていた(イベントなし。3.11の規約違反)。今は`CreateRequestType`・`UpdateRequestType`のCommand
+    (`RequestTypeAggregate`・`request_type.created/updated`)を1つだけdispatchし、`RequestTypeProjector`だけが表を書く。IDは`code`から決まるUUID(`uuid5`)。
+    アーキテクチャテスト`RequestTypesWrittenOnlyByProjectorTest`が、Controller・Seeder・テストの直接の書き込みが無いことを検査する。移行は運用コマンド`events:migrate-request-types`(docs/27 3.17)。
   - **一括操作の同期・非同期**(ユーザーの指示 2026-11-28): 一括操作は、対象を画面で選んで(IDを指定して)行うのを基本とし、
     同期で処理する。非同期(DBキュー・cron)にするのは、IDを指定せず条件で数千件を処理するような一括処理を作るときだけ
     (現状は該当なし)。期間の休暇の申請は1つの申請として扱い、どれか1日でも拒否されたら全部申請しない。

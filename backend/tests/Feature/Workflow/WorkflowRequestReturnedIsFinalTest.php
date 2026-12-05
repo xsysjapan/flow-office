@@ -8,6 +8,7 @@ use App\Models\User;
 use App\Models\WorkflowRequest;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use Tests\Support\CreatesRequestTypes;
 use Tests\TestCase;
 
 /**
@@ -16,6 +17,7 @@ use Tests\TestCase;
  */
 class WorkflowRequestReturnedIsFinalTest extends TestCase
 {
+    use CreatesRequestTypes;
     use RefreshDatabase;
 
     private User $applicant;
@@ -30,7 +32,7 @@ class WorkflowRequestReturnedIsFinalTest extends TestCase
 
         $this->applicant = User::factory()->create();
         $this->approver = User::factory()->create();
-        $this->requestType = RequestType::query()->create([
+        $this->requestType = $this->createRequestType([
             'code' => 'general_request',
             'name' => '一般申請',
             'form_schema' => [],
@@ -99,7 +101,7 @@ class WorkflowRequestReturnedIsFinalTest extends TestCase
     public function test_store_with_resubmission_of_validates_the_origin(): void
     {
         $id = $this->returnedRequest();
-        $other = RequestType::query()->create([
+        $other = $this->createRequestType([
             'code' => 'other_request', 'name' => '別の申請', 'form_schema' => [],
             'requires_backoffice_task' => false, 'is_active' => true,
         ]);
@@ -135,7 +137,7 @@ class WorkflowRequestReturnedIsFinalTest extends TestCase
 
     public function test_store_with_resubmission_of_copies_nothing_when_the_origin_has_no_attachments(): void
     {
-        $noAttachment = RequestType::query()->create([
+        $noAttachment = $this->createRequestType([
             'code' => 'plain_request', 'name' => '添付なし', 'form_schema' => [],
             'requires_backoffice_task' => false, 'requires_attachment' => false, 'is_active' => true,
         ]);
@@ -191,7 +193,7 @@ class WorkflowRequestReturnedIsFinalTest extends TestCase
     public function test_resubmit_draft_is_422_when_the_request_type_was_deactivated_after_the_return(): void
     {
         $id = $this->returnedRequest();
-        $this->requestType->update(['is_active' => false]);
+        $this->updateRequestType($this->requestType, ['is_active' => false]);
 
         $this->actingAs($this->applicant)->postJson("/api/workflow-requests/{$id}/resubmit-draft")
             ->assertUnprocessable()

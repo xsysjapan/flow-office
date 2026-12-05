@@ -14,7 +14,6 @@ use App\Models\ExpenseCategory;
 use App\Models\ExpenseClaim;
 use App\Models\PaidLeaveGrant;
 use App\Models\PaidLeaveRequest;
-use App\Models\RequestType;
 use App\Models\SpecialLeaveGrant;
 use App\Models\SpecialLeaveRequest;
 use App\Models\SpecialLeaveType;
@@ -25,9 +24,10 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
+use Tests\Support\CreatesRequestTypes;
+use Tests\Support\CreatesSpecialLeaveTypes;
 use Tests\Support\DraftsLegacySiblingLeaveRequests;
 use Tests\TestCase;
-use Tests\Support\CreatesSpecialLeaveTypes;
 
 /**
  * workflow_requestsを月次勤怠申請・経費精算申請の申請本体としても使えるようにする
@@ -48,6 +48,7 @@ use Tests\Support\CreatesSpecialLeaveTypes;
  */
 class WorkflowRequestSubjectTest extends TestCase
 {
+    use CreatesRequestTypes;
     use CreatesSpecialLeaveTypes;
 
     use DraftsLegacySiblingLeaveRequests;
@@ -238,7 +239,7 @@ class WorkflowRequestSubjectTest extends TestCase
         $applicant = User::factory()->create();
         $approver = User::factory()->create();
 
-        $requestType = RequestType::query()->create([
+        $requestType = $this->createRequestType([
             'code' => 'general_request',
             'name' => '一般申請',
             'form_schema' => [],
@@ -621,7 +622,7 @@ class WorkflowRequestSubjectTest extends TestCase
     {
         $applicant = User::factory()->create();
 
-        $requestType = RequestType::query()->create([
+        $requestType = $this->createRequestType([
             'code' => 'general_request',
             'name' => '一般申請',
             'form_schema' => [],

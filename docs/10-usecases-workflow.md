@@ -158,7 +158,7 @@ Projectorと集約が今までどおり読む(作り直しで同じ状態にな�
   要約が付与される)。
   承認者視点の`to-approve`は、状態別件数`meta.status_counts`(submitted/approved/returned/cancelled/all。
   `year_month`を適用し`status`は適用しない)を返す。`status=all`は下書き(draft)を除く(承認一覧画面の件数付きタブに使う)。
-- 申請種別 (`request_types`) はマスタ化し、フォーム項目は `form_schema` (JSON) で動的に定義する。
+- 申請種別 (`request_types`) はマスタ化し、フォーム項目は `form_schema` (JSON) で動的に定義する。マスタの作成・更新・無効化は `request_type.created/updated` のイベントで記録し、表は `RequestTypeProjector` が書く(IDは `code` から決まるUUID。`code` は作成後に変更できない。変更セット `20261205-request-type-events`)。
   新しい申請種別を追加する際にコード変更を必要最小限にする
   (スキル [add-workflow-request-type](../.claude/skills/add-workflow-request-type/SKILL.md) 参照)。
 - 承認者は固定ルートではなく、申請ごとに任意の社員を `approver_user_id` として指定する。
@@ -171,7 +171,7 @@ Projectorと集約が今までどおり読む(作り直しで同じ状態にな�
 - `requires_backoffice_task` が true の申請種別は、最終承認時に
   [11章 バックオフィス処理](./11-usecases-backoffice.md) の UC-B001 でタスクを自動生成する。
   タスクの処理区分・担当部署・題名・遷移マスタは、**起票の時点**の申請種別マスタの値を起票イベント(`workflow_request.drafted`の`backofficeTaskSettings`)に
-  入れたものを使う。承認の時点でマスタを変えても、既に起票された申請のタスクは変わらない(変更セット `20261129-workflow-link-tables` 論点3)。
+  入れたものを使う。承認の時点でマスタを変えても、既に起票された申請のタスクは変わらない(変更セット `20261129-workflow-link-tables` 論点3)。起票イベントの`requestTypeId`は申請種別のUUIDで、起票後にマスタ(名称・遷移・部署・有効)を更新しても、起票イベントの値(`backofficeTaskSettings`)は変わらない。
 - 添付ファイルは [12章](./12-usecases-attachment.md) の仕組みを共通利用する。
 - 申請詳細画面 (`WorkflowRequestDetailPage`) は、`subject_type`を持つ申請(有給・代休・
   特別休暇・振替休日・経費精算・月次勤怠)については`GET /api/workflow-requests/{id}`が

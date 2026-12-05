@@ -14,6 +14,7 @@ use App\Models\Role;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Tests\Support\CreatesRequestTypes;
 use Tests\TestCase;
 
 /**
@@ -22,6 +23,7 @@ use Tests\TestCase;
  */
 class BackOfficeWorkflowTaskSettingTest extends TestCase
 {
+    use CreatesRequestTypes;
     use RefreshDatabase;
 
     private function bus(): CommandBus
@@ -39,7 +41,7 @@ class BackOfficeWorkflowTaskSettingTest extends TestCase
 
     private function makeBusinessCardType(array $overrides = []): RequestType
     {
-        return RequestType::query()->create(array_merge([
+        return $this->createRequestType(array_merge([
             'code' => 'business_card', 'name' => '名刺申請', 'form_schema' => [], 'is_active' => true,
             'requires_backoffice_task' => true, 'backoffice_task_type' => 'business_card', 'backoffice_department' => '総務部',
             'allowed_status_transitions' => null,
@@ -141,7 +143,7 @@ class BackOfficeWorkflowTaskSettingTest extends TestCase
         ));
 
         // 起票のあとに、申請種別マスタを変える(名称・処理区分・担当部署)。
-        $requestType->update(['name' => '変更後の名称', 'backoffice_task_type' => 'other', 'backoffice_department' => '経理部']);
+        $this->updateRequestType($requestType, ['name' => '変更後の名称', 'backoffice_task_type' => 'other', 'backoffice_department' => '経理部']);
 
         $approver = User::factory()->create();
         $this->bus()->dispatch(new SubmitWorkflowRequest(
@@ -165,7 +167,7 @@ class BackOfficeWorkflowTaskSettingTest extends TestCase
         $task = BackOfficeTask::query()->where('source_id', $draftId)->sole();
 
         // 承認のあとにマスタを変えても、申請時点の遷移マスタで判定する。
-        $requestType->update(['allowed_status_transitions' => ['not_started' => ['payment_scheduled']]]);
+        $this->updateRequestType($requestType, ['allowed_status_transitions' => ['not_started' => ['payment_scheduled']]]);
 
         $this->actingAs($staff)->postJson("/api/backoffice-tasks/{$task->id}/status", [
             'status' => 'payment_scheduled',

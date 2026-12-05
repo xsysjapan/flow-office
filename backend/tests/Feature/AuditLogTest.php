@@ -2,10 +2,10 @@
 
 namespace Tests\Feature;
 
-use App\Models\RequestType;
 use App\Models\Role;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Tests\Support\CreatesRequestTypes;
 use Tests\TestCase;
 
 /**
@@ -18,6 +18,7 @@ use Tests\TestCase;
  */
 class AuditLogTest extends TestCase
 {
+    use CreatesRequestTypes;
     use RefreshDatabase;
 
     public function test_admin_can_search_audit_log_by_aggregate_type(): void
@@ -26,7 +27,7 @@ class AuditLogTest extends TestCase
         $this->assignRole($admin, Role::query()->create(['code' => Role::ADMIN, 'name' => '管理者']));
         $applicant = User::factory()->create();
 
-        $requestType = RequestType::query()->create([
+        $requestType = $this->createRequestType([
             'code' => 'business_card',
             'name' => '名刺申請',
             'form_schema' => [],

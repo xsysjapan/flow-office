@@ -1,6 +1,6 @@
 # 申請種別マスタ(request_types)のイベント化と ID の UUID 化(B4)
 
-ステータス: 検討中
+ステータス: 実装中
 
 ## 変更要望(原文)
 「B4はUUID化も含めてイベント化」(2026-12-05)。あわせてユーザーが提示した「CQRS・Event Sourcing 適用規約」(業務上の識別子を持つマスターは、マスターであることを理由にイベント管理から除外しない)に従う。
@@ -106,4 +106,11 @@ backend(Workflow 文脈の Aggregate・Command・Handler・Event・Projector・C
 - 設計レビュー(独立, 2026-12-05)の指摘と対応: 重大(承認者 null の許容が連鎖全体に及ぶ→B1 を別の変更セットに分離、`StoredEventCorrector` は過去への挿入ができない→末尾追記に変更、migration での ID 置換は旧整数と code の対応が消える→型変更のみにして運用コマンドで書き換え、`drafted_at` は同一秒で順序が決まらない→`stored_event_id`、再生成の順序の矛盾→`release-order-20261205.md` で固定)と要修正(確認事項の丸投げの解消・E5 の所有者チェックの先例の誤り・E4 の builder の署名・CI の検証手順・規約の原則1の改訂など)を反映した。
 
 ## 実装結果
-未着手。
+実装・テストは完了。本番の移行(`events:migrate-request-types` の試し実行・実行)はユーザーの明示許可の後に行うため、変更セットは「実装中」のまま(実行記録は docs/27 3.17 に記入して完了にする)。
+- backend: `RequestTypeAggregate`・`CreateRequestType`/`UpdateRequestType`(+Handler)・`RequestTypeCreated`/`RequestTypeUpdated`(`request_type.created`/`updated`。`export_amount_field` は持たない)・`RequestTypeProjector`・`RequestTypeIds`(uuid5(NAMESPACE_URL, 'request-type:'.code))。`RequestTypeController::store/update` は各1 Command。同じ code の再作成と code の変更は 422。`WorkflowRequestDrafted.requestTypeId` は `?string`。`RequestTypeSeeder` は Command 経由で冪等。migration `2026_12_05_000020`(型変更のみ・`export_amount_field` を drop)。`ReadModelRebuilder` の入口に、作成イベントの無い `request_types` の行があれば拒否する保護検査(移行コマンドの本番実行の記録後に削除する)。
+- 運用コマンド `events:migrate-request-types`(`#[AdminExecutable]`・`MAINTENANCE_COMMANDS` 登録)。実装は2段: (a) `StoredEventCorrector`(REWRITE)で過去の `workflow_request.drafted` の `requestTypeId` を UUID へ書き換え(バックアップ表の DDL を含むため MySQL では暗黙コミットがあり1トランザクションに包めない。補正ログと「作成済みは追記しない」で冪等・再実行可能)、(b) 作成イベントの末尾追記・作り直し・検証を1トランザクション(検証が合わなければ (b) を戻す)。未知の整数 ID・code の食い違い・重複 code・空の code は試し実行・本実行とも終了コード1で何も書かずに止まる。試し実行は計画(件数・旧ID→code→新ID・問題)の読み取りのみで、何も書き換えない。
+- 判断の記録: `request_types.created_at/updated_at` は移行時刻になる(過去への挿入ができないため。docs/27 3.17 に注記)。`UpdateRequestType` は送られた項目だけを持つ形(PUT の省略と null 化を区別するため)。作成イベント追記の間だけ `RequestTypeProjector` を外し、追記後の作り直しで再生する。MySQL での migration の往復は SQLite でのみ確認し、CI の `migrate-mysql`・`migrate-mysql57` で確認する。
+- frontend: `RequestType.id: string`、`export_amount_field` の削除、`CreateRequestTypeInput`/`UpdateRequestTypeInput` の分割(更新に code を送らない)、編集画面で code は読み取り専用、fixture のUUID化。
+- テスト: backend `RequestTypeAggregateTest`(10)・`RequestTypeEventsTest`(14)・`RequestTypeRebuildTest`(4)・`MigrateRequestTypesCommandTest`(8+)・`RequestTypesWrittenOnlyByProjectorTest`(2)、直接作成 43 箇所(19 ファイル)を `CreatesRequestTypes` へ置き換え。
+- 検証(メインで再実行): backend 全件をCI相当で 2636件 PASS、frontend vitest 2028件・tsc PASS、E2E(scenario-00・05・09・99)PASS。
+- 残り: 本番での移行コマンドの試し実行→ユーザーの許可→実行→保護検査の削除(別の小さな変更)。本番の確認 SQL(`requestTypeId` 非 null かつ `requestTypeCode` null の件数)も記録する。

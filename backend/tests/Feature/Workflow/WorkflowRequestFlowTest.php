@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Workflow;
 
+use App\Domain\Workflow\Support\RequestTypeIds;
 use App\Models\BackOfficeTask;
 use App\Models\RequestType;
 use App\Models\Role;
@@ -10,6 +11,7 @@ use App\Models\WorkflowRequest;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Carbon;
+use Tests\Support\CreatesRequestTypes;
 use Tests\Support\GrantsApprovalPermission;
 use Tests\TestCase;
 
@@ -18,6 +20,7 @@ use Tests\TestCase;
  */
 class WorkflowRequestFlowTest extends TestCase
 {
+    use CreatesRequestTypes;
     use GrantsApprovalPermission;
     use RefreshDatabase;
 
@@ -26,7 +29,7 @@ class WorkflowRequestFlowTest extends TestCase
         $applicant = User::factory()->create();
         $approver = User::factory()->create();
 
-        $requestType = RequestType::query()->create([
+        $requestType = $this->createRequestType([
             'code' => 'business_card',
             'name' => '名刺申請',
             'form_schema' => [['key' => 'amount', 'label' => '金額', 'type' => 'number', 'required' => true]],
@@ -74,7 +77,7 @@ class WorkflowRequestFlowTest extends TestCase
         $approver = User::factory()->create();
         $stranger = User::factory()->create();
 
-        $requestType = RequestType::query()->create([
+        $requestType = $this->createRequestType([
             'code' => 'general_request',
             'name' => '一般申請',
             'form_schema' => [],
@@ -102,7 +105,7 @@ class WorkflowRequestFlowTest extends TestCase
         // 自己承認は承認の権限(approval.execute)があるときだけ。
         $this->grantApprovalPermission($applicant, 'global');
 
-        $requestType = RequestType::query()->create([
+        $requestType = $this->createRequestType([
             'code' => 'general_request',
             'name' => '一般申請',
             'form_schema' => [],
@@ -131,7 +134,7 @@ class WorkflowRequestFlowTest extends TestCase
     public function test_submitting_with_self_as_approver_without_the_permission_is_rejected(): void
     {
         $applicant = User::factory()->create();
-        $requestType = RequestType::query()->create([
+        $requestType = $this->createRequestType([
             'code' => 'general_request',
             'name' => '一般申請',
             'form_schema' => [],
@@ -159,7 +162,7 @@ class WorkflowRequestFlowTest extends TestCase
     public function test_show_includes_attachments(): void
     {
         $applicant = User::factory()->create();
-        $requestType = RequestType::query()->create([
+        $requestType = $this->createRequestType([
             'code' => 'general_request',
             'name' => '一般申請',
             'form_schema' => [],
@@ -192,7 +195,7 @@ class WorkflowRequestFlowTest extends TestCase
         $approver = User::factory()->create();
         $stranger = User::factory()->create();
 
-        $requestType = RequestType::query()->create([
+        $requestType = $this->createRequestType([
             'code' => 'general_request',
             'name' => '一般申請',
             'form_schema' => [],
@@ -234,7 +237,7 @@ class WorkflowRequestFlowTest extends TestCase
         $applicant = User::factory()->create();
         $approver = User::factory()->create();
 
-        $requestType = RequestType::query()->create([
+        $requestType = $this->createRequestType([
             'code' => 'general_request',
             'name' => '一般申請',
             'form_schema' => [],
@@ -451,14 +454,17 @@ class WorkflowRequestFlowTest extends TestCase
         ];
 
         $this->actingAs($employee)->postJson('/api/admin/request-types', $payload)->assertForbidden();
-        $this->actingAs($admin)->postJson('/api/admin/request-types', $payload)->assertCreated();
+        $created = $this->actingAs($admin)->postJson('/api/admin/request-types', $payload)->assertCreated();
+        // IDは code から決まるUUID。廃止した export_amount_field はレスポンスに無い。
+        $created->assertJsonPath('id', RequestTypeIds::uuid('business_card'));
+        $this->assertArrayNotHasKey('export_amount_field', $created->json());
     }
 
     public function test_request_types_include_inactive_accepts_only_1_or_0(): void
     {
         $user = User::factory()->create();
-        RequestType::query()->create(['code' => 'inactive_type', 'name' => '無効な申請', 'form_schema' => [], 'is_active' => false]);
-        RequestType::query()->create(['code' => 'active_type', 'name' => '有効な申請', 'form_schema' => [], 'is_active' => true]);
+        $this->createRequestType(['code' => 'inactive_type', 'name' => '無効な申請', 'form_schema' => [], 'is_active' => false]);
+        $this->createRequestType(['code' => 'active_type', 'name' => '有効な申請', 'form_schema' => [], 'is_active' => true]);
 
         $codes = fn ($response) => array_column($response->json('data') ?? $response->json(), 'code');
 

@@ -19,13 +19,13 @@ use App\Models\AssetLendingStatus;
 use App\Models\AssetLoanRequest;
 use App\Models\AssetLoanRequestStatus;
 use App\Models\AssetManagementType;
-use App\Models\RequestType;
 use App\Models\Role;
 use App\Models\RoleAssignment;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Tests\Support\CreatesRequestTypes;
 use Tests\TestCase;
 
 /**
@@ -34,6 +34,7 @@ use Tests\TestCase;
  */
 class AssetLoanRequestTest extends TestCase
 {
+    use CreatesRequestTypes;
     use RefreshDatabase;
 
     private function bus(): CommandBus
@@ -86,7 +87,7 @@ class AssetLoanRequestTest extends TestCase
      */
     private function submitLoanRequest(?string $purpose = 'リモート会議用'): array
     {
-        RequestType::query()->firstOrCreate(['code' => 'asset_loan'], [
+        $this->createRequestTypeIfMissing(['code' => 'asset_loan'] + [
             'name' => '備品貸出申請',
             'form_schema' => [
                 ['key' => 'asset_id', 'label' => '対象備品', 'type' => 'uuid', 'required' => true],
@@ -248,7 +249,7 @@ class AssetLoanRequestTest extends TestCase
         $this->bus()->dispatch(new ApproveWorkflowRequest($id1, $approver1->id));
 
         // 同一資産・同一借用者へのもう1件の承認済み申請(spec論点2-3が許容する重複申請)。
-        RequestType::query()->firstOrCreate(['code' => 'asset_loan'], ['name' => '備品貸出申請', 'form_schema' => [], 'requires_backoffice_task' => false, 'is_active' => true]);
+        $this->createRequestTypeIfMissing(['code' => 'asset_loan'] + ['name' => '備品貸出申請', 'form_schema' => [], 'requires_backoffice_task' => false, 'is_active' => true]);
         $approver2 = User::factory()->create();
         $draft2 = $this->bus()->dispatch(new DraftWorkflowRequest(
             requestTypeCode: 'asset_loan',

@@ -20,15 +20,15 @@ PR(ブランチ `claude/great-turing-6ul4k2`)の全体レビュー(2026-11-29)�
 |---|---|---|
 | B1 | 承認の要否の判定が Controller に残っている(月次勤怠・経費)。原則9・17 | `AttendanceController::submitMonth`(`attendance_requires_approval`・`PaidLeaveApprovalGuard`)、`ExpenseClaimController.php:327` |
 | B2 | Controller・Console が `workflow_requests` を読む(「提出済み」の判定など。状態が要るので対応表だけでは足りない) | `ExpenseClaimController::submittedWorkflowRequestId`・`ShiftSwapRequestController`・`AttendanceController::submittedWorkflowRequestFor`・`BackOfficeTaskController` の `loadMorph`・`RepairCancelledAttendanceMonthsCommand`(docs/03 3.10 に記録済み) |
-| B3 | 勤怠・Export が `special_leave_types` を直接読む(読み取りビュー化は別の変更セット) | `AttendanceController.php:771`・`MonthlyOvertimeCalculator.php:225`・`AttendanceExcelBuilder.php:112`(docs/03 3.10 に記録済み) |
-| B4 | 申請種別マスタ(`request_types`)自体がイベント化されていない(管理画面から直接書く) | `RequestTypeController` |
+| B3 | **完了**(変更セット `20261205-attendance-special-leave-type-view`。勤怠・Export は勤怠の読み取りビュー `attendance_special_leave_types` を読む。アーキテクチャテストで検査)。以前の内容: 勤怠・Export が `special_leave_types` を直接読んでいた | `AttendanceController.php`(残数警告)・`MonthlyOvertimeCalculator.php`・`AttendanceExcelBuilder.php`(docs/03 3.10 に是正済みと記録) |
+| B4 | **完了(backend。変更セット `20261205-request-type-events`)**: 申請種別を `request_type.created/updated` のイベントにし、IDを `uuid5(code)` にした(`RequestTypeProjector` だけが書く。移行は運用コマンド `events:migrate-request-types`。本番の実行はユーザーの許可の後。docs/27 3.17)。以前の内容: 申請種別マスタ(`request_types`)自体がイベント化されていない(管理画面から直接書く) | `RequestTypeController` |
 | B5 | 補正待ちの検出器は全イベントを PHP で読む(完了の永続化で移行後は走査しない。移行前は毎分) | `CorrectionPendingService`、`LegacyWorkflowDraftedDetector`・`LegacySpecialLeaveTypeDetector`。SQL の JSON 関数・`EXISTS` で絞る |
 | B6 | 期間申請の日数に上限が無い(数千日を1回で申請できる) | `PaidLeaveController::validateStoreRequest`(`dates` は `array, min:1` だけ。特別休暇・代休も同じ) |
 | B7 | `resubmitDraft` が subject を持つワークフローを渡されると、順序次第で500になる(今は先に422) | `WorkflowRequestController` の `resubmitDraft` |
 | B8 | `BackOfficeTaskController::bulkAssign` が、どのタスクの担当も一括で変えられる(以前から) | `permission:backoffice_task.execute,any` |
 | B9 | リリース移行を2段に分ける予備案(コード未実装)。本番の複製でも1トランザクションが通ったので、必要になれば実装する | docs/27 3.15 (b)3 |
 | B10 | 移行の同じ秒の参照・id順と発生時刻の順のずれ、主キーの無い ReadModel の分割読み | レビュー(低)。実害は小さい |
-| B11 | 孤児行を作った過去の処理の特定(現行コードに経路は無い。2026-11-24 の `5a7d2154` より前は cascade 頼り) | 変更セット `20261204-release-migration-rehearsal-fixes` |
+| B11 | 孤児行を作った過去の処理の特定(現行コードに経路は無い。2026-11-24 の `5a7d2154` より前は cascade 頼り)。**2026-12-05 対応(変更セット `20261205-ci-mysql57-and-orphan-investigation`)**: 読み取り専用の調査 SQL(`assets/orphan-investigation.sql`)を用意し、削除経路の PHPUnit(`AttendanceDayDeletionCascadeTest`。FK 有効・無効)を追加した。**孤児 27 件の分類の結果は未確認**(本番またはその複製でユーザーが SQL を実行して共有する。結果が出るまで変更セットは実装中) | 変更セット `20261204-release-migration-rehearsal-fixes` |
 
 ## C. frontend・E2E・docs の整合(レビューの中・低)
 
@@ -46,7 +46,7 @@ PR(ブランチ `claude/great-turing-6ul4k2`)の全体レビュー(2026-11-29)�
 
 - D1: 業務シナリオを PHPUnit の業務シナリオテストへ段階的に移す(原則16)。
 - D2: UI の課題(`docs/changesets/candidates-20261124.md` の #10 Dialog の大きな作業をページへ・#11 複数機能の画面の分割・#12 一覧の中の作成フォーム。docs/18 の課題のまま)。**規模が大きいため後日。現状調査の結果は `candidates-d2-ui-investigation-20261205.md` に保存済み**(2026-12-05 ユーザー判断)。
-- D3: MySQL 8 の環境で動かす場合の再確認(本番は 5.7.27。リハーサルは 5.7.44 で成功)。
+- D3: MySQL 8 の環境で動かす場合の再確認(本番は 5.7.27。リハーサルは 5.7.44 で成功)。**2026-12-05 対応(変更セット `20261205-ci-mysql57-and-orphan-investigation`): CI に `migrate-mysql57` ジョブ(`mysql:5.7`)を追加した(実装済み。CI の実行結果は未確認。このクローンには mysqld が無いため手元では確認できない)。MySQL 8.0 のテスト実行は対象外。**
 - D4: テストの高速化の残り(C)。作り直し(`ReadModelRebuilder`)・移行のテストは1件 1.5〜12 秒。並列実行で GitHub の Backend Tests は約 275 秒に収まったので行っていない。`ReadModelFingerprinter` の表の定義の調査(外部キー・主キー・列の型)をプロセス内でキャッシュする、テストで比べる表を絞る、などはプロファイルしてから(変更セット `20261204-test-speed-and-migration-cleanup`)。
 - D5: 本番のリリース移行が済んだ後、リリース移行の実装(`ReleaseMigrator`・各 Migrator・検出器・`RebuildBlockers`・複合シナリオのテスト・補正待ちの仕組みのうち一回限りのもの)を削除する(docs/27 に実行の記録を残す)。
 

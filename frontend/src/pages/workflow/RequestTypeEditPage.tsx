@@ -42,7 +42,7 @@ export function RequestTypeEditPage() {
 
   const { data: requestTypes, isLoading, error: listError } = useRequestTypes(true)
   const existing = useMemo(
-    () => (isCreate ? undefined : requestTypes?.find((type) => type.id === Number(id))),
+    () => (isCreate ? undefined : requestTypes?.find((type) => type.id === id)),
     [requestTypes, id, isCreate],
   )
 
@@ -162,8 +162,8 @@ export function RequestTypeEditPage() {
       }
     }
 
+    // code は作成時だけ送る。更新では送らない(作成後に変更できない)。
     const input = {
-      code,
       name,
       description: description || undefined,
       form_schema: toData(),
@@ -179,7 +179,7 @@ export function RequestTypeEditPage() {
     }
 
     if (isCreate) {
-      await createType.mutateAsync(input)
+      await createType.mutateAsync({ code, ...input })
     } else if (existing) {
       await updateType.mutateAsync({ id: existing.id, input })
     }

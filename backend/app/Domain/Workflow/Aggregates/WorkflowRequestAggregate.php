@@ -24,7 +24,7 @@ class WorkflowRequestAggregate extends AggregateRoot
      * @param  array<string, mixed>  $formData
      */
     public function draft(
-        ?int $requestTypeId,
+        ?string $requestTypeId,
         ?string $requestTypeCode,
         string $applicantUserId,
         string $title,

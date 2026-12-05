@@ -496,18 +496,22 @@ use App\Domain\Workflow\Commands\ApproveWorkflowRequest;
 use App\Domain\Workflow\Commands\ApproveWorkflowRequests;
 use App\Domain\Workflow\Commands\CancelWorkflowRequest;
 use App\Domain\Workflow\Commands\CancelWorkflowRequests;
+use App\Domain\Workflow\Commands\CreateRequestType;
 use App\Domain\Workflow\Commands\DraftWorkflowRequest;
 use App\Domain\Workflow\Commands\RejectWorkflowRequest;
 use App\Domain\Workflow\Commands\ReturnWorkflowRequest;
 use App\Domain\Workflow\Commands\SubmitWorkflowRequest;
+use App\Domain\Workflow\Commands\UpdateRequestType;
 use App\Domain\Workflow\Handlers\ApproveWorkflowRequestHandler;
 use App\Domain\Workflow\Handlers\ApproveWorkflowRequestsHandler;
 use App\Domain\Workflow\Handlers\CancelWorkflowRequestHandler;
 use App\Domain\Workflow\Handlers\CancelWorkflowRequestsHandler;
+use App\Domain\Workflow\Handlers\CreateRequestTypeHandler;
 use App\Domain\Workflow\Handlers\DraftWorkflowRequestHandler;
 use App\Domain\Workflow\Handlers\RejectWorkflowRequestHandler;
 use App\Domain\Workflow\Handlers\ReturnWorkflowRequestHandler;
 use App\Domain\Workflow\Handlers\SubmitWorkflowRequestHandler;
+use App\Domain\Workflow\Handlers\UpdateRequestTypeHandler;
 
 return [
 
@@ -616,6 +620,8 @@ return [
         CompleteOnboardingWithLocalPassword::class => CompleteOnboardingWithLocalPasswordHandler::class,
         LinkSsoAccount::class => LinkSsoAccountHandler::class,
 
+        CreateRequestType::class => CreateRequestTypeHandler::class,
+        UpdateRequestType::class => UpdateRequestTypeHandler::class,
         DraftWorkflowRequest::class => DraftWorkflowRequestHandler::class,
         SubmitWorkflowRequest::class => SubmitWorkflowRequestHandler::class,
         ApproveWorkflowRequest::class => ApproveWorkflowRequestHandler::class,

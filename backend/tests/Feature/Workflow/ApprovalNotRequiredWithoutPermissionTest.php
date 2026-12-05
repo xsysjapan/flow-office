@@ -12,7 +12,6 @@ use App\Domain\Workflow\Commands\SubmitWorkflowRequest;
 use App\Models\AttendanceMonth;
 use App\Models\ExpenseCategory;
 use App\Models\ExpenseClaim;
-use App\Models\RequestType;
 use App\Models\SystemSetting;
 use App\Models\User;
 use App\Models\WorkflowRequest;
@@ -20,6 +19,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use Illuminate\Validation\ValidationException;
 use Spatie\EventSourcing\StoredEvents\Models\EloquentStoredEvent;
+use Tests\Support\CreatesRequestTypes;
 use Tests\Support\GrantsApprovalPermission;
 use Tests\TestCase;
 
@@ -33,6 +33,7 @@ use Tests\TestCase;
  */
 class ApprovalNotRequiredWithoutPermissionTest extends TestCase
 {
+    use CreatesRequestTypes;
     use GrantsApprovalPermission;
     use RefreshDatabase;
 
@@ -225,7 +226,7 @@ class ApprovalNotRequiredWithoutPermissionTest extends TestCase
 
     public function test_a_direct_self_submit_with_the_auto_approval_flag_still_requires_permission(): void
     {
-        RequestType::query()->firstOrCreate(['code' => 'general_request'], [
+        $this->createRequestTypeIfMissing(['code' => 'general_request'] + [
             'name' => '一般申請', 'form_schema' => [], 'requires_backoffice_task' => false, 'is_active' => true,
         ]);
         $applicant = User::factory()->create();

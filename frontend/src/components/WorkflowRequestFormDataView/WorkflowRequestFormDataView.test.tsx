@@ -15,7 +15,7 @@ const applicant = {
 
 function requestTypeWith(form_schema: RequestFormFieldSchema[]): RequestType {
   return {
-    id: 10,
+    id: '00000000-0000-4000-8000-000000000010',
     code: 'name_card',
     name: '名刺作成申請',
     description: null,
@@ -27,7 +27,6 @@ function requestTypeWith(form_schema: RequestFormFieldSchema[]): RequestType {
     requires_backoffice_task: false,
     backoffice_task_type: null,
     backoffice_department: null,
-    export_amount_field: null,
     allowed_status_transitions: null,
     is_active: true,
   }

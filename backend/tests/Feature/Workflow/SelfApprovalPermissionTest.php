@@ -6,13 +6,13 @@ use App\Domain\EventSourcing\CommandBus;
 use App\Domain\Workflow\Commands\DraftWorkflowRequest;
 use App\Domain\Workflow\Commands\SubmitWorkflowRequest;
 use App\Models\AttendanceMonth;
-use App\Models\RequestType;
 use App\Models\User;
 use App\Models\WorkflowRequest;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
+use Tests\Support\CreatesRequestTypes;
 use Tests\Support\GrantsApprovalPermission;
 use Tests\TestCase;
 
@@ -22,12 +22,13 @@ use Tests\TestCase;
  */
 class SelfApprovalPermissionTest extends TestCase
 {
+    use CreatesRequestTypes;
     use GrantsApprovalPermission;
     use RefreshDatabase;
 
     private function draft(User $applicant, ?User $approver): string
     {
-        RequestType::query()->firstOrCreate(['code' => 'general_request'], [
+        $this->createRequestTypeIfMissing(['code' => 'general_request'] + [
             'name' => '一般申請', 'form_schema' => [], 'requires_backoffice_task' => false, 'is_active' => true,
         ]);
 

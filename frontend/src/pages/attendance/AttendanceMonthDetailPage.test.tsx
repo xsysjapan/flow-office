@@ -62,7 +62,7 @@ vi.mock('../../auth/useAuth', () => ({
 }))
 
 const revertType: RequestType = {
-  id: 2,
+  id: '00000000-0000-4000-8000-000000000002',
   code: 'attendance_confirmation_revert',
   name: '勤怠確定取消依頼',
   description: null,
@@ -77,7 +77,6 @@ const revertType: RequestType = {
   requires_backoffice_task: true,
   backoffice_task_type: 'attendance_confirmation_revert',
   backoffice_department: null,
-  export_amount_field: null,
   allowed_status_transitions: null,
   is_active: true,
 }

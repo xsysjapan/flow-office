@@ -8,6 +8,9 @@ use Spatie\EventSourcing\StoredEvents\ShouldBeStored;
  * workflow_request.drafted。WorkflowRequestProjectorが集約UUID(aggregateRootUuid() =
  * workflow_requests.id)をキーに行を新規作成する。
  *
+ * `requestTypeId`は申請種別のID(UUID文字列。RequestTypeIds::uuid(code))。リリース移行(events:migrate-request-types)の前の
+ * 過去イベントには整数が入っている(移行で書き換える)。
+ *
  * 他ドメインを対象とする申請(`subjectType`が`attendance_month`/`expense_claim`)の場合、
  * 申請種別マスタを持たないため`requestTypeId`/`requestTypeCode`はnullになる。
  *
@@ -25,7 +28,7 @@ class WorkflowRequestDrafted extends ShouldBeStored
      * @param  array<string, mixed>  $formData
      */
     public function __construct(
-        public readonly ?int $requestTypeId,
+        public readonly ?string $requestTypeId,
         public readonly ?string $requestTypeCode,
         public readonly string $applicantUserId,
         public readonly string $title,

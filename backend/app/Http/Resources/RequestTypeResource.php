@@ -25,7 +25,6 @@ class RequestTypeResource extends JsonResource
             'requires_backoffice_task' => $this->requires_backoffice_task,
             'backoffice_task_type' => $this->backoffice_task_type,
             'backoffice_department' => $this->backoffice_department,
-            'export_amount_field' => $this->export_amount_field,
             'allowed_status_transitions' => $this->allowed_status_transitions,
             'is_active' => $this->is_active,
         ];

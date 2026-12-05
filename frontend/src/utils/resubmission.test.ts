@@ -21,7 +21,7 @@ const base: WorkflowRequest = {
 }
 
 function requestType(code: string): RequestType {
-  return { id: 1, code, name: code, description: null, form_schema: [], requires_attachment: false, attachment_max_size_kb: null } as unknown as RequestType
+  return { id: '00000000-0000-4000-8000-000000000001', code, name: code, description: null, form_schema: [], requires_attachment: false, attachment_max_size_kb: null } as unknown as RequestType
 }
 
 const leaveSubject = {

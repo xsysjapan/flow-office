@@ -73,7 +73,7 @@ const historyEntry: WorkflowRequestHistoryEntry = {
 
 function requestTypeWith(code: string, form_schema: RequestFormFieldSchema[]): RequestType {
   return {
-    id: 1,
+    id: '00000000-0000-4000-8000-000000000001',
     code,
     name: '申請種別',
     description: null,
@@ -85,7 +85,6 @@ function requestTypeWith(code: string, form_schema: RequestFormFieldSchema[]): R
     requires_backoffice_task: false,
     backoffice_task_type: null,
     backoffice_department: null,
-    export_amount_field: null,
     allowed_status_transitions: null,
     is_active: true,
   }
@@ -548,7 +547,7 @@ describe('WorkflowRequestDetailPage', () => {
     ...submittedRequest,
     id: 'workflow-request-asset-loan',
     title: 'タブレット貸出申請',
-    request_type: { id: 1, code: 'asset_loan', name: '備品貸出申請', description: null, form_schema: [], requires_attachment: false, attachment_max_size_kb: null, attachment_allowed_extensions: null, eligible_role_codes: null, requires_backoffice_task: false, backoffice_task_type: null, backoffice_department: null, export_amount_field: null, allowed_status_transitions: null, is_active: true },
+    request_type: { id: '00000000-0000-4000-8000-000000000001', code: 'asset_loan', name: '備品貸出申請', description: null, form_schema: [], requires_attachment: false, attachment_max_size_kb: null, attachment_allowed_extensions: null, eligible_role_codes: null, requires_backoffice_task: false, backoffice_task_type: null, backoffice_department: null, allowed_status_transitions: null, is_active: true },
     form_data: { asset_id: 'asset-1', purpose: 'リモート会議用' },
   }
 

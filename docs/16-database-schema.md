@@ -145,16 +145,26 @@ API境界(リクエスト・レスポンスの両方)では常にオフセット
 
 ## request_types
 
-- id
-- code
+申請種別マスタ。正は`request_type.created`・`request_type.updated`のイベント(1種別=1集約。集約ID=主キー)。この表は`RequestTypeProjector`
+だけが書く派生データで、`read-models:rebuild`で作り直せる。管理画面(`POST`・`PUT /api/admin/request-types`)は`CreateRequestType`・
+`UpdateRequestType`のCommandを1つだけ発行する。削除のAPIは無い(無効化=`is_active`の更新のみ)。
+
+- id(UUID文字列。`uuid5(NAMESPACE_URL, 'request-type:'.code)`で`code`から決まる。環境によらず同じ。`App\Domain\Workflow\Support\RequestTypeIds`)
+- code(unique。作成後に変更できない。同じ`code`の再作成は拒否される)
 - name
 - description
 - form_schema
+- requires_attachment / attachment_max_size_kb / attachment_allowed_extensions
+- eligible_role_codes
 - requires_backoffice_task
 - backoffice_task_type
-- export_amount_field(廃止・未使用: 経費精算は専用ドメイン(`expense_claims`)に統合済みで、CSV出力は読まない。画面の入力欄は削除済み。カラムとAPIの項目は互換のため残す。2026-12-05、変更セット`20261205-hide-physical-names`)
+- backoffice_department
+- allowed_status_transitions
 - is_active
-- created_at / updated_at
+- created_at / updated_at(イベントの発生時刻。作り直しで同じ値になる)
+
+`export_amount_field`(廃止済み)の列は、変更セット`20261205-request-type-events`で削除した(経費精算は専用ドメイン(`expense_claims`)に統合済み)。
+`workflow_requests.request_type_id`は、この表の`id`(UUID)を指す(nullable。他ドメインを対象とする申請では null)。
 
 ## backoffice_tasks
 
@@ -1405,6 +1415,11 @@ Aggregateをreplayして行う)。
   unallocated_days (承認で確定したときの未充当日数。0より大きい行が残数不足)。index(user_id, work_date)(明示名`att_sl_shortages_user_date_index`)。
   特別休暇口座のイベント(`special_leave_account.usage_designated`で行を作り、`usage_confirmed`で未充当日数を記録し、`usage_cancelled`で行を削除する)
   から勤怠のProjectorが作る。月次APIの`special_leave_balance_warnings`はこのビューを読み、`special_leave_usages`は読まない。
+- `attendance_special_leave_types` (Projection。勤怠側の特別休暇の種別の読み取りビュー。マイグレーション`2026_12_05_000030`): id (PK・string(36)。種別のUUID)、
+  name、requires_grant (boolean・既定 true)、is_active (boolean・既定 true。絞り込みには使わず、無効な種別の名前も引ける)、timestamps(作成・更新日時はイベントの発生時刻)。
+  特別休暇の種別のイベント(`special_leave_type.created`で行を作る(upsert)・`special_leave_type.updated`で更新する(行が無ければ何もしない))から
+  `AttendanceSpecialLeaveTypeProjector`が作る。勤怠の月次集計・残数警告(`SpecialLeaveBalanceWarningPolicy`)・Exportは`special_leave_types`を読まず、このビューを読む。
+  作り直しは`read-models:rebuild`で埋める(デプロイ後に実行する。docs/27 3.16)。
 - (撤去) `attendance_day_leave_paid_usages`・`paid_leave_request_usage_links`: 書き込み・読み取りが無くなったため
   マイグレーション`2026_10_11_000002`で撤去した(downで空のテーブルを復元する)。
 - `paid_leave_usages`: `attendance_day_id`・`paid_leave_request_id`の外部キーと`stored_event_id`列を撤去(リリース時の
@@ -1716,7 +1731,7 @@ ReadModelの作り直し(`read-models:rebuild`)の実行の記録。運用の記
 
 | テーブル | 規約上の分類 | 根拠・備考 |
 |---|---|---|
-| `request_types` | 業務マスター | 申請種別(適用例: 必要)。申請の識別・制御に使う。現状は直接更新しており是正は別の変更セット `20261205-request-type-events`。 |
+| `request_types` | 業務マスター | 申請種別(適用例: 必要)。申請の識別・制御に使う。`request_type.created/updated`のイベントで管理し、`RequestTypeProjector`が書く(変更セット `20261205-request-type-events`)。 |
 | `company_calendars` | 業務マスター | 会社カレンダー(適用例: 必要)。営業日・休日の決定。spatie方式のアグリゲートでイベント管理済み。 |
 | `company_calendar_years` | 業務マスター | 会社カレンダーの年度。同上。 |
 | `company_calendar_days` | 業務マスター | 会社カレンダーの日。同上。 |

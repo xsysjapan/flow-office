@@ -2,9 +2,9 @@
 
 namespace Tests\Feature\Workflow;
 
-use App\Models\RequestType;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Tests\Support\CreatesRequestTypes;
 use Tests\TestCase;
 
 /**
@@ -15,6 +15,7 @@ use Tests\TestCase;
  */
 class WorkflowRequestMineTest extends TestCase
 {
+    use CreatesRequestTypes;
     use RefreshDatabase;
 
     public function test_returns_only_own_requests_regardless_of_status(): void
@@ -23,7 +24,7 @@ class WorkflowRequestMineTest extends TestCase
         $otherUser = User::factory()->create();
         $approver = User::factory()->create();
 
-        $requestType = RequestType::query()->create([
+        $requestType = $this->createRequestType([
             'code' => 'business_card',
             'name' => '名刺申請',
             'form_schema' => [['key' => 'amount', 'label' => '金額', 'type' => 'number', 'required' => true]],
@@ -60,7 +61,7 @@ class WorkflowRequestMineTest extends TestCase
         $applicant = User::factory()->create();
         $approver = User::factory()->create();
 
-        $requestType = RequestType::query()->create([
+        $requestType = $this->createRequestType([
             'code' => 'business_card',
             'name' => '名刺申請',
             'form_schema' => [['key' => 'amount', 'label' => '金額', 'type' => 'number', 'required' => true]],
