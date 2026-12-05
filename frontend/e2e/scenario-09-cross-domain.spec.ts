@@ -114,7 +114,7 @@ test('§5-14: 有給消化と月60時間超残業判定の同一月内共存', a
       approverUserId: approverId,
       reason: 'E2Eテスト全休(§5-14)',
     })
-    await approvePaidLeaveRequest(approverPage, fullRequest.id)
+    await approvePaidLeaveRequest(approverPage, fullRequest)
 
     const halfRequest = await requestPaidLeave(employeePage, {
       targetDate: halfLeaveDate,
@@ -122,7 +122,7 @@ test('§5-14: 有給消化と月60時間超残業判定の同一月内共存', a
       approverUserId: approverId,
       reason: 'E2Eテスト午前半休(§5-14)',
     })
-    await approvePaidLeaveRequest(approverPage, halfRequest.id)
+    await approvePaidLeaveRequest(approverPage, halfRequest)
 
     // (b) 別の日で法定外残業を積み上げて月60時間を超えさせる。
     for (const date of overtimeDates) {

@@ -25,6 +25,7 @@ use Illuminate\Support\Facades\DB;
 use Tests\Feature\CompensatoryLeave\CompensatoryLeaveTestHelpers;
 use Tests\Feature\SpecialLeave\SpecialLeaveTestHelpers;
 use Tests\Support\AssertsSingleTopLevelCommand;
+use Tests\Support\ApprovesWorkflowRequests;
 use Tests\TestCase;
 use Tests\Support\CreatesSpecialLeaveTypes;
 use Tests\Support\GrantsApprovalPermission;
@@ -39,6 +40,7 @@ use Tests\Support\GrantsApprovalPermission;
  */
 class LeaveCancellationRequestScenarioTest extends TestCase
 {
+    use ApprovesWorkflowRequests;
     use CreatesSpecialLeaveTypes;
 
     use AssertsSingleTopLevelCommand;
@@ -393,7 +395,7 @@ class LeaveCancellationRequestScenarioTest extends TestCase
         $requestId = $this->actingAs($this->employee)->postJson('/api/special-leave/requests/workflow', [
             'special_leave_type_id' => $type->id, 'dates' => self::DATES, 'leave_type' => 'full', 'approver_user_id' => $this->approver->id,
         ])->assertCreated()->json('id');
-        $this->actingAs($this->approver)->postJson("/api/special-leave/requests/{$requestId}/approve")->assertOk();
+        $this->approveRequest('special_leave', $requestId, $this->approver)->assertOk();
         $this->assertEqualsWithDelta(7.0, (float) SpecialLeaveGrant::query()->where('user_id', $this->employee->id)->sum('remaining_days'), 0.0001);
 
         // 承認が必要な設定では直接の取消は拒否される。
@@ -428,7 +430,7 @@ class LeaveCancellationRequestScenarioTest extends TestCase
     {
         $grant = $this->holidayWorkGrantedAndConfirmed($this->employee);
         $requestId = $this->requestCompensatoryLeave($this->employee, $this->approver, '2026-09-10');
-        $this->actingAs($this->approver)->postJson("/api/compensatory-leave/requests/{$requestId}/approve")->assertOk();
+        $this->approveRequest('compensatory_leave', $requestId, $this->approver)->assertOk();
         $this->assertEquals(0.0, (float) $grant->refresh()->remaining_days);
 
         $this->actingAs($this->employee)->postJson("/api/compensatory-leave/requests/{$requestId}/cancel")->assertStatus(422)
@@ -469,7 +471,7 @@ class LeaveCancellationRequestScenarioTest extends TestCase
         $requestId = $this->actingAs($this->employee)->postJson('/api/paid-leave/requests/workflow', [
             'dates' => self::DATES, 'leave_type' => 'full', 'approver_user_id' => $this->approver->id,
         ])->assertCreated()->json('id');
-        $this->actingAs($this->approver)->postJson("/api/paid-leave/requests/{$requestId}/approve")->assertOk();
+        $this->approveRequest('paid_leave', $requestId, $this->approver)->assertOk();
 
         return $requestId;
     }

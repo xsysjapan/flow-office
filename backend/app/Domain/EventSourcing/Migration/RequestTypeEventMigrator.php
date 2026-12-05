@@ -73,7 +73,7 @@ final class RequestTypeEventMigrator
             'dry_run' => $dryRun,
             'problems' => $plan['problems'],
             'counts' => [
-                'request_types' => $plan['row_count'],
+                'request_type_rows' => $plan['row_count'],
                 'created_events' => count($plan['create_codes']),
                 'rewrites' => count($plan['rewrites']),
             ],

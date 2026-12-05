@@ -9,6 +9,7 @@ use App\Models\WorkflowRequest;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use Tests\TestCase;
+use Tests\Support\ApprovesWorkflowRequests;
 
 /**
  * system_settings.attendance_requires_approval のトグル。UC-A008/UC-A009。
@@ -18,6 +19,7 @@ use Tests\TestCase;
  */
 class AttendanceMonthApprovalNotRequiredTest extends TestCase
 {
+    use ApprovesWorkflowRequests;
     use RefreshDatabase;
 
     public function test_when_approval_is_not_required_submitting_without_an_approver_auto_approves_the_month(): void
@@ -74,8 +76,7 @@ class AttendanceMonthApprovalNotRequiredTest extends TestCase
 
         $month = AttendanceMonth::query()->where('user_id', $employee->id)->where('year_month', $yearMonth)->firstOrFail();
 
-        $this->actingAs($approver)
-            ->postJson("/api/attendance-months/{$month->id}/approve")
+        $this->approveRequest('attendance_month', $month->id, $approver)
             ->assertSuccessful()
             ->assertJsonPath('status', 'approved');
 

@@ -836,6 +836,48 @@ V5(画面。1件ずつ): 有給の指定・承認・取消、年5日取得義務
 | 実行後の`read-models:rebuild --dry-run`(変更のあるテーブル数) | |
 | 保護の検査・移行の実装を削除した日・コミット | |
 
+### 3.18 承認・差戻しを共通の承認APIに統一する(変更セット `20261205-approval-api-unification`)のリリース手順
+
+承認・差戻しの入口を共通の `POST /workflow-requests/{id}/approve|return` だけにし、ドメイン別の入口を廃止する。
+廃止するもの: 経費精算・振替休日・月次勤怠・休暇3種(有給・特別休暇・代休)の `approve`/`return`、経費・振替休日・休暇3種の `to-approve`。
+残すもの: `GET /attendance/months/to-approve`(確定待ちを含む)、`POST /compensatory-leave/grant-cancellations/{id}/approve`、月次の確定取消(`revert-confirmation`)、経費の取消(`cancel`)。
+
+- **backendとfrontendは同じリリースで配置する**(非推奨期間は置かない)。frontendだけ・backendだけを先に配置すると、廃止した入口を呼んで承認・差戻しが失敗する。
+- **配置の前に、外部の呼び出し元を確かめる**: MCP(`mcp/`)・端末アプリ・外部連携が上記の廃止した入口を使っていないことを確かめ、使っていればその呼び出し元を先に共通APIへ替える。確認の結果は本節の下の記録に書く。
+- **順序**: 変更セット `docs/changesets/release-order-20261205.md` のリリース B の一部。migration `2026_12_05_000040`(対応表の `stored_event_id` と索引)を流してデプロイし、**続けて `php artisan read-models:rebuild` を実行する**。作り直しで `expense_claim_workflow_links`・`attendance_month_workflow_links` の `stored_event_id` が埋まる(migration ではデータを補正しない)。
+- **作り直しまでの間の挙動**: 経費・月次勤怠の応答の `workflow_request_id` は null になり、詳細画面に承認ボタンは出ない。承認・差戻しは統合承認画面(`/workflow-requests/to-approve`)から行う。振替休日・休暇3種は作り直しを待たずに `workflow_request_id` を使える。
+- 作り直しの後、次のSQLの件数が0であることを確かめる(経費は承認待ちの `in_review`、月次は提出済みの `submitted`。最新の申請IDが引けない対象)。
+
+```sql
+SELECT COUNT(*) AS expense_without_link_event
+FROM expense_claims c
+WHERE c.status = 'in_review'
+  AND NOT EXISTS (
+    SELECT 1 FROM expense_claim_workflow_links l
+    WHERE l.claim_id = c.id AND l.stored_event_id IS NOT NULL
+  );
+
+SELECT COUNT(*) AS month_without_link_event
+FROM attendance_months m
+WHERE m.status = 'submitted'
+  AND NOT EXISTS (
+    SELECT 1 FROM attendance_month_workflow_links l
+    WHERE l.attendance_month_id = m.id AND l.stored_event_id IS NOT NULL
+  );
+```
+
+- `read-models:rebuild --dry-run` の差分: `stored_event_id` は `ReadModelFingerprinter` の比較から除かれるため、この変更だけでは差分は出ない(同じリリースの他の変更による差分は、それぞれの節で確かめる)。
+- 3.9 の承認・差戻しの入口(`POST /attendance-months/{id}/approve`・`/return`)は、本節で廃止した。3.9 の記述は履歴として残す。
+
+#### 実行記録(本番)
+
+| 項目 | 記録 |
+|---|---|
+| 外部の呼び出し元の確認(MCP・端末アプリ・外部連携)の結果 | (未実施。配置の前に記入) |
+| 配置の日時(backend・frontend の同時配置) | |
+| 作り直しの実行日時・`--dry-run` の結果 | |
+| 作り直し後の2つのSQLの件数(経費・月次) | |
+
 ## 4. frontend/ のデプロイ手順
 
 ```

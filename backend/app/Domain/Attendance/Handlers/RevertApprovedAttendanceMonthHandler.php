@@ -36,8 +36,9 @@ class RevertApprovedAttendanceMonthHandler implements CommandHandler
         }
 
         // 申請を根拠にする場合は、勤怠確定取消依頼の対応表に存在することを確かめる(workflow_requestsは読まない)。
-        if ($command->workflowRequestId !== null) {
-            AttendanceConfirmationRevertWorkflowLink::query()->findOrFail($command->workflowRequestId);
+        if ($command->workflowRequestId !== null
+            && ! AttendanceConfirmationRevertWorkflowLink::query()->whereKey($command->workflowRequestId)->exists()) {
+            throw new DomainRuleException('指定された確定取消の申請が見つかりません。');
         }
 
         $periodStart = "{$month->year_month}-01";

@@ -11,6 +11,7 @@ use App\Models\User;
 use App\Models\WorkStyle;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\Feature\SpecialLeave\SpecialLeaveTestHelpers;
+use Tests\Support\ApprovesWorkflowRequests;
 use Tests\TestCase;
 use Tests\Support\CreatesSpecialLeaveTypes;
 
@@ -21,6 +22,7 @@ use Tests\Support\CreatesSpecialLeaveTypes;
  */
 class MonthlyOvertimeCalculationTest extends TestCase
 {
+    use ApprovesWorkflowRequests;
     use CreatesSpecialLeaveTypes;
 
     use RefreshDatabase;
@@ -312,7 +314,7 @@ class MonthlyOvertimeCalculationTest extends TestCase
             'approver_user_id' => $approver->id,
             'reason' => '誕生日のため',
         ])->assertCreated()->json('id');
-        $this->actingAs($approver)->postJson("/api/special-leave/requests/{$birthdayRequestId}/approve")->assertOk();
+        $this->approveRequest('special_leave', $birthdayRequestId, $approver)->assertOk();
 
         // 時間単位(リフレッシュ休暇) 2026-06-04, 3時間。
         EmployeeCalendarEntry::query()->create([
@@ -328,7 +330,7 @@ class MonthlyOvertimeCalculationTest extends TestCase
             'hours' => 3,
             'approver_user_id' => $approver->id,
         ])->assertCreated()->json('id');
-        $this->actingAs($approver)->postJson("/api/special-leave/requests/{$refreshRequestId}/approve")->assertOk();
+        $this->approveRequest('special_leave', $refreshRequestId, $approver)->assertOk();
 
         $response = $this->actingAs($employee)->getJson('/api/attendance/months/2026-06')->assertOk();
         $breakdown = collect($response->json('special_leave_breakdown'))->keyBy('special_leave_type_name');
@@ -379,7 +381,7 @@ class MonthlyOvertimeCalculationTest extends TestCase
             'reason' => '夏季休暇のため',
         ])->assertCreated()->json('id');
 
-        $this->actingAs($approver)->postJson("/api/special-leave/requests/{$requestId}/approve")->assertOk();
+        $this->approveRequest('special_leave', $requestId, $approver)->assertOk();
 
         $response = $this->actingAs($employee)->getJson('/api/attendance/months/2026-08')->assertOk();
 

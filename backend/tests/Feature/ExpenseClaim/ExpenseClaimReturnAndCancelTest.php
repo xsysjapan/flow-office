@@ -6,6 +6,7 @@ use App\Models\ExpenseCategory;
 use App\Models\User;
 use App\Models\WorkflowRequest;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Tests\Support\ApprovesWorkflowRequests;
 use Tests\TestCase;
 
 /**
@@ -13,6 +14,7 @@ use Tests\TestCase;
  */
 class ExpenseClaimReturnAndCancelTest extends TestCase
 {
+    use ApprovesWorkflowRequests;
     use RefreshDatabase;
 
     private function draftWithItem(User $employee, ExpenseCategory $category): string
@@ -40,10 +42,8 @@ class ExpenseClaimReturnAndCancelTest extends TestCase
             'approver_user_id' => $approver->id,
         ])->assertOk();
 
-        $return = $this->actingAs($approver)->postJson("/api/expense-claims/{$claimId}/return", [
-            'comment' => '金額が不正です',
-        ]);
-        $return->assertOk()->assertJsonPath('status', 'returned');
+        $this->returnRequest('expense_claim', $claimId, $approver, '金額が不正です')->assertOk();
+        $this->actingAs($employee)->getJson("/api/expense-claims/{$claimId}")->assertOk()->assertJsonPath('status', 'returned');
 
         $item = $this->actingAs($employee)->postJson("/api/expense-claims/{$claimId}/items", [
             'category_id' => $category->id, 'amount' => 300,
@@ -116,7 +116,7 @@ class ExpenseClaimReturnAndCancelTest extends TestCase
         $this->actingAs($employee)->postJson("/api/expense-claims/{$claimId}/submit", [
             'approver_user_id' => $approver->id,
         ])->assertOk();
-        $this->actingAs($approver)->postJson("/api/expense-claims/{$claimId}/approve")->assertOk();
+        $this->approveRequest('expense_claim', $claimId, $approver)->assertOk();
 
         $this->actingAs($employee)->postJson("/api/expense-claims/{$claimId}/cancel", [
             'reason' => '取消したい',

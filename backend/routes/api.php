@@ -244,7 +244,6 @@ Route::middleware(['auth:sanctum', 'account.active', 'feature.route'])->group(fu
     Route::post('/expense-entry-presets/{expenseEntryPreset}/apply', [ExpenseEntryPresetController::class, 'apply']);
 
     Route::get('/expense-claims/mine', [ExpenseClaimController::class, 'indexMine']);
-    Route::get('/expense-claims/to-approve', [ExpenseClaimController::class, 'indexToApprove'])->middleware('permission:approval.execute');
     Route::get('/expense-claims/{expenseClaim}', [ExpenseClaimController::class, 'show']);
     Route::post('/expense-claims', [ExpenseClaimController::class, 'store']);
     Route::patch('/expense-claims/{expenseClaim}/title', [ExpenseClaimController::class, 'updateTitle']);
@@ -253,8 +252,6 @@ Route::middleware(['auth:sanctum', 'account.active', 'feature.route'])->group(fu
     Route::put('/expense-claims/{expenseClaim}/items/{item}', [ExpenseClaimController::class, 'updateItem']);
     Route::delete('/expense-claims/{expenseClaim}/items/{item}', [ExpenseClaimController::class, 'removeItem']);
     Route::post('/expense-claims/{expenseClaim}/submit', [ExpenseClaimController::class, 'submit']);
-    Route::post('/expense-claims/{expenseClaim}/approve', [ExpenseClaimController::class, 'approve'])->middleware('permission:approval.execute');
-    Route::post('/expense-claims/{expenseClaim}/return', [ExpenseClaimController::class, 'return'])->middleware('permission:approval.execute');
     Route::post('/expense-claims/{expenseClaim}/cancel', [ExpenseClaimController::class, 'cancel']);
     Route::delete('/expense-claims/{expenseClaim}', [ExpenseClaimController::class, 'destroy']);
     Route::get('/expense-claims/{expenseClaim}/history', [ExpenseClaimController::class, 'history']);
@@ -394,8 +391,6 @@ Route::middleware(['auth:sanctum', 'account.active', 'feature.route'])->group(fu
 
     Route::prefix('attendance-months')->group(function () {
         Route::get('/{attendanceMonth}', [AttendanceController::class, 'showMonth'])->middleware('permission:attendance.read,any');
-        Route::post('/{attendanceMonth}/approve', [AttendanceController::class, 'approveMonth'])->middleware('permission:approval.execute');
-        Route::post('/{attendanceMonth}/return', [AttendanceController::class, 'returnMonth'])->middleware('permission:approval.execute');
         Route::post('/{attendanceMonth}/close', [AttendanceController::class, 'closeMonth'])
             ->middleware('permission:attendance.update,any');
         // 救済コマンド(管理者専用): 締め済みの月次勤怠の締めを取り消す。
@@ -429,13 +424,10 @@ Route::middleware(['auth:sanctum', 'account.active', 'feature.route'])->group(fu
     Route::get('/paid-leave/grant-policies', [PaidLeaveController::class, 'indexGrantPolicies']);
     Route::get('/paid-leave/grant-rules/{rule}/target-users', [PaidLeaveController::class, 'targetUsers']);
     Route::get('/paid-leave/requests/mine', [PaidLeaveController::class, 'myRequests'])->middleware('ability:leave:self:read');
-    Route::get('/paid-leave/requests/to-approve', [PaidLeaveController::class, 'requestsToApprove'])->middleware('permission:approval.execute');
     Route::get('/paid-leave/requests/{paidLeaveRequest}', [PaidLeaveController::class, 'showRequest'])->middleware('ability:leave:self:read');
     Route::get('/paid-leave/history/mine', [PaidLeaveController::class, 'myHistory'])->middleware('ability:leave:self:read');
     Route::post('/paid-leave/requests', [PaidLeaveController::class, 'storeRequest'])->middleware('ability:leave:self:create');
     Route::post('/paid-leave/requests/workflow', [PaidLeaveController::class, 'storeWorkflowRequest'])->middleware('ability:leave:self:create');
-    Route::post('/paid-leave/requests/{paidLeaveRequest}/approve', [PaidLeaveController::class, 'approveRequest'])->middleware('permission:approval.execute');
-    Route::post('/paid-leave/requests/{paidLeaveRequest}/return', [PaidLeaveController::class, 'returnRequest'])->middleware('permission:approval.execute');
     Route::post('/paid-leave/requests/{paidLeaveRequest}/cancel', [PaidLeaveController::class, 'cancelRequest']);
     Route::post('/paid-leave/requests/{paidLeaveRequest}/cancellation-requests', [PaidLeaveController::class, 'storeCancellationRequest'])->middleware('ability:leave:self:create');
     Route::middleware('permission:leave.manage,any')->group(function () {
@@ -470,13 +462,10 @@ Route::middleware(['auth:sanctum', 'account.active', 'feature.route'])->group(fu
     Route::get('/special-leave/grant-rules/{rule}/target-users', [SpecialLeaveController::class, 'targetUsers']);
     Route::get('/special-leave/grants/mine', [SpecialLeaveController::class, 'myGrants']);
     Route::get('/special-leave/requests/mine', [SpecialLeaveController::class, 'myRequests']);
-    Route::get('/special-leave/requests/to-approve', [SpecialLeaveController::class, 'requestsToApprove'])->middleware('permission:approval.execute');
     Route::get('/special-leave/requests/{specialLeaveRequest}', [SpecialLeaveController::class, 'showRequest'])->middleware('ability:leave:self:read');
     Route::get('/special-leave/history/mine', [SpecialLeaveController::class, 'myHistory']);
     Route::post('/special-leave/requests', [SpecialLeaveController::class, 'storeRequest']);
     Route::post('/special-leave/requests/workflow', [SpecialLeaveController::class, 'storeWorkflowRequest']);
-    Route::post('/special-leave/requests/{specialLeaveRequest}/approve', [SpecialLeaveController::class, 'approveRequest'])->middleware('permission:approval.execute');
-    Route::post('/special-leave/requests/{specialLeaveRequest}/return', [SpecialLeaveController::class, 'returnRequest'])->middleware('permission:approval.execute');
     Route::post('/special-leave/requests/{specialLeaveRequest}/cancel', [SpecialLeaveController::class, 'cancelRequest']);
     Route::post('/special-leave/requests/{specialLeaveRequest}/cancellation-requests', [SpecialLeaveController::class, 'storeCancellationRequest']);
     Route::middleware('permission:leave.manage,any')->group(function () {
@@ -498,12 +487,9 @@ Route::middleware(['auth:sanctum', 'account.active', 'feature.route'])->group(fu
     Route::get('/compensatory-leave/grants/mine', [CompensatoryLeaveController::class, 'myGrants']);
     Route::get('/compensatory-leave/history/mine', [CompensatoryLeaveController::class, 'myHistory']);
     Route::get('/compensatory-leave/requests/mine', [CompensatoryLeaveController::class, 'myRequests']);
-    Route::get('/compensatory-leave/requests/to-approve', [CompensatoryLeaveController::class, 'requestsToApprove'])->middleware('permission:approval.execute');
     Route::get('/compensatory-leave/requests/{compensatoryLeaveRequest}', [CompensatoryLeaveController::class, 'showRequest'])->middleware('ability:leave:self:read');
     Route::post('/compensatory-leave/requests', [CompensatoryLeaveController::class, 'storeRequest']);
     Route::post('/compensatory-leave/requests/workflow', [CompensatoryLeaveController::class, 'storeWorkflowRequest']);
-    Route::post('/compensatory-leave/requests/{compensatoryLeaveRequest}/approve', [CompensatoryLeaveController::class, 'approveRequest'])->middleware('permission:approval.execute');
-    Route::post('/compensatory-leave/requests/{compensatoryLeaveRequest}/return', [CompensatoryLeaveController::class, 'returnRequest'])->middleware('permission:approval.execute');
     Route::post('/compensatory-leave/requests/{compensatoryLeaveRequest}/cancel', [CompensatoryLeaveController::class, 'cancelRequest']);
     Route::post('/compensatory-leave/requests/{compensatoryLeaveRequest}/cancellation-requests', [CompensatoryLeaveController::class, 'storeCancellationRequest']);
     Route::post('/compensatory-leave/grants/{grant}/request-cancellation', [CompensatoryLeaveController::class, 'requestGrantCancellation']);
@@ -521,12 +507,9 @@ Route::middleware(['auth:sanctum', 'account.active', 'feature.route'])->group(fu
     // --- 振替休日申請(固定勤務の休日を別日の労働日と入れ替える。ビジネスロジックは
     //     App\Domain\ShiftSwapとして独立させる) ---
     Route::get('/shift-swap/requests/mine', [ShiftSwapRequestController::class, 'myRequests']);
-    Route::get('/shift-swap/requests/to-approve', [ShiftSwapRequestController::class, 'requestsToApprove'])->middleware('permission:approval.execute');
     Route::post('/shift-swap/requests', [ShiftSwapRequestController::class, 'storeRequest']);
     Route::post('/shift-swap/requests/workflow', [ShiftSwapRequestController::class, 'storeWorkflowRequest']);
     Route::get('/shift-swap/requests/{shiftSwapRequest}', [ShiftSwapRequestController::class, 'show']);
-    Route::post('/shift-swap/requests/{shiftSwapRequest}/approve', [ShiftSwapRequestController::class, 'approveRequest'])->middleware('permission:approval.execute');
-    Route::post('/shift-swap/requests/{shiftSwapRequest}/return', [ShiftSwapRequestController::class, 'returnRequest'])->middleware('permission:approval.execute');
     Route::post('/shift-swap/requests/{shiftSwapRequest}/cancel', [ShiftSwapRequestController::class, 'cancelRequest']);
 
     // --- 端末管理 (docs/23-usecases-devices.md UC-D001〜UC-D005) ---

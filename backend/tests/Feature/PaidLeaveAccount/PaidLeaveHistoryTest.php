@@ -10,6 +10,7 @@ use App\Models\Role;
 use App\Models\User;
 use App\Models\WorkStyle;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Tests\Support\ApprovesWorkflowRequests;
 use Tests\TestCase;
 
 /**
@@ -18,6 +19,7 @@ use Tests\TestCase;
  */
 class PaidLeaveHistoryTest extends TestCase
 {
+    use ApprovesWorkflowRequests;
     use RefreshDatabase;
 
     private function createWorkingDayShift(User $user, string $date): void
@@ -60,7 +62,7 @@ class PaidLeaveHistoryTest extends TestCase
             'approver_user_id' => $approver->id,
         ])->assertCreated()->json('id');
 
-        $this->actingAs($approver)->postJson("/api/paid-leave/requests/{$requestId}/approve")->assertOk();
+        $this->approveRequest('paid_leave', $requestId, $approver)->assertOk();
 
         $response = $this->actingAs($employee)->getJson('/api/paid-leave/history/mine');
         $response->assertOk();

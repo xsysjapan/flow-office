@@ -9,6 +9,7 @@ use App\Models\User;
 use Illuminate\Foundation\Testing\DatabaseMigrations;
 use Illuminate\Support\Facades\DB;
 use Tests\Feature\EventSourcing\Concerns\BuildsReadModelRebuildFixtures;
+use Tests\Support\ApprovesWorkflowRequests;
 use Tests\TestCase;
 
 /**
@@ -18,6 +19,7 @@ use Tests\TestCase;
  */
 class AttendanceShiftSwapRequestRebuildTest extends TestCase
 {
+    use ApprovesWorkflowRequests;
     use BuildsReadModelRebuildFixtures;
     use DatabaseMigrations;
     use ShiftSwapScheduleHelpers;
@@ -66,12 +68,13 @@ class AttendanceShiftSwapRequestRebuildTest extends TestCase
         $pending = $this->actingAsEventUser($employee)->postJson('/api/shift-swap/requests/workflow', [
             'target_date' => '2026-08-16', 'substitute_date' => '2026-08-24', 'approver_user_id' => $approver->id,
         ])->assertCreated()->json('id');
-        $this->actingAsEventUser($approver)->postJson("/api/shift-swap/requests/{$pending}/approve")->assertOk();
+        // 承認者としての操作はイベントで作った利用者のまま行う(ヘルパーの$actorは渡さない。TestCase::actingAsは役割を直接書くため)。
+        $this->actingAsEventUser($approver)->approveRequest('shift_swap_request', $pending)->assertOk();
 
         $returned = $this->actingAsEventUser($employee)->postJson('/api/shift-swap/requests/workflow', [
             'target_date' => '2026-08-24', 'substitute_date' => '2026-08-13', 'approver_user_id' => $approver->id,
         ])->assertCreated()->json('id');
-        $this->actingAsEventUser($approver)->postJson("/api/shift-swap/requests/{$returned}/return", ['comment' => '見直し'])->assertOk();
+        $this->actingAsEventUser($approver)->returnRequest('shift_swap_request', $returned, comment: '見直し')->assertOk();
 
         $cancelled = $this->actingAsEventUser($employee)->postJson('/api/shift-swap/requests/workflow', [
             'target_date' => '2026-08-24', 'substitute_date' => '2026-08-14', 'approver_user_id' => $approver->id,

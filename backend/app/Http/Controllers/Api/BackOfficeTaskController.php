@@ -11,7 +11,6 @@ use App\Http\Controllers\Controller;
 use App\Http\Resources\BackOfficeTaskResource;
 use App\Models\BackOfficeTask;
 use App\Models\BackOfficeTaskStatus;
-use App\Models\WorkflowRequest;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -191,13 +190,10 @@ class BackOfficeTaskController extends Controller
     }
 
     /**
-     * 詳細系のレスポンス。allowed_next_statuses の判定に発生源(WorkflowRequestの申請種別)を読み込む。
-     * 発生源はmorphのため無条件にrequestTypeをeager loadできない(ChangeBackOfficeTaskStatusHandler参照)。
+     * 詳細系のレスポンス。allowed_next_statuses は遷移判定(BackOfficeTaskTransitionPolicy)が決める。
      */
     private function detailResource(BackOfficeTask $task): BackOfficeTaskResource
     {
-        $task->loadMorph('source', [WorkflowRequest::class => ['requestType']]);
-
         return (new BackOfficeTaskResource($task))->withAllowedNextStatuses();
     }
 

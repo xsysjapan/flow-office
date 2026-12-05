@@ -16,6 +16,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Tests\Support\ApprovesWorkflowRequests;
 use Tests\TestCase;
 
 /**
@@ -26,6 +27,7 @@ use Tests\TestCase;
  */
 class ShiftSwapRequestTest extends TestCase
 {
+    use ApprovesWorkflowRequests;
     use RefreshDatabase;
 
     private function createWorkStyle(
@@ -158,8 +160,8 @@ class ShiftSwapRequestTest extends TestCase
             'approver_user_id' => $approver->id,
         ])->assertCreated()->json('id');
 
-        $this->actingAs($approver)->postJson("/api/shift-swap/requests/{$requestId}/approve")
-            ->assertOk()->assertJsonPath('status', 'approved');
+        $this->approveRequest('shift_swap_request', $requestId, $approver)->assertOk();
+        $this->actingAs($employee)->getJson("/api/shift-swap/requests/{$requestId}")->assertOk()->assertJsonPath('status', 'approved');
 
         $target = EmployeeCalendarEntry::query()->where('user_id', $employee->id)->whereDate('work_date', '2026-08-12')->firstOrFail();
         $this->assertFalse((bool) $target->is_working_day);
@@ -291,9 +293,8 @@ class ShiftSwapRequestTest extends TestCase
             'reason' => '私用のため',
         ])->assertCreated()->json('id');
 
-        $this->actingAs($approver)->postJson("/api/shift-swap/requests/{$requestId}/approve")
-            ->assertOk()
-            ->assertJsonPath('status', 'approved');
+        $this->approveRequest('shift_swap_request', $requestId, $approver)->assertOk();
+        $this->actingAs($employee)->getJson("/api/shift-swap/requests/{$requestId}")->assertOk()->assertJsonPath('status', 'approved');
 
         $target = EmployeeCalendarEntry::query()->where('user_id', $employee->id)->whereDate('work_date', '2026-08-16')->firstOrFail();
         $this->assertTrue((bool) $target->is_working_day);
@@ -326,7 +327,8 @@ class ShiftSwapRequestTest extends TestCase
             'approver_user_id' => $approver->id,
         ])->assertCreated()->json('id');
 
-        $this->actingAs($other)->postJson("/api/shift-swap/requests/{$requestId}/approve")->assertStatus(422);
+        $this->approveRequest('shift_swap_request', $requestId, $other)->assertStatus(422);
+        $this->assertSame('submitted', ShiftSwapRequest::query()->findOrFail($requestId)->status);
     }
 
     public function test_approver_can_return_a_request_with_a_comment(): void
@@ -343,11 +345,8 @@ class ShiftSwapRequestTest extends TestCase
             'approver_user_id' => $approver->id,
         ])->assertCreated()->json('id');
 
-        $response = $this->actingAs($approver)->postJson("/api/shift-swap/requests/{$requestId}/return", [
-            'comment' => '振替先を再検討してください',
-        ]);
-        $response->assertOk();
-        $response->assertJsonPath('status', 'returned');
+        $this->returnRequest('shift_swap_request', $requestId, $approver, '振替先を再検討してください')->assertOk();
+        $this->actingAs($employee)->getJson("/api/shift-swap/requests/{$requestId}")->assertOk()->assertJsonPath('status', 'returned');
 
         $this->assertSame('振替先を再検討してください', ShiftSwapRequest::query()->findOrFail($requestId)->return_comment);
     }
@@ -426,7 +425,7 @@ class ShiftSwapRequestTest extends TestCase
         $response->assertCreated();
     }
 
-    public function test_my_requests_and_requests_to_approve_list_the_correct_requests(): void
+    public function test_my_requests_and_workflow_to_approve_list_the_correct_requests(): void
     {
         $employee = User::factory()->create();
         $approver = User::factory()->create();
@@ -441,7 +440,7 @@ class ShiftSwapRequestTest extends TestCase
         ])->assertCreated();
 
         $this->actingAs($employee)->getJson('/api/shift-swap/requests/mine')->assertOk()->assertJsonCount(1);
-        $this->actingAs($approver)->getJson('/api/shift-swap/requests/to-approve')->assertOk()->assertJsonCount(1);
+        $this->actingAs($approver)->getJson('/api/workflow-requests/to-approve')->assertOk()->assertJsonCount(1, 'data');
     }
 
     /** 差戻しは終わり: 同じワークフローの提出・取消はできず、「申請し直す」で新しいワークフロー(元への参照・差戻しの理由)を作る。 */
@@ -456,7 +455,7 @@ class ShiftSwapRequestTest extends TestCase
 
         $requestId = $this->actingAs($employee)->postJson('/api/shift-swap/requests/workflow', $payload)->assertCreated()->json('id');
         $workflowId = \App\Models\WorkflowRequest::query()->where('subject_id', $requestId)->value('id');
-        $this->actingAs($approver)->postJson("/api/shift-swap/requests/{$requestId}/return", ['comment' => '振替先を再検討してください'])->assertOk();
+        $this->returnRequest('shift_swap_request', $requestId, $approver, '振替先を再検討してください')->assertOk();
 
         $this->actingAs($employee)->postJson("/api/workflow-requests/{$workflowId}/submit")->assertStatus(422);
         $this->actingAs($employee)->postJson("/api/workflow-requests/{$workflowId}/cancel", ['reason' => 'やめる'])->assertStatus(422);

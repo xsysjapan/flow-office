@@ -13,6 +13,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\Feature\CompensatoryLeave\CompensatoryLeaveTestHelpers;
 use Tests\Feature\ShiftSwap\ShiftSwapScheduleHelpers;
 use Tests\Support\CreatesSpecialLeaveTypes;
+use Tests\Support\ApprovesWorkflowRequests;
 use Tests\TestCase;
 
 /**
@@ -22,6 +23,7 @@ use Tests\TestCase;
  */
 class MonthSubmitGuardScenarioTest extends TestCase
 {
+    use ApprovesWorkflowRequests;
     use CompensatoryLeaveTestHelpers;
     use CreatesSpecialLeaveTypes;
     use RefreshDatabase;
@@ -61,7 +63,7 @@ class MonthSubmitGuardScenarioTest extends TestCase
 
         $this->assertSubmitBlocked($employee, $approver, self::LEAVE_MESSAGE);
 
-        $this->actingAs($approver)->postJson("/api/special-leave/requests/{$requestId}/return", ['comment' => '見直し'])->assertOk();
+        $this->returnRequest('special_leave', $requestId, $approver, '見直し')->assertOk();
 
         $this->submit($employee, $approver)->assertSuccessful()->assertJsonPath('status', 'submitted');
     }
@@ -74,7 +76,7 @@ class MonthSubmitGuardScenarioTest extends TestCase
 
         $this->assertSubmitBlocked($employee, $approver, self::LEAVE_MESSAGE, '2026-09');
 
-        $this->actingAs($approver)->postJson("/api/compensatory-leave/requests/{$requestId}/return", ['comment' => '見直し'])->assertOk();
+        $this->returnRequest('compensatory_leave', $requestId, $approver, '見直し')->assertOk();
 
         $this->submit($employee, $approver, '2026-09')->assertSuccessful()->assertJsonPath('status', 'submitted');
     }
@@ -107,7 +109,7 @@ class MonthSubmitGuardScenarioTest extends TestCase
 
         $this->assertSubmitBlocked($employee, $approver, self::SWAP_MESSAGE, '2026-09');
 
-        $this->actingAs($approver)->postJson("/api/shift-swap/requests/{$requestId}/return", ['comment' => '見直し'])->assertOk();
+        $this->returnRequest('shift_swap', $requestId, $approver, '見直し')->assertOk();
 
         $this->submit($employee, $approver, '2026-09')->assertSuccessful();
     }
@@ -120,7 +122,7 @@ class MonthSubmitGuardScenarioTest extends TestCase
 
         $this->assertSubmitBlocked($employee, $approver, self::SWAP_MESSAGE);
 
-        $this->actingAs($approver)->postJson("/api/shift-swap/requests/{$requestId}/approve")->assertOk();
+        $this->approveRequest('shift_swap', $requestId, $approver)->assertOk();
 
         $this->submit($employee, $approver)->assertSuccessful()->assertJsonPath('status', 'submitted');
     }
@@ -150,7 +152,7 @@ class MonthSubmitGuardScenarioTest extends TestCase
         $requestId = $this->actingAs($employee)->postJson('/api/paid-leave/requests/workflow', [
             'target_date' => '2026-08-10', 'leave_type' => 'full', 'approver_user_id' => $approver->id,
         ])->assertCreated()->json('id');
-        $this->actingAs($approver)->postJson("/api/paid-leave/requests/{$requestId}/approve")->assertOk();
+        $this->approveRequest('paid_leave', $requestId, $approver)->assertOk();
         $this->actingAs($employee)->postJson("/api/paid-leave/requests/{$requestId}/cancellation-requests", [
             'approver_user_id' => $approver->id,
         ])->assertCreated();

@@ -328,7 +328,8 @@ cancelled)は独立ステータス系列として引き続き管理するが、�
 ## UC-P004: 有給を承認する
 
 1. 承認者が有給申請を確認する
-2. 問題なければ承認する
+2. 問題なければ承認する(`POST /workflow-requests/{id}/approve`。申請IDは休暇申請の応答の`workflow_request_id`。
+   有給・特別休暇・代休とも同じ共通の入口で、休暇ごとの承認APIは無い。変更セット `20261205-approval-api-unification`)
 3. 承認により、`PaidLeaveRequestAggregate`が申請を承認済みにし(`paid_leave_request.approved`)、
    有給の口座(`PaidLeaveAccountAggregate`)が`ConfirmPaidLeaveUsage`で消化記録を確定する
    (`paid_leave_request.approved`を受けるReactor)

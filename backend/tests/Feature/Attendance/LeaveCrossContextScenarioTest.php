@@ -30,6 +30,7 @@ use Spatie\EventSourcing\Projectionist;
 use Spatie\EventSourcing\StoredEvents\Models\EloquentStoredEvent;
 use Tests\Feature\CompensatoryLeave\CompensatoryLeaveTestHelpers;
 use Tests\Feature\SpecialLeave\SpecialLeaveTestHelpers;
+use Tests\Support\ApprovesWorkflowRequests;
 use Tests\TestCase;
 use Tests\Support\CreatesSpecialLeaveTypes;
 
@@ -46,6 +47,7 @@ use Tests\Support\CreatesSpecialLeaveTypes;
  */
 class LeaveCrossContextScenarioTest extends TestCase
 {
+    use ApprovesWorkflowRequests;
     use CreatesSpecialLeaveTypes;
 
     use CompensatoryLeaveTestHelpers;
@@ -54,9 +56,9 @@ class LeaveCrossContextScenarioTest extends TestCase
 
     /** 休暇の種類ごとの設定(APIのパスと通知の件名)。 */
     private const KINDS = [
-        'paid' => ['path' => 'paid-leave', 'label' => '有給休暇申請'],
-        'special' => ['path' => 'special-leave', 'label' => '特別休暇申請'],
-        'compensatory' => ['path' => 'compensatory-leave', 'label' => '代休申請'],
+        'paid' => ['path' => 'paid-leave', 'subject_type' => 'paid_leave', 'label' => '有給休暇申請'],
+        'special' => ['path' => 'special-leave', 'subject_type' => 'special_leave', 'label' => '特別休暇申請'],
+        'compensatory' => ['path' => 'compensatory-leave', 'subject_type' => 'compensatory_leave', 'label' => '代休申請'],
     ];
 
     private ?SpecialLeaveType $specialType = null;
@@ -116,9 +118,16 @@ class LeaveCrossContextScenarioTest extends TestCase
             ->assertCreated()->json('id');
     }
 
+    /** 承認・差戻しは共通の承認API(ApprovesWorkflowRequests)で行う。 */
     private function transition(string $kind, string $action, User $actor, string $requestId, array $payload = []): void
     {
-        $this->actingAs($actor)->postJson('/api/'.self::KINDS[$kind]['path']."/requests/{$requestId}/{$action}", $payload)->assertOk();
+        $subjectType = self::KINDS[$kind]['subject_type'];
+
+        match ($action) {
+            'approve' => $this->approveRequest($subjectType, $requestId, $actor)->assertOk(),
+            'return' => $this->returnRequest($subjectType, $requestId, $actor, $payload['comment'] ?? '差戻し')->assertOk(),
+            'cancel' => $this->actingAs($actor)->postJson('/api/'.self::KINDS[$kind]['path']."/requests/{$requestId}/{$action}", $payload)->assertOk(),
+        };
     }
 
     private function dayOn(User $user, string $date): ?AttendanceDay
@@ -276,9 +285,9 @@ class LeaveCrossContextScenarioTest extends TestCase
         $this->assertSame($before, $this->state(), '締め済みの日への申請');
 
         // 承認(承認済みの再承認)・差戻し(承認済みの差戻し)
-        $this->actingAs($approver)->postJson("/api/paid-leave/requests/{$approvedId}/approve")->assertStatus(422);
+        $this->approveRequest('paid_leave', $approvedId, $approver)->assertStatus(422);
         $this->assertSame($before, $this->state(), '締め済みの日の承認');
-        $this->actingAs($approver)->postJson("/api/paid-leave/requests/{$approvedId}/return", ['comment' => '差戻し'])->assertStatus(422);
+        $this->returnRequest('paid_leave', $approvedId, $approver, '差戻し')->assertStatus(422);
         $this->assertSame($before, $this->state(), '締め済みの日の差戻し');
 
         // 取消(承認済み・差戻し中・ワークフロー側)

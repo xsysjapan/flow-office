@@ -12,6 +12,7 @@ use App\Models\User;
 use App\Models\WorkStyle;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Artisan;
+use Tests\Support\ApprovesWorkflowRequests;
 use Tests\TestCase;
 
 /**
@@ -21,6 +22,7 @@ use Tests\TestCase;
  */
 class AttendanceLeaveSegmentTest extends TestCase
 {
+    use ApprovesWorkflowRequests;
     use RefreshDatabase;
 
     private function createWorkingDayShift(User $user, string $date, int $prescribedDailyMinutes = 480): EmployeeCalendarEntry
@@ -242,14 +244,14 @@ class AttendanceLeaveSegmentTest extends TestCase
             'hours' => 2,
             'approver_user_id' => $approver->id,
         ])->assertCreated()->json('id');
-        $this->actingAs($approver)->postJson("/api/paid-leave/requests/{$hourlyRequestId}/approve")->assertOk();
+        $this->approveRequest('paid_leave', $hourlyRequestId, $approver)->assertOk();
 
         $fullRequestId = $this->actingAs($employee)->postJson('/api/paid-leave/requests/workflow', [
             'target_date' => '2026-08-11',
             'leave_type' => 'full',
             'approver_user_id' => $approver->id,
         ])->assertCreated()->json('id');
-        $this->actingAs($approver)->postJson("/api/paid-leave/requests/{$fullRequestId}/approve")->assertOk();
+        $this->approveRequest('paid_leave', $fullRequestId, $approver)->assertOk();
 
         $days = $this->actingAs($employee)->getJson('/api/attendance/week?start_date=2026-08-10')->json();
         $dayByDate = collect($days)->keyBy('work_date');
@@ -284,7 +286,7 @@ class AttendanceLeaveSegmentTest extends TestCase
             'leave_type' => 'full',
             'approver_user_id' => $approver->id,
         ])->assertCreated()->json('id');
-        $this->actingAs($approver)->postJson("/api/paid-leave/requests/{$requestId}/approve")->assertOk();
+        $this->approveRequest('paid_leave', $requestId, $approver)->assertOk();
 
         $monthResponse = $this->actingAs($employee)->getJson('/api/attendance/months/2026-08');
         $monthResponse->assertOk();

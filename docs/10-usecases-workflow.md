@@ -46,6 +46,12 @@
 5. バックオフィスタスクが必要な申請種別ならタスクを作成する
 6. 申請者へ通知する
 
+承認・差戻しの入口は共通のAPIだけで、経費精算・振替休日・月次勤怠・休暇(有給・特別休暇・代休)にドメイン別の承認・差戻し・承認待ち一覧のAPIは無い
+(変更セット `20261205-approval-api-unification`)。承認は`POST /workflow-requests/{id}/approve`、差戻しは`POST /workflow-requests/{id}/return`、
+承認待ち一覧は`GET /workflow-requests/to-approve`で行う。申請IDは、各ドメインの詳細・一覧の応答の`workflow_request_id`で得る
+(振替休日は申請ごとに1件。経費精算・月次勤怠は同じ対象の最新の申請。対応表`expense_claim_workflow_links`等の`stored_event_id`が最大の行)。
+月次勤怠の確定待ち(承認済みの月の確定)の一覧は`GET /attendance/months/to-approve`にあり、承認の入口ではない。
+
 承認一覧からの「まとめて承認」は、選んだワークフローの申請のIDを一括承認のAPI(`POST /workflow-requests/bulk-approve`。
 上限100件・IDの重複不可・`approval.execute`)へ1回送り、1つのCommand(`ApproveWorkflowRequests`)が各件を`ApproveWorkflowRequest`で
 承認する。業務側(月次勤怠・経費・休暇・振替休日・備品)の承認は、今までどおりワークフローの承認イベントを受けるReactorの連鎖で行う。

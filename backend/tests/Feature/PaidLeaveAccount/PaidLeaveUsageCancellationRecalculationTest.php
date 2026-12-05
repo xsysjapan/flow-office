@@ -11,6 +11,7 @@ use App\Models\User;
 use App\Models\WorkStyle;
 use App\Models\SystemSetting;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Tests\Support\ApprovesWorkflowRequests;
 use Tests\TestCase;
 
 /**
@@ -23,6 +24,7 @@ use Tests\TestCase;
  */
 class PaidLeaveUsageCancellationRecalculationTest extends TestCase
 {
+    use ApprovesWorkflowRequests;
     use RefreshDatabase;
 
     private function createWorkingDayShift(User $user, string $date): void
@@ -75,7 +77,7 @@ class PaidLeaveUsageCancellationRecalculationTest extends TestCase
             'approver_user_id' => $approver->id,
         ])->assertCreated()->json('id');
 
-        $this->actingAs($approver)->postJson("/api/paid-leave/requests/{$firstRequestId}/approve")->assertOk();
+        $this->approveRequest('paid_leave', $firstRequestId, $approver)->assertOk();
 
         $this->assertSame(1, $this->activeUsageCount($employee));
 
@@ -97,7 +99,7 @@ class PaidLeaveUsageCancellationRecalculationTest extends TestCase
             'approver_user_id' => $approver->id,
         ])->assertCreated()->json('id');
 
-        $this->actingAs($approver)->postJson("/api/paid-leave/requests/{$secondRequestId}/approve")->assertOk();
+        $this->approveRequest('paid_leave', $secondRequestId, $approver)->assertOk();
 
         // 有効な消化記録は新規申請の1件だけ(取消済みの旧行は数えられない)
         $this->assertSame(1, $this->activeUsageCount($employee));

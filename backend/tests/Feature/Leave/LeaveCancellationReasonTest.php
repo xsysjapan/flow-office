@@ -10,6 +10,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\Feature\CompensatoryLeave\CompensatoryLeaveTestHelpers;
 use Tests\Feature\SpecialLeave\SpecialLeaveTestHelpers;
 use Tests\Support\CreatesSpecialLeaveTypes;
+use Tests\Support\ApprovesWorkflowRequests;
 use Tests\TestCase;
 
 /**
@@ -19,6 +20,7 @@ use Tests\TestCase;
  */
 class LeaveCancellationReasonTest extends TestCase
 {
+    use ApprovesWorkflowRequests;
     use CompensatoryLeaveTestHelpers;
     use CreatesSpecialLeaveTypes;
     use RefreshDatabase;
@@ -48,7 +50,7 @@ class LeaveCancellationReasonTest extends TestCase
         $requestId = $this->actingAs($this->employee)->postJson('/api/paid-leave/requests/workflow', [
             'dates' => self::DATES, 'leave_type' => 'full', 'approver_user_id' => $this->approver->id, 'reason' => '私用のため',
         ])->assertCreated()->json('id');
-        $this->actingAs($this->approver)->postJson("/api/paid-leave/requests/{$requestId}/approve")->assertOk();
+        $this->approveRequest('paid_leave', $requestId, $this->approver)->assertOk();
 
         $cancellationId = $this->actingAs($this->employee)->postJson("/api/paid-leave/requests/{$requestId}/cancellation-requests", [
             'approver_user_id' => $this->approver->id, 'reason' => '予定変更',
@@ -64,7 +66,7 @@ class LeaveCancellationReasonTest extends TestCase
             'special_leave_type_id' => $typeId, 'dates' => self::DATES, 'leave_type' => 'full',
             'approver_user_id' => $this->approver->id, 'reason' => '慶事のため',
         ])->assertCreated()->json('id');
-        $this->actingAs($this->approver)->postJson("/api/special-leave/requests/{$requestId}/approve")->assertOk();
+        $this->approveRequest('special_leave', $requestId, $this->approver)->assertOk();
 
         $cancellationId = $this->actingAs($this->employee)->postJson("/api/special-leave/requests/{$requestId}/cancellation-requests", [
             'approver_user_id' => $this->approver->id, 'reason' => '日程の変更',
@@ -77,7 +79,7 @@ class LeaveCancellationReasonTest extends TestCase
     {
         $this->holidayWorkGrantedAndConfirmed($this->employee);
         $requestId = $this->requestCompensatoryLeave($this->employee, $this->approver, '2026-09-10', 'full', ['reason' => '休日出勤の振替']);
-        $this->actingAs($this->approver)->postJson("/api/compensatory-leave/requests/{$requestId}/approve")->assertOk();
+        $this->approveRequest('compensatory_leave', $requestId, $this->approver)->assertOk();
 
         $cancellationId = $this->actingAs($this->employee)->postJson("/api/compensatory-leave/requests/{$requestId}/cancellation-requests", [
             'approver_user_id' => $this->approver->id, 'reason' => '取消の理由(代休)',
@@ -91,7 +93,7 @@ class LeaveCancellationReasonTest extends TestCase
         $requestId = $this->actingAs($this->employee)->postJson('/api/paid-leave/requests/workflow', [
             'dates' => self::DATES, 'leave_type' => 'full', 'approver_user_id' => $this->approver->id, 'reason' => '私用のため',
         ])->assertCreated()->json('id');
-        $this->actingAs($this->approver)->postJson("/api/paid-leave/requests/{$requestId}/approve")->assertOk();
+        $this->approveRequest('paid_leave', $requestId, $this->approver)->assertOk();
 
         $cancellationId = $this->actingAs($this->employee)->postJson("/api/paid-leave/requests/{$requestId}/cancellation-requests", [
             'approver_user_id' => $this->approver->id,

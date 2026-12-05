@@ -16,6 +16,7 @@ use Illuminate\Support\Facades\DB;
 use Spatie\EventSourcing\StoredEvents\Models\EloquentStoredEvent;
 use Tests\Support\GrantsApprovalPermission;
 use Tests\TestCase;
+use Tests\Support\ApprovesWorkflowRequests;
 
 /**
  * 勤怠確定取消依頼(attendance_confirmation_revert)の承認で、月次勤怠が即時に未提出へ戻る
@@ -23,6 +24,7 @@ use Tests\TestCase;
  */
 class AttendanceConfirmationRevertRequestFlowTest extends TestCase
 {
+    use ApprovesWorkflowRequests;
     use GrantsApprovalPermission;
     use RefreshDatabase;
 
@@ -55,7 +57,7 @@ class AttendanceConfirmationRevertRequestFlowTest extends TestCase
     private function submitAndApproveMonth(User $employee, User $approver): AttendanceMonth
     {
         $month = $this->submitMonth($employee, $approver);
-        $this->actingAs($approver)->postJson("/api/attendance-months/{$month->id}/approve")
+        $this->approveRequest('attendance_month', $month->id, $approver)
             ->assertOk()->assertJsonPath('status', 'approved');
 
         return $month->refresh();

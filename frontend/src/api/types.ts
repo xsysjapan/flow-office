@@ -784,6 +784,8 @@ export interface AttendanceMonth {
   year_month: string;
   status: AttendanceMonthStatus;
   approver?: User;
+  /** 提出中(最新)の申請のワークフローID。承認・差戻しは`/workflow-requests/{id}/approve|return`で行う。無ければnull。 */
+  workflow_request_id: string | null;
   submitted_at: string | null;
   approved_at: string | null;
   returned_at: string | null;
@@ -1310,6 +1312,8 @@ export interface ShiftSwapRequest {
   target_date: string;
   /** 振替先の休日(代わりに休む日)。 */
   substitute_date: string;
+  /** この振替申請のワークフローID。承認・差戻しは`/workflow-requests/{id}/approve|return`で行う。無ければnull。 */
+  workflow_request_id: string | null;
   reason: string | null;
   return_comment: string | null;
   submitted_at: string | null;
@@ -1824,6 +1828,8 @@ export interface ExpenseClaim {
   period_from: string | null;
   period_to: string | null;
   status: ExpenseClaimStatus;
+  /** 提出中(最新)の申請のワークフローID。承認・差戻しは`/workflow-requests/{id}/approve|return`で行う。無ければnull。 */
+  workflow_request_id: string | null;
   approver_user_id: string | null;
   approver?: User;
   total_amount: number;

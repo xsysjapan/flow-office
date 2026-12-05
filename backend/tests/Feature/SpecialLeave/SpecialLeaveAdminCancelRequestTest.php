@@ -11,6 +11,7 @@ use App\Models\SpecialLeaveUsage;
 use App\Models\User;
 use App\Models\WorkStyle;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Tests\Support\ApprovesWorkflowRequests;
 use Tests\TestCase;
 use Tests\Support\CreatesSpecialLeaveTypes;
 
@@ -20,6 +21,7 @@ use Tests\Support\CreatesSpecialLeaveTypes;
  */
 class SpecialLeaveAdminCancelRequestTest extends TestCase
 {
+    use ApprovesWorkflowRequests;
     use CreatesSpecialLeaveTypes;
 
     use RefreshDatabase;
@@ -80,7 +82,7 @@ class SpecialLeaveAdminCancelRequestTest extends TestCase
             'approver_user_id' => $approver->id,
         ])->assertCreated()->json('id');
 
-        $this->actingAs($approver)->postJson("/api/special-leave/requests/{$requestId}/approve")->assertOk();
+        $this->approveRequest('special_leave', $requestId, $approver)->assertOk();
 
         $grant = SpecialLeaveGrant::query()->where('user_id', $employee->id)->firstOrFail();
         $this->assertEquals(2.0, (float) $grant->remaining_days);
@@ -168,7 +170,7 @@ class SpecialLeaveAdminCancelRequestTest extends TestCase
                 'approver_user_id' => $approver->id,
             ])->assertCreated()->json('id');
 
-            $this->actingAs($approver)->postJson("/api/special-leave/requests/{$requestId}/approve")->assertOk();
+            $this->approveRequest('special_leave', $requestId, $approver)->assertOk();
         }
 
         $this->assertSame(2, SpecialLeaveUsage::query()->where('user_id', $employee->id)->count());

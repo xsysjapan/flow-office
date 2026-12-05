@@ -3,19 +3,13 @@
 namespace App\Http\Controllers\Api;
 
 use App\Domain\EventSourcing\CommandBus;
-use App\Domain\EventSourcing\Exceptions\DomainRuleException;
 use App\Domain\ShiftSwap\Commands\CancelShiftSwapRequest;
 use App\Domain\ShiftSwap\Commands\RequestShiftSwap;
-use App\Domain\Workflow\Commands\ApproveWorkflowRequest;
 use App\Domain\Workflow\Commands\DraftWorkflowRequest;
-use App\Domain\Workflow\Commands\ReturnWorkflowRequest;
 use App\Domain\Workflow\Support\WorkflowRequestNotificationContent;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\ShiftSwapRequestResource;
 use App\Models\ShiftSwapRequest;
-use App\Models\ShiftSwapRequestStatus;
-use App\Models\WorkflowRequest;
-use App\Models\WorkflowRequestStatus;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
@@ -117,7 +111,7 @@ class ShiftSwapRequestController extends Controller
             'approver_user_id' => [$approverRequired ? 'required' : 'nullable', 'string', 'exists:users,id'],
             'reason' => ['nullable', 'string'],
             // 「申請し直す」の元(差戻しされたワークフローID)。承認が必要な入口(ワークフローを作る経路)だけが使う。
-            'resubmission_of' => ['nullable', 'string', 'exists:workflow_requests,id'],
+            'resubmission_of' => ['nullable', 'string'],
         ]);
     }
 
@@ -140,25 +134,6 @@ class ShiftSwapRequestController extends Controller
     }
 
     #[OA\Get(
-        path: '/shift-swap/requests/to-approve',
-        operationId: 'shiftSwap.requests.toApprove',
-        summary: '承認待ち振替休日申請一覧を取得する',
-        tags: ['振替休日'],
-        responses: [new OA\Response(response: 200, description: 'Successful response'), new OA\Response(response: 401, description: 'Unauthenticated')],
-    )]
-    public function requestsToApprove(Request $request): AnonymousResourceCollection
-    {
-        $requests = ShiftSwapRequest::query()
-            ->with('user', 'approver')
-            ->where('approver_user_id', $request->user()->id)
-            ->where('status', ShiftSwapRequestStatus::SUBMITTED)
-            ->orderBy('target_date')
-            ->get();
-
-        return ShiftSwapRequestResource::collection($requests);
-    }
-
-    #[OA\Get(
         path: '/shift-swap/requests/{shiftSwapRequest}',
         operationId: 'shiftSwap.requests.show',
         summary: '振替休日申請の詳細を取得する',
@@ -169,56 +144,6 @@ class ShiftSwapRequestController extends Controller
     public function show(ShiftSwapRequest $shiftSwapRequest): ShiftSwapRequestResource
     {
         return new ShiftSwapRequestResource($shiftSwapRequest->load('user', 'approver'));
-    }
-
-    #[OA\Post(
-        path: '/shift-swap/requests/{shiftSwapRequest}/approve',
-        operationId: 'shiftSwap.requests.approve',
-        summary: '振替休日申請を承認する',
-        tags: ['振替休日'],
-        parameters: [new OA\Parameter(name: 'shiftSwapRequest', in: 'path', required: true, schema: new OA\Schema(type: 'string', format: 'uuid'))],
-        responses: [new OA\Response(response: 200, description: 'Successful response'), new OA\Response(response: 401, description: 'Unauthenticated')],
-    )]
-    public function approveRequest(Request $request, ShiftSwapRequest $shiftSwapRequest, CommandBus $commandBus): ShiftSwapRequestResource
-    {
-        // 承認はworkflow_requestを経由する。対応するworkflow_requestを見つけ、
-        // ApproveWorkflowRequestを発行する。
-        $commandBus->dispatch(new ApproveWorkflowRequest(
-            workflowRequestId: $this->submittedWorkflowRequestId(
-                $shiftSwapRequest,
-                '対応する申請が見つからないため承認できません。',
-            ),
-            approvedByUserId: $request->user()->id,
-        ));
-
-        return new ShiftSwapRequestResource($shiftSwapRequest->refresh()->load('user', 'approver'));
-    }
-
-    #[OA\Post(
-        path: '/shift-swap/requests/{shiftSwapRequest}/return',
-        operationId: 'shiftSwap.requests.return',
-        summary: '振替休日申請を差し戻す',
-        tags: ['振替休日'],
-        parameters: [new OA\Parameter(name: 'shiftSwapRequest', in: 'path', required: true, schema: new OA\Schema(type: 'string', format: 'uuid'))],
-        requestBody: new OA\RequestBody(required: true, content: new OA\JsonContent(required: ['comment'], properties: [new OA\Property(property: 'comment', type: 'string')])),
-        responses: [new OA\Response(response: 200, description: 'Successful response'), new OA\Response(response: 401, description: 'Unauthenticated')],
-    )]
-    public function returnRequest(Request $request, ShiftSwapRequest $shiftSwapRequest, CommandBus $commandBus): ShiftSwapRequestResource
-    {
-        $data = $request->validate(['comment' => ['required', 'string']]);
-
-        // 差戻しはworkflow_requestを経由する。対応するworkflow_requestを見つけ、
-        // ReturnWorkflowRequestを発行する。
-        $commandBus->dispatch(new ReturnWorkflowRequest(
-            workflowRequestId: $this->submittedWorkflowRequestId(
-                $shiftSwapRequest,
-                '対応する申請が見つからないため差し戻せません。',
-            ),
-            returnedByUserId: $request->user()->id,
-            comment: $data['comment'],
-        ));
-
-        return new ShiftSwapRequestResource($shiftSwapRequest->refresh()->load('user', 'approver'));
     }
 
     #[OA\Post(
@@ -234,26 +159,5 @@ class ShiftSwapRequestController extends Controller
         $commandBus->dispatch(new CancelShiftSwapRequest($shiftSwapRequest->id, $request->user()->id));
 
         return new ShiftSwapRequestResource($shiftSwapRequest->refresh()->load('user', 'approver'));
-    }
-
-    /**
-     * 承認・差戻し対象のworkflow_request(subject_type=shift_swap_request)を特定する。
-     * 見つからない場合に黙って何もしないと、状態が変わらないまま200を返してしまうため
-     * DomainRuleExceptionを投げる。
-     */
-    private function submittedWorkflowRequestId(ShiftSwapRequest $shiftSwapRequest, string $message): string
-    {
-        $workflowRequest = WorkflowRequest::query()
-            ->where('subject_type', WorkflowRequestNotificationContent::SHIFT_SWAP_REQUEST)
-            ->where('subject_id', $shiftSwapRequest->id)
-            ->where('status', WorkflowRequestStatus::SUBMITTED)
-            ->latest()
-            ->first();
-
-        if ($workflowRequest === null) {
-            throw new DomainRuleException($message);
-        }
-
-        return $workflowRequest->id;
     }
 }

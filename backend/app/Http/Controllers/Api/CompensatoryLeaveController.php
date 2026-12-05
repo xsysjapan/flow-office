@@ -17,9 +17,7 @@ use App\Domain\EventSourcing\ManualGrantId;
 use App\Domain\Leave\Support\LeaveHistoryQuery;
 use App\Domain\LeaveRequestLink\LeaveRequestWorkflowLinks;
 use App\Domain\UserManagement\Services\GroupMemberExpander;
-use App\Domain\Workflow\Commands\ApproveWorkflowRequest;
 use App\Domain\Workflow\Commands\DraftWorkflowRequest;
-use App\Domain\Workflow\Commands\ReturnWorkflowRequest;
 use App\Domain\Workflow\Support\WorkflowRequestNotificationContent;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\CompensatoryLeaveGrantResource;
@@ -30,7 +28,6 @@ use App\Models\CompensatoryLeaveGrant;
 use App\Models\CompensatoryLeaveGrantCancellation;
 use App\Models\CompensatoryLeaveGrantStatus;
 use App\Models\CompensatoryLeaveRequest;
-use App\Models\CompensatoryLeaveRequestStatus;
 use App\Models\CompensatoryLeaveUsage;
 use App\Models\LeaveRequestWorkflowLink;
 use App\Models\PaidLeaveType;
@@ -304,7 +301,7 @@ class CompensatoryLeaveController extends Controller
             // 無視する(互換のために受け付ける)。期間・複数日はdatesで1つの申請にし、兄弟の申請は作らない。
             'request_group_id' => ['nullable', 'string', 'uuid'],
             // 「申請し直す」の元(差戻しされたワークフローID)。承認が必要な入口(ワークフローを作る経路)だけが使う。
-            'resubmission_of' => ['nullable', 'string', 'exists:workflow_requests,id'],
+            'resubmission_of' => ['nullable', 'string'],
         ]);
     }
 
@@ -354,84 +351,6 @@ class CompensatoryLeaveController extends Controller
         abort_unless($compensatoryLeaveRequest->user_id === $request->user()->id, 404);
 
         $compensatoryLeaveRequest->load('user', 'approver', 'days');
-        $links->attachWorkflowRequestIds(LeaveRequestWorkflowLink::KIND_COMPENSATORY, [$compensatoryLeaveRequest]);
-
-        return new CompensatoryLeaveRequestResource($compensatoryLeaveRequest);
-    }
-
-    #[OA\Get(
-        path: '/compensatory-leave/requests/to-approve',
-        operationId: 'compensatoryLeave.requests.toApprove',
-        summary: '承認待ち代休申請一覧を取得する',
-        tags: ['代休'],
-        responses: [new OA\Response(response: 200, description: 'Successful response'), new OA\Response(response: 401, description: 'Unauthenticated')],
-    )]
-    public function requestsToApprove(Request $request, LeaveRequestWorkflowLinks $links): AnonymousResourceCollection
-    {
-        $requests = CompensatoryLeaveRequest::query()
-            ->with('user', 'approver', 'days')
-            ->where('approver_user_id', $request->user()->id)
-            ->where('status', CompensatoryLeaveRequestStatus::SUBMITTED)
-            ->orderBy('target_date')
-            ->get();
-        $links->attachWorkflowRequestIds(LeaveRequestWorkflowLink::KIND_COMPENSATORY, $requests);
-
-        return CompensatoryLeaveRequestResource::collection($requests);
-    }
-
-    #[OA\Post(
-        path: '/compensatory-leave/requests/{compensatoryLeaveRequest}/approve',
-        operationId: 'compensatoryLeave.requests.approve',
-        summary: '代休申請を承認する',
-        tags: ['代休'],
-        parameters: [new OA\Parameter(name: 'compensatoryLeaveRequest', in: 'path', required: true, schema: new OA\Schema(type: 'string', format: 'uuid'))],
-        responses: [new OA\Response(response: 200, description: 'Successful response'), new OA\Response(response: 401, description: 'Unauthenticated')],
-    )]
-    public function approveRequest(Request $request, CompensatoryLeaveRequest $compensatoryLeaveRequest, CommandBus $commandBus, LeaveRequestWorkflowLinks $links): CompensatoryLeaveRequestResource
-    {
-        // UC-P004相当: 承認はworkflow_requestを経由する。対応するworkflow_requestを対応表から見つけ、
-        // ApproveWorkflowRequestを発行する。
-        $commandBus->dispatch(new ApproveWorkflowRequest(
-            workflowRequestId: $this->linkedWorkflowRequestId(
-                $links,
-                $compensatoryLeaveRequest,
-                '対応する申請が見つからないため承認できません。',
-            ),
-            approvedByUserId: $request->user()->id,
-        ));
-
-        $compensatoryLeaveRequest = $compensatoryLeaveRequest->refresh()->load('user', 'approver');
-        $links->attachWorkflowRequestIds(LeaveRequestWorkflowLink::KIND_COMPENSATORY, [$compensatoryLeaveRequest]);
-
-        return new CompensatoryLeaveRequestResource($compensatoryLeaveRequest);
-    }
-
-    #[OA\Post(
-        path: '/compensatory-leave/requests/{compensatoryLeaveRequest}/return',
-        operationId: 'compensatoryLeave.requests.return',
-        summary: '代休申請を差し戻す',
-        tags: ['代休'],
-        parameters: [new OA\Parameter(name: 'compensatoryLeaveRequest', in: 'path', required: true, schema: new OA\Schema(type: 'string', format: 'uuid'))],
-        requestBody: new OA\RequestBody(required: true, content: new OA\JsonContent(required: ['comment'], properties: [new OA\Property(property: 'comment', type: 'string')])),
-        responses: [new OA\Response(response: 200, description: 'Successful response'), new OA\Response(response: 401, description: 'Unauthenticated')],
-    )]
-    public function returnRequest(Request $request, CompensatoryLeaveRequest $compensatoryLeaveRequest, CommandBus $commandBus, LeaveRequestWorkflowLinks $links): CompensatoryLeaveRequestResource
-    {
-        $data = $request->validate(['comment' => ['required', 'string']]);
-
-        // UC-P004相当 手順2: 差戻しはworkflow_requestを経由する。対応するworkflow_requestを対応表から見つけ、
-        // ReturnWorkflowRequestを発行する。
-        $commandBus->dispatch(new ReturnWorkflowRequest(
-            workflowRequestId: $this->linkedWorkflowRequestId(
-                $links,
-                $compensatoryLeaveRequest,
-                '対応する申請が見つからないため差し戻せません。',
-            ),
-            returnedByUserId: $request->user()->id,
-            comment: $data['comment'],
-        ));
-
-        $compensatoryLeaveRequest = $compensatoryLeaveRequest->refresh()->load('user', 'approver');
         $links->attachWorkflowRequestIds(LeaveRequestWorkflowLink::KIND_COMPENSATORY, [$compensatoryLeaveRequest]);
 
         return new CompensatoryLeaveRequestResource($compensatoryLeaveRequest);
@@ -650,23 +569,6 @@ class CompensatoryLeaveController extends Controller
     public function historyForUser(string $userId): AnonymousResourceCollection
     {
         return $this->historyResponse($userId);
-    }
-
-    /**
-     * 承認・差戻し対象のワークフローIDを対応表(leave_request_workflow_links)から特定する。
-     * workflow_requestsは読まない(原則15。休暇申請文脈の対応表だけで申請を特定する)。
-     * 見つからない場合に黙って何もしないと、状態が変わらないまま200を返してしまうため
-     * DomainRuleExceptionを投げる。
-     */
-    private function linkedWorkflowRequestId(LeaveRequestWorkflowLinks $links, CompensatoryLeaveRequest $compensatoryLeaveRequest, string $message): string
-    {
-        $workflowRequestId = $links->workflowRequestIdFor(LeaveRequestWorkflowLink::KIND_COMPENSATORY, $compensatoryLeaveRequest->id);
-
-        if ($workflowRequestId === null) {
-            throw new DomainRuleException($message);
-        }
-
-        return $workflowRequestId;
     }
 
     /**

@@ -10,6 +10,7 @@ use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use Tests\TestCase;
+use Tests\Support\ApprovesWorkflowRequests;
 
 /**
  * UC-A011の変更: 月次勤怠が承認されたら、管理部の一括締め処理を待たずに人事部の
@@ -18,6 +19,7 @@ use Tests\TestCase;
  */
 class AttendanceMonthApprovalBackOfficeTaskTest extends TestCase
 {
+    use ApprovesWorkflowRequests;
     use RefreshDatabase;
 
     public function test_approving_a_month_creates_a_backoffice_task_for_hr(): void
@@ -35,7 +37,7 @@ class AttendanceMonthApprovalBackOfficeTaskTest extends TestCase
         ])->assertSuccessful();
         $monthId = AttendanceMonth::query()->where('user_id', $employee->id)->where('year_month', $yearMonth)->firstOrFail()->id;
 
-        $this->actingAs($approver)->postJson("/api/attendance-months/{$monthId}/approve")
+        $this->approveRequest('attendance_month', $monthId, $approver)
             ->assertOk()->assertJsonPath('status', 'approved');
 
         $task = BackOfficeTask::query()->where('source_type', 'attendance_month')->where('source_id', $monthId)->first();
@@ -68,7 +70,7 @@ class AttendanceMonthApprovalBackOfficeTaskTest extends TestCase
         ])->assertSuccessful();
         $monthId = AttendanceMonth::query()->where('user_id', $employee->id)->where('year_month', $yearMonth)->firstOrFail()->id;
 
-        $this->actingAs($approver)->postJson("/api/attendance-months/{$monthId}/approve")->assertOk();
+        $this->approveRequest('attendance_month', $monthId, $approver)->assertOk();
         $this->assertSame(1, BackOfficeTask::query()->where('source_type', 'attendance_month')->where('source_id', $monthId)->count());
 
         app(CommandBus::class)->dispatch(

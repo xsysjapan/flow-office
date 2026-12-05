@@ -15,6 +15,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Spatie\EventSourcing\EventSerializers\EventSerializer;
+use Tests\Support\ApprovesWorkflowRequests;
 use Tests\TestCase;
 
 /**
@@ -25,6 +26,7 @@ use Tests\TestCase;
  */
 class ShiftSwapAttendanceReactorTest extends TestCase
 {
+    use ApprovesWorkflowRequests;
     use RefreshDatabase;
     use ShiftSwapScheduleHelpers;
 
@@ -69,8 +71,7 @@ class ShiftSwapAttendanceReactorTest extends TestCase
         $this->assertFalse((bool) $this->entryOn($employee, '2026-08-16')->is_working_day);
         $this->assertNull($this->entryOn($employee, '2026-08-24'));
 
-        $this->actingAs($approver)->postJson("/api/shift-swap/requests/{$requestId}/approve")
-            ->assertOk()->assertJsonPath('status', 'approved');
+        $this->approveRequest('shift_swap_request', $requestId, $approver)->assertOk();
 
         $this->assertSame('approved', ShiftSwapRequest::query()->findOrFail($requestId)->status);
         $this->assertSame('approved', $this->viewStatus($requestId));
@@ -98,7 +99,7 @@ class ShiftSwapAttendanceReactorTest extends TestCase
         $requestId = $this->requestSwap($employee, $approver, '2026-08-16', '2026-09-01');
         $events = $this->eventCount();
 
-        $this->actingAs($approver)->postJson("/api/shift-swap/requests/{$requestId}/approve")
+        $this->approveRequest('shift_swap_request', $requestId, $approver)
             ->assertUnprocessable()->assertJsonPath('message', '振替先の働き方を特定できないため承認できません。');
 
         $this->assertSame('submitted', ShiftSwapRequest::query()->findOrFail($requestId)->status);
@@ -159,7 +160,7 @@ class ShiftSwapAttendanceReactorTest extends TestCase
     {
         [$employee, $approver] = $this->people();
         $requestId = $this->requestSwap($employee, $approver, '2026-08-16', '2026-08-24');
-        $this->actingAs($approver)->postJson("/api/shift-swap/requests/{$requestId}/approve")->assertOk();
+        $this->approveRequest('shift_swap_request', $requestId, $approver)->assertOk();
         $events = $this->eventCount();
 
         app(CommandBus::class)->dispatch(new SwapEmployeeSchedule(
@@ -193,7 +194,7 @@ class ShiftSwapAttendanceReactorTest extends TestCase
         ])->assertCreated();
         $events = $this->eventCount();
 
-        $this->actingAs($approver)->postJson("/api/shift-swap/requests/{$requestId}/approve")->assertUnprocessable();
+        $this->approveRequest('shift_swap_request', $requestId, $approver)->assertUnprocessable();
 
         $this->assertSame('submitted', ShiftSwapRequest::query()->findOrFail($requestId)->status);
         $this->assertSame('pending', $this->viewStatus($requestId));
@@ -245,7 +246,7 @@ class ShiftSwapAttendanceReactorTest extends TestCase
             $events = $this->eventCount();
 
             // 片方の月だけが締め済みでも422。勤務予定・申請・ビューは承認前のまま。
-            $this->actingAs($approver)->postJson("/api/shift-swap/requests/{$requestId}/approve")->assertUnprocessable();
+            $this->approveRequest('shift_swap_request', $requestId, $approver)->assertUnprocessable();
             $this->assertSame('submitted', ShiftSwapRequest::query()->findOrFail($requestId)->status);
             $this->assertSame('pending', $this->viewStatus($requestId));
             $this->assertFalse((bool) $this->entryOn($employee, '2026-08-16')->is_working_day);

@@ -113,7 +113,7 @@ RoleAssignment・入社日を設定する。モックOIDCの
    `attendance_days` に矛盾なく反映される(または反映されず要確認扱いになる)ことを
    確認する(UC-A012)。
 5. 月末に月次実績を提出する(`POST /attendance/months/{yearMonth}/submit`)。
-6. 承認者(渡辺直樹)で承認する(`POST /attendance-months/{id}/approve`)。
+6. 承認者(渡辺直樹)で承認する(`POST /workflow-requests/{id}/approve`。申請IDは承認待ち一覧 `GET /workflow-requests/to-approve` または月次勤怠の応答の`workflow_request_id`)。
 7. 人事担当者(加藤由美)で月を締める(`POST /attendance-months/{id}/close`)。
 
 **確認ポイント**: 日次の実績→週次表示→月次集計の数値が一致しているか、締め後は
@@ -145,7 +145,7 @@ RoleAssignment・入社日を設定する。モックOIDCの
 1. 対象社員が有給残数を確認する(UC-A007、`GET /paid-leave/grants/mine`)。
 2. 終日有給を申請する。承認者を指定する(UC-P003、`POST /paid-leave/requests`、
    `leave_type=full`)。
-3. 承認者が承認する(UC-P004、`POST /paid-leave/requests/{id}/approve`)。
+3. 承認者が承認する(UC-P004、`POST /workflow-requests/{id}/approve`。申請IDは有給申請の応答の`workflow_request_id`)。
 4. 承認後、対象日の `attendance_days.work_type` が `paid_leave_full` になり
    `status` が `clocked_out` 扱いになっていることを日次・週次画面で確認する
    (打刻していないのに「未退勤」警告が出ないこと)。
@@ -155,7 +155,7 @@ RoleAssignment・入社日を設定する。モックOIDCの
 7. 月次提出時、有給消化日を含んだ状態で月次実績が正しく集計されることを確認する
    (既知の注意点: `attendance_daily_calculations` は現状、有給時間を実労働時間には
    加算しない仕様。集計結果を見て「想定通りの挙動か」をこのシナリオで再確認する)。
-8. 差し戻しパターンとして、承認者が有給申請を差し戻し(`POST .../return`)、
+8. 差し戻しパターンとして、承認者が有給申請を差し戻し(`POST /workflow-requests/{id}/return`)、
    本人が再申請または取消(`POST .../cancel`)する流れも1回試す。
 
 ### シナリオ4: 経費精算(交通費)
@@ -172,7 +172,7 @@ RoleAssignment・入社日を設定する。モックOIDCの
    (`POST /expense-claims/{id}/items/bulk`)。
 3. 承認者を指定して提出する(UC-X010、`POST /expense-claims/{id}/submit`)。
 4. 承認者が承認待ち一覧(`/expenses/to-approve`)から開いて承認する(UC-X011、
-   `POST /expense-claims/{id}/approve`)。
+   `POST /workflow-requests/{id}/approve`。申請IDは経費精算の応答の`workflow_request_id`)。
 5. 承認により自動生成される経理向けバックオフィスタスク(`task_type=expense_reimbursement`
    固定、経費区分によらない。`source_type=expense_claim`)を確認する(UC-B001、
    `GET /backoffice-tasks?assignee=unassigned&status=open`)。

@@ -98,6 +98,7 @@ const paginatedApprover: Paginated<User> = {
 }
 
 const notSubmittedMonth: AttendanceMonth = {
+  workflow_request_id: null,
   id: 'month-1',
   user_id: 'user-1',
   year_month: yearMonth,

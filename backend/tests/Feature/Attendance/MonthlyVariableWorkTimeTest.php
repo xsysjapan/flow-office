@@ -12,6 +12,7 @@ use App\Models\User;
 use App\Models\WorkStyle;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
+use Tests\Support\ApprovesWorkflowRequests;
 
 /**
  * 1か月単位変形労働時間制(work_time_system=monthly_variable)。
@@ -20,6 +21,7 @@ use Tests\TestCase;
  */
 class MonthlyVariableWorkTimeTest extends TestCase
 {
+    use ApprovesWorkflowRequests;
     use RefreshDatabase;
 
     private function makeAdmin(): User
@@ -148,7 +150,7 @@ class MonthlyVariableWorkTimeTest extends TestCase
         ])->assertSuccessful();
         $monthId = AttendanceMonth::query()
             ->where('user_id', $user->id)->where('year_month', '2026-06')->firstOrFail()->id;
-        $this->actingAs($approver)->postJson("/api/attendance-months/{$monthId}/approve")->assertOk();
+        $this->approveRequest('attendance_month', $monthId, $approver)->assertOk();
 
         // 承認済みのため出勤日自体も既に削除できない(比較のための確認)。
         $this->actingAs($admin)->deleteJson("/api/attendance/days/{$day->id}", ['reason' => '削除を試みる'])

@@ -101,7 +101,7 @@ test('最新の付与を取り消したあと、消化済みの古い付与も�
       approverUserId,
       reason: 'E2Eテスト用有給申請(scenario-16)',
     })
-    await approvePaidLeaveRequest(approverPage, request.id)
+    await approvePaidLeaveRequest(approverPage, request)
     const grantsAfterApproval = await fetchPaidLeaveGrantsForUser(adminPage, applicantUserId)
     expect(grantsAfterApproval.find((grant) => grant.id === grantA.id)?.used_days).toBe(1)
 

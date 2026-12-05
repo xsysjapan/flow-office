@@ -1385,9 +1385,13 @@ Aggregateをreplayして行う)。
   `workflow_request.drafted`と各休暇の`*.shared`から作り、`workflow_requests`を読まない。
 - 業務の対応表(原則15。変更セット`20261129-workflow-link-tables`。Projection。各文脈が持つ。主キーは`workflow_request_id`(ワークフローのUUID)で、
   `workflow_request.drafted`から`updateOrCreate`で作る。承認・差戻し・取消の Reactor はこの表だけを読む):
-  - `expense_claim_workflow_links` (経費精算文脈): workflow_request_id (PK)、claim_id(経費精算ID)。subject_type=expense_claim の申請のみ。
-  - `shift_swap_workflow_links` (振替休日文脈): workflow_request_id (PK)、shift_swap_request_id。subject_type=shift_swap_request の申請のみ。
-  - `attendance_month_workflow_links` (勤怠文脈): workflow_request_id (PK)、attendance_month_id。subject_type=attendance_month の申請のみ。
+  - `expense_claim_workflow_links` (経費精算文脈): workflow_request_id (PK)、claim_id(経費精算ID)、stored_event_id (bigint nullable。`workflow_request.drafted` を記録した stored_events の id。変更セット`20261205-approval-api-unification`で追加)。
+    索引: `(claim_id, stored_event_id)`(明示名 `expense_claim_wf_links_claim_event_index`)。同じ経費に再申請で複数の行があるとき、`stored_event_id` が最大の行を最新とする(応答の`workflow_request_id`)。subject_type=expense_claim の申請のみ。
+  - `shift_swap_workflow_links` (振替休日文脈): workflow_request_id (PK)、shift_swap_request_id。索引: `shift_swap_request_id`(明示名 `shift_swap_wf_links_request_index`)。
+    振替休日は再申請のたびに新しい対象(1:1)のため、`stored_event_id` は持たない。subject_type=shift_swap_request の申請のみ。
+  - `attendance_month_workflow_links` (勤怠文脈): workflow_request_id (PK)、attendance_month_id、stored_event_id (bigint nullable。経費精算と同じ意味)。
+    索引: `(attendance_month_id, stored_event_id)`(明示名 `attendance_month_wf_links_month_event_index`)。最新の選び方は経費精算と同じ。subject_type=attendance_month の申請のみ。
+    `stored_event_id` は、配備から `read-models:rebuild` までの間は null(応答の`workflow_request_id`も null)。
   - `attendance_confirmation_revert_workflow_links` (勤怠文脈): workflow_request_id (PK)、applicant_user_id、target_year_month、reason。
     確定取消依頼(subject を持たず requestTypeCode=attendance_confirmation_revert の申請)のみ。申請者・対象年月・理由は form_data から写す。
   - `asset_loan_workflow_links` (備品文脈): workflow_request_id (PK)、asset_id、applicant_user_id、purpose。requestTypeCode=asset_loan かつ

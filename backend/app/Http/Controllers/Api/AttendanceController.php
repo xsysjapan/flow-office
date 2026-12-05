@@ -28,11 +28,8 @@ use App\Domain\Attendance\Services\SpecialLeaveBalanceWarningPolicy;
 use App\Domain\Attendance\Services\WeeklyOvertimeCalculator;
 use App\Domain\Attendance\Services\WeeklyPatternResolver;
 use App\Domain\EventSourcing\CommandBus;
-use App\Domain\EventSourcing\Exceptions\DomainRuleException;
 use App\Domain\Export\Services\AttendanceExportScope;
-use App\Domain\Workflow\Commands\ApproveWorkflowRequest;
 use App\Domain\Workflow\Commands\DraftWorkflowRequest;
-use App\Domain\Workflow\Commands\ReturnWorkflowRequest;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\AttendanceDayResource;
 use App\Http\Resources\AttendanceMonthResource;
@@ -42,8 +39,6 @@ use App\Models\AttendanceMonth;
 use App\Models\AttendanceMonthStatus;
 use App\Models\EmployeeCalendarEntry;
 use App\Models\SystemSetting;
-use App\Models\WorkflowRequest;
-use App\Models\WorkflowRequestStatus;
 use App\Models\WorkLocationType;
 use App\Support\LocalDateTime;
 use Illuminate\Http\JsonResponse;
@@ -785,7 +780,7 @@ class AttendanceController extends Controller
 
         $data = $request->validate([
             'approver_user_id' => [$requiresApproval ? 'required' : 'nullable', 'string', 'exists:users,id'],
-            'resubmission_of' => ['nullable', 'string', 'exists:workflow_requests,id'],
+            'resubmission_of' => ['nullable', 'string'],
         ]);
 
         // AttendanceMonthAggregate::submit()のapproverUserIdは非null必須のため、指定が無い場合は
@@ -845,63 +840,6 @@ class AttendanceController extends Controller
         return new AttendanceMonthResource($attendanceMonth->load(['user', 'approver']));
     }
 
-    #[OA\Post(
-        path: '/attendance-months/{attendanceMonth}/approve',
-        operationId: 'attendanceMonths.approve',
-        summary: '月次勤怠を承認する',
-        tags: ['勤怠'],
-        parameters: [new OA\Parameter(name: 'attendanceMonth', in: 'path', required: true, schema: new OA\Schema(type: 'integer'))],
-        responses: [new OA\Response(response: 200, description: 'Successful response'), new OA\Response(response: 401, description: 'Unauthenticated')],
-    )]
-    public function approveMonth(Request $request, AttendanceMonth $attendanceMonth, CommandBus $commandBus): AttendanceMonthResource
-    {
-        $workflowRequest = $this->submittedWorkflowRequestFor($attendanceMonth);
-
-        if ($workflowRequest === null) {
-            throw new DomainRuleException('この月の申請が見つかりません。');
-        }
-        $commandBus->dispatch(new ApproveWorkflowRequest($workflowRequest->id, $request->user()->id));
-
-        return new AttendanceMonthResource($attendanceMonth->refresh()->load('approver'));
-    }
-
-    #[OA\Post(
-        path: '/attendance-months/{attendanceMonth}/return',
-        operationId: 'attendanceMonths.return',
-        summary: '月次勤怠を差し戻す',
-        tags: ['勤怠'],
-        parameters: [new OA\Parameter(name: 'attendanceMonth', in: 'path', required: true, schema: new OA\Schema(type: 'integer'))],
-        requestBody: new OA\RequestBody(required: true, content: new OA\JsonContent(required: ['comment'], properties: [new OA\Property(property: 'comment', type: 'string')])),
-        responses: [new OA\Response(response: 200, description: 'Successful response'), new OA\Response(response: 401, description: 'Unauthenticated')],
-    )]
-    public function returnMonth(Request $request, AttendanceMonth $attendanceMonth, CommandBus $commandBus): AttendanceMonthResource
-    {
-        $data = $request->validate(['comment' => ['required', 'string']]);
-
-        $workflowRequest = $this->submittedWorkflowRequestFor($attendanceMonth);
-
-        if ($workflowRequest === null) {
-            throw new DomainRuleException('この月の申請が見つかりません。');
-        }
-        $commandBus->dispatch(new ReturnWorkflowRequest($workflowRequest->id, $request->user()->id, $data['comment']));
-
-        return new AttendanceMonthResource($attendanceMonth->refresh()->load('approver'));
-    }
-
-    /**
-     * 月次勤怠に紐づく提出済みのworkflow_request(申請本体)を取得する。提出経路が
-     * DraftWorkflowRequest起点になっているため必ず存在する。無ければnullを返し、呼び出し側が422にする。
-     */
-    private function submittedWorkflowRequestFor(AttendanceMonth $attendanceMonth): ?WorkflowRequest
-    {
-        return WorkflowRequest::query()
-            ->where('subject_type', 'attendance_month')
-            ->where('subject_id', $attendanceMonth->id)
-            ->where('status', WorkflowRequestStatus::SUBMITTED)
-            ->latest('submitted_at')
-            ->first();
-    }
-
     /**
      * UC-A011: 管理部が月次勤怠を締める。
      */
@@ -959,7 +897,7 @@ class AttendanceController extends Controller
     {
         $data = $request->validate([
             'reason' => ['required', 'string'],
-            'workflow_request_id' => ['nullable', 'string', 'exists:workflow_requests,id'],
+            'workflow_request_id' => ['nullable', 'string'],
         ]);
 
         $commandBus->dispatch(new RevertApprovedAttendanceMonth(

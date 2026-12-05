@@ -17,6 +17,7 @@ use PhpOffice\PhpSpreadsheet\IOFactory;
 use PhpOffice\PhpSpreadsheet\Worksheet\Worksheet;
 use Tests\Feature\CompensatoryLeave\CompensatoryLeaveTestHelpers;
 use Tests\Feature\SpecialLeave\SpecialLeaveTestHelpers;
+use Tests\Support\ApprovesWorkflowRequests;
 use Tests\TestCase;
 use Tests\Support\CreatesSpecialLeaveTypes;
 
@@ -27,6 +28,7 @@ use Tests\Support\CreatesSpecialLeaveTypes;
  */
 class AttendanceExcelLeaveNoteTest extends TestCase
 {
+    use ApprovesWorkflowRequests;
     use CreatesSpecialLeaveTypes;
 
     use CompensatoryLeaveTestHelpers;
@@ -110,17 +112,17 @@ class AttendanceExcelLeaveNoteTest extends TestCase
 
     private function approvePaidLeave(User $approver, string $requestId): void
     {
-        $this->actingAs($approver)->postJson("/api/paid-leave/requests/{$requestId}/approve")->assertOk();
+        $this->approveRequest('paid_leave', $requestId, $approver)->assertOk();
     }
 
     private function approveCompensatoryLeave(User $approver, string $requestId): void
     {
-        $this->actingAs($approver)->postJson("/api/compensatory-leave/requests/{$requestId}/approve")->assertOk();
+        $this->approveRequest('compensatory_leave', $requestId, $approver)->assertOk();
     }
 
     private function approveSpecialLeave(User $approver, string $requestId): void
     {
-        $this->actingAs($approver)->postJson("/api/special-leave/requests/{$requestId}/approve")
+        $this->approveRequest('special_leave', $requestId, $approver)
             ->assertOk()
             ->assertJsonPath('status', 'approved');
     }
@@ -206,9 +208,7 @@ class AttendanceExcelLeaveNoteTest extends TestCase
         [$employee, $approver, $admin] = $this->setUpEmployee();
 
         $requestId = $this->requestCompensatoryLeave($employee, $approver, '2026-09-05');
-        $this->actingAs($approver)->postJson("/api/compensatory-leave/requests/{$requestId}/return", [
-            'comment' => '日付を見直してください',
-        ])->assertOk();
+        $this->returnRequest('compensatory_leave', $requestId, $approver, '日付を見直してください')->assertOk();
         $this->closeMonth($employee);
 
         $this->assertSame('', $this->noteOn($this->exportSheet($admin), 5));
@@ -233,9 +233,7 @@ class AttendanceExcelLeaveNoteTest extends TestCase
         [$employee, $approver, $admin] = $this->setUpEmployee();
 
         $requestId = $this->requestCompensatoryLeave($employee, $approver, '2026-09-07');
-        $this->actingAs($approver)->postJson("/api/compensatory-leave/requests/{$requestId}/return", [
-            'comment' => '日付を見直してください',
-        ])->assertOk();
+        $this->returnRequest('compensatory_leave', $requestId, $approver, '日付を見直してください')->assertOk();
         $workflowRequestId = WorkflowRequest::query()->where('subject_id', $requestId)->value('id');
         // 差戻しは終わり。「申請し直す」で新しい申請(元への参照付き)を作る。
         $this->actingAs($employee)->postJson('/api/compensatory-leave/requests/workflow', [

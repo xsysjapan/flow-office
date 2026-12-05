@@ -29,7 +29,7 @@ class AttendanceWorkflowLinkProjector extends Projector
             if ($event->subjectId !== null) {
                 AttendanceMonthWorkflowLink::query()->updateOrCreate(
                     ['workflow_request_id' => $event->aggregateRootUuid()],
-                    ['attendance_month_id' => $event->subjectId],
+                    ['attendance_month_id' => $event->subjectId, 'stored_event_id' => $event->storedEventId()],
                 );
             }
 

@@ -1,6 +1,6 @@
 # 承認・差戻しを共通の承認APIに統一する(B2。承認要否の判定の移動=B1は別の変更セット)
 
-ステータス: 検討中
+ステータス: 完了
 
 ## 変更要望(原文)
 「経費のAPIに承認があることがおかしいと思いますが申請の承認は必ず承認APIを使えばいいのではないですか?どういう実装になっているのでしょうか」「共通の承認APIに統一する方式で進めてください」(2026-12-05)。B2 は「C案」を選んだが、その後「共通の承認APIに統一する方式」に切り替えた。
@@ -104,4 +104,10 @@ backend(対応表の migration・Projector・Resource・Controller・routes・Op
 - 設計レビュー(独立, 2026-12-05)の指摘と対応: 重大(承認者 null の許容が連鎖全体に及ぶ→B1 を別の変更セットに分離、`StoredEventCorrector` は過去への挿入ができない→末尾追記に変更、migration での ID 置換は旧整数と code の対応が消える→型変更のみにして運用コマンドで書き換え、`drafted_at` は同一秒で順序が決まらない→`stored_event_id`、再生成の順序の矛盾→`release-order-20261205.md` で固定)と要修正(確認事項の丸投げの解消・E5 の所有者チェックの先例の誤り・E4 の builder の署名・CI の検証手順・規約の原則1の改訂など)を反映した。
 
 ## 実装結果
-未着手。
+- 対応表: migration `2026_12_05_000040`(経費・月次の対応表に `stored_event_id`〔bigint nullable〕と `(対象ID, stored_event_id)` 複合索引、振替の対応表に `shift_swap_request_id` の索引)。3つの Projector が `stored_event_id` を書き、`ExpenseClaimResource`・`AttendanceMonthResource`・`ShiftSwapRequestResource` が `workflow_request_id` を返す(`app/Support/SubjectWorkflowRequestIds`。対応表だけを読み、一覧は対象ID一括の1クエリ)。同一秒の差戻し→再申請でも最新の申請を指す(テスト)。月次の `GET /attendance/months/{yearMonth}` だけ `month.workflow_request_id` にネストされる。
+- 廃止: 経費・振替・月次・休暇3種の `approve`/`return`、経費・振替・休暇3種の `to-approve`(ルート・Controller メソッド・OpenAPI)。承認は `POST /workflow-requests/{id}/approve|return`、承認待ちは `GET /workflow-requests/to-approve` に一本化。残したもの: `/attendance/months/to-approve`、代休の付与取消の承認、月次の `revert-confirmation`、経費の `cancel`。3つの `submittedWorkflowRequest*` 検索・`BackOfficeTaskController` の `loadMorph`・6か所の `resubmission_of` と確定取消の `exists:workflow_requests` を削除。確定取消で存在しない `workflow_request_id` は Handler が対応表で検証し 422(`findOrFail` の 404 になる退行を修正)。外部呼び出し元(`mcp/`)に廃止した入口の使用は無い(grep で確認)。
+- アーキテクチャテスト: `WorkflowTablesNotReadByOtherContextsTest` に `test_entrypoints_do_not_read_workflow_tables`(`app/Http/Controllers/Api`・`app/Console` を走査。許可リストは Workflow 文脈自身の `WorkflowRequestController`・`RequestTypeController`・`AttachmentController`)。`MigrateRequestTypesCommand` は集計キー名を `request_type_rows` に改名して是正。
+- テスト: `tests/Support/ApprovesWorkflowRequests.php`(subjectType→対応表の表を冒頭に記載)で、約50ファイルの承認呼び出しを書き換え。「対応表の無い申請の承認は422」は共通APIでは意味が無くなったため、存在しないワークフローIDで404かつ状態不変に置き換え。新規: 経費・月次・振替の `*WorkflowRequestIdTest`、`WorkflowLinkStoredEventIdRebuildTest`、ヘルパーのテスト。
+- frontend/E2E: `ExpenseClaimDetailPage` は共通の承認 hook と `workflow_request_id` を使い、承認・差戻しの成功後に経費を再取得。承認・差戻しのボタンは、承認者かつ承認待ちかつ `workflow_request_id` がある場合だけ表示。`useApprovals` の振り分け・廃止した api/hooks を削除。E2E ヘルパー(`e2e/support/api.ts`)は有給の応答の `workflow_request_id`、月次の `/attendance/months/mine` の `month.workflow_request_id` を使って共通APIで承認。
+- 検証(メインで再実行): backend 全件をCI相当で実行(最後の4件の失敗〔`transition()` の cancel 分岐の欠落〕を修正し該当8件 PASS)、frontend vitest 2030件・tsc・oxlint PASS、E2E(scenario-02・03・04・08・09・16・17・99)30件 PASS。
+- 未実施・残り: OpenAPI のレスポンス property(リポジトリの注釈は `Successful response` のみで足す先の schema が無いため)。配備から `read-models:rebuild`(リリース B の1回)までの間は、経費・月次の `workflow_request_id` が null(統合承認画面から承認できる。docs/27 3.18)。

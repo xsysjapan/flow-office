@@ -14,6 +14,7 @@ use Illuminate\Support\Str;
 use Tests\Feature\CompensatoryLeave\CompensatoryLeaveTestHelpers;
 use Tests\Feature\EventSourcing\Concerns\BuildsReadModelRebuildFixtures;
 use Tests\Support\DraftsLegacySiblingLeaveRequests;
+use Tests\Support\ApprovesWorkflowRequests;
 use Tests\TestCase;
 
 /**
@@ -23,6 +24,7 @@ use Tests\TestCase;
  */
 class PeriodLeaveRebuildTest extends TestCase
 {
+    use ApprovesWorkflowRequests;
     use BuildsReadModelRebuildFixtures;
     use CompensatoryLeaveTestHelpers;
     use DatabaseMigrations;
@@ -76,7 +78,7 @@ class PeriodLeaveRebuildTest extends TestCase
             $this->draftLegacySiblingLeaveRequest('paid', $employee->id, $approver->id, '2026-08-13', $groupId),
             $this->draftLegacySiblingLeaveRequest('paid', $employee->id, $approver->id, '2026-08-14', $groupId),
         ];
-        $this->actingAsEventUser($approver)->postJson("/api/paid-leave/requests/{$siblingIds[0]}/approve")->assertOk();
+        $this->actingAsEventUser($approver)->approveRequest('paid_leave', $siblingIds[0])->assertOk();
 
         // 旧イベントにする: 申請のイベントから`dates`を取り除く(旧イベントは`targetDate`だけを持つ)。
         $row = DB::table('stored_events')->where('aggregate_uuid', $oldId)->where('event_class', 'paid_leave_request.requested')->first();

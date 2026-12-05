@@ -17,6 +17,7 @@ use App\Models\WorkflowRequest;
 use App\Models\WorkStyle;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Artisan;
+use Tests\Support\ApprovesWorkflowRequests;
 use Tests\TestCase;
 
 /**
@@ -24,6 +25,7 @@ use Tests\TestCase;
  */
 class PaidLeaveRequestTest extends TestCase
 {
+    use ApprovesWorkflowRequests;
     use RefreshDatabase;
 
     private function createWorkingDayShift(User $user, string $date, int $prescribedDailyMinutes = 480): EmployeeCalendarEntry
@@ -73,7 +75,7 @@ class PaidLeaveRequestTest extends TestCase
         $approverNotifications = $this->actingAs($approver)->getJson('/api/notifications/mine')->json('data');
         $this->assertStringEndsWith("/approvals?requestId={$workflowRequestId}", $approverNotifications[0]['detail_url']);
 
-        $approveResponse = $this->actingAs($approver)->postJson("/api/paid-leave/requests/{$requestId}/approve");
+        $approveResponse = $this->approveRequest('paid_leave', $requestId, $approver);
         $approveResponse->assertOk();
         $approveResponse->assertJsonPath('status', 'approved');
 
@@ -100,7 +102,7 @@ class PaidLeaveRequestTest extends TestCase
             'approver_user_id' => $approver->id,
         ])->assertCreated()->json('id');
 
-        $this->actingAs($approver)->postJson("/api/paid-leave/requests/{$requestId}/approve")->assertOk();
+        $this->approveRequest('paid_leave', $requestId, $approver)->assertOk();
 
         $grant = PaidLeaveGrant::query()->where('user_id', $employee->id)->first();
         $this->assertEquals(0.5, (float) $grant->used_days);
@@ -230,7 +232,7 @@ class PaidLeaveRequestTest extends TestCase
             'approver_user_id' => $approver->id,
         ])->assertCreated()->json('id');
 
-        $this->actingAs($approver)->postJson("/api/paid-leave/requests/{$requestId}/approve")->assertOk();
+        $this->approveRequest('paid_leave', $requestId, $approver)->assertOk();
 
         $this->assertEquals(0.0, (float) $soonExpiring->refresh()->remaining_days);
         $this->assertEquals(9.3, (float) $laterExpiring->refresh()->remaining_days);
@@ -256,7 +258,7 @@ class PaidLeaveRequestTest extends TestCase
             'approver_user_id' => $approver->id,
         ])->assertCreated()->json('id');
 
-        $this->actingAs($other)->postJson("/api/paid-leave/requests/{$requestId}/approve")->assertStatus(422);
+        $this->approveRequest('paid_leave', $requestId, $other)->assertStatus(422);
     }
 
     public function test_approver_can_return_a_request_with_a_comment(): void
@@ -272,9 +274,7 @@ class PaidLeaveRequestTest extends TestCase
             'approver_user_id' => $approver->id,
         ])->assertCreated()->json('id');
 
-        $response = $this->actingAs($approver)->postJson("/api/paid-leave/requests/{$requestId}/return", [
-            'comment' => '日程を確認してください',
-        ]);
+        $response = $this->returnRequest('paid_leave', $requestId, $approver, '日程を確認してください');
         $response->assertOk();
         $response->assertJsonPath('status', 'returned');
 
@@ -337,7 +337,7 @@ class PaidLeaveRequestTest extends TestCase
         $this->assertNull($usage->paid_leave_grant_id);
         $this->assertEquals(1.0, (float) $usage->used_days);
 
-        $this->actingAs($approver)->postJson("/api/paid-leave/requests/{$requestId}/approve")->assertOk();
+        $this->approveRequest('paid_leave', $requestId, $approver)->assertOk();
 
         $usage->refresh();
         $this->assertTrue($usage->is_confirmed);
@@ -359,7 +359,7 @@ class PaidLeaveRequestTest extends TestCase
             'leave_type' => 'full',
             'approver_user_id' => $approver->id,
         ])->assertCreated()->json('id');
-        $this->actingAs($approver)->postJson("/api/paid-leave/requests/{$requestId}/approve")->assertOk();
+        $this->approveRequest('paid_leave', $requestId, $approver)->assertOk();
 
         $this->assertEquals(9.0, (float) $grant->refresh()->remaining_days);
 
@@ -387,7 +387,7 @@ class PaidLeaveRequestTest extends TestCase
             'leave_type' => 'am_half',
             'approver_user_id' => $approver->id,
         ])->assertCreated()->json('id');
-        $this->actingAs($approver)->postJson("/api/paid-leave/requests/{$requestId}/approve")->assertOk();
+        $this->approveRequest('paid_leave', $requestId, $approver)->assertOk();
 
         SystemSetting::current()->update(['paid_leave_requires_approval' => false]); // 承認不要の設定なら承認済みの休暇を直接取り消せる(承認が必要な設定は取消の申請から。LeaveCancellationRequestScenarioTest)
 
@@ -409,7 +409,7 @@ class PaidLeaveRequestTest extends TestCase
             'leave_type' => 'full',
             'approver_user_id' => $approver->id,
         ])->assertCreated()->json('id');
-        $this->actingAs($approver)->postJson("/api/paid-leave/requests/{$requestId}/approve")->assertOk();
+        $this->approveRequest('paid_leave', $requestId, $approver)->assertOk();
 
         $monthApprover = User::factory()->create();
         $this->actingAs($employee)->postJson('/api/attendance/months/2026-08/submit', [
@@ -435,7 +435,7 @@ class PaidLeaveRequestTest extends TestCase
         ])->assertCreated();
 
         $this->actingAs($employee)->getJson('/api/paid-leave/requests/mine')->assertOk()->assertJsonCount(1, 'data');
-        $this->actingAs($approver)->getJson('/api/paid-leave/requests/to-approve')->assertOk()->assertJsonCount(1);
+        $this->actingAs($approver)->getJson('/api/workflow-requests/to-approve')->assertOk()->assertJsonCount(1, 'data');
     }
 
     public function test_responses_include_the_workflow_request_id_of_the_request(): void
@@ -455,10 +455,10 @@ class PaidLeaveRequestTest extends TestCase
 
         $this->actingAs($employee)->getJson('/api/paid-leave/requests/mine')
             ->assertOk()->assertJsonPath('data.0.workflow_request_id', $workflowRequestId);
-        $this->actingAs($approver)->getJson('/api/paid-leave/requests/to-approve')
-            ->assertOk()->assertJsonPath('0.workflow_request_id', $workflowRequestId);
-        $this->actingAs($approver)->postJson("/api/paid-leave/requests/{$requestId}/approve")
-            ->assertOk()->assertJsonPath('workflow_request_id', $workflowRequestId);
+        $this->actingAs($approver)->getJson('/api/workflow-requests/to-approve')
+            ->assertOk()->assertJsonPath('data.0.id', $workflowRequestId);
+        $this->approveRequest('paid_leave', $requestId, $approver)
+            ->assertOk()->assertJsonPath('id', $workflowRequestId);
     }
 
     public function test_workflow_request_id_is_null_when_the_request_has_no_approval_workflow(): void
@@ -530,7 +530,11 @@ class PaidLeaveRequestTest extends TestCase
     /**
      * ワークフローとの対応(leave_request_workflow_links)が無い場合、承認は黙って何もせず200を返してはいけない。
      */
-    public function test_approval_fails_when_there_is_no_corresponding_workflow_request(): void
+    /**
+     * 共通の承認API(存在しないワークフローのID)では、有給申請の状態は変わらない。
+     * 承認・差戻しは対象の申請を経由せず、ワークフローIDだけで行うため、存在しないIDは何もせず失敗させる。
+     */
+    public function test_approval_and_return_of_an_unknown_workflow_request_do_not_change_the_request(): void
     {
         $employee = User::factory()->create();
         $approver = User::factory()->create();
@@ -543,9 +547,9 @@ class PaidLeaveRequestTest extends TestCase
             'approver_user_id' => $approver->id,
         ])->assertCreated()->json('id');
 
-        LeaveRequestWorkflowLink::query()->where('leave_request_id', $requestId)->delete();
-
-        $this->actingAs($approver)->postJson("/api/paid-leave/requests/{$requestId}/approve")->assertStatus(422);
+        $unknownId = (string) \Illuminate\Support\Str::uuid();
+        $this->actingAs($approver)->postJson('/api/workflow-requests/'.$unknownId.'/approve')->assertNotFound();
+        $this->actingAs($approver)->postJson('/api/workflow-requests/'.$unknownId.'/return', ['comment' => '差戻し'])->assertNotFound();
 
         $this->assertSame('submitted', PaidLeaveRequest::query()->findOrFail($requestId)->status);
     }
@@ -670,8 +674,8 @@ class PaidLeaveRequestTest extends TestCase
             'approver_user_id' => $approver->id,
         ])->assertCreated()->json('id');
 
-        $this->actingAs($approver)->postJson("/api/paid-leave/requests/{$requestId}/approve")->assertOk();
-        $this->actingAs($approver)->postJson("/api/paid-leave/requests/{$requestId}/approve")->assertStatus(422);
+        $this->approveRequest('paid_leave', $requestId, $approver)->assertOk();
+        $this->approveRequest('paid_leave', $requestId, $approver)->assertStatus(422);
 
         $grant = PaidLeaveGrant::query()->where('user_id', $employee->id)->firstOrFail();
         $this->assertEquals(1.0, (float) $grant->used_days);

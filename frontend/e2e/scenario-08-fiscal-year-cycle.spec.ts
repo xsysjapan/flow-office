@@ -313,7 +313,7 @@ test('2026年度(2026-04〜2027-03)の12か月連続サイクル', async ({ brow
         }),
       )
       if (leaveRequest) {
-        await approvePaidLeaveRequest(approverPage, leaveRequest.id)
+        await approvePaidLeaveRequest(approverPage, leaveRequest)
         totalLeaveDaysConsumed += leaveType === 'full' ? 1 : 0.5
       }
 

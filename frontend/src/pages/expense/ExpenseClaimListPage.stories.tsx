@@ -10,6 +10,7 @@ function paginated(data: ExpenseClaim[]): Paginated<ExpenseClaim> {
 
 const sample: ExpenseClaim[] = [
   {
+    workflow_request_id: null,
     id: 'expense-claim-1',
     employee_id: 'employee-1',
     period_from: '2026-06-01',
@@ -25,6 +26,7 @@ const sample: ExpenseClaim[] = [
     ],
   },
   {
+    workflow_request_id: null,
     id: 'expense-claim-2',
     employee_id: 'employee-1',
     period_from: '2026-07-01',

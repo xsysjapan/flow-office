@@ -17,6 +17,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Spatie\EventSourcing\StoredEvents\Models\EloquentStoredEvent;
 use Tests\TestCase;
+use Tests\Support\ApprovesWorkflowRequests;
 
 /**
  * 締め済み・確定済み勤怠を修正するための救済コマンド。
@@ -25,6 +26,7 @@ use Tests\TestCase;
  */
 class AttendanceMonthRescueCommandsTest extends TestCase
 {
+    use ApprovesWorkflowRequests;
     use RefreshDatabase;
 
     private function submitAndApprove(User $employee, User $approver): AttendanceMonth
@@ -41,7 +43,7 @@ class AttendanceMonthRescueCommandsTest extends TestCase
 
         $month = AttendanceMonth::query()->where('user_id', $employee->id)->where('year_month', $yearMonth)->firstOrFail();
 
-        $this->actingAs($approver)->postJson("/api/attendance-months/{$month->id}/approve")
+        $this->approveRequest('attendance_month', $month->id, $approver)
             ->assertOk()->assertJsonPath('status', 'approved');
 
         return $month->refresh();
@@ -336,7 +338,7 @@ class AttendanceMonthRescueCommandsTest extends TestCase
         $this->actingAs($employee)->postJson("/api/attendance/months/{$month->year_month}/submit", [
             'approver_user_id' => $approver->id,
         ])->assertSuccessful();
-        $this->actingAs($approver)->postJson("/api/attendance-months/{$month->id}/approve")->assertOk();
+        $this->approveRequest('attendance_month', $month->id, $approver)->assertOk();
         $workflowRequest = WorkflowRequest::query()->create([
             'id' => (string) Str::uuid(),
             'title' => '勤怠確定取消依頼',

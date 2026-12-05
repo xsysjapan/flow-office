@@ -44,6 +44,7 @@ const emptyUsers: Paginated<User> = {
 
 const months: AttendanceMonth[] = [
   {
+    workflow_request_id: null,
     id: 'month-1',
     user_id: 'user-1',
     year_month: '2026-05',
@@ -59,6 +60,7 @@ const months: AttendanceMonth[] = [
     legal_holiday_warnings: [],
   },
   {
+    workflow_request_id: null,
     id: 'month-2',
     user_id: 'user-1',
     year_month: '2026-06',
@@ -74,6 +76,7 @@ const months: AttendanceMonth[] = [
     legal_holiday_warnings: [],
   },
   {
+    workflow_request_id: null,
     id: 'month-3',
     user_id: 'user-1',
     year_month: '2026-07',

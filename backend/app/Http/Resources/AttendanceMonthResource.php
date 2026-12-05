@@ -7,12 +7,27 @@ use App\Domain\Attendance\Services\WeeklyOvertimeCalculator;
 use App\Models\AttendanceDay;
 use App\Models\CompensatoryGrantDayView;
 use App\Models\DayClassification;
+use App\Support\SubjectWorkflowRequestIds;
 use Illuminate\Http\Request;
+use Illuminate\Pagination\AbstractPaginator;
 use Illuminate\Http\Resources\Json\JsonResource;
 use Illuminate\Support\Collection;
 
 class AttendanceMonthResource extends JsonResource
 {
+    /**
+     * 一覧は対応表を対象ID一括で引く(N+1を避ける)。
+     */
+    public static function collection($resource)
+    {
+        SubjectWorkflowRequestIds::prefetch(
+            SubjectWorkflowRequestIds::KIND_ATTENDANCE_MONTH,
+            $resource instanceof AbstractPaginator ? $resource->getCollection() : $resource,
+        );
+
+        return parent::collection($resource);
+    }
+
     /**
      * @return array<string, mixed>
      */
@@ -24,6 +39,8 @@ class AttendanceMonthResource extends JsonResource
             'user' => new UserResource($this->whenLoaded('user')),
             'year_month' => $this->year_month,
             'status' => $this->status,
+            // 承認・差戻しに使うワークフローID(対応表で最新の申請。無ければnull)。
+            'workflow_request_id' => SubjectWorkflowRequestIds::for(SubjectWorkflowRequestIds::KIND_ATTENDANCE_MONTH, $this->resource),
             'approver' => new UserResource($this->whenLoaded('approver')),
             'submitted_at' => $this->submitted_at?->toIso8601String(),
             'approved_at' => $this->approved_at?->toIso8601String(),

@@ -8,9 +8,9 @@ use App\Models\AttendanceMonth;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
-use Illuminate\Support\Facades\DB;
 use Tests\Support\AssertsSingleTopLevelCommand;
 use Tests\TestCase;
+use Tests\Support\ApprovesWorkflowRequests;
 
 /**
  * 月次勤怠の承認・差戻しはワークフローの申請に対してだけ行う
@@ -18,6 +18,7 @@ use Tests\TestCase;
  */
 class AttendanceMonthApprovalViaWorkflowOnlyTest extends TestCase
 {
+    use ApprovesWorkflowRequests;
     use AssertsSingleTopLevelCommand;
     use RefreshDatabase;
 
@@ -38,7 +39,7 @@ class AttendanceMonthApprovalViaWorkflowOnlyTest extends TestCase
         $month = $this->submittedMonth($employee, $approver);
         $bus = $this->recordCommands();
 
-        $this->actingAs($approver)->postJson("/api/attendance-months/{$month->id}/approve")
+        $this->approveRequest('attendance_month', $month->id, $approver)
             ->assertOk()->assertJsonPath('status', 'approved');
 
         $this->assertSingleTopLevelCommand($bus, ApproveWorkflowRequest::class);
@@ -51,25 +52,9 @@ class AttendanceMonthApprovalViaWorkflowOnlyTest extends TestCase
         $month = $this->submittedMonth($employee, $approver);
         $bus = $this->recordCommands();
 
-        $this->actingAs($approver)->postJson("/api/attendance-months/{$month->id}/return", ['comment' => '不備'])
+        $this->returnRequest('attendance_month', $month->id, $approver, '不備')
             ->assertOk()->assertJsonPath('status', 'returned');
 
         $this->assertSingleTopLevelCommand($bus, ReturnWorkflowRequest::class);
-    }
-
-    public function test_submitted_month_without_workflow_request_is_rejected_with_422(): void
-    {
-        $employee = User::factory()->create();
-        $approver = User::factory()->create();
-        $month = AttendanceMonth::query()->create(['user_id' => $employee->id, 'year_month' => '2026-05', 'status' => 'submitted']);
-        $events = DB::table('stored_events')->count();
-
-        $this->actingAs($approver)->postJson("/api/attendance-months/{$month->id}/approve")
-            ->assertUnprocessable()->assertJsonPath('message', 'この月の申請が見つかりません。');
-        $this->actingAs($approver)->postJson("/api/attendance-months/{$month->id}/return", ['comment' => '不備'])
-            ->assertUnprocessable();
-
-        $this->assertSame('submitted', $month->refresh()->status);
-        $this->assertSame($events, DB::table('stored_events')->count());
     }
 }

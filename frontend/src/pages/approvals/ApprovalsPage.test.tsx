@@ -6,8 +6,6 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError } from '../../api/client'
 import { BULK_REJECTED_NOTICE } from '../../components/BulkActionDialog/BulkActionDialog'
 import * as attachmentsApi from '../../api/attachments'
-import * as attendanceApi from '../../api/attendance'
-import * as expenseClaimsApi from '../../api/expenseClaims'
 import type { User, WorkflowRequest, WorkflowRequestsToApproveResult } from '../../api/types'
 import * as workflowRequestsApi from '../../api/workflowRequests'
 import { notify } from '../../lib/notify'
@@ -187,7 +185,7 @@ describe('ApprovalsPage', () => {
     expect(screen.getByText('経費')).toBeInTheDocument()
   })
 
-  it('opens the detail panel and approves an attendance month via the attendance API, not the workflow-request API', async () => {
+  it('opens the detail panel and approves an attendance month through the common workflow-request API', async () => {
     const user = userEvent.setup()
     const withData: WorkflowRequestsToApproveResult = {
       data: [attendanceRow],
@@ -196,24 +194,22 @@ describe('ApprovalsPage', () => {
     }
     vi.spyOn(workflowRequestsApi, 'fetchWorkflowRequestsToApprove').mockResolvedValue(withData)
     vi.spyOn(workflowRequestsApi, 'fetchWorkflowRequest').mockResolvedValue(attendanceDetail)
-    const approveMonth = vi.spyOn(attendanceApi, 'approveMonth').mockResolvedValue({} as never)
     const approveWorkflowRequest = vi.spyOn(workflowRequestsApi, 'approveWorkflowRequest').mockResolvedValue({} as never)
 
     renderPage()
 
     await user.click(await screen.findByText('2026-07 月次勤怠'))
     await user.click(await screen.findByRole('button', { name: '承認する' }))
-    expect(approveMonth).not.toHaveBeenCalled()
+    expect(approveWorkflowRequest).not.toHaveBeenCalled()
     expect(await screen.findByText('この申請を承認しますか?')).toBeInTheDocument()
     expect(screen.getByText('承認すると取り消せません。申請者に承認の通知が届きます。')).toBeInTheDocument()
     await user.click(within(screen.getByRole('dialog', { name: 'この申請を承認しますか?' })).getByRole('button', { name: '承認する' }))
 
-    await waitFor(() => expect(approveMonth).toHaveBeenCalledWith('attendance-month-1'))
-    expect(approveWorkflowRequest).not.toHaveBeenCalled()
+    await waitFor(() => expect(approveWorkflowRequest).toHaveBeenCalledWith('workflow-request-2'))
     await waitFor(() => expect(notify.success).toHaveBeenCalledWith('申請を承認しました'))
   })
 
-  it('opens the detail panel and returns an expense claim via the expense-claims API, not the workflow-request API', async () => {
+  it('opens the detail panel and returns an expense claim through the common workflow-request API', async () => {
     const user = userEvent.setup()
     const withData: WorkflowRequestsToApproveResult = {
       data: [expenseRow],
@@ -222,7 +218,6 @@ describe('ApprovalsPage', () => {
     }
     vi.spyOn(workflowRequestsApi, 'fetchWorkflowRequestsToApprove').mockResolvedValue(withData)
     vi.spyOn(workflowRequestsApi, 'fetchWorkflowRequest').mockResolvedValue(expenseDetail)
-    const returnExpenseClaim = vi.spyOn(expenseClaimsApi, 'returnExpenseClaim').mockResolvedValue({} as never)
     const returnWorkflowRequest = vi.spyOn(workflowRequestsApi, 'returnWorkflowRequest').mockResolvedValue({} as never)
 
     renderPage()
@@ -231,8 +226,7 @@ describe('ApprovalsPage', () => {
     await user.type(await screen.findByPlaceholderText('差戻しコメント'), '要修正')
     await user.click(screen.getByRole('button', { name: '差戻す' }))
 
-    expect(returnExpenseClaim).toHaveBeenCalledWith('expense-claim-1', '要修正')
-    expect(returnWorkflowRequest).not.toHaveBeenCalled()
+    expect(returnWorkflowRequest).toHaveBeenCalledWith('workflow-request-3', '要修正')
     await waitFor(() => expect(notify.success).toHaveBeenCalledWith('申請を差し戻しました'))
   })
 

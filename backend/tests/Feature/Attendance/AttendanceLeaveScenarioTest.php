@@ -25,6 +25,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Laravel\Sanctum\Sanctum;
+use Tests\Support\ApprovesWorkflowRequests;
 use Tests\TestCase;
 
 /**
@@ -35,6 +36,7 @@ use Tests\TestCase;
  */
 class AttendanceLeaveScenarioTest extends TestCase
 {
+    use ApprovesWorkflowRequests;
     use RefreshDatabase;
 
     private ?WorkStyle $style = null;
@@ -90,7 +92,7 @@ class AttendanceLeaveScenarioTest extends TestCase
 
     private function approveLeave(User $approver, string $requestId): void
     {
-        $this->actingAs($approver)->postJson("/api/paid-leave/requests/{$requestId}/approve")->assertOk();
+        $this->approveRequest('paid_leave', $requestId, $approver)->assertOk();
     }
 
     private function dayOn(User $user, string $date): ?AttendanceDay
@@ -193,7 +195,7 @@ class AttendanceLeaveScenarioTest extends TestCase
         $requestId = $this->requestLeave($employee, $approver, '2026-08-10', 'full');
         $this->assertNotNull($this->dayOn($employee, '2026-08-10'));
 
-        $this->actingAs($approver)->postJson("/api/paid-leave/requests/{$requestId}/return", ['comment' => 'やり直してください'])
+        $this->returnRequest('paid_leave', $requestId, $approver, 'やり直してください')
             ->assertOk();
 
         $this->assertNull($this->dayOn($employee, '2026-08-10'));
@@ -459,7 +461,7 @@ class AttendanceLeaveScenarioTest extends TestCase
 
         $this->actingAs($employee)->postJson('/api/attendance/clock-in')->assertUnprocessable();
 
-        $this->actingAs($approver)->postJson("/api/paid-leave/requests/{$requestId}/return", ['comment' => '日程を確認してください'])->assertOk();
+        $this->returnRequest('paid_leave', $requestId, $approver, '日程を確認してください')->assertOk();
 
         // 差戻しで休暇が外れると、その日は全休ではなくなり出勤できる。休暇の応答からも外れる。
         $this->actingAs($employee)->getJson('/api/attendance/today')->assertOk()->assertJsonPath('leaves', []);
@@ -516,7 +518,7 @@ class AttendanceLeaveScenarioTest extends TestCase
         $this->assertSame(0, DB::table('attendance_months')->where('user_id', $employee->id)->count());
 
         // 差し戻された有給は申請前の状態のため、月次提出を妨げない。
-        $this->actingAs($approver)->postJson("/api/paid-leave/requests/{$requestId}/return", ['comment' => '日程を確認してください'])->assertOk();
+        $this->returnRequest('paid_leave', $requestId, $approver, '日程を確認してください')->assertOk();
 
         $this->actingAs($employee)->postJson('/api/attendance/months/2026-08/submit', ['approver_user_id' => $approver->id])
             ->assertSuccessful()

@@ -8,6 +8,7 @@ import * as attendanceApi from '../../api/attendance'
 import { ApiError } from '../../api/client'
 import * as expenseClaimsApi from '../../api/expenseClaims'
 import type { AttendanceDay, ExpenseClaim, ExpenseClaimHistoryEntry, User } from '../../api/types'
+import * as workflowRequestsApi from '../../api/workflowRequests'
 import { notify } from '../../lib/notify'
 import { ExpenseClaimDetailPage } from './ExpenseClaimDetailPage'
 
@@ -63,6 +64,7 @@ const inReviewClaim: ExpenseClaim = {
   period_from: '2026-07-01',
   period_to: '2026-07-31',
   status: 'in_review',
+  workflow_request_id: 'workflow-request-claim-1',
   approver_user_id: 'approver-1',
   approver,
   total_amount: 420,
@@ -132,47 +134,76 @@ describe('ExpenseClaimDetailPage', () => {
     expect(await screen.findByText('2026-07-04 客先と記録あり')).toBeInTheDocument()
   })
 
-  it('approves the claim after confirming in the dialog and shows a toast', async () => {
+  it('approves through the common workflow-request API, then refetches the claim detail, and shows a toast', async () => {
     currentUser = approver
     vi.mocked(notify.success).mockClear()
-    vi.spyOn(expenseClaimsApi, 'approveExpenseClaim').mockResolvedValue({ ...inReviewClaim, status: 'approved' })
+    const approveWorkflowRequest = vi
+      .spyOn(workflowRequestsApi, 'approveWorkflowRequest')
+      .mockResolvedValue({} as never)
 
     renderPage(inReviewClaim)
     await userEvent.click(await screen.findByRole('button', { name: '承認する' }))
 
     const dialog = await screen.findByRole('dialog')
     expect(within(dialog).getByText('この経費精算を承認しますか?')).toBeInTheDocument()
-    expect(expenseClaimsApi.approveExpenseClaim).not.toHaveBeenCalled()
+    expect(approveWorkflowRequest).not.toHaveBeenCalled()
 
+    const fetchCountBeforeApprove = vi.mocked(expenseClaimsApi.fetchExpenseClaim).mock.calls.length
     await userEvent.click(within(dialog).getByRole('button', { name: '承認する' }))
 
-    await waitFor(() => expect(expenseClaimsApi.approveExpenseClaim).toHaveBeenCalledWith('claim-1'))
+    await waitFor(() => expect(approveWorkflowRequest).toHaveBeenCalledWith('workflow-request-claim-1'))
     await waitFor(() => expect(notify.success).toHaveBeenCalledWith('経費精算を承認しました'))
+    await waitFor(() =>
+      expect(vi.mocked(expenseClaimsApi.fetchExpenseClaim).mock.calls.length).toBeGreaterThan(fetchCountBeforeApprove),
+    )
   })
 
-  it('shows a toast when the claim is returned', async () => {
+  it('shows a toast and refetches the claim detail when the claim is returned', async () => {
     currentUser = approver
     vi.mocked(notify.success).mockClear()
-    vi.spyOn(expenseClaimsApi, 'returnExpenseClaim').mockResolvedValue({ ...inReviewClaim, status: 'returned' })
+    vi.spyOn(workflowRequestsApi, 'returnWorkflowRequest').mockResolvedValue({} as never)
 
     renderPage(inReviewClaim)
     await userEvent.type(await screen.findByPlaceholderText('差戻しコメント'), '不備があります')
+    const fetchCountBeforeReturn = vi.mocked(expenseClaimsApi.fetchExpenseClaim).mock.calls.length
     await userEvent.click(screen.getByRole('button', { name: '差戻す' }))
 
     await waitFor(() => expect(notify.success).toHaveBeenCalledWith('経費精算を差し戻しました'))
+    await waitFor(() =>
+      expect(vi.mocked(expenseClaimsApi.fetchExpenseClaim).mock.calls.length).toBeGreaterThan(fetchCountBeforeReturn),
+    )
   })
 
-  it('returns the claim with a comment when the approver clicks return', async () => {
+  it('returns the claim with a comment through the common workflow-request API when the approver clicks return', async () => {
     currentUser = approver
-    vi.spyOn(expenseClaimsApi, 'returnExpenseClaim').mockResolvedValue({ ...inReviewClaim, status: 'returned' })
+    const returnWorkflowRequest = vi
+      .spyOn(workflowRequestsApi, 'returnWorkflowRequest')
+      .mockResolvedValue({} as never)
 
     renderPage(inReviewClaim)
     await userEvent.type(await screen.findByPlaceholderText('差戻しコメント'), '領収書を確認してください')
     await userEvent.click(screen.getByRole('button', { name: '差戻す' }))
 
     await waitFor(() =>
-      expect(expenseClaimsApi.returnExpenseClaim).toHaveBeenCalledWith('claim-1', '領収書を確認してください'),
+      expect(returnWorkflowRequest).toHaveBeenCalledWith('workflow-request-claim-1', '領収書を確認してください'),
     )
+  })
+
+  it('hides the approve and return actions when the claim has no workflow_request_id', async () => {
+    currentUser = approver
+    renderPage({ ...inReviewClaim, workflow_request_id: null })
+
+    expect(await screen.findByText('承認者')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '承認する' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '差戻す' })).not.toBeInTheDocument()
+  })
+
+  it('hides the approve and return actions for a non-approver even when a workflow_request_id exists', async () => {
+    renderPage(inReviewClaim)
+
+    expect(await screen.findByText('承認者')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '承認する' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '差戻す' })).not.toBeInTheDocument()
   })
 
   it('shows a cancel trigger for the applicant', async () => {
@@ -267,7 +298,7 @@ describe('ExpenseClaimDetailPage', () => {
     it('shows the return comment error under the comment input', async () => {
       currentUser = approver
       const errors = { comment: ['差戻しコメントのエラー'], unknown_key: ['未知のキーのエラー'] }
-      vi.spyOn(expenseClaimsApi, 'returnExpenseClaim').mockRejectedValue(new ApiError(422, '最初のエラーの文', errors))
+      vi.spyOn(workflowRequestsApi, 'returnWorkflowRequest').mockRejectedValue(new ApiError(422, '最初のエラーの文', errors))
 
       renderPage(inReviewClaim)
       await userEvent.type(await screen.findByPlaceholderText('差戻しコメント'), '不備')

@@ -16,12 +16,14 @@ use Illuminate\Support\Facades\DB;
 use Spatie\EventSourcing\StoredEvents\Models\EloquentStoredEvent;
 use Tests\Support\GrantsApprovalPermission;
 use Tests\TestCase;
+use Tests\Support\ApprovesWorkflowRequests;
 
 /**
  * UC-A001〜UC-A011: 打刻から月次締めまでの一連の流れ。
  */
 class AttendanceFlowTest extends TestCase
 {
+    use ApprovesWorkflowRequests;
     use GrantsApprovalPermission;
     use RefreshDatabase;
 
@@ -294,7 +296,7 @@ class AttendanceFlowTest extends TestCase
             'reason' => '提出済み後の編集テスト(拒否されるべき)',
         ])->assertStatus(422);
 
-        $this->actingAs($approver)->postJson("/api/attendance-months/{$monthId}/approve")
+        $this->approveRequest('attendance_month', $monthId, $approver)
             ->assertOk()->assertJsonPath('status', 'approved');
 
         $previousMonthDay = AttendanceDay::query()->create([
@@ -347,9 +349,7 @@ class AttendanceFlowTest extends TestCase
         ])->assertSuccessful();
         $monthId = AttendanceMonth::query()->where('user_id', $employee->id)->where('year_month', $yearMonth)->first()->id;
 
-        $this->actingAs($approver)->postJson("/api/attendance-months/{$monthId}/return", [
-            'comment' => '休憩時間の入力に不備があります',
-        ])->assertOk()->assertJsonPath('status', 'returned');
+        $this->returnRequest('attendance_month', $monthId, $approver, '休憩時間の入力に不備があります')->assertOk()->assertJsonPath('status', 'returned');
 
         $monthResponse = $this->actingAs($employee)->getJson("/api/attendance/months/{$yearMonth}");
         $monthResponse->assertSuccessful();
@@ -484,7 +484,7 @@ class AttendanceFlowTest extends TestCase
         $this->actingAs($approver)->getJson('/api/attendance/months/to-approve')->assertJsonCount(1, 'data');
         $this->actingAs($admin)->getJson('/api/attendance/months/to-approve')->assertJsonCount(0, 'data');
 
-        $this->actingAs($approver)->postJson("/api/attendance-months/{$monthId}/approve")->assertOk();
+        $this->approveRequest('attendance_month', $monthId, $approver)->assertOk();
 
         // 承認後: 承認者(admin・hr_staffではない)の一覧からは消えるが、adminには
         // 自分が承認者かどうかに関わらず締め処理待ちとして表示される。

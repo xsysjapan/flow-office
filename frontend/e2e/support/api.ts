@@ -165,7 +165,7 @@ export async function fetchUserIdByEmail(page: Page, email: string): Promise<str
 export async function requestPaidLeave(
   page: Page,
   input: { targetDate: string; leaveType: 'full' | 'am_half' | 'pm_half' | 'hourly'; hours?: number; approverUserId: string; reason?: string },
-): Promise<{ id: string }> {
+): Promise<{ id: string; workflow_request_id: string | null }> {
   return apiFetch(page, '/paid-leave/requests/workflow', {
     method: 'POST',
     body: {
@@ -178,9 +178,13 @@ export async function requestPaidLeave(
   })
 }
 
-/** UC-P004: 有給申請を承認する(承認者でログイン済みの`page`から呼び出す)。 */
-export async function approvePaidLeaveRequest(page: Page, requestId: string): Promise<void> {
-  await apiFetch(page, `/paid-leave/requests/${requestId}/approve`, { method: 'POST' })
+/**
+ * UC-P004: 有給申請を承認する(承認者でログイン済みの`page`から呼び出す)。承認は共通の承認API
+ * (`POST /workflow-requests/{id}/approve`)で行い、申請IDは`requestPaidLeave`の応答の`workflow_request_id`を使う。
+ */
+export async function approvePaidLeaveRequest(page: Page, request: { workflow_request_id: string | null }): Promise<void> {
+  if (!request.workflow_request_id) throw new Error('E2E setup: paid leave request has no workflow_request_id')
+  await apiFetch(page, `/workflow-requests/${request.workflow_request_id}/approve`, { method: 'POST' })
 }
 
 /**
@@ -473,7 +477,7 @@ export async function ensureTodayClockedOut(page: Page): Promise<{ dayId: string
   return { dayId: today.id, workDate: today.work_date }
 }
 
-type MonthSummary = { id: string; year_month: string; status: string }
+type MonthSummary = { id: string; year_month: string; status: string; workflow_request_id: string | null }
 
 /**
  * UC-A008〜UC-A009: 指定した年月の月次勤怠を提出〜承認まで進める(締めまでは行わない)。
@@ -504,7 +508,9 @@ export async function submitAndApproveMonth(
   if (!month) throw new Error(`E2E setup: month ${yearMonth} not found after submit`)
 
   if (month.status === 'submitted') {
-    await apiFetch(approverPage, `/attendance-months/${month.id}/approve`, { method: 'POST' })
+    // 承認は共通の承認API。申請IDは月次一覧(GET /attendance/months/mine)の`workflow_request_id`を使う。
+    if (!month.workflow_request_id) throw new Error(`E2E setup: month ${yearMonth} has no workflow_request_id`)
+    await apiFetch(approverPage, `/workflow-requests/${month.workflow_request_id}/approve`, { method: 'POST' })
   }
 
   return { monthId: month.id }

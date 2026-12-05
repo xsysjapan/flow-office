@@ -19,7 +19,7 @@ PR(ブランチ `claude/great-turing-6ul4k2`)の全体レビュー(2026-11-29)�
 | # | 内容 | 根拠 |
 |---|---|---|
 | B1 | 承認の要否の判定が Controller に残っている(月次勤怠・経費)。原則9・17 | `AttendanceController::submitMonth`(`attendance_requires_approval`・`PaidLeaveApprovalGuard`)、`ExpenseClaimController.php:327` |
-| B2 | Controller・Console が `workflow_requests` を読む(「提出済み」の判定など。状態が要るので対応表だけでは足りない) | `ExpenseClaimController::submittedWorkflowRequestId`・`ShiftSwapRequestController`・`AttendanceController::submittedWorkflowRequestFor`・`BackOfficeTaskController` の `loadMorph`・`RepairCancelledAttendanceMonthsCommand`(docs/03 3.10 に記録済み) |
+| B2 | **完了**(変更セット `20261205-approval-api-unification`。Resource の `workflow_request_id` を対応表から引き、ドメイン別の承認・差戻し・`to-approve` を廃止して共通の承認APIに統一。Controller・Console の `workflow_requests` の読み取りはアーキテクチャテストで検査。`RepairCancelledAttendanceMonthsCommand` は `20261205-release-migration-removal` で扱う)。以前の内容: Controller・Console が `workflow_requests` を読む(「提出済み」の判定など。状態が要るので対応表だけでは足りない) | `ExpenseClaimController::submittedWorkflowRequestId`・`ShiftSwapRequestController`・`AttendanceController::submittedWorkflowRequestFor`・`BackOfficeTaskController` の `loadMorph`・`RepairCancelledAttendanceMonthsCommand`(docs/03 3.10 に記録済み) |
 | B3 | **完了**(変更セット `20261205-attendance-special-leave-type-view`。勤怠・Export は勤怠の読み取りビュー `attendance_special_leave_types` を読む。アーキテクチャテストで検査)。以前の内容: 勤怠・Export が `special_leave_types` を直接読んでいた | `AttendanceController.php`(残数警告)・`MonthlyOvertimeCalculator.php`・`AttendanceExcelBuilder.php`(docs/03 3.10 に是正済みと記録) |
 | B4 | **完了(backend。変更セット `20261205-request-type-events`)**: 申請種別を `request_type.created/updated` のイベントにし、IDを `uuid5(code)` にした(`RequestTypeProjector` だけが書く。移行は運用コマンド `events:migrate-request-types`。本番の実行はユーザーの許可の後。docs/27 3.17)。以前の内容: 申請種別マスタ(`request_types`)自体がイベント化されていない(管理画面から直接書く) | `RequestTypeController` |
 | B5 | 補正待ちの検出器は全イベントを PHP で読む(完了の永続化で移行後は走査しない。移行前は毎分) | `CorrectionPendingService`、`LegacyWorkflowDraftedDetector`・`LegacySpecialLeaveTypeDetector`。SQL の JSON 関数・`EXISTS` で絞る |
@@ -63,7 +63,7 @@ PR(ブランチ `claude/great-turing-6ul4k2`)の全体レビュー(2026-11-29)�
 
 ## 2026-12-05 対応状況
 
-2026-12-05 に変更セットで対応済み: A1・A3(`20261205-month-submit-guard-and-shiftswap-reactor`)、A2(`20261205-self-approval-requires-permission`)、A4・A5・A6(`20261205-resubmission-via-new-request-screen`)、A7(コードは現状維持、docs/27 に記述を追加)、B6・B7・B8・C1〜C9(`20261205-candidates-cleanup-b-c`。B8 は担当者の検証のみ)。E4・E5(`20261205-leave-resubmission-reason-and-lookup`。C5 は別の変更セット)。保留: 代休の有効期限(`20261205-compensatory-leave-validity-from-work-date`)。未対応のまま: B1〜B5・B9〜B11・D 群。
+2026-12-05 に変更セットで対応済み: A1・A3(`20261205-month-submit-guard-and-shiftswap-reactor`)、A2(`20261205-self-approval-requires-permission`)、A4・A5・A6(`20261205-resubmission-via-new-request-screen`)、A7(コードは現状維持、docs/27 に記述を追加)、B6・B7・B8・C1〜C9(`20261205-candidates-cleanup-b-c`。B8 は担当者の検証のみ)。E4・E5(`20261205-leave-resubmission-reason-and-lookup`。C5 は別の変更セット)。B2(`20261205-approval-api-unification`)。保留: 代休の有効期限(`20261205-compensatory-leave-validity-from-work-date`)。未対応のまま: B1・B4・B5・B9〜B11・D 群。
 
 ### 2026-12-05 追記: リリース移行の削除(`20261205-release-migration-removal`)
 - D5: 完了。リリース移行の一回限りの実装(Migrator・Planner・検出器・`RebuildBlockers`・`CorrectionPendingService`・補正待ちの frontend・`MigrateReleaseCommand` ほか)を削除した。削除の直前のコミットは `7a1fbea`(docs/27 3.15 から参照)。

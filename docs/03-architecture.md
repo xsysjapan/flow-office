@@ -291,9 +291,15 @@ AIやMCPサーバー側に重複実装しない。
     書かないことを検査する。残り: 申請時の検証(`RequestShiftSwapHandler`)は勤務予定(`employee_calendar_entries`)を読む(読み取りのみ。別の変更で勤怠側の読み取りビューへ置き換える)。
   - 備品の貸出の申請とバックオフィスのタスク作成は、対応表(`asset_loan_workflow_links`・`backoffice_workflow_task_settings`)を読むように直した
     (解消。変更セット `20261129-workflow-link-tables`。申請時点の設定と移行は docs/27 の3.13)。バックオフィスの遷移の判定も申請時点の設定で行う。
-  - 原則15の残りの候補(未解消。別の変更で扱う): Controller・Consoleの`workflow_requests`の読み取り(`ExpenseClaimController::submittedWorkflowRequestId`・
-    `ShiftSwapRequestController`・`AttendanceController::submittedWorkflowRequestFor`・`BackOfficeTaskController`の`loadMorph`・
-    `RepairCancelledAttendanceMonthsCommand`)は、「提出済み」などの状態を引くため対象外として残す(変更セット `20261129-workflow-link-tables` の対象外)。
+  - Controller・Consoleの`workflow_requests`の読み取り(是正済み。変更セット `20261205-approval-api-unification`、2026-12-05。元の記述は
+    「提出済み」などの状態を引くため対象外として残していた。B2): 経費精算・振替休日・月次勤怠の詳細・一覧の応答の`workflow_request_id`は、
+    自文脈の対応表(`expense_claim_workflow_links`・`shift_swap_workflow_links`・`attendance_month_workflow_links`)から引き、
+    提出済みかどうかはドメインの`status`で判定する。承認・差戻しは共通の`POST /workflow-requests/{id}/approve|return`だけにし、
+    ドメイン別の承認・差戻し・承認待ち一覧の入口は廃止した(休暇3種・振替休日・経費・月次勤怠)。`BackOfficeTaskController`の`loadMorph`と
+    `exists:workflow_requests`(`resubmission_of`・確定取消の`workflow_request_id`)も外した。アーキテクチャテスト
+    `WorkflowTablesNotReadByOtherContextsTest`が`app/Http/Controllers/Api`と`app/Console`を走査し、許可リストは
+    Workflow文脈自身のController(`WorkflowRequestController`・`RequestTypeController`・`AttachmentController`)だけにする。
+    `RepairCancelledAttendanceMonthsCommand`は変更セット `20261205-release-migration-removal` で扱う。
   - 特別休暇の種別の読み取り(是正済み。変更セット `20261205-attendance-special-leave-type-view`、2026-12-05。元の課題は変更セット `20261129-special-leave-type-events` で残した B3): 勤怠の特別休暇の残数警告(`AttendanceController`・`SpecialLeaveBalanceWarningPolicy`)・
     月次の時間外計算(`MonthlyOvertimeCalculator`)・Export(`AttendanceExcelBuilder`)は、特別休暇の種別の表(`special_leave_types`)を読まず、勤怠文脈の読み取りビュー
     (`attendance_special_leave_types`)を読む。ビューは特別休暇の種別のイベント(`special_leave_type.created`・`updated`)を`AttendanceSpecialLeaveTypeProjector`が購読して作る(原則15の形)。

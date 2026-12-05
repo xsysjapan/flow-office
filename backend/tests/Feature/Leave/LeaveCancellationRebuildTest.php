@@ -9,6 +9,7 @@ use Illuminate\Foundation\Testing\DatabaseMigrations;
 use Illuminate\Support\Facades\DB;
 use Tests\Feature\CompensatoryLeave\CompensatoryLeaveTestHelpers;
 use Tests\Feature\EventSourcing\Concerns\BuildsReadModelRebuildFixtures;
+use Tests\Support\ApprovesWorkflowRequests;
 use Tests\TestCase;
 
 /**
@@ -19,6 +20,7 @@ use Tests\TestCase;
  */
 class LeaveCancellationRebuildTest extends TestCase
 {
+    use ApprovesWorkflowRequests;
     use BuildsReadModelRebuildFixtures;
     use CompensatoryLeaveTestHelpers;
     use DatabaseMigrations;
@@ -66,7 +68,7 @@ class LeaveCancellationRebuildTest extends TestCase
             $id = $this->actingAsEventUser($employee)->postJson('/api/paid-leave/requests/workflow', [
                 'dates' => [$date], 'leave_type' => 'full', 'approver_user_id' => $approver->id,
             ])->assertCreated()->json('id');
-            $this->actingAsEventUser($approver)->postJson("/api/paid-leave/requests/{$id}/approve")->assertOk();
+            $this->actingAsEventUser($approver)->approveRequest('paid_leave', $id)->assertOk();
             $ids[$date] = $id;
         }
 

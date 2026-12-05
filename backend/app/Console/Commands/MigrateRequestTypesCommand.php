@@ -95,7 +95,7 @@ class MigrateRequestTypesCommand extends Command
     private function printResult(array $summary): void
     {
         $counts = $summary['counts'];
-        $this->line("対象: 申請種別 {$counts['request_types']} 件・作成イベントの追記 {$counts['created_events']} 件・起票イベントの requestTypeId の書き換え {$counts['rewrites']} 件");
+        $this->line("対象: 申請種別 {$counts['request_type_rows']} 件・作成イベントの追記 {$counts['created_events']} 件・起票イベントの requestTypeId の書き換え {$counts['rewrites']} 件");
 
         if ($summary['status'] === 'blocked') {
             $this->error('問題があるため止めました(何も変更していません。推測で補わず、原因を確認してください)。');
