@@ -9,7 +9,7 @@
 `20261205-self-approval-requires-permission`(A2)で、自己承認(承認者=提出者)を承認権限(`approval.execute`)のある提出者だけに限った。一方、承認不要設定(`attendance_requires_approval=false`・`expense_claim_requires_approval=false`)の月次勤怠・経費精算は、Controller が承認者に申請者本人を入れ、Reactor がその承認者で `SubmitWorkflowRequest` を発行するため、同じ自己承認の経路を通る。結果、承認権限のない一般社員が承認不要設定の提出で422になる(デグレ)。本番の標準ロールで `approval.execute` を持つのは BACKOFFICE・ACCOUNTING・GENERAL_AFFAIRS・HR だけで、一般社員は持たない。
 
 ## 現状(As-Is)
-- 再現(2026-12-05。失敗するテスト `tests/Feature/Workflow/ApprovalNotRequiredWithoutPermissionTest.php`): 承認権限を外した一般社員が、承認不要設定で月次勤怠の提出 → 422「自分自身を承認者にするには、承認を実行する権限が必要です。」。経費精算の提出も同じ。承認権限のある社員は成功(対照)。
+- 再現(2026-12-05。失敗するテスト。`assets/ApprovalNotRequiredWithoutPermissionTest.php.txt` に保存、実装時に `tests/Feature/Workflow/` へ戻す): 承認権限を外した一般社員が、承認不要設定で月次勤怠の提出 → 422「自分自身を承認者にするには、承認を実行する権限が必要です。」。経費精算の提出も同じ。承認権限のある社員は成功(対照)。
 - 経路: `AttendanceController::submitMonth`(:814-824)・`ExpenseClaimController::submit`(:327-337)が承認不要のとき承認者に申請者本人を入れる → `Workflow/Reactors/SubmitWorkflowRequestOnAttendanceMonthSharedReactor.php`・`...OnExpenseClaimSharedReactor.php` が `approver_user_id`(=申請者)で `SubmitWorkflowRequest` を発行 → `SubmitWorkflowRequestHandler.php` の `$isSelfApproval` ブロックが `hasPermissionInAnyScope('approval.execute')` を要求して `ValidationException`。
 - 既存テストが見逃した理由: `tests/TestCase.php` の `actingAs()` が全テスト利用者に `approval.execute`(approval_task)を自動付与する。`AttendanceMonthApprovalNotRequiredTest`・`ExpenseClaimFlowTest` の承認不要のケースはこの前提で動く。
 - 前の変更セットの記述(`20261205-self-approval-requires-permission/spec.md:18`)は「承認不要設定の自動承認は別経路で、権限が無くても通る」としていたが、実際は同じ経路を通っていた(記述の誤り)。
@@ -56,4 +56,4 @@
 `docs/changesets/20261205-self-approval-requires-permission/spec.md`(記述の訂正の追記)、`docs/10-usecases-workflow.md`(自己承認と承認不要の違いが書かれていれば追記。無ければ変更なし)。
 
 ## モック・アセット
-なし
+- [assets/ApprovalNotRequiredWithoutPermissionTest.php.txt](./assets/ApprovalNotRequiredWithoutPermissionTest.php.txt): 不具合を再現する失敗するテスト(4ケース中2件が現状で失敗)。CIを落とさないため `tests/` には置かず `.txt` で保存した。実装時に `backend/tests/Feature/Workflow/ApprovalNotRequiredWithoutPermissionTest.php` へ戻す。

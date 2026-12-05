@@ -1,0 +1,117 @@
+<?php
+
+namespace Tests\Feature\Workflow;
+
+use App\Models\AttendanceMonth;
+use App\Models\ExpenseCategory;
+use App\Models\SystemSetting;
+use App\Models\User;
+use App\Models\WorkflowRequest;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Carbon;
+use Tests\Support\GrantsApprovalPermission;
+use Tests\TestCase;
+
+/**
+ * 承認不要設定(attendance_requires_approval=false / expense_claim_requires_approval=false)のとき、
+ * approval.execute を持たない一般社員が月次勤怠・経費精算を提出できること。
+ *
+ * 懸念: 承認者省略時は申請者本人をプレースホルダの承認者にして SubmitWorkflowRequest を発行するため、
+ * SubmitWorkflowRequestHandler の自己承認チェック(approval.execute 必須)で422になり提出が巻き戻るのでは
+ * ないか、を確かめる。
+ */
+class ApprovalNotRequiredWithoutPermissionTest extends TestCase
+{
+    use GrantsApprovalPermission;
+    use RefreshDatabase;
+
+    public function test_attendance_month_without_approver_and_without_approval_permission_is_submitted_and_approved(): void
+    {
+        SystemSetting::current()->update(['attendance_requires_approval' => false]);
+
+        $employee = User::factory()->create();
+        $yearMonth = Carbon::today($employee->timezone)->format('Y-m');
+
+        $this->actingAs($employee)->postJson('/api/attendance/clock-in')->assertSuccessful();
+        $this->actingAs($employee)->postJson('/api/attendance/clock-out')->assertSuccessful();
+        $this->revokeApprovalBaseline($employee);
+
+        $this->postJson("/api/attendance/months/{$yearMonth}/submit", [])
+            ->assertSuccessful()
+            ->assertJsonPath('status', 'approved');
+
+        $month = AttendanceMonth::query()->where('user_id', $employee->id)->where('year_month', $yearMonth)->firstOrFail();
+        $this->assertSame('approved', $month->status);
+
+        $workflowRequest = WorkflowRequest::query()->where('subject_type', 'attendance_month')->where('subject_id', $month->id)->first();
+        $this->assertNotNull($workflowRequest);
+        $this->assertSame('approved', $workflowRequest->status);
+    }
+
+    public function test_expense_claim_without_approver_and_without_approval_permission_is_submitted_and_approved(): void
+    {
+        SystemSetting::current()->update(['expense_claim_requires_approval' => false]);
+
+        $employee = User::factory()->create();
+        $category = $this->makeCategory();
+
+        $claimId = $this->actingAs($employee)->postJson('/api/expense-claims')->json('id');
+        $this->actingAs($employee)->postJson("/api/expense-claims/{$claimId}/items", [
+            'category_id' => $category->id, 'amount' => 50000,
+        ])->assertCreated();
+        $this->revokeApprovalBaseline($employee);
+
+        $this->postJson("/api/expense-claims/{$claimId}/submit")
+            ->assertOk()
+            ->assertJsonPath('status', 'approved');
+
+        $workflowRequest = WorkflowRequest::query()
+            ->where('subject_type', 'expense_claim')
+            ->where('subject_id', $claimId)
+            ->firstOrFail();
+        $this->assertSame('approved', $workflowRequest->status);
+    }
+
+    public function test_control_attendance_month_without_approver_is_approved_when_employee_has_approval_permission(): void
+    {
+        SystemSetting::current()->update(['attendance_requires_approval' => false]);
+
+        $employee = User::factory()->create();
+        $yearMonth = Carbon::today($employee->timezone)->format('Y-m');
+
+        $this->actingAs($employee)->postJson('/api/attendance/clock-in')->assertSuccessful();
+        $this->actingAs($employee)->postJson('/api/attendance/clock-out')->assertSuccessful();
+
+        $this->actingAs($employee)
+            ->postJson("/api/attendance/months/{$yearMonth}/submit", [])
+            ->assertSuccessful()
+            ->assertJsonPath('status', 'approved');
+    }
+
+    public function test_control_expense_claim_without_approver_is_approved_when_employee_has_approval_permission(): void
+    {
+        SystemSetting::current()->update(['expense_claim_requires_approval' => false]);
+
+        $employee = User::factory()->create();
+        $category = $this->makeCategory();
+
+        $claimId = $this->actingAs($employee)->postJson('/api/expense-claims')->json('id');
+        $this->actingAs($employee)->postJson("/api/expense-claims/{$claimId}/items", [
+            'category_id' => $category->id, 'amount' => 50000,
+        ])->assertCreated();
+
+        $this->actingAs($employee)
+            ->postJson("/api/expense-claims/{$claimId}/submit")
+            ->assertOk()
+            ->assertJsonPath('status', 'approved');
+    }
+
+    private function makeCategory(): ExpenseCategory
+    {
+        return ExpenseCategory::query()->create([
+            'code' => 'transportation', 'name' => '交通費',
+            'evidence_type_default' => ExpenseCategory::EVIDENCE_FACT_REFERENCE_AVAILABLE,
+            'approval_skip_threshold' => null,
+        ]);
+    }
+}
