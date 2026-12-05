@@ -7,7 +7,15 @@ import * as assetApi from '../../api/asset'
 import * as attachmentsApi from '../../api/attachments'
 import { ApiError } from '../../api/client'
 import * as workflowRequestsApi from '../../api/workflowRequests'
-import type { Asset, Attachment, User, WorkflowRequest, WorkflowRequestHistoryEntry } from '../../api/types'
+import type {
+  Asset,
+  Attachment,
+  RequestFormFieldSchema,
+  RequestType,
+  User,
+  WorkflowRequest,
+  WorkflowRequestHistoryEntry,
+} from '../../api/types'
 import { notify } from '../../lib/notify'
 import { WorkflowRequestDetailPage } from './WorkflowRequestDetailPage'
 
@@ -61,6 +69,26 @@ const historyEntry: WorkflowRequestHistoryEntry = {
   actor_user_id: 'applicant-1',
   comment: null,
   occurred_at: '2026-07-01T00:00:00+09:00',
+}
+
+function requestTypeWith(code: string, form_schema: RequestFormFieldSchema[]): RequestType {
+  return {
+    id: 1,
+    code,
+    name: '申請種別',
+    description: null,
+    form_schema,
+    requires_attachment: false,
+    attachment_max_size_kb: null,
+    attachment_allowed_extensions: null,
+    eligible_role_codes: null,
+    requires_backoffice_task: false,
+    backoffice_task_type: null,
+    backoffice_department: null,
+    export_amount_field: null,
+    allowed_status_transitions: null,
+    is_active: true,
+  }
 }
 
 function renderPage(
@@ -478,6 +506,50 @@ describe('WorkflowRequestDetailPage', () => {
 
     expect(await screen.findByText('申請内容')).toBeInTheDocument()
     expect(await screen.findByRole('link', { name: 'タブレット(EQ-00121)' })).toHaveAttribute('href', '/assets/asset-1')
+  })
+
+  it('shows a generic request form by schema label and does not show 入力内容 or raw keys', async () => {
+    renderPage({
+      ...submittedRequest,
+      form_data: { amount: '1200', secret_key: 'hidden-value' },
+      request_type: requestTypeWith('taxi', [{ key: 'amount', label: '金額', type: 'number' }]),
+    })
+
+    expect(await screen.findByText('申請内容')).toBeInTheDocument()
+    expect(screen.getByText('金額')).toBeInTheDocument()
+    expect(screen.getByText('1200')).toBeInTheDocument()
+    expect(screen.queryByText('入力内容')).not.toBeInTheDocument()
+    expect(screen.queryByText('amount')).not.toBeInTheDocument()
+    expect(screen.queryByText('secret_key')).not.toBeInTheDocument()
+  })
+
+  it('does not show 入力内容 for a request with subject_type even when it has a form schema', async () => {
+    renderPage({
+      ...submittedRequest,
+      subject_type: 'compensatory_leave_request',
+      form_data: { amount: '1200' },
+      request_type: requestTypeWith('taxi', [{ key: 'amount', label: '金額', type: 'number' }]),
+    })
+
+    await screen.findByText('タクシー代')
+    expect(screen.getByText('申請内容')).toBeInTheDocument()
+    expect(screen.queryByText('入力内容')).not.toBeInTheDocument()
+    expect(screen.queryByText('金額')).not.toBeInTheDocument()
+  })
+
+  it('shows the asset_loan form fields under the single 申請内容 heading', async () => {
+    vi.spyOn(assetApi, 'getAsset').mockResolvedValue(asset)
+    renderPage({
+      ...assetLoanRequest,
+      request_type: requestTypeWith('asset_loan', [{ key: 'purpose', label: '利用目的', type: 'text' }]),
+    })
+
+    expect(await screen.findByRole('link', { name: 'タブレット(EQ-00121)' })).toHaveAttribute('href', '/assets/asset-1')
+    expect(screen.getByText('利用目的')).toBeInTheDocument()
+    expect(screen.getByText('リモート会議用')).toBeInTheDocument()
+    expect(screen.getAllByText('申請内容')).toHaveLength(1)
+    expect(screen.queryByText('入力内容')).not.toBeInTheDocument()
+    expect(screen.queryByText('purpose')).not.toBeInTheDocument()
   })
 
   it('shows a reject button (with reason dialog) for the approver only on asset_loan requests', async () => {

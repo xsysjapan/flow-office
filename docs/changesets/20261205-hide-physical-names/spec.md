@@ -91,6 +91,8 @@ frontend/src配下: `ApprovalDetailPanel`、`UserManagementAccessPage`、`Calend
 - 実装済み(コミット済み): No.3,4,5,7,8,9,10,19,20,21,24。No.11は実装済み(未コミット→本コミットで反映)。
 - 検証: `npx vitest run --project unit`(変更した9ファイル群で159件PASS、No.11で52件PASS)、`tsc -p tsconfig.app.json --noEmit` src/エラー0件。E2Eは流していない。
 - 実装済み: `useUsersByIds`の100件ずつ分割取得(`utils/chunkIds.ts`、`hooks/useUsers.ts`)。戻り値の形は変えず、meta/linksは結合後の件数・次ページなしに固定。どれかのチャンクが失敗したらhook全体がエラー。vitest 69件PASS、tsc src/エラー0件を私も再実行して確認(250件→3回、1000件→10回の呼び出しをテスト)。
-- 未実装: (No.1・2は「1・2確定」で決定済み。実装中)、No.23(文言再確認待ち)。
+- 実装済み: No.1・2(`components/WorkflowRequestFormDataView`新設。汎用申請を「申請内容」として`form_schema`のlabelで表示、schema外のキーは出さない、subject_type付きの申請は入力内容欄を出さない。`WorkflowRequestDetailPage`・`ApprovalDetailPanel`に適用。asset_loanは対象備品欄の下に同じ見出しで続けて表示する`showHeading`propを追加)。vitest 133件PASS・tsc src/エラー0件を私も再実行して確認。e2e/配下に入力内容・form_dataの文言を確認するspecは無いため(grep)、E2Eは流していない。
+- 未対応: `WorkflowRequestDetailPage.stories.tsx`と`ApprovalsPage.stories.tsx`/`.test.tsx`のダミーデータは`form_schema`が空/`request_type`無しのため、申請内容欄が出ない表示になる(テストは通る)。
+- 未実装: No.23(文言の再確認待ち)、No.23(文言再確認待ち)。
 - 注意(確認済み): `GET /api/users`の`ids[]`は最大100件(`UserController`のバリデーション)。一括操作のプレビュー対象が101人以上だと名前の取得がエラーになり、全員「社員(名前不明)」になる。→ 100件ずつ分割取得に決定(上表「9追加2」)。
 - No.9の読み込み中表示(「読み込み中…」)を実装済み(`previewUsers.isLoading`で判定。vitest 8件PASS、tsc src/エラー0件を私も再実行して確認)。

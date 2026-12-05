@@ -2,6 +2,7 @@ import { useState } from 'react'
 import type { WorkflowRequest } from '../../api/types'
 import { fieldErrors } from '../../utils/fieldErrors'
 import { workflowRequestStatusLabel } from '../../utils/statusLabels'
+import { WorkflowRequestFormDataView } from '../WorkflowRequestFormDataView/WorkflowRequestFormDataView'
 import { WorkflowRequestSubjectDetail } from '../WorkflowRequestSubjectDetail/WorkflowRequestSubjectDetail'
 import { AttachmentPanel } from '../AttachmentPanel/AttachmentPanel'
 import { Badge } from '../Badge/Badge'
@@ -46,21 +47,14 @@ function WorkflowRequestSubjectView({ request }: { request: WorkflowRequest }) {
         <Badge tone={tone}>{label}</Badge>
         {request.request_type?.name && <span className="text-sm text-muted-foreground">{request.request_type.name}</span>}
       </div>
-      <div className="flex flex-col gap-2">
-        <SectionHeading>入力内容</SectionHeading>
-        {Object.keys(request.form_data).length === 0 ? (
-          <p className="text-sm text-muted-foreground">入力内容はありません。</p>
-        ) : (
-          <dl className="flex flex-col">
-            {Object.entries(request.form_data).map(([key, value]) => (
-              <div key={key} className="flex gap-2 border-b border-border py-1.5 text-sm last:border-b-0">
-                <dt className="min-w-[7.5rem] font-medium text-muted-foreground">{key}</dt>
-                <dd className="text-foreground">{String(value)}</dd>
-              </div>
-            ))}
-          </dl>
-        )}
-      </div>
+      {(request.request_type?.form_schema.length ?? 0) > 0 ? (
+        <WorkflowRequestFormDataView request={request} />
+      ) : (
+        <div className="flex flex-col gap-2">
+          <SectionHeading>申請内容</SectionHeading>
+          <p className="text-sm text-muted-foreground">申請内容はありません。</p>
+        </div>
+      )}
       <div className="flex flex-col gap-2">
         <SectionHeading>添付ファイル</SectionHeading>
         <AttachmentPanel ownerType="workflow_request" ownerId={request.id} readOnly />
