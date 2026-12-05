@@ -49,4 +49,7 @@ backend(AssetProjector ほか洗い出した Projector・テスト・`phpunit.my
 - 初版(2026-12-05)
 
 ## 実装結果
-未着手。
+- 不具合の修正: `AssetProjector::onAssetReturned` の `returned_at` を `CarbonImmutable::parse($event->returnedAt)->utc()->format('Y-m-d H:i:s')` にした(アプリのタイムゾーンは UTC。`AccessControlProjector::databaseDate` と同じ書き方。モデル経由の保存も UTC の壁時計で、DB の時刻の意味は変わらない)。横展開で洗い出した Projector の時刻の書き込み(Device・DeviceAdminSession・Notification・AuthenticationKey・CompensatoryLeaveAccount・AccessControl・UserManagement ほか)は、いずれも Handler/Reactor が `format('Y-m-d H:i:s')` か `CarbonImmutable` で作るため修正不要で、同種の不具合は Asset の `returned_at` の1件のみだった。テスト: `AssetLendingTest` に2件(DB の生値が '2026-12-05 21:20:17'・`+09:00` のイベントを Projector に直接適用して UTC になる)。
+- 失敗15件の分類: `app/` 側の失敗は Asset の1件のみ(直した)。`app/` に `PRAGMA`・`sqlite_master` を使う箇所は無い。残り14件はテスト側の前提で、`#[Group('sqlite-only')]`(理由の日本語コメント付き)を付けて `phpunit.mysql.xml` の `<groups><exclude>` で外した(通常の `phpunit.xml` では従来どおり実行される): `MigrateRequestTypesCommandTest` 4件(補助 `backupTables()` が `sqlite_master` を読む)、`ReadModelRebuilderTest` 4件(補助 `foreignKeysEnabled()` が `PRAGMA foreign_keys`)、`ReadModelFingerprinterTest` 4件(補助 `fillParentChild()` が `PRAGMA defer_foreign_keys`)、`StoredEventCorrectorTest::test_deleting_a_middle_version_leaves_a_gap_and_is_rolled_back`(Corrector のバックアップ表の DDL が MySQL で暗黙コミットし、テストを包むトランザクションのセーブポイントが消える。`createBackup()` は本番では `DB::transaction` の外で実行されるため本番の挙動は問題なし)、`EventTimestampMigrationTest::test_on_sqlite_...`(ドライバ名の断定)。docs/27 に一覧と理由を記録。
+- 検証(メインで再実行): backend 全件を並列(`php artisan test --parallel --processes=4`)で 2669件 PASS。MySQL 5.7 の結果は CI(PR #135)で確認する(修正後の `migrate-mysql57` が PASS すること。Asset の1件が通る想定は MySQL では未確認)。
+- 未確認(運用側): 本番で資産の返却が失敗していなかったか(失敗していれば `asset_loans` の該当行は更新されていない。返却の履歴を確認してもらう)。

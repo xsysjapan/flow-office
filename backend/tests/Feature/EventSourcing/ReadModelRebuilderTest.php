@@ -14,6 +14,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use RuntimeException;
 use Tests\Feature\EventSourcing\Concerns\BuildsReadModelRebuildFixtures;
+use PHPUnit\Framework\Attributes\Group;
 use Tests\TestCase;
 
 /**
@@ -83,6 +84,8 @@ class ReadModelRebuilderTest extends TestCase
         return (int) DB::selectOne('PRAGMA foreign_keys')->foreign_keys === 1;
     }
 
+    // sqlite-only: 補助(foreignKeysEnabled)がSQLiteのPRAGMA foreign_keysを直接読む。
+    #[Group('sqlite-only')]
     public function test_rebuild_restores_a_broken_projection_to_the_value_from_events(): void
     {
         $admin = $this->createEventAdmin();
@@ -192,6 +195,8 @@ class ReadModelRebuilderTest extends TestCase
         $this->assertSame(1, $allocations['after']);
     }
 
+    // sqlite-only: 補助(foreignKeysEnabled)がSQLiteのPRAGMA foreign_keysを直接読む。
+    #[Group('sqlite-only')]
     public function test_dry_run_returns_the_same_summary_but_leaves_the_database_unchanged(): void
     {
         $admin = $this->createEventAdmin();
@@ -212,6 +217,8 @@ class ReadModelRebuilderTest extends TestCase
         $this->assertFalse($real['dry_run']);
     }
 
+    // sqlite-only: 補助(foreignKeysEnabled)がSQLiteのPRAGMA foreign_keysを直接読む。
+    #[Group('sqlite-only')]
     public function test_time_limit_of_zero_rolls_back_and_fails(): void
     {
         $admin = $this->createEventAdmin();
@@ -231,6 +238,8 @@ class ReadModelRebuilderTest extends TestCase
         $this->assertSame(0, DB::transactionLevel());
     }
 
+    // sqlite-only: 補助(foreignKeysEnabled)がSQLiteのPRAGMA foreign_keysを直接読む。
+    #[Group('sqlite-only')]
     public function test_tables_with_foreign_keys_are_emptied_and_rebuilt_without_failing(): void
     {
         // groups(親)が memberships(子)より先に空にされる並び(テーブル名順)で、子の行が残っている状態から作り直す。

@@ -1026,6 +1026,15 @@ cron設置後、`schedule:run`が実際に1分毎に発火しているか、DB�
   `tests/Feature/EventSourcing`・`tests/Unit/EventSourcing` を `backend/phpunit.mysql.xml` で実行する(並列なし。変更セット
   `20261205-ci-mysql57-and-orphan-investigation`)。`explicit_defaults_for_timestamp` は本番の実測値(0=OFF。3.15 (b) の確認)に合わせ、
   MySQL 5.7 の既定のまま変更しない。
+  SQLite 前提のテストには `#[Group('sqlite-only')]`(理由は各テストの直前のコメント)を付け、`phpunit.mysql.xml` の
+  `<groups><exclude>` で外す(通常の `phpunit.xml` は除外せず全て流す。変更セット `20261205-mysql57-ci-findings`)。外したテストと理由:
+  - `MigrateRequestTypesCommandTest` の4件(dry_run_prints_the_plan / execution_migrates_the_legacy_data / running_it_again / unknown_integer_request_type_id): 補助が `sqlite_master` を直接読む。
+  - `ReadModelRebuilderTest` の4件(rebuild_restores_a_broken_projection / dry_run_returns_the_same_summary / time_limit_of_zero / tables_with_foreign_keys): 補助が `PRAGMA foreign_keys` を直接読む。
+  - `ReadModelFingerprinterTest` の4件(自動採番の主キーを参照する列2件・参照先が無い孤児・参照がnullの行): 補助が `PRAGMA defer_foreign_keys` を実行する。
+  - `StoredEventCorrectorTest::test_deleting_a_middle_version_leaves_a_gap_and_is_rolled_back`: バックアップ表の DDL が MySQL では暗黙コミットされ、テストを包むトランザクションのセーブポイントが消える(`app` は DDL をトランザクションの外で実行するため本番の挙動の問題ではない)。
+  - `EventTimestampMigrationTest::test_on_sqlite_the_migration_changes_nothing_in_either_direction`: ドライバ名が sqlite であることを断定する。
+  このジョブの初回実行で見つかった本番でも起きうる不具合は修正した: `AssetProjector::onAssetReturned` が `returned_at` に ISO 8601 文字列(`+00:00` 付き)を
+  クエリビルダで直接書き、MySQL 5.7 が 1292 で拒否していた(DB の日時 `Y-m-d H:i:s`(UTC)に変換して書く)。
 - **マイグレーションの外部キー参照順序**: 参照先テーブルを作るマイグレーションより後に
   参照元を実行してしまうと、SQLiteでは無警告で通るがMySQLでは外部キーエラーになる。
 - **composer.json(`^8.3`)とcomposer.lockの不一致**: 現状`composer.lock`はsymfony系が

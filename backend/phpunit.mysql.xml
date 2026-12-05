@@ -22,6 +22,12 @@
             <directory>tests/Feature</directory>
         </testsuite>
     </testsuites>
+    <!-- SQLite 前提のテスト(sqlite_master・PRAGMA・ドライバ名の断定・DDLの暗黙コミット)は MySQL では流さない。理由は各テストのコメントと docs/27-release-runbook.md を参照 -->
+    <groups>
+        <exclude>
+            <group>sqlite-only</group>
+        </exclude>
+    </groups>
     <source>
         <include>
             <directory>app</directory>

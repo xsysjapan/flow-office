@@ -26,6 +26,7 @@ use App\Models\AssetLendingStatus;
 use App\Models\AssetLoan;
 use App\Models\AssetManagementType;
 use App\Models\AssetPlacement;
+use Carbon\CarbonImmutable;
 use Spatie\EventSourcing\EventHandlers\Projectors\Projector;
 
 /**
@@ -153,7 +154,8 @@ class AssetProjector extends Projector
         }
 
         $asset->loans()->whereKey($event->loanId)->update([
-            'returned_at' => $event->returnedAt,
+            // クエリビルダの update はモデルのキャストを通らない。MySQL は +00:00 付きの日時を受け付けないため、DBの日時(UTC)にして書く。
+            'returned_at' => CarbonImmutable::parse($event->returnedAt)->utc()->format('Y-m-d H:i:s'),
             'returned_by_user_id' => $event->returnedByUserId,
             'return_note' => $event->returnNote,
         ]);

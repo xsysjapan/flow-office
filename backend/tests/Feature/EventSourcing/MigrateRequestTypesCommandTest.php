@@ -18,6 +18,7 @@ use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use Tests\Feature\EventSourcing\Concerns\BuildsReadModelRebuildFixtures;
 use Tests\Support\CreatesRequestTypes;
+use PHPUnit\Framework\Attributes\Group;
 use Tests\TestCase;
 
 /**
@@ -137,6 +138,8 @@ class MigrateRequestTypesCommandTest extends TestCase
         $this->assertContains(self::COMMAND, ReadModelRebuildRunService::MAINTENANCE_COMMANDS);
     }
 
+    // sqlite-only: 補助(backupTables)がSQLiteのsqlite_masterを直接読む。
+    #[Group('sqlite-only')]
     public function test_the_dry_run_prints_the_plan_and_changes_nothing(): void
     {
         $this->buildLegacyWorld();
@@ -153,6 +156,8 @@ class MigrateRequestTypesCommandTest extends TestCase
         $this->assertSame('1', DB::table('request_types')->where('code', 'business_card')->value('id'));
     }
 
+    // sqlite-only: 補助(backupTables)がSQLiteのsqlite_masterを直接読む。
+    #[Group('sqlite-only')]
     public function test_the_execution_migrates_the_legacy_data_and_a_later_rebuild_gives_the_same_result(): void
     {
         $world = $this->buildLegacyWorld();
@@ -201,6 +206,8 @@ class MigrateRequestTypesCommandTest extends TestCase
         $this->assertSame(0, (new ReadModelRebuilder)->rebuild(false)['changed_tables']);
     }
 
+    // sqlite-only: 補助(backupTables)がSQLiteのsqlite_masterを直接読む。
+    #[Group('sqlite-only')]
     public function test_running_it_again_does_nothing(): void
     {
         $this->buildLegacyWorld();
@@ -216,6 +223,8 @@ class MigrateRequestTypesCommandTest extends TestCase
         $this->assertSame($backups, $this->backupTables());
     }
 
+    // sqlite-only: 補助(backupTables)がSQLiteのsqlite_masterを直接読む。
+    #[Group('sqlite-only')]
     public function test_an_unknown_integer_request_type_id_stops_without_changing_anything(): void
     {
         $this->buildLegacyWorld();

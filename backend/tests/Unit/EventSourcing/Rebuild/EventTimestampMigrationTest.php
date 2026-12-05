@@ -4,6 +4,7 @@ namespace Tests\Unit\EventSourcing\Rebuild;
 
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use PHPUnit\Framework\Attributes\Group;
 use Tests\TestCase;
 
 /**
@@ -19,6 +20,8 @@ class EventTimestampMigrationTest extends TestCase
         return require database_path('migrations/2026_12_04_000020_remove_on_update_from_event_timestamps.php');
     }
 
+    // sqlite-only: SQLiteでマイグレーションが何もしないことの確認で、ドライバ名がsqliteであることを断定する。
+    #[Group('sqlite-only')]
     public function test_on_sqlite_the_migration_changes_nothing_in_either_direction(): void
     {
         $this->migration()->up();

@@ -8,6 +8,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
+use PHPUnit\Framework\Attributes\Group;
 use Tests\TestCase;
 
 /**
@@ -202,6 +203,8 @@ class ReadModelFingerprinterTest extends TestCase
         ));
     }
 
+    // sqlite-only: 補助がSQLiteのPRAGMA(defer_foreign_keys)を直接実行する。
+    #[Group('sqlite-only')]
     public function test_自動採番の主キーを参照する列は_idが変わっても参照先の内容が同じなら一致する(): void
     {
         $this->createParentChildTables();
@@ -217,6 +220,8 @@ class ReadModelFingerprinterTest extends TestCase
         $this->assertSame($before, $after);
     }
 
+    // sqlite-only: 補助がSQLiteのPRAGMA(defer_foreign_keys)を直接実行する。
+    #[Group('sqlite-only')]
     public function test_自動採番の主キーを参照する列は_参照先の内容が違えば別になる(): void
     {
         $this->createParentChildTables();
@@ -231,6 +236,8 @@ class ReadModelFingerprinterTest extends TestCase
         $this->assertNotSame($before['hash'], (new ReadModelFingerprinter)->fingerprint('fingerprint_child')['hash']);
     }
 
+    // sqlite-only: 補助がSQLiteのPRAGMA(defer_foreign_keys)を直接実行する。
+    #[Group('sqlite-only')]
     public function test_参照先が無い孤児は_区別できる値になり差分になる(): void
     {
         $this->createParentChildTables();
@@ -248,6 +255,8 @@ class ReadModelFingerprinterTest extends TestCase
         $this->assertSame('string', $rows['kinds']['parent_id']);
     }
 
+    // sqlite-only: 補助がSQLiteのPRAGMA(defer_foreign_keys)を直接実行する。
+    #[Group('sqlite-only')]
     public function test_参照がnullの行はnullのまま比較する(): void
     {
         $this->createParentChildTables();
