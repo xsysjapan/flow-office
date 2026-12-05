@@ -5,6 +5,8 @@ description: Use when adding a new domain event to flow-office's CQRS + Event So
 
 # 新しいドメインイベントを追加する
 
+> 規約: マスター・設定を含む業務情報をイベントで管理するかどうかは CLAUDE.md 原則18・`docs/03-architecture.md` 3.11(CQRS・Event Sourcing 適用規約)に従う。
+
 flow-office は Command → CommandHandler → EventStore (`stored_events`) → Projector →
 Projection Table の流れを守る (`docs/03-architecture.md`)。新しい業務イベントを追加する
 際は必ずこの順序で実装する。
