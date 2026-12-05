@@ -10,6 +10,7 @@ import {
   recordAttendancePunch,
   submitApproveAndCloseFixedMonth,
 } from "./support/api";
+import { toLocalIsoDate } from "./support/date";
 import { pickDate, pickUser, pickYearMonth } from "./support/ui";
 
 /**
@@ -339,11 +340,11 @@ test("§5-4: 打刻ログと日次実績の不一致確認", async ({ page }) =>
   while (nextMonthFirstDay.getDay() !== 3 /* 水曜日 */) {
     nextMonthFirstDay.setDate(nextMonthFirstDay.getDate() + 1);
   }
-  const futureDate = nextMonthFirstDay.toISOString().slice(0, 10);
+  const futureDate = toLocalIsoDate(nextMonthFirstDay);
   const isoDow = (nextMonthFirstDay.getDay() + 6) % 7; // 0=月 ... 6=日
   const mondayOfWeek = new Date(nextMonthFirstDay);
   mondayOfWeek.setDate(nextMonthFirstDay.getDate() - isoDow);
-  const weekStart = mondayOfWeek.toISOString().slice(0, 10);
+  const weekStart = toLocalIsoDate(mondayOfWeek);
 
   await loginAs(page, SCENARIO_USERS.punchEmployee);
 
@@ -531,7 +532,7 @@ function randomNextMonthWorkingDate(): string {
   while (date.getDay() === 0 || date.getDay() === 6) {
     date.setDate(date.getDate() + 1);
   }
-  return date.toISOString().slice(0, 10);
+  return toLocalIsoDate(date);
 }
 
 /**

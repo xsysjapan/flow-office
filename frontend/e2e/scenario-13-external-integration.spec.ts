@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { loginAs, SCENARIO_USERS } from './support/auth'
+import { toLocalIsoDate } from './support/date'
 import {
   createAutoApprovedExpenseClaim,
   createAttendanceDay,
@@ -88,7 +89,7 @@ test('外部連携設定の登録〜freee勤怠送信〜マネーフォワード
     externalEmployeeCode: '4001',
   })
 
-  const today = new Date().toISOString().slice(0, 10)
+  const today = toLocalIsoDate(new Date())
   const yearMonth = today.slice(0, 7)
 
   const employeeContext = await page.context().browser()!.newContext()

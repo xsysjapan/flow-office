@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { loginAs, SCENARIO_USERS } from './support/auth'
+import { toLocalIsoDate } from './support/date'
 import {
   approvePaidLeaveRequest,
   closeMonth,
@@ -407,7 +408,7 @@ test('§5-16: 月次締め後もバックオフィス処理(交通費精算・�
     const amount = String(4000 + Math.floor(Math.random() * 5000))
     const usageDate = new Date()
     usageDate.setDate(usageDate.getDate() + 1000 + Math.floor(Math.random() * 8000))
-    const usageDateStr = usageDate.toISOString().slice(0, 10)
+    const usageDateStr = toLocalIsoDate(usageDate)
 
     await applicantPage.goto('/expenses/new')
     await applicantPage.getByRole('button', { name: '個別に登録する' }).click()

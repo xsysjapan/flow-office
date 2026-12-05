@@ -8,3 +8,13 @@ export function toLocalIsoDate(date: Date): string {
   const day = String(date.getDate()).padStart(2, '0')
   return `${year}-${month}-${day}`
 }
+
+/**
+ * Dateを実行環境のローカル日時の"YYYY-MM-DDTHH:mm"にする。`toISOString().slice(0, 16)`は
+ * UTCの時刻になるため、JSTの早朝・深夜の実行で日付が前日・翌日にずれる。
+ */
+export function toLocalIsoDateTimeMinutes(date: Date): string {
+  const hours = String(date.getHours()).padStart(2, '0')
+  const minutes = String(date.getMinutes()).padStart(2, '0')
+  return `${toLocalIsoDate(date)}T${hours}:${minutes}`
+}
