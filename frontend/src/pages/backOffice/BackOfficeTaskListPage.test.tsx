@@ -133,20 +133,31 @@ describe('BackOfficeTaskListPage', () => {
     expect(screen.getByRole('tab', { name: 'すべて 57件' })).toBeInTheDocument()
   })
 
-  it('shows the task type as a display name for known codes and as-is for unknown ones', async () => {
+  it('shows the category (source type) as a display name in the type column, not the task type code', async () => {
     vi.spyOn(backOfficeTasksApi, 'fetchBackOfficeTasks').mockResolvedValue(
       searchResult([
-        makeTask({ id: 'backoffice-task-1', title: '経理処理', task_type: 'expense_reimbursement' }),
-        makeTask({ id: 'backoffice-task-2', title: '独自の依頼', task_type: '総務の依頼' }),
+        makeTask({
+          id: 'backoffice-task-1',
+          title: '経理処理',
+          source_type: 'expense_claim',
+          task_type: 'expense_reimbursement',
+        }),
+        makeTask({
+          id: 'backoffice-task-2',
+          title: '名刺の依頼',
+          source_type: 'workflow_request',
+          task_type: 'business_card_order',
+        }),
       ]),
     )
 
     renderPage()
 
-    await screen.findByText('経理処理')
-    expect(screen.getByText('経費の精算')).toBeInTheDocument()
-    expect(screen.queryByText('expense_reimbursement')).not.toBeInTheDocument()
-    expect(screen.getByText('総務の依頼')).toBeInTheDocument()
+    const table = within(await screen.findByRole('table'))
+    expect(table.getByText('経費の精算')).toBeInTheDocument()
+    expect(table.getByText('申請の処理')).toBeInTheDocument()
+    expect(table.queryByText('expense_reimbursement')).not.toBeInTheDocument()
+    expect(table.queryByText('business_card_order')).not.toBeInTheDocument()
   })
 
   it('lists tasks with status, due date and assignee name', async () => {
@@ -229,11 +240,62 @@ describe('BackOfficeTaskListPage', () => {
     expect(screen.getByTestId('location-search')).toHaveTextContent(/^\?q=%E5%90%8D%E5%88%BA$/)
   })
 
-  it('labels the keyword and status controls visibly', async () => {
+  it('labels the keyword, status and type controls visibly and leaves the type out of the keyword placeholder', async () => {
     renderPage()
 
-    expect(await screen.findByLabelText('キーワード')).toBeInTheDocument()
+    expect(await screen.findByLabelText('キーワード')).toHaveAttribute('placeholder', 'タイトル・担当部署・担当者名')
     expect(screen.getByLabelText('ステータス')).toBeInTheDocument()
+    expect(screen.getByLabelText('種別')).toBeInTheDocument()
+  })
+
+  it('writes the type select to the URL, drops page, and passes it to the API', async () => {
+    renderPage(['/backoffice-tasks?page=2'])
+    await screen.findByText('未割り当てのタスクはありません。')
+
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: '種別' }), 'workflow_request')
+
+    await waitFor(() => expect(screen.getByTestId('location-search')).toHaveTextContent(/^\?source_type=workflow_request$/))
+    expect(backOfficeTasksApi.fetchBackOfficeTasks).toHaveBeenLastCalledWith(
+      expect.objectContaining({ sourceType: 'workflow_request', assignee: 'unassigned', status: 'open', page: 1 }),
+    )
+
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: '種別' }), 'all')
+    await waitFor(() => expect(screen.getByTestId('location-search')).toHaveTextContent(/^$/))
+    expect(backOfficeTasksApi.fetchBackOfficeTasks).toHaveBeenLastCalledWith(
+      expect.objectContaining({ sourceType: undefined }),
+    )
+  })
+
+  it('restores the type from the URL into the select and passes it to the API', async () => {
+    renderPage(['/backoffice-tasks?source_type=expense_claim'])
+
+    expect(await screen.findByRole('combobox', { name: '種別' })).toHaveValue('expense_claim')
+    expect(backOfficeTasksApi.fetchBackOfficeTasks).toHaveBeenLastCalledWith(
+      expect.objectContaining({ sourceType: 'expense_claim' }),
+    )
+  })
+
+  it('removes an invalid source_type from the URL and never sends it to the API', async () => {
+    renderPage(['/backoffice-tasks?source_type=bogus&q=a'])
+
+    await waitFor(() => expect(screen.getByTestId('location-search')).toHaveTextContent(/^\?q=a$/))
+    expect(screen.getByRole('combobox', { name: '種別' })).toHaveValue('all')
+    const sentTypes = vi.mocked(backOfficeTasksApi.fetchBackOfficeTasks).mock.calls.map(([options]) => options?.sourceType)
+    expect(sentTypes.length).toBeGreaterThan(0)
+    expect(sentTypes).not.toContain('bogus')
+    expect(sentTypes.every((value) => value === undefined)).toBe(true)
+  })
+
+  it('clears the type together with the keyword and status, and keeps the assignee tab', async () => {
+    renderPage(['/backoffice-tasks?assignee=me&q=a&status=completed&source_type=workflow_request&page=2'])
+
+    await userEvent.click(await screen.findByRole('button', { name: '検索条件をクリア' }))
+
+    await waitFor(() => expect(screen.getByTestId('location-search')).toHaveTextContent(/^\?assignee=me$/))
+    expect(screen.getByRole('combobox', { name: '種別' })).toHaveValue('all')
+    expect(backOfficeTasksApi.fetchBackOfficeTasks).toHaveBeenLastCalledWith(
+      expect.objectContaining({ assignee: 'me', status: 'open', search: undefined, sourceType: undefined, page: 1 }),
+    )
   })
 
   it('clears q and status but keeps the assignee tab', async () => {

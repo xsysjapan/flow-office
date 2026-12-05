@@ -857,6 +857,9 @@ export type BackOfficeTaskAssigneeScope = 'unassigned' | 'me' | 'others' | 'all'
 /** `GET /backoffice-tasks` のステータス絞り込み。open=完了・取消以外、all=すべて、それ以外は個別ステータス */
 export type BackOfficeTaskStatusFilter = 'open' | 'all' | BackOfficeTaskStatus
 
+/** `GET /backoffice-tasks` の種別(作成経路=`source_type`)の絞り込み。省略=すべて */
+export type BackOfficeTaskSourceType = 'attendance_month' | 'expense_claim' | 'workflow_request'
+
 /** `GET /backoffice-tasks` の応答。`meta.assignee_counts`は検索語・ステータスを適用し、担当者区分は適用しない件数 */
 export type BackOfficeTaskSearchResult = Paginated<BackOfficeTask> & {
   meta: {

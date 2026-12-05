@@ -1,6 +1,6 @@
 # バックオフィスタスク一覧に種別の絞り込みを追加し、キーワードから種別を外す
 
-ステータス: 実装中
+ステータス: 完了
 
 ## 変更要望(原文)
 > タスク一覧画面で種別の絞り込みを追加して下さい。キーワードから種別は排除してください。
@@ -143,3 +143,16 @@
 
 ## モック・アセット
 なし(既存のフィルターバーにselectを1つ足すのみ)。
+
+## 実装結果
+- backend: `BackOfficeTaskController`(`source_type`の検証・一覧と`assignee_counts`への適用・OpenAPI、キーワードから`task_type`を削除)、
+  `BackOfficeTask::scopeSourceTypeFilter`、`tests/Feature/BackOffice/BackOfficeTaskTest.php`(4件追加)。
+- frontend: `api/types.ts`・`api/backOfficeTasks.ts`・`utils/statusLabels.ts`(`backOfficeTaskCategoryLabel`)・
+  `BackOfficeTaskListPage.tsx`(種別select・URLキー`source_type`・列・placeholder)と`.test.tsx`(4件追加・2件修正)・`.stories.tsx`、
+  `BackOfficeTaskDetailPage.tsx`/`.test.tsx`(確定取消セクションを削除)、取消申請種別のフィクスチャ3ファイル。
+- docs: `docs/11`(タスク一覧・UC-B008削除)、`docs/07`(UC-B008参照の削除)。
+- イベントのマイグレーション: 不要(イベント・Projectorの変更なし。申請種別のイベント移行は現在の`request_types`の行から作るため取消コードは残らない。
+  旧取消タスクは本番に存在しない(ユーザー確認))。
+- 検証: `phpunit tests/Feature/BackOffice` 60件PASS、`tsc -b`・`npm run lint` OK、`vitest --project unit`(backOffice・関連ページ・utils)239件PASS。
+  E2Eは対象のspecがplaceholder・種別列に依存していない(キーワード検索はタイトル・社員名)ため流していない。
+  Storybookのブラウザテスト(`--project storybook`)は、この環境のPlaywrightのブラウザ版の不一致で起動できず未実行。
