@@ -286,6 +286,127 @@ class BackOfficeTaskTest extends TestCase
             ->assertJsonValidationErrors(['status']);
     }
 
+    public function test_source_type_filter_returns_only_matching_tasks(): void
+    {
+        [$staff] = $this->createStaffAndOther();
+        $tasks = $this->seedSourceTypeFixture();
+
+        $this->assertListedTasks(
+            $this->actingAs($staff)->getJson('/api/backoffice-tasks?source_type=attendance_month'),
+            ['attendance_month'],
+            $tasks,
+        );
+        $this->assertListedTasks(
+            $this->actingAs($staff)->getJson('/api/backoffice-tasks?source_type=expense_claim'),
+            ['expense_claim'],
+            $tasks,
+        );
+        $this->assertListedTasks(
+            $this->actingAs($staff)->getJson('/api/backoffice-tasks?source_type=workflow_request'),
+            ['workflow_request'],
+            $tasks,
+        );
+        $this->assertListedTasks(
+            $this->actingAs($staff)->getJson('/api/backoffice-tasks'),
+            array_keys($tasks),
+            $tasks,
+        );
+    }
+
+    public function test_assignee_counts_reflect_source_type(): void
+    {
+        [$staff, $other] = $this->createStaffAndOther();
+        $this->seedAssigneeFixture($staff, $other);
+        BackOfficeTask::query()->create([
+            'source_type' => 'attendance_month',
+            'source_id' => 101,
+            'task_type' => 'attendance_month_confirmation',
+            'title' => '種別件数(未割当)',
+            'status' => 'not_started',
+        ]);
+        BackOfficeTask::query()->create([
+            'source_type' => 'attendance_month',
+            'source_id' => 102,
+            'task_type' => 'attendance_month_confirmation',
+            'title' => '種別件数(自分)',
+            'status' => 'completed',
+            'assigned_user_id' => $staff->id,
+        ]);
+
+        // 種別=月次勤怠の確定: 件数は種別で絞った2件の内訳。assigneeを変えても件数は同じ。
+        $response = $this->actingAs($staff)->getJson('/api/backoffice-tasks?source_type=attendance_month&assignee=me');
+        $response->assertOk()->assertJsonPath('meta.total', 1);
+        $this->assertSame(
+            ['unassigned' => 1, 'me' => 1, 'others' => 0, 'all' => 2],
+            $response->json('meta.assignee_counts'),
+        );
+
+        // 種別=経費の精算: 該当なし。件数はすべて0。
+        $this->assertSame(
+            ['unassigned' => 0, 'me' => 0, 'others' => 0, 'all' => 0],
+            $this->actingAs($staff)->getJson('/api/backoffice-tasks?source_type=expense_claim')->json('meta.assignee_counts'),
+        );
+    }
+
+    public function test_invalid_source_type_is_unprocessable(): void
+    {
+        [$staff] = $this->createStaffAndOther();
+
+        $this->actingAs($staff)->getJson('/api/backoffice-tasks?source_type=foo')
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['source_type']);
+    }
+
+    public function test_search_does_not_match_task_type_code(): void
+    {
+        [$staff] = $this->createStaffAndOther();
+        BackOfficeTask::query()->create([
+            'source_type' => 'workflow_request',
+            'source_id' => 201,
+            'task_type' => 'business_card',
+            'title' => '備品の手配',
+            'status' => 'not_started',
+        ]);
+
+        // task_typeのコードはキーワードに含まれないので、タイトル等に無ければヒットしない。
+        $this->actingAs($staff)->getJson('/api/backoffice-tasks?search=business_card')
+            ->assertOk()
+            ->assertJsonCount(0, 'data')
+            ->assertJsonPath('meta.total', 0);
+
+        // 対照: タイトルの一部ならヒットする。
+        $this->actingAs($staff)->getJson('/api/backoffice-tasks?search='.urlencode('備品'))
+            ->assertOk()
+            ->assertJsonPath('meta.total', 1);
+    }
+
+    /**
+     * 作成経路(source_type)ごとに1件ずつ作る。キーは source_type。
+     *
+     * @return array<string, BackOfficeTask>
+     */
+    private function seedSourceTypeFixture(): array
+    {
+        $fixtures = [
+            'attendance_month' => ['task_type' => 'attendance_month_confirmation', 'title' => '種別テスト(月次勤怠)'],
+            'expense_claim' => ['task_type' => 'expense_reimbursement', 'title' => '種別テスト(経費)'],
+            'workflow_request' => ['task_type' => 'business_card', 'title' => '種別テスト(申請)'],
+        ];
+
+        $tasks = [];
+        foreach ($fixtures as $sourceType => $fixture) {
+            $tasks[$sourceType] = BackOfficeTask::query()->create([
+                'source_type' => $sourceType,
+                'source_id' => (string) (count($tasks) + 301),
+                'task_type' => $fixture['task_type'],
+                'title' => $fixture['title'],
+                'status' => 'not_started',
+            ]);
+        }
+
+        return $tasks;
+    }
+
     /**
      * @return array{0: User, 1: User}
      */

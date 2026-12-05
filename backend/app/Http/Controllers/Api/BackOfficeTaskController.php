@@ -33,6 +33,7 @@ class BackOfficeTaskController extends Controller
             new OA\Parameter(name: 'search', in: 'query', required: false, schema: new OA\Schema(type: 'string', maxLength: 100)),
             new OA\Parameter(name: 'assignee', in: 'query', required: false, description: '担当者区分(省略時all)', schema: new OA\Schema(type: 'string', enum: ['unassigned', 'me', 'others', 'all'])),
             new OA\Parameter(name: 'status', in: 'query', required: false, description: 'ステータス(省略時all。openは完了・取消以外)', schema: new OA\Schema(type: 'string', enum: ['open', 'all', 'not_started', 'in_review', 'needs_fix', 'processing', 'ordered', 'payment_scheduled', 'shipped', 'completed', 'cancelled'])),
+            new OA\Parameter(name: 'source_type', in: 'query', required: false, description: '種別(作成経路)。attendance_month=月次勤怠の確定、expense_claim=経費の精算、workflow_request=申請の処理。省略=すべて', schema: new OA\Schema(type: 'string', enum: ['attendance_month', 'expense_claim', 'workflow_request'])),
             new OA\Parameter(name: 'page', in: 'query', required: false, schema: new OA\Schema(type: 'integer', minimum: 1)),
             new OA\Parameter(name: 'per_page', in: 'query', required: false, schema: new OA\Schema(type: 'integer', minimum: 1, maximum: 100, default: 20)),
         ],
@@ -44,17 +45,19 @@ class BackOfficeTaskController extends Controller
         $search = $data['search'] ?? null;
         $assignee = $data['assignee'] ?? 'all';
         $status = $data['status'] ?? 'all';
+        $sourceType = $data['source_type'] ?? null;
         $userId = $request->user()->id;
 
         $tasks = $this->applyListSearch(BackOfficeTask::query(), $search)
             ->statusFilter($status)
+            ->sourceTypeFilter($sourceType)
             ->assigneeScope($assignee, $userId)
             ->with('assignee')
             ->latest()
             ->paginate($data['per_page'] ?? 20);
 
         return BackOfficeTaskResource::collection($tasks)->additional([
-            'meta' => ['assignee_counts' => $this->assigneeCounts($search, $status, $userId)],
+            'meta' => ['assignee_counts' => $this->assigneeCounts($search, $status, $sourceType, $userId)],
         ]);
     }
 
@@ -197,27 +200,29 @@ class BackOfficeTaskController extends Controller
         return (new BackOfficeTaskResource($task))->withAllowedNextStatuses();
     }
 
-    /** @return array{search?: string|null, assignee?: string, status?: string, per_page?: int} */
+    /** @return array{search?: string|null, assignee?: string, status?: string, source_type?: string, per_page?: int} */
     private function validateListRequest(Request $request): array
     {
         return $request->validate([
             'search' => ['nullable', 'string', 'max:100'],
             'assignee' => ['sometimes', 'string', Rule::in(['unassigned', 'me', 'others', 'all'])],
             'status' => ['sometimes', 'string', Rule::in(array_merge(['open', 'all'], BackOfficeTaskStatus::all()))],
+            'source_type' => ['sometimes', 'string', Rule::in(['attendance_month', 'expense_claim', 'workflow_request'])],
             'page' => ['sometimes', 'integer', 'min:1'],
             'per_page' => ['sometimes', 'integer', 'min:1', 'max:100'],
         ]);
     }
 
     /**
-     * 担当者区分ごとの件数。search・statusは適用し、assigneeは適用しない(タブの件数に使う)。
+     * 担当者区分ごとの件数。search・status・source_typeは適用し、assigneeは適用しない(タブの件数に使う)。
      *
      * @return array{unassigned: int, me: int, others: int, all: int}
      */
-    private function assigneeCounts(?string $search, string $status, string $userId): array
+    private function assigneeCounts(?string $search, string $status, ?string $sourceType, string $userId): array
     {
         $row = $this->applyListSearch(BackOfficeTask::query(), $search)
             ->statusFilter($status)
+            ->sourceTypeFilter($sourceType)
             ->selectRaw(
                 'SUM(CASE WHEN assigned_user_id IS NULL THEN 1 ELSE 0 END) AS unassigned_count, '
                 .'SUM(CASE WHEN assigned_user_id = ? THEN 1 ELSE 0 END) AS me_count, '
@@ -245,7 +250,6 @@ class BackOfficeTaskController extends Controller
 
         return $query->where(function (Builder $query) use ($keyword): void {
             $query->where('title', 'like', $keyword)
-                ->orWhere('task_type', 'like', $keyword)
                 ->orWhere('assigned_department', 'like', $keyword)
                 ->orWhereHas('assignee', fn (Builder $assignee) => $assignee->where('name', 'like', $keyword));
         });

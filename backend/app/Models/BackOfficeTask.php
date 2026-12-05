@@ -83,4 +83,18 @@ class BackOfficeTask extends Model
             default => $query->where('status', $status),
         };
     }
+
+    /**
+     * 種別(作成経路 source_type)で絞り込む。null=絞らない。
+     *
+     * @param  Builder<BackOfficeTask>  $query
+     * @return Builder<BackOfficeTask>
+     */
+    public function scopeSourceTypeFilter(Builder $query, ?string $sourceType): Builder
+    {
+        return match ($sourceType) {
+            null => $query,
+            default => $query->where('source_type', $sourceType),
+        };
+    }
 }
