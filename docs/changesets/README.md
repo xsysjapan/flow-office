@@ -15,10 +15,10 @@
 | フォルダ | タイトル | ステータス |
 |---|---|---|
 | [20261205-compensatory-leave-validity-from-work-date](./20261205-compensatory-leave-validity-from-work-date/spec.md) | 代休の有効期限を休日出勤日からN日(既定90日)にし、システム設定で変更できるようにする(保留: 代休のフローを再検討中) | 検討中 |
-| [20261205-candidates-cleanup-b-c](./20261205-candidates-cleanup-b-c/spec.md) | 候補 B・C 群の小さな是正(B6〜B8・C1〜C9) | 実装中 |
-| [20261205-resubmission-via-new-request-screen](./20261205-resubmission-via-new-request-screen/spec.md) | 差戻しの再申請を新規申請画面への遷移にそろえる・`correction-pending:recheck` の削除済み(A4〜A6) | 実装中 |
-| [20261205-self-approval-requires-permission](./20261205-self-approval-requires-permission/spec.md) | 自己承認は承認者の権限があるときだけにする(A2) | 実装中 |
-| [20261205-month-submit-guard-and-shiftswap-reactor](./20261205-month-submit-guard-and-shiftswap-reactor/spec.md) | 月次提出ガードを全休暇・振替休日へ広げ、振替休日の承認を勤怠の Reactor にする(A1・A3) | 実装中 |
+| [20261205-candidates-cleanup-b-c](./20261205-candidates-cleanup-b-c/spec.md) | 候補 B・C 群の小さな是正(B6〜B8・C1〜C9) | 完了 |
+| [20261205-resubmission-via-new-request-screen](./20261205-resubmission-via-new-request-screen/spec.md) | 差戻しの再申請を新規申請画面への遷移にそろえる・`correction-pending:recheck` の削除済み(A4〜A6) | 完了 |
+| [20261205-self-approval-requires-permission](./20261205-self-approval-requires-permission/spec.md) | 自己承認は承認者の権限があるときだけにする(A2) | 完了 |
+| [20261205-month-submit-guard-and-shiftswap-reactor](./20261205-month-submit-guard-and-shiftswap-reactor/spec.md) | 月次提出ガードを全休暇・振替休日へ広げ、振替休日の承認を勤怠の Reactor にする(A1・A3) | 完了 |
 | [20261205-hide-physical-names](./20261205-hide-physical-names/spec.md) | 画面の物理名生表示の是正(24件を1件ずつ確認) | 完了 |
 | [20261128-returned-is-final](./20261128-returned-is-final/spec.md) | 段階③a: 差戻しを申請の最終の結果にし、再申請は新しいワークフローにする | 完了 |
 | [20261128-leave-cancellation-request](./20261128-leave-cancellation-request/spec.md) | 段階③c: 承認済みの休暇の取消を、承認の設定に従って取消の申請にする | 完了 |

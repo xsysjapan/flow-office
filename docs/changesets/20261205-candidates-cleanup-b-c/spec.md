@@ -1,6 +1,6 @@
 # 候補 B・C 群のうち、小さく安全に直せるものの是正(B6・B7・B8、C1〜C9)
 
-ステータス: 実装中
+ステータス: 完了
 
 ## 変更要望(原文)
 「B系、C系の対応は任せます。必要に応じて質問してください」「A7はそのまま対応をお願いします」(2026-12-05)。質問への回答: B8「担当者の検証のみ」、B6「40日程度で良いです。有給休暇を最終的に使用する用途を想定します。」
@@ -108,4 +108,10 @@ B1〜B5(設計整理。リリース後に別変更セット)、B8 のタスク�
 - 設計レビュー(独立, 2026-12-05)の指摘と対応: ①B8 の再利用元が無い・領域の定義が無い → ユーザーに確認し「担当者の検証のみ」に変更、領域は候補E2へ。②他の bulk 系の grep 結果 → 現状に反映。③B6 の上限を Controller に置くと迂回される・93日の定義 → `LeaveRequestDates` に置き、ユーザー決定の40件(勤務日の件数)に変更、frontend の表示を追加。④B7 の再現経路が誤り → 実在する2経路に修正。⑤C3 の行番号・漏れ → `grep -n` を完了条件に。⑥C5 に `support/api.ts` を追加。⑦C7 の `partial` はテスト・既定値が残る → 整理を確定事項に。⑧C6 は対象ごとに前提が違う → 論点7で項目キー付きのものだけに。⑨C9 の受け入れ・A7 の docs の作業 → 確定事項10・11、検証コマンドに `Leave` を追加。⑩C4 は履歴扱いの節と矛盾 → 3.15 に置き、3.12〜3.14 は参照だけ。
 
 ## 実装結果
-未着手
+
+コミット: cba3af7(B6〜B8・C1〜C4・C8・C9・A7 docs)、930531c(B6 表示・C5〜C7)。
+変更: `LeaveRequestDates::MAX_DATES=40`(全入口・DomainRuleException)、`DraftWorkflowRequestHandler` の `InvalidArgumentException`→422、`AssignBackOfficeTaskHandler` の担当者検証(一括は既存の `BulkItemRunner` の全か無し)、`actingAsEventUser()`、docs 16・17・09・07・10・11・29・27・18・変更セット20261128-period-leave-request、frontend の上限表示(`LeaveTargetDates`・`leaveDates`)、E2E の日付(`e2e/support/date.ts`・`api.ts`・`ui.ts`・scenario-03・17、scenario-17 テスト1 を Vitest へ)、`FormField` の error(手動付与2画面・一括取消の理由・取消ダイアログの理由欄)、`AttendanceDayPage` のメニュー、`BulkActionDialog` の `partial` 削除。
+backend 全件(CI条件: `.env`コピー+key:generate+ファイルsqlite+`php artisan test --parallel`)2712件すべてPASS、frontend `npx vitest run --project=unit` 209ファイル・2019件PASS、`npx tsc -b`・`npx oxlint` エラー0。
+E2E: `scenario-03`(3件)・`scenario-17`(1件)をローカルで実行しPASS。
+受け入れ条件: 41件で422・40件は通る=`LeaveRequestDatesLimitTest`ほか、担当者の権限=`BackOfficeTaskAssignTest`・`BackOfficeTaskBulkOperationsTest`、B7 の2経路=`WorkflowRequestReturnedIsFinalTest`、docs の整合=`grep -n 再提出`(残りは履歴の2件)。
+spec と違えた点・未解決: ①B8 の検証は単件 Handler にのみ置き、一括は1件ずつ dispatch するため `bulk_operation_rejected` で全か無し(spec の意図どおり)。②C6 のうち項目キーが無いもの(`DomainRuleException`・`bulk_operation_rejected`)は現状維持し docs/18 の「今後の課題」に記録。③`BulkActionDialog` の `resultMode` prop は互換のため残した(中身なし。次の変更で呼び出し9箇所とともに削除を判断)。④`toISOString().slice(0,10)` が `scenario-07/08/09/10` に残る(spec 範囲外)。⑤手動付与の項目キー422が、ダイアログの一覧と項目の下で二重に見える。

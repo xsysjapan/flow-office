@@ -1,6 +1,6 @@
 # 自己承認は承認者の権限(approval.execute)があるときだけにする(候補 A2)
 
-ステータス: 実装中
+ステータス: 完了
 
 ## 変更要望(原文)
 「A2:対応案の通りですが、フロントエンドで承認者の一覧を出すときも考慮をお願いします」(対応案 = 自己承認は承認者が `approval.execute` を持つときだけにする)。追加の回答(2026-12-05): 備品の貸出の承認者は「approval.executeに統一してください。ただし、今後何を承認できるかはメンテできるようにしたいです」、権限の範囲は「今後は承認種類ごとに誰が承認できるかのワークフロー作成もしたいです。ただし、現状はルートと同じに揃えるで良いです」。
@@ -110,4 +110,10 @@
 - 設計レビュー(独立, 2026-12-05)の指摘と対応: ①判定が global のみで承認ルート(approval_task も通す)とずれる → 論点4を「ルートと同じ」に変更し、リゾルバに新メソッド。ユーザーに範囲を確認(ルートと同じで確定)。②承認者選択が10箇所(`AssetDetailPage` が漏れ) → 現状・確定事項を10箇所に修正し、備品はユーザー決定で `approval.execute` に統一。③`RequestShiftSwapHandler` 等の承認不要・自動承認の経路 → 現状に明記し対象外に。④Reactor 経由のエラー表示 → 論点7を追加。⑤無効ユーザー・保存済み下書き・再申請 → 論点6。⑥MCP・他入口 → 現状に明記。⑦テスト・grep ベースの置換漏れ検出・承認者以外の `UserPicker` の除外リストを追加。
 
 ## 実装結果
-未着手
+
+コミット: 2c31e99(backend)、ea1c5fd(frontend)。
+変更: `EffectiveAccessResolver::hasPermissionInAnyScope`・`userIdsWithPermissionInAnyScope`、`SubmitWorkflowRequestHandler`(自己承認の権限判定。422 `approver_user_id`)、`GET /api/users/search` の `matches_any_scope`(`permission=approval.execute&matches_any_scope=1`。命名は api-design の述語規則に合わせ spec 例の `permission_any_scope` から変更)、frontend `ApproverPicker` と承認者選択10画面の置換・承認者欄のエラー表示(`LeaveCancelDialog`・`ExpenseClaimDetailPage` を含む)、置換漏れ検出の grep ベース Vitest、E2E `scenario-99` §5-19 の権限付与。docs: 05・07・09・10・18・34。
+テスト: `ApprovalPermissionInAnyScopeTest`・`SelfApprovalPermissionTest`・既存4テストの是正・`ApproverPicker` ほか。backend 全件(CI条件: `.env`コピー+key:generate+ファイルsqlite+`php artisan test --parallel`)2712件すべてPASS、frontend `npx vitest run --project=unit` 209ファイル・2019件PASS、`npx tsc -b`・`npx oxlint` エラー0。
+E2E: `scenario-99` の §5-1 と §5-19(3件)をローカルで実行(backend serve・mock-oidc・vite を起動、`E2E_CHROMIUM_EXECUTABLE_PATH=/opt/pw-browsers/chromium`)し4件PASS。
+受け入れ条件: 権限なしの自己承認は422・何も記録されない=SelfApprovalPermissionTest、承認者10箇所の絞り込みと422表示=Vitest(approverPickerUsage ほか)。
+spec と違えた点・注意: `tests/TestCase::actingAs()` が全ユーザーに approval_task 権限を自動付与するため、権限なしのテストは `revokeApprovalBaseline` で外す(`tests/Support/GrantsApprovalPermission.php`)。経費・振替休日の Reactor 経由の個別シナリオは未作成(Handler の viaReactor テストと有給・取消のシナリオで確認)。

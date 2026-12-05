@@ -1,6 +1,6 @@
 # 月次勤怠の提出ガードを全休暇・振替休日へ広げ、振替休日の承認を勤怠の Reactor にする(候補 A1・A3)
 
-ステータス: 実装中
+ステータス: 完了
 
 ## 変更要望(原文)
 「A1、A3、A7はそのまま対応をお願いします。」(候補 A3 の範囲は「Reactor化まで」、振替休日の申請中を月次提出のブロック対象にするかは「ブロックする」とユーザーが回答。2026-12-05)
@@ -118,4 +118,9 @@ B1(Controller の承認要否判定。ガード呼び出しの二重化はその
 - 設計レビュー(独立, 2026-12-05)の指摘と対応: ①イベント payload 不足 → 論点5(ビューを入力にする)。②冪等性の置き場が無い → 論点6(`shiftSwapRequestId`・docs/17 を更新対象に修正)。③振替先日の行の自動作成が漏れ → 論点8。④「下書き段階」は存在しない → 論点4とテストの文言を修正。⑤docs/03 3.10 に除去対象の記述が無い → 確定事項8を記録に変更。⑥`emptyBeforeTables`・`config/domain.php` の漏れ → 現状・確定事項・受け入れ条件へ追記。⑦二重申請・承認時の再検証 → 論点7・確定事項6。⑧締め済みの出口 → 論点3。⑨ビューの status・キー → 確定事項2。⑩ガードの呼び出し2箇所 → 確定事項1。テスト(ガード回避の直接操作・月またぎ・リビルド・アーキテクチャテスト)を実在経路に直した。
 
 ## 実装結果
-未着手
+
+コミット: a71f95c(A1・A3 backend)、6e96e11(代休の締め済みテストを月ロックで締める形に修正)、テストの ReadModel 直書き是正(ShiftSwap テスト)。
+変更: `LeaveApprovalGuard`(旧 `PaidLeaveApprovalGuard`)、新ビュー `attendance_shift_swap_requests`(migration・Model・Projector・`AttendanceShiftSwapRequests`・`ReleaseReadModelChanges::emptyBeforeTables`)、`SwapEmployeeSchedule`/`SwapEmployeeScheduleHandler`/`EmployeeScheduleOnShiftSwapRequestApprovedReactor`、`ShiftSwappableDayPolicy`、`EmployeeCalendarEntryAssigned.shiftSwapRequestId`・集約の冪等、`ShiftSwapRequestApprover`(承認の記録のみ)、`RequestShiftSwapHandler`(同日付の重複申請を拒否)。docs: 03(3.10)・07・08・16・17(27 は別コミットで新ビューを追記)。
+テスト: `MonthSubmitGuardScenarioTest`・`ShiftSwapAttendanceReactorTest`・`AttendanceShiftSwapRequestRebuildTest`・集約の Unit・アーキテクチャテスト。backend 全件(CI条件: `.env`コピー+key:generate+ファイルsqlite+`php artisan test --parallel`)2712件すべてPASS、frontend `npx vitest run --project=unit` 209ファイル・2019件PASS、`npx tsc -b`・`npx oxlint` エラー0。
+受け入れ条件: 特別休暇・代休・振替休日の申請中は月次提出422(差戻し・取消後は成功)=シナリオテスト、締め済み月の承認は422で状態不変・申請者の取消で解消=ReactorTest、ShiftSwap は勤怠集約を直接書かない=アーキテクチャテスト。
+spec と違えた点: アーキテクチャテストは `RequestShiftSwapHandler` が申請時の検証で `EmployeeCalendarEntry` モデルを読むため、`Aggregate` は ShiftSwap 全体で禁止、モデルは同 Handler の読み取りのみ許可(docs/03 に「残り」として記録)。未実施: `candidates-20261204.md` の A1・A3 の対応済み追記は本日の完了時に追記。E2E は変更箇所なし(backend のみ)。

@@ -5,14 +5,13 @@ namespace Tests\Feature\ShiftSwap;
 use App\Domain\Attendance\Commands\SwapEmployeeSchedule;
 use App\Domain\Attendance\Events\EmployeeCalendarEntryAssigned;
 use App\Domain\EventSourcing\CommandBus;
-use App\Models\AttendanceLock;
+use App\Domain\Attendance\Aggregates\AttendanceMonthAggregate;
 use App\Models\AttendanceShiftSwapRequest;
 use App\Models\ShiftSwapRequest;
 use App\Models\SystemSetting;
 use App\Models\User;
 use App\Models\UserWorkStyleMonthlyAssignment;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Spatie\EventSourcing\EventSerializers\EventSerializer;
@@ -234,19 +233,16 @@ class ShiftSwapAttendanceReactorTest extends TestCase
 
     public function test_a_locked_month_blocks_the_approval_and_the_requester_can_cancel(): void
     {
-        [$employee, $approver] = $this->people();
-        // 月をまたぐ振替(対象日 8月・振替先日 9月)。締めの運用は attendance_locks で表す(リリース前から残る申請中の想定)。
-        $requestId = $this->requestSwap($employee, $approver, '2026-08-16', '2026-09-01');
-        $events = $this->eventCount();
-
+        // 月をまたぐ振替(対象日 8月・振替先日 9月)。締めは月ロックイベント(AttendanceMonthLocked)で記録し、
+        // Projectorにattendance_locksを作らせる。ロックの解除イベントは無いため、片方の月だけが締め済みの2通りは別の申請で確かめる。
         foreach ([['2026-08-01', '2026-08-31'], ['2026-09-01', '2026-09-30']] as [$from, $to]) {
-            $lock = AttendanceLock::query()->create([
-                'scope_type' => AttendanceLock::SCOPE_MONTH,
-                'period_start_date' => $from,
-                'period_end_date' => $to,
-                'user_id' => $employee->id,
-                'locked_at' => Carbon::now(),
-            ]);
+            [$employee, $approver] = $this->people();
+            $requestId = $this->requestSwap($employee, $approver, '2026-08-16', '2026-09-01');
+
+            AttendanceMonthAggregate::retrieve((string) Str::uuid())
+                ->lock($employee->id, $from, $to, $approver->id)
+                ->persist();
+            $events = $this->eventCount();
 
             // 片方の月だけが締め済みでも422。勤務予定・申請・ビューは承認前のまま。
             $this->actingAs($approver)->postJson("/api/shift-swap/requests/{$requestId}/approve")->assertUnprocessable();
@@ -255,10 +251,6 @@ class ShiftSwapAttendanceReactorTest extends TestCase
             $this->assertFalse((bool) $this->entryOn($employee, '2026-08-16')->is_working_day);
             $this->assertNull($this->entryOn($employee, '2026-09-01'));
             $this->assertSame($events, $this->eventCount());
-
-            if ($from === '2026-08-01') {
-                $lock->delete();
-            }
         }
 
         // 申請者の取消で解消できる(勤務予定は未変更なので締め判定は不要)。

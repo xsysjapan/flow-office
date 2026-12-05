@@ -1,6 +1,6 @@
 # 差し戻された申請の「申請し直す」を、同じ項目を設定した新規申請画面への遷移にそろえる(候補 A4・A5)と、`correction-pending:recheck` の削除(A6)
 
-ステータス: 実装中
+ステータス: 完了
 
 ## 変更要望(原文)
 「A4、A5:再申請の場合はデフォルトで同じ項目を設定した新規申請画面に遷移させてください」「A6:機能が不要ならば削除してください」(2026-12-05)。追加の回答: 汎用申請の添付は「新画面で元の添付を引き継ぐ」。
@@ -110,4 +110,10 @@
 - 取消の subject の情報は詳細 API に足りる(調査済み)ため、「不足なら API に足す」の留保は削除した。
 
 ## 実装結果
-未着手
+
+コミット: 8a734a7(backend・docs)、09e9e7d(frontend)。
+変更: `WorkflowRequestController::show` に `shift_swap_request` の subject、`RecheckCorrectionPendingCommand` 削除(`CorrectionPendingCompletionTest` は `forget()` 直接呼びに書き換え、docs/27 に tinker の代替手順)、`resubmissionPath` を全種類に拡張(取消3種は `?cancelRequest=&reason=&approver=`、汎用は `/requests/new?...&resubmissionOf=`、備品のみ null、未知の種別は例外)、`WorkflowRequestNewPage`(元の form_data・承認者・差戻し理由・添付名・種別固定・`resubmission_of` 送信)、休暇3画面の取消ダイアログ初期値付き起動(`LeaveCancelFromResubmission`・`ResubmissionBanner`・`useLeaveRequestLookup`)、E2E `scenario-99` §5-1 の書き換え。docs: 09・10・27・34・18・他の変更セット(recheck の記述)。
+テスト: `WorkflowRequestReturnedIsFinalTest` に汎用の再申請4件、`ShiftSwapRequestTest` の show、Vitest(resubmission・DetailPage・NewPage・休暇3画面・LeaveCancelDialog)。backend 全件(CI条件: `.env`コピー+key:generate+ファイルsqlite+`php artisan test --parallel`)2712件すべてPASS、frontend `npx vitest run --project=unit` 209ファイル・2019件PASS、`npx tsc -b`・`npx oxlint` エラー0。
+E2E: `scenario-99` §5-1(再申請)PASS(上記のとおり実行)。
+受け入れ条件: 全種類で新規申請画面へ遷移=Vitest(resubmissionPath の種類別・DetailPage)・E2E §5-1、汎用の添付引き継ぎと添付必須=PHPUnit、備品は resubmit-draft のまま=既存 AssetLoanRequestTest、recheck の除去=grep と CorrectionPendingCompletionTest。
+spec と違えた点・未解決: ①取消の subject に前回の取消の理由が無く、`reason` は元の休暇の理由を渡している(取消の理由を引き継ぐには backend の subject への追加が要る。候補 E4)。②休暇の申請の個別取得 API が無く、`useLeaveRequestLookup` が自分の申請一覧を探す(件数が多いと遅い。個別 GET の追加を候補 E5)。③`docs/18` への影響は追記済み。

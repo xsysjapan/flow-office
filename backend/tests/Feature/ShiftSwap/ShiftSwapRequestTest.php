@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\ShiftSwap;
 
+use App\Domain\Attendance\Aggregates\EmployeeCalendarEntryAggregate;
 use App\Domain\ShiftSwap\Projectors\ShiftSwapWorkflowLinkProjector;
 use App\Models\CompanyCalendar;
 use App\Models\EmployeeCalendarEntry;
@@ -47,30 +48,33 @@ class ShiftSwapRequestTest extends TestCase
     {
         $endTime = date('H:i:s', strtotime('09:00:00') + $minutes * 60);
 
-        return EmployeeCalendarEntry::query()->create([
-            'user_id' => $user->id, 'work_date' => $date, 'work_style_id' => $workStyle->id,
-            'day_type' => 'weekday', 'is_working_day' => true, 'is_legal_holiday' => false, 'is_company_holiday' => false,
-            'planned_start_at' => "{$date} 09:00:00", 'planned_end_at' => "{$date} {$endTime}",
-            'planned_break_minutes' => 0,
-        ]);
+        return $this->assignEntry($user, $workStyle, $date, 'weekday', '09:00:00', $endTime);
     }
 
     private function createLegalHolidayAssignment(User $user, WorkStyle $workStyle, string $date): EmployeeCalendarEntry
     {
-        return EmployeeCalendarEntry::query()->create([
-            'user_id' => $user->id, 'work_date' => $date, 'work_style_id' => $workStyle->id,
-            'day_type' => 'legal_holiday', 'is_working_day' => false, 'is_legal_holiday' => true, 'is_company_holiday' => false,
-            'planned_start_at' => null, 'planned_end_at' => null, 'planned_break_minutes' => 0,
-        ]);
+        return $this->assignEntry($user, $workStyle, $date, 'legal_holiday');
     }
 
     private function createCompanyHolidayAssignment(User $user, WorkStyle $workStyle, string $date): EmployeeCalendarEntry
     {
-        return EmployeeCalendarEntry::query()->create([
-            'user_id' => $user->id, 'work_date' => $date, 'work_style_id' => $workStyle->id,
-            'day_type' => 'company_holiday', 'is_working_day' => false, 'is_legal_holiday' => false, 'is_company_holiday' => true,
-            'planned_start_at' => null, 'planned_end_at' => null, 'planned_break_minutes' => 0,
-        ]);
+        return $this->assignEntry($user, $workStyle, $date, 'company_holiday');
+    }
+
+    /** 勤務予定は割当イベントを記録し、Projectorに行を作らせる(ReadModelへ直接書かない)。 */
+    private function assignEntry(User $user, WorkStyle $workStyle, string $date, string $dayType, ?string $start = null, ?string $end = null): EmployeeCalendarEntry
+    {
+        $id = (string) Str::uuid();
+        EmployeeCalendarEntryAggregate::retrieve($id)->assign(
+            userId: $user->id, workDate: $date, workStyleId: $workStyle->id, shiftPatternId: null,
+            dayType: $dayType, isWorkingDay: $dayType === 'weekday',
+            isLegalHoliday: $dayType === 'legal_holiday', isCompanyHoliday: $dayType === 'company_holiday',
+            plannedStartAt: $start ? "{$date}T{$start}+09:00" : null, plannedEndAt: $end ? "{$date}T{$end}+09:00" : null,
+            plannedBreakMinutes: 0, plannedBreakStartAt: null, plannedBreakEndAt: null,
+            isPublished: true, isManuallyOverridden: false, assignedByUserId: $user->id,
+        )->persist();
+
+        return EmployeeCalendarEntry::query()->findOrFail($id);
     }
 
     /**

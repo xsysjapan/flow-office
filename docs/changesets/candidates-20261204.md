@@ -55,3 +55,9 @@ PR(ブランチ `claude/great-turing-6ul4k2`)の全体レビュー(2026-11-29)�
 - E1: **承認種類ごとに「誰が承認できるか」を設定できる仕組み**(ワークフロー作成)。現状は承認ルートの `approval.execute`(global・approval_task)で一律。`20261205-self-approval-requires-permission` は、承認者の判定を `EffectiveAccessResolver` の1か所に集め、将来この仕組みへ差し替えやすくしてある。
 - E2: **バックオフィスのタスクの領域(部署と権限の対応)の定義**。単件・一括の担当変更と、`changeStatus` が、タスクの領域を見ずに誰でも任意のタスクを触れる。`20261205-candidates-cleanup-b-c` は担当者の検証のみ行う。
 - E3: **産休などのユーザー単位の非在籍区間**(休職・産休中の勤怠・有給付与・代休の期限・承認者の候補への影響を含む)。要件・論点の整理から始める。
+- E4: 取消の申請の差戻しからの「申請し直す」で、前回の取消の理由を引き継ぐ(現状は元の休暇の理由)。取消の subject に取消の理由を足す。
+- E5: 休暇3種の申請の個別取得 API(`useLeaveRequestLookup` が自分の申請一覧を先頭から探している)。
+
+## 2026-12-05 対応状況
+
+2026-12-05 に変更セットで対応済み: A1・A3(`20261205-month-submit-guard-and-shiftswap-reactor`)、A2(`20261205-self-approval-requires-permission`)、A4・A5・A6(`20261205-resubmission-via-new-request-screen`)、A7(コードは現状維持、docs/27 に記述を追加)、B6・B7・B8・C1〜C9(`20261205-candidates-cleanup-b-c`。B8 は担当者の検証のみ)。保留: 代休の有効期限(`20261205-compensatory-leave-validity-from-work-date`)。未対応のまま: B1〜B5・B9〜B11・D 群。
