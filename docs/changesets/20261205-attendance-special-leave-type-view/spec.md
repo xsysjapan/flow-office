@@ -1,6 +1,6 @@
 # 勤怠・Export が読む特別休暇種別を、勤怠文脈の読み取りビューにする(B3)
 
-ステータス: 検討中
+ステータス: 完了
 
 ## 変更要望(原文)
 「代休・産休以外の残タスクを全て対応してください。」(2026-12-05)。対象: `candidates-20261204.md` の B3(勤怠・Export が `special_leave_types` を直接読む)。
@@ -76,4 +76,8 @@ backend(migration・モデル・Projector・Service・Controller・MonthlyOverti
 - 設計レビュー(独立, 2026-12-05)の指摘と対応: 重大(承認者 null の許容が連鎖全体に及ぶ→B1 を別の変更セットに分離、`StoredEventCorrector` は過去への挿入ができない→末尾追記に変更、migration での ID 置換は旧整数と code の対応が消える→型変更のみにして運用コマンドで書き換え、`drafted_at` は同一秒で順序が決まらない→`stored_event_id`、再生成の順序の矛盾→`release-order-20261205.md` で固定)と要修正(確認事項の丸投げの解消・E5 の所有者チェックの先例の誤り・E4 の builder の署名・CI の検証手順・規約の原則1の改訂など)を反映した。
 
 ## 実装結果
-未着手。
+- migration `2026_12_05_000030`(`attendance_special_leave_types`。id は string(36) 主キー)、モデル `AttendanceSpecialLeaveType`、`AttendanceSpecialLeaveTypeProjector`(`special_leave_type.created` は upsert・`updated` は行が無ければ何もしない。順序非依存)、`SpecialLeaveBalanceWarningPolicy`(`requires_grant` が true の種別だけ警告・文言の組み立て。Controller は呼ぶだけ)。`AttendanceController`・`MonthlyOvertimeCalculator`・`AttendanceExcelBuilder` は勤怠のビューを読み、`SpecialLeaveType`・`special_leave_types` への参照は勤怠・Export に無い(アーキテクチャテスト `AttendanceDoesNotReadSpecialLeaveTypesTest` で確認)。
+- 種別が見つからない行は、現行どおり警告しない(付与の要否が判定できないため)。Export の種別名は空欄。再生成までの短い間のみ。
+- テスト: Projector 5・Policy 5・作り直し 3(再実行で changed_tables=0)・アーキテクチャ 1。
+- 検証(メインで再実行): backend 全件をCI相当で 2636件 PASS、frontend vitest・tsc PASS。
+- デプロイ手順: docs/27 3.16(デプロイ後に `read-models:rebuild`。リリース B の1回の再生成で埋まる)。

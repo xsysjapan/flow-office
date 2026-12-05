@@ -24,6 +24,7 @@ use App\Domain\Attendance\Services\MonthlyOvertimeCalculator;
 use App\Domain\Attendance\Services\LeaveApprovalGuard;
 use App\Domain\Attendance\Services\PrescribedScheduleTotalsCalculator;
 use App\Domain\Attendance\Services\ProvisionalScheduleCalculator;
+use App\Domain\Attendance\Services\SpecialLeaveBalanceWarningPolicy;
 use App\Domain\Attendance\Services\WeeklyOvertimeCalculator;
 use App\Domain\Attendance\Services\WeeklyPatternResolver;
 use App\Domain\EventSourcing\CommandBus;
@@ -39,9 +40,7 @@ use App\Http\Resources\EmployeeCalendarEntryResource;
 use App\Models\AttendanceDay;
 use App\Models\AttendanceMonth;
 use App\Models\AttendanceMonthStatus;
-use App\Models\AttendanceSpecialLeaveShortage;
 use App\Models\EmployeeCalendarEntry;
-use App\Models\SpecialLeaveType;
 use App\Models\SystemSetting;
 use App\Models\WorkflowRequest;
 use App\Models\WorkflowRequestStatus;
@@ -759,37 +758,8 @@ class AttendanceController extends Controller
      */
     private function specialLeaveBalanceWarnings(string $userId, string $yearMonth): array
     {
-        // 勤怠側のビュー(特別休暇口座のイベントから作る)を読む。承認(確定)で充当できなかった日数が残っている行が対象。
-        // 種別名・残数を要する種別かは表示のための読み取りとして特別休暇の種別マスタから引く。
-        $shortages = AttendanceSpecialLeaveShortage::query()
-            ->where('user_id', $userId)
-            ->whereBetween('work_date', ["{$yearMonth}-01", "{$yearMonth}-31"])
-            ->where('unallocated_days', '>', 0)
-            ->orderBy('work_date')
-            ->get();
-
-        $types = SpecialLeaveType::query()
-            ->whereIn('id', $shortages->pluck('special_leave_type_id')->unique()->all())
-            ->get()
-            ->keyBy('id');
-
-        return $shortages
-            ->filter(fn (AttendanceSpecialLeaveShortage $shortage): bool => (bool) $types->get($shortage->special_leave_type_id)?->requires_grant)
-            ->map(fn (AttendanceSpecialLeaveShortage $shortage) => [
-                'special_leave_request_id' => $shortage->special_leave_request_id,
-                'special_leave_type_id' => $shortage->special_leave_type_id,
-                'special_leave_type_name' => $types->get($shortage->special_leave_type_id)?->name,
-                'used_on' => $shortage->work_date,
-                'requested_days' => (float) $shortage->used_days,
-                'used_minutes' => $shortage->used_minutes,
-                'message' => sprintf(
-                    '%s の%sは付与残数不足のため、承認済みですが特別休暇残数へ消化反映されていません。',
-                    $shortage->work_date,
-                    $types->get($shortage->special_leave_type_id)?->name ?? '特別休暇',
-                ),
-            ])
-            ->values()
-            ->all();
+        // 対象の判定(付与の要否)と文言は Service が行う(原則9)。種別は勤怠側の読み取りビューから引く。
+        return app(SpecialLeaveBalanceWarningPolicy::class)->warningsFor($userId, $yearMonth);
     }
 
     #[OA\Post(
