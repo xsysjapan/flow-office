@@ -95,3 +95,68 @@ jobs:
           php artisan migrate --force
           php artisan migrate:rollback --force
           php artisan migrate --force
+
+  # 本番は MySQL 5.7.27(docs/27-release-runbook.md)。8.0 の migrate-mysql では確かめられない 5.7 固有の挙動を、
+  # マイグレーションと作り直し周り(EventSourcing のテスト: フィンガープリント・作り直し・時刻列)で確かめる
+  # (変更セット 20261205-ci-mysql57-and-orphan-investigation)。並列実行はしない(MySQL の DB を全プロセスで共有するため)。
+  migrate-mysql57:
+    runs-on: ubuntu-latest
+
+    services:
+      mysql:
+        image: mysql:5.7
+        env:
+          MYSQL_ALLOW_EMPTY_PASSWORD: yes
+          MYSQL_DATABASE: flow_office_ci
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=10
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: 8.4
+          extensions: dom, curl, libxml, mbstring, zip, pcntl, pdo, pdo_mysql
+          coverage: none
+
+      - name: Install Composer dependencies
+        run: composer install --prefer-dist --no-interaction --no-progress
+
+      - name: Copy environment file
+        run: cp .env.example .env
+
+      - name: Generate app key
+        run: php artisan key:generate
+
+      # explicit_defaults_for_timestamp は本番の実測値(0=OFF。docs/27 の 3.15)に合わせ、MySQL 5.7 の既定(OFF)のまま
+      # 変更しない(StoredEventTimestampColumns のコメント参照)。
+      - name: Migrate against MySQL 5.7 (schema-only check)
+        env:
+          DB_CONNECTION: mysql
+          DB_HOST: 127.0.0.1
+          DB_PORT: 3306
+          DB_DATABASE: flow_office_ci
+          DB_USERNAME: root
+          DB_PASSWORD: ""
+        run: |
+          php artisan migrate --force
+          php artisan migrate:rollback --force
+          php artisan migrate --force
+
+      - name: Execute EventSourcing tests against MySQL 5.7
+        env:
+          DB_CONNECTION: mysql
+          DB_HOST: 127.0.0.1
+          DB_PORT: 3306
+          DB_DATABASE: flow_office_ci
+          DB_USERNAME: root
+          DB_PASSWORD: ""
+        run: ./vendor/bin/phpunit -c phpunit.mysql.xml tests/Feature/EventSourcing tests/Unit/EventSourcing

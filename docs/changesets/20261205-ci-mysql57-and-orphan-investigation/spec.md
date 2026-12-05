@@ -1,6 +1,6 @@
 # CI に MySQL 5.7 のジョブを足す・孤児行の調査(D3・B11)
 
-ステータス: 検討中
+ステータス: 実装中
 
 ## 変更要望(原文)
 「代休・産休以外の残タスクを全て対応してください。」(2026-12-05)。対象: `candidates-20261204.md` の D3(MySQL 8 の環境での再確認)・B11(孤児行を作った過去の処理の特定)。調査で「D3 は CI に本番に近い 5.7 のジョブを足す、B11 は読み取り専用の調査と削除経路のテスト」と整理し、ユーザーが方針(見送りの理由の記録と D3 の CI 追加)を承認した。
@@ -27,7 +27,7 @@
 - 選択肢: A. `mysql:8.0` のテスト実行を足す。B. 本番に近い `mysql:5.7` のジョブを足す。
 - 決定: B。`migrate-mysql57` ジョブ(`mysql:5.7`)を `tests.yml` に足し、`migrate`・`migrate:rollback`・`migrate` に加えて、DB 固有の挙動が出やすい `tests/Feature/EventSourcing`・`tests/Unit/EventSourcing`(作り直し・フィンガープリント)を MySQL 5.7 で実行する。
 - 理由: 本番は 5.7.27。8.0 は本番の対象外。5.7 でしか出ない挙動(JSON・照合・FK)は作り直し周りに出やすい。
-- ジョブ定義: `backend/phpunit.xml:28-30` が SQLite のメモリ DB を指定しているため、MySQL 用に別の設定ファイル `backend/phpunit.mysql.xml`(DB の接続先を `DB_CONNECTION=mysql`・`DB_HOST`・`DB_DATABASE` の環境変数で受ける)を足す。実行は並列なし(`php artisan test --parallel` はプロセスごとにメモリ DB だが、MySQL は1つの DB を共有するため。`./vendor/bin/phpunit -c phpunit.mysql.xml tests/Feature/EventSourcing tests/Unit/EventSourcing`)。MySQL 5.7 は本番に合わせ `explicit_defaults_for_timestamp` を明示する(`StoredEventTimestampColumns` のコメント参照)。`RefreshDatabase` が DB を使い回す前提を、最初の実行で確かめる。実施順は `20261205-release-migration-removal` の後(対象ディレクトリの約15ファイルが先に消える)。`migrate`→`migrate:rollback`→`migrate` は、空の DB での往復(`request_types` の UUID 化 migration の `down()` を含む)が通ること。
+- ジョブ定義: `backend/phpunit.xml:28-30` が SQLite のメモリ DB を指定しているため、MySQL 用に別の設定ファイル `backend/phpunit.mysql.xml`(DB の接続先を `DB_CONNECTION=mysql`・`DB_HOST`・`DB_DATABASE` の環境変数で受ける)を足す。実行は並列なし(`php artisan test --parallel` はプロセスごとにメモリ DB だが、MySQL は1つの DB を共有するため。`./vendor/bin/phpunit -c phpunit.mysql.xml tests/Feature/EventSourcing tests/Unit/EventSourcing`)。MySQL 5.7 は本番の実測値(`explicit_defaults_for_timestamp`=0=OFF。docs/27 3.15)に合わせ、5.7 の既定のまま変更しない(実装時の訂正: 当初「ON を明示」としたが本番は OFF のため)。`RefreshDatabase` が DB を使い回す前提を、最初の実行で確かめる。実施順は `20261205-release-migration-removal` の後(対象ディレクトリの約15ファイルが先に消える)。`migrate`→`migrate:rollback`→`migrate` は、空の DB での往復(`request_types` の UUID 化 migration の `down()` を含む)が通ること。
 - 未確定・要確認事項: テストを MySQL 5.7 で流すと、SQLite 前提のテストが失敗する可能性がある。最初の実行で失敗したテストは、MySQL 固有の挙動の不具合か SQLite 前提の問題かを切り分け、後者はジョブの対象から外し、除外の理由を spec(実装結果)に残す。ローカルに `mysqld` が無いため、動作確認は CI の実行結果で行う。
 
 ### 論点2: B11 — 調査の方法
@@ -66,4 +66,6 @@
 - 設計レビュー(独立, 2026-12-05)の指摘と対応: 重大(承認者 null の許容が連鎖全体に及ぶ→B1 を別の変更セットに分離、`StoredEventCorrector` は過去への挿入ができない→末尾追記に変更、migration での ID 置換は旧整数と code の対応が消える→型変更のみにして運用コマンドで書き換え、`drafted_at` は同一秒で順序が決まらない→`stored_event_id`、再生成の順序の矛盾→`release-order-20261205.md` で固定)と要修正(確認事項の丸投げの解消・E5 の所有者チェックの先例の誤り・E4 の builder の署名・CI の検証手順・規約の原則1の改訂など)を反映した。
 
 ## 実装結果
-未着手。
+- 追加: `tests.yml` の `migrate-mysql57` ジョブ(`mysql:5.7`。migrate→rollback→migrate、続けて `phpunit.mysql.xml` で EventSourcing の2ディレクトリ)、`backend/phpunit.mysql.xml`(接続先は環境変数。`DB_DATABASE` の DB を `migrate:fresh` で作り直すため、開発用 DB 名を指定しない)、`AttendanceDayDeletionCascadeTest`(FK 有効・無効の2件 PASS。休憩・休暇区間・日次計算・週次配賦・休暇の勤怠率ビューが残らない)、`assets/orphan-investigation.sql`(読み取り専用。分類: 1 削除経路由来=親の `attendance_day.deleted` があり子の `created_at` が最後の削除以前 / 2 作成前の残骸=親の created が子より後、または created・deleted が無い / 3 要確認)。docs/27・candidates を更新。
+- 訂正: 仕様は「`AbstractLeaveAttendanceRateProjector` の削除は FK の cascade に頼る」としたが、`leave_attendance_rate_attendance_days` には外部キーが無く Projector が明示的に削除する(テストはその前提)。FK 無効でも子は残らず、現行コードの欠陥は確認されなかった。週次配賦はコマンドが超過なしの日を拒否するため、集約のイベントを persist して作った(ReadModel への直接書き込みはしない)。
+- 未確認(このため「実装中」のまま): ① CI の `migrate-mysql57` の実行結果(ローカルに mysqld が無い。最初の CI 実行で失敗したテストを、MySQL 固有の不具合か SQLite 前提かに切り分け、後者はジョブの対象から外して理由をここに残す)、② 孤児27件の分類結果(ユーザーが本番またはその複製で SQL を実行して共有する。再生成の前に実行すること)。
