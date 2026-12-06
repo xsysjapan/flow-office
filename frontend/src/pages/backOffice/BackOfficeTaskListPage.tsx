@@ -23,7 +23,12 @@ import { Checkbox } from '../../components/ui/checkbox'
 import { NativeSelect } from '../../components/ui/native-select'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../components/ui/table'
 import { UserPicker } from '../../components/UserPicker/UserPicker'
-import type { BackOfficeTask, BackOfficeTaskAssigneeScope, BackOfficeTaskStatusFilter } from '../../api/types'
+import type {
+  BackOfficeTask,
+  BackOfficeTaskAssigneeScope,
+  BackOfficeTaskSourceType,
+  BackOfficeTaskStatusFilter,
+} from '../../api/types'
 import {
   useBulkAssignBackOfficeTasks,
   useBackOfficeTasks,
@@ -31,7 +36,7 @@ import {
 } from '../../hooks/useBackOfficeTasks'
 import { BACKOFFICE_TASK_STATUSES } from '../../utils/backOfficeTaskStatuses'
 import { isOneOf, isValidPageParam } from '../../utils/searchParamValidators'
-import { backOfficeTaskStatusLabel, backOfficeTaskTypeLabel } from '../../utils/statusLabels'
+import { backOfficeTaskCategoryLabel, backOfficeTaskStatusLabel } from '../../utils/statusLabels'
 
 interface BackOfficeTaskTableProps {
   tasks: BackOfficeTask[]
@@ -104,7 +109,7 @@ function BackOfficeTaskTable({ tasks, selectedIds, onToggleRow, onToggleAll, isR
                   {task.title}
                 </Link>
               </TableCell>
-              <TableCell className="text-muted-foreground">{backOfficeTaskTypeLabel(task.task_type)}</TableCell>
+              <TableCell className="text-muted-foreground">{backOfficeTaskCategoryLabel(task.source_type)}</TableCell>
               <TableCell className="text-muted-foreground">{task.assignee?.name ?? '-'}</TableCell>
               <TableCell className="text-muted-foreground">{task.due_on ? `期限: ${task.due_on}` : '-'}</TableCell>
               <TableCell>
@@ -138,6 +143,16 @@ function statusFilterLabel(status: BackOfficeTaskStatusFilter): string {
   return backOfficeTaskStatusLabel(status).label
 }
 
+/** 種別(作成経路)の絞り込み。'all'は絞り込まない(APIへ送らない)。 */
+type SourceTypeFilter = 'all' | BackOfficeTaskSourceType
+const SOURCE_TYPE_FILTERS: SourceTypeFilter[] = ['all', 'attendance_month', 'expense_claim', 'workflow_request']
+const DEFAULT_SOURCE_TYPE: SourceTypeFilter = 'all'
+
+function sourceTypeFilterLabel(sourceType: SourceTypeFilter): string {
+  if (sourceType === 'all') return 'すべて'
+  return backOfficeTaskCategoryLabel(sourceType)
+}
+
 /** 完了・取消のタスクは一括操作の対象にしない。 */
 function isSelectableTask(task: BackOfficeTask): boolean {
   return !['completed', 'cancelled'].includes(task.status)
@@ -145,8 +160,9 @@ function isSelectableTask(task: BackOfficeTask): boolean {
 
 /**
  * UC-11: バックオフィス処理タスクの汎用検索画面。担当者タブ(未割り当て・自分のタスク・他の担当者・
- * すべて。件数付き)で担当者区分を選び、キーワードとステータス(既定は未完了)で絞り込んで一覧する。
- * 画面の条件(q・assignee・status・page)はURLに載せ、詳細→戻るで復元する。
+ * すべて。件数付き)で担当者区分を選び、キーワード(タイトル・担当部署・担当者名)・ステータス(既定は未完了)・
+ * 種別(作成経路。既定はすべて)で絞り込んで一覧する。
+ * 画面の条件(q・assignee・status・source_type・page)はURLに載せ、詳細→戻るで復元する。
  * 行を選ぶと一括操作バーが出る。担当者の設定は完了・取消以外のタスクなら担当者の状態に関係なく可能、
  * 一括完了は自分のタスクだけ可能で、選んだタスクの性質で押せるかを決める(タブ名では決めない)。
  */
@@ -159,16 +175,20 @@ export function BackOfficeTaskListPage() {
 
   const assigneeParam = searchParams.get('assignee')
   const statusParam = searchParams.get('status')
+  const sourceTypeParam = searchParams.get('source_type')
   const pageParam = searchParams.get('page')
   const isInvalidAssignee = assigneeParam !== null && !isOneOf(assigneeParam, ASSIGNEE_SCOPES)
   const isInvalidStatus = statusParam !== null && !isOneOf(statusParam, STATUS_FILTERS)
+  const isInvalidSourceType = sourceTypeParam !== null && !isOneOf(sourceTypeParam, SOURCE_TYPE_FILTERS)
   const isInvalidPage = pageParam !== null && !isValidPageParam(pageParam)
   const assignee: BackOfficeTaskAssigneeScope =
     assigneeParam !== null && isOneOf(assigneeParam, ASSIGNEE_SCOPES) ? assigneeParam : DEFAULT_ASSIGNEE
   const status: BackOfficeTaskStatusFilter =
     statusParam !== null && isOneOf(statusParam, STATUS_FILTERS) ? statusParam : DEFAULT_STATUS
+  const sourceType: SourceTypeFilter =
+    sourceTypeParam !== null && isOneOf(sourceTypeParam, SOURCE_TYPE_FILTERS) ? sourceTypeParam : DEFAULT_SOURCE_TYPE
   const page = pageParam !== null && isValidPageParam(pageParam) ? Number(pageParam) : 1
-  const isFiltered = search !== '' || status !== DEFAULT_STATUS
+  const isFiltered = search !== '' || status !== DEFAULT_STATUS || sourceType !== DEFAULT_SOURCE_TYPE
 
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
   /** 一括操作ダイアログを開いた時点の選択(実行中・結果表示中に選択が変わっても件数がぶれないようにする) */
@@ -177,24 +197,31 @@ export function BackOfficeTaskListPage() {
   const [completeDialogOpen, setCompleteDialogOpen] = useState(false)
   const [bulkAssignee, setBulkAssignee] = useState<{ id: string; name: string } | undefined>(undefined)
 
-  const tasksQuery = useBackOfficeTasks({ search: search || undefined, assignee, status, page })
+  const tasksQuery = useBackOfficeTasks({
+    search: search || undefined,
+    assignee,
+    status,
+    sourceType: sourceType === 'all' ? undefined : sourceType,
+    page,
+  })
   const bulkAssign = useBulkAssignBackOfficeTasks()
   const bulkComplete = useBulkCompleteBackOfficeTasks()
 
-  // 不正なassignee・status・pageは既定扱いにし、URLからもそのキーを消す(不正なときだけ動かしループさせない)
+  // 不正なassignee・status・source_type・pageは既定扱いにし、URLからもそのキーを消す(不正なときだけ動かしループさせない)
   useEffect(() => {
-    if (!isInvalidAssignee && !isInvalidStatus && !isInvalidPage) return
+    if (!isInvalidAssignee && !isInvalidStatus && !isInvalidSourceType && !isInvalidPage) return
     setSearchParams(
       (prev) => {
         const next = new URLSearchParams(prev)
         if (isInvalidAssignee) next.delete('assignee')
         if (isInvalidStatus) next.delete('status')
+        if (isInvalidSourceType) next.delete('source_type')
         if (isInvalidPage) next.delete('page')
         return next
       },
       { replace: true },
     )
-  }, [isInvalidAssignee, isInvalidStatus, isInvalidPage, setSearchParams])
+  }, [isInvalidAssignee, isInvalidStatus, isInvalidSourceType, isInvalidPage, setSearchParams])
 
   const result = tasksQuery.data
   if (tasksQuery.error instanceof ApiError && tasksQuery.error.status === 403) return <PermissionDenied />
@@ -264,6 +291,11 @@ export function BackOfficeTaskListPage() {
     clearSelection()
   }
 
+  function changeSourceType(next: SourceTypeFilter) {
+    updateParams({ source_type: next === DEFAULT_SOURCE_TYPE ? null : next, page: null })
+    clearSelection()
+  }
+
   function changePage(next: number) {
     updateParams({ page: next > 1 ? String(next) : null })
     clearSelection()
@@ -274,9 +306,9 @@ export function BackOfficeTaskListPage() {
     clearSelection()
   }
 
-  /** 検索語とステータスを既定に戻す。担当者タブは維持する。 */
+  /** 検索語・ステータス・種別を既定に戻す。担当者タブは維持する。 */
   function clearConditions() {
-    updateParams({ q: null, status: null, page: null })
+    updateParams({ q: null, status: null, source_type: null, page: null })
     clearSelection()
   }
 
@@ -336,7 +368,7 @@ export function BackOfficeTaskListPage() {
           <ListFilterBar isFiltered={isFiltered} onClear={clearConditions}>
             <TextFilterInput
               label="キーワード"
-              placeholder="タイトル・種別・担当部署・担当者名"
+              placeholder="タイトル・担当部署・担当者名"
               maxLength={100}
               className={filterWidth.keyword}
               value={search || null}
@@ -354,6 +386,22 @@ export function BackOfficeTaskListPage() {
                 {STATUS_FILTERS.map((option) => (
                   <option key={option} value={option}>
                     {statusFilterLabel(option)}
+                  </option>
+                ))}
+              </NativeSelect>
+            </FormField>
+            <FormField label="種別" htmlFor="task-source-type-filter" className={filterWidth.select}>
+              <NativeSelect
+                id="task-source-type-filter"
+                value={sourceType}
+                onChange={(event) => {
+                  const next = event.target.value
+                  if (isOneOf(next, SOURCE_TYPE_FILTERS)) changeSourceType(next)
+                }}
+              >
+                {SOURCE_TYPE_FILTERS.map((option) => (
+                  <option key={option} value={option}>
+                    {sourceTypeFilterLabel(option)}
                   </option>
                 ))}
               </NativeSelect>

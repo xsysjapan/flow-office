@@ -3,6 +3,7 @@ import type {
   BackOfficeTask,
   BackOfficeTaskAssigneeScope,
   BackOfficeTaskSearchResult,
+  BackOfficeTaskSourceType,
   BackOfficeTaskStatus,
   BackOfficeTaskStatusFilter,
 } from './types'
@@ -11,6 +12,7 @@ export interface BackOfficeTaskListOptions {
   search?: string
   assignee?: BackOfficeTaskAssigneeScope
   status?: BackOfficeTaskStatusFilter
+  sourceType?: BackOfficeTaskSourceType
   page?: number
   perPage?: number
 }
@@ -21,6 +23,7 @@ export function fetchBackOfficeTasks(options: BackOfficeTaskListOptions = {}): P
       search: options.search,
       assignee: options.assignee,
       status: options.status,
+      source_type: options.sourceType,
       page: options.page,
       per_page: options.perPage,
     },

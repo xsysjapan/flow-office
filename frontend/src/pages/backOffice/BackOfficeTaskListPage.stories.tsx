@@ -68,6 +68,7 @@ const myTasks: BackOfficeTask[] = [
   makeTask({
     id: 'task-4',
     title: '月次勤怠確認',
+    source_type: 'attendance_month',
     task_type: 'attendance_month_confirmation',
     status: 'in_review',
     assigned_department: '人事部',

@@ -727,6 +727,17 @@ export function backOfficeTaskSourceTypeLabel(sourceType: string): string {
   return labelOrRaw(backOfficeTaskSourceTypeLabels, sourceType)
 }
 
+const backOfficeTaskCategoryLabels: Record<string, string> = {
+  attendance_month: '月次勤怠の確定',
+  expense_claim: '経費の精算',
+  workflow_request: '申請の処理',
+}
+
+/** タスクの種別(作成経路=`source_type`)の区分名。一覧の種別列と種別の絞り込みで使う。未知の値はそのまま返す。 */
+export function backOfficeTaskCategoryLabel(sourceType: string): string {
+  return labelOrRaw(backOfficeTaskCategoryLabels, sourceType)
+}
+
 const groupStatusLabels: Record<string, string> = {
   active: '有効',
   inactive: '無効',
