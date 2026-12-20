@@ -186,6 +186,8 @@ MCPサーバー(mcp/)はClaudeそのものを信用せず、mcp/自身が発行�
   事前登録クライアントはDCR有効時も併用できる。DCR無効時は`registration_endpoint`を広告しない(docs/27 7節の疎通確認)
 - 退職・無効化(backendが401/403)・連携停止・`MCP_ENABLED=false`で即時に拒否する。refreshはPassport内で完結するため、
   失効は次のツール呼び出し時になる場合がある(短いアクセストークンで影響を限定する)
+- `/access/me`が`profile:self:read`の無い限定トークンを403で拒否していた期間(`ability:`が無かった期間)に失効した連携は、
+  自動では戻らない。該当する連携は再接続が必要(「API・MCP連携」画面で再度連携する)
 - 同意は毎回UC-I004の許可画面で取得し、使い回さない
 
 #### 既知の制約(標準のPassport・`laravel/mcp`が未対応のもの)

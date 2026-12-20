@@ -1,0 +1,113 @@
+{
+    "name": "access_me__limited_token",
+    "request": {
+        "body": {},
+        "method": "GET",
+        "path": "/access/me",
+        "query": {}
+    },
+    "response": {
+        "body": {
+            "explanation": {
+                "features": [],
+                "permissions": [
+                    {
+                        "code": "approval.execute",
+                        "description": null,
+                        "sources": [
+                            {
+                                "assignment_id": "{uuid:1}",
+                                "ends_at": null,
+                                "group_id": null,
+                                "group_name": null,
+                                "includes_descendants": false,
+                                "role_code": "employee",
+                                "role_name": "Employee",
+                                "scope_group_id": null,
+                                "scope_type": "approval_task",
+                                "starts_at": null,
+                                "type": "direct"
+                            }
+                        ]
+                    },
+                    {
+                        "code": "attendance.read",
+                        "description": null,
+                        "sources": [
+                            {
+                                "assignment_id": "{uuid:2}",
+                                "ends_at": null,
+                                "group_id": null,
+                                "group_name": null,
+                                "includes_descendants": false,
+                                "role_code": "employee",
+                                "role_name": "Employee",
+                                "scope_group_id": null,
+                                "scope_type": "self",
+                                "starts_at": null,
+                                "type": "direct"
+                            }
+                        ]
+                    },
+                    {
+                        "code": "attendance.update",
+                        "description": null,
+                        "sources": [
+                            {
+                                "assignment_id": "{uuid:2}",
+                                "ends_at": null,
+                                "group_id": null,
+                                "group_name": null,
+                                "includes_descendants": false,
+                                "role_code": "employee",
+                                "role_name": "Employee",
+                                "scope_group_id": null,
+                                "scope_type": "self",
+                                "starts_at": null,
+                                "type": "direct"
+                            }
+                        ]
+                    }
+                ],
+                "roles": [
+                    {
+                        "code": "employee",
+                        "name": "Employee",
+                        "sources": [
+                            {
+                                "assignment_id": "{uuid:2}",
+                                "ends_at": null,
+                                "group_id": null,
+                                "group_name": null,
+                                "includes_descendants": false,
+                                "scope_group_id": null,
+                                "scope_type": "self",
+                                "starts_at": null,
+                                "type": "direct"
+                            },
+                            {
+                                "assignment_id": "{uuid:1}",
+                                "ends_at": null,
+                                "group_id": null,
+                                "group_name": null,
+                                "includes_descendants": false,
+                                "scope_group_id": null,
+                                "scope_type": "approval_task",
+                                "starts_at": null,
+                                "type": "direct"
+                            }
+                        ]
+                    }
+                ]
+            },
+            "features": [],
+            "global_permissions": [],
+            "permissions": [
+                "approval.execute",
+                "attendance.read",
+                "attendance.update"
+            ]
+        },
+        "status": 200
+    }
+}

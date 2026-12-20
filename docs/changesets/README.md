@@ -132,3 +132,4 @@
 | [20260829-backoffice-task-detail-cleanup](./20260829-backoffice-task-detail-cleanup/spec.md) | 月次勤怠表示コンポーネントの統一(申請詳細・バックオフィスタスク詳細・勤怠参照画面) | 完了 |
 | [20260829-attendance-confirmation-revert-ui](./20260829-attendance-confirmation-revert-ui/spec.md) | 月次勤怠の確定取消(UC-A018)フロントエンドUIの追加 | 完了 |
 | [20261205-mysql57-ci-findings](./20261205-mysql57-ci-findings/spec.md) | MySQL 5.7 の CI ジョブで見つかった不具合(資産返却の日時)の修正と、SQLite 前提のテストの扱い | 完了 |
+| [20261220-access-me-limited-token](./20261220-access-me-limited-token/spec.md) | 限定トークンで `/access/me` が403になる不具合の修正 | 完了 |

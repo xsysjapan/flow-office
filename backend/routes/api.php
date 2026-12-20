@@ -115,7 +115,7 @@ Route::get('/admin/external-integration-connections/oauth/callback', [ExternalIn
 Route::post('/integrations/mcp-link/exchange', [McpLinkExchangeController::class, 'exchange'])->middleware('throttle:60,1');
 
 Route::middleware(['auth:sanctum', 'account.active', 'feature.route'])->group(function () {
-    Route::get('/access/me', EffectiveAccessController::class);
+    Route::get('/access/me', EffectiveAccessController::class)->middleware('ability:profile:self:read');
     Route::middleware(['feature:administration.users'])->prefix('admin/user-management')->group(function () {
         Route::get('/group-types', [UserManagementController::class, 'groupTypes'])->middleware('permission:group_type.view,any');
         Route::get('/groups', [UserManagementController::class, 'groups'])->middleware('permission:group.view,any');
