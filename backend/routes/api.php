@@ -557,6 +557,8 @@ Route::middleware(['auth:sanctum', 'account.active', 'feature.route'])->group(fu
     Route::post('/users/me/integrations/mcp-link-requests/certification-requests', [McpLinkController::class, 'requestCertification'])->middleware('throttle:10,1');
     Route::post('/users/me/integrations/{integration}/reissue', [IntegrationController::class, 'reissue']);
     Route::post('/users/me/integrations/{integration}/revoke', [IntegrationController::class, 'revoke']);
+    // 許可する操作の変更(changesets/20261220-integration-scope-edit)。ability指定なし=限定トークンからは403(連携自身が広げられない)。
+    Route::patch('/users/me/integrations/{integration}/scopes', [IntegrationController::class, 'updateScopes']);
 
     // Feature / Permission による動的な付与を許可するシステム管理機能。
     // 実効Feature・Permissionだけを認可境界にする。

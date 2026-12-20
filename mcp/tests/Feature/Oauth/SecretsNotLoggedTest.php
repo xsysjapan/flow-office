@@ -37,7 +37,7 @@ class SecretsNotLoggedTest extends TestCase
         $secrets = ['backend-secret-token-ABC', 'one-time-code-SECRET', self::LINK_SHARED_SECRET, self::LINK_REQUEST_KEY];
         $client = $this->createClient();
         $this->fakeExchange(token: 'backend-secret-token-ABC');
-        $this->fakeBackend(['*/access/me' => Http::response(['features' => ['attendance.clock', 'attendance.entry'], 'permissions' => ['attendance.read', 'attendance.update']], 200), '*/attendance/clock-in' => Http::response(['message' => 'server error'], 500)]);
+        $this->fakeBackend(['*/access/me' => Http::response(['features' => ['attendance.clock', 'attendance.entry'], 'permissions' => ['attendance.read', 'attendance.update'], 'token_scopes' => ['attendance:self:clock', 'profile:self:read']], 200), '*/attendance/clock-in' => Http::response(['message' => 'server error'], 500)]);
 
         $pkce = $this->pkce();
         $params = $this->redirectParams($this->authorizeThroughApprovalPage($this->authorizeQuery($client, $pkce['challenge']), 'one-time-code-SECRET'));

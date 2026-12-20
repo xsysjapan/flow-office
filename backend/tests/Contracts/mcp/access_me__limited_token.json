@@ -106,6 +106,9 @@
                 "approval.execute",
                 "attendance.read",
                 "attendance.update"
+            ],
+            "token_scopes": [
+                "profile:self:read"
             ]
         },
         "status": 200

@@ -13,7 +13,9 @@ use Throwable;
 class BackendLinkExchange
 {
     /**
-     * @return array{token: string, integration_id: string, email: string, name: string, granted_scopes: string[]}|null 失敗時はnull
+     * 許可範囲(スコープ)はbackendの連携トークンのabilityが正で、ここでは受け取らない(`/access/me`の`token_scopes`)。
+     *
+     * @return array{token: string, integration_id: string, email: string, name: string}|null 失敗時はnull
      */
     public function exchange(string $code, string $nonce, ?string $replaceIntegrationId = null): ?array
     {
@@ -52,7 +54,6 @@ class BackendLinkExchange
         if (! is_array($data)
             || ! is_string($data['token'] ?? null) || $data['token'] === ''
             || ! is_string($data['email'] ?? null) || $data['email'] === ''
-            || ! is_array($data['granted_scopes'] ?? null)
             || ! isset($data['integration_id'])) {
             report(new \RuntimeException('MCP link exchange returned an unexpected payload.'));
 
@@ -64,7 +65,6 @@ class BackendLinkExchange
             'integration_id' => (string) $data['integration_id'],
             'email' => $data['email'],
             'name' => (string) ($data['name'] ?? ''),
-            'granted_scopes' => array_values(array_map('strval', $data['granted_scopes'])),
         ];
     }
 }

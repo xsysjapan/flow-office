@@ -69,6 +69,9 @@ class AuthorizeMcpLinkHandler implements CommandHandler
             scopes: $scopes,
             registeredByUserId: $user->id,
             operationRoute: 'mcp',
+            clientId: $claims['client_id'],
+            isClientVerified: $claims['verified'],
+            claimScopes: $claims['scopes'],
         ));
 
         $code = Str::random(64);

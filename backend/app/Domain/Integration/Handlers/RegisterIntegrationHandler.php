@@ -68,6 +68,9 @@ class RegisterIntegrationHandler implements CommandHandler
                 scopes: $scopes,
                 registeredByUserId: $command->registeredByUserId,
                 operationRoute: $command->operationRoute,
+                clientId: $command->clientId,
+                isClientVerified: $command->isClientVerified,
+                claimScopes: $command->claimScopes,
             )
             ->persist();
 

@@ -63,3 +63,15 @@ export function reissueIntegrationToken(id: string): Promise<IntegrationTokenRes
 export function revokeIntegration(id: string): Promise<ApplicationIntegration> {
   return apiFetch(`/users/me/integrations/${id}/revoke`, { method: 'POST' })
 }
+
+export interface ChangeIntegrationScopesInput {
+  scopes: IntegrationScopeType[]
+}
+
+/** 連携の許可する操作を変更する(即時反映。トークン文字列は変わらない)。 */
+export function changeIntegrationScopes(
+  id: string,
+  input: ChangeIntegrationScopesInput,
+): Promise<{ data: ApplicationIntegration }> {
+  return apiFetch(`/users/me/integrations/${id}/scopes`, { method: 'PATCH', body: input })
+}

@@ -115,7 +115,7 @@ class TokenLifecycleTest extends TestCase
             $client = $this->createClient(['https://c'.$status.'.example/cb'], 'Client '.$status);
             $tokens = $this->obtainTokens($client, self::SCOPES, 'user'.$status.'@example.com', 'backend-token-'.$status);
             $this->fakeBackend([
-                '*/access/me' => Http::response(['features' => ['attendance.clock', 'attendance.entry'], 'permissions' => ['attendance.read', 'attendance.update']], 200),
+                '*/access/me' => Http::response(['features' => ['attendance.clock', 'attendance.entry'], 'permissions' => ['attendance.read', 'attendance.update'], 'token_scopes' => ['attendance:self:clock', 'attendance:self:read', 'profile:self:read']], 200),
                 '*/attendance/clock-in' => Http::response(['message' => 'Unauthenticated.'], $status),
             ]);
 
@@ -142,7 +142,7 @@ class TokenLifecycleTest extends TestCase
     public function test_backend_5xx_or_timeout_during_a_tool_call_is_a_tool_error_and_does_not_revoke(): void
     {
         $tokens = $this->obtainTokens($this->createClient(), self::SCOPES);
-        $access = Http::response(['features' => ['attendance.clock', 'attendance.entry'], 'permissions' => ['attendance.read', 'attendance.update']], 200);
+        $access = Http::response(['features' => ['attendance.clock', 'attendance.entry'], 'permissions' => ['attendance.read', 'attendance.update'], 'token_scopes' => ['attendance:self:clock', 'attendance:self:read', 'profile:self:read']], 200);
 
         $this->fakeBackend(['*/access/me' => $access, '*/attendance/clock-in' => Http::response(['message' => 'server error'], 500)]);
         $this->clockIn($tokens['access_token'])->assertOk()->assertJsonPath('result.isError', true);
@@ -169,7 +169,7 @@ class TokenLifecycleTest extends TestCase
             '*/access/me' => function ($request) {
                 return $request->hasHeader('Authorization', 'Bearer token-a')
                     ? Http::response(['message' => 'Unauthenticated.'], 401)
-                    : Http::response(['features' => ['attendance.clock', 'attendance.entry'], 'permissions' => ['attendance.read', 'attendance.update']], 200);
+                    : Http::response(['features' => ['attendance.clock', 'attendance.entry'], 'permissions' => ['attendance.read', 'attendance.update'], 'token_scopes' => ['attendance:self:clock', 'attendance:self:read', 'profile:self:read']], 200);
             },
             '*/attendance/clock-in' => Http::response(['id' => 1], 201),
         ]);

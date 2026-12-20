@@ -1712,7 +1712,9 @@ export interface ApplicationIntegration {
   purpose: string | null;
   status: IntegrationStatus;
   last_used_at: string | null;
-  scopes?: IntegrationScopeType[];
+  scopes: IntegrationScopeType[];
+  /** その連携で更新系スコープを新たに許可できるか(未検証のmcp_clientはfalse。個人トークンはtrue)。許可する操作の変更に使う。 */
+  allows_write_scopes: boolean;
   created_at: string | null;
 }
 

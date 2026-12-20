@@ -258,6 +258,11 @@
   - `operationRoute`(nullable。操作経路。AIクライアントの承認ページ経由のMCP連携(UC-I004。`client_type=mcp_client`)は`mcp`、
     手動登録はnull。以前のイベントにはこの項目が無くnullとして扱う)。承認ページからの入口は`AuthorizeMcpLink`を1回dispatchし、
     このイベントが1回だけ記録される(新しいイベントは作らない。ワンタイムコードは`mcp_link_codes`。docs/16)
+  - `clientId`・`isClientVerified`・`claimScopes`(nullable。MCP連携の署名のclient_id・verified・要求範囲。個人トークン・旧イベントはnull。
+    docs/changesets/20261220-integration-scope-edit 決定8)
+- `application_integration.scopes_changed` (連携の許可する操作(スコープ)の変更。`previousScopes`・`scopes`(変更後の全体)・
+  `changedByUserId`(本人または管理者)・`operationRoute`(nullable)。差分が無ければ記録しない。トークンの`abilities`を同じトランザクションで更新する。
+  docs/25 UC-I002・UC-I007)
 - `application_integration.token_reissued` (アクセストークンの再発行)
 - `application_integration.revoked`
 

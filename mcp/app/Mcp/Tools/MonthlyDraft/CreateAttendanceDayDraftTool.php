@@ -28,7 +28,8 @@ class CreateAttendanceDayDraftTool extends FlowOfficeTool
 
     public function requiredScopes(): array
     {
-        return ['attendance:self:update'];
+        // AttendanceDraftDayApplier が backend の月(GET)と日次(POST/PUT)を呼ぶため両方が必要。
+        return ['attendance:self:read', 'attendance:self:update'];
     }
 
     protected function rules(): array

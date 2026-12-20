@@ -23,5 +23,15 @@ class ApplicationIntegrationRegistered extends ShouldBeStored
         public readonly array $scopes,
         public readonly string $registeredByUserId,
         public readonly ?string $operationRoute = null,
+        /** MCP連携の署名のclient_id。個人トークン・旧イベントはnull(docs/changesets/20261220-integration-scope-edit 決定8)。 */
+        public readonly ?string $clientId = null,
+        /** MCP連携の署名のverified(登録時点のmcpの印)。 */
+        public readonly ?bool $isClientVerified = null,
+        /**
+         * MCP連携がクライアントの要求した範囲(claims.scopes)。null=旧イベント・個人トークン。
+         *
+         * @var array<int, string>|null
+         */
+        public readonly ?array $claimScopes = null,
     ) {}
 }

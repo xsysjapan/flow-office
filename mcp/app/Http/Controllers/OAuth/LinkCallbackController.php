@@ -74,7 +74,6 @@ class LinkCallbackController extends Controller
             'passport_client_id' => (string) $intent->client->getKey(),
         ]);
         $backendToken->setPlainToken($result['token']);
-        $backendToken->granted_scopes = array_values(array_unique([...$result['granted_scopes'], 'profile:self:read']));
         $backendToken->integration_id = $result['integration_id'];
         $backendToken->save();
 

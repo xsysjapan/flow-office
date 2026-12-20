@@ -58,6 +58,22 @@ docs/33-usecases-attendance-external-api.md)とは別概念・別テーブルで
 別の組織連携(`owner_type=organization`)または明示的な委任として扱い、個人連携の権限を
 拡張しない。
 
+### 許可する操作の変更(UC-I002の変更。changesets/20261220-integration-scope-edit)
+
+連携の許可する操作(スコープ)は、登録後にも`PATCH /users/me/integrations/{id}/scopes`で変更できる(本人・管理者)。
+
+- 再発行はしない(トークン文字列は変えない。mcpの保存トークンが無効にならない)。`ChangeIntegrationScopes`→
+  `application_integration.scopes_changed`を記録し、同じトランザクションでトークンの`abilities`を更新する。次のリクエストから反映される。
+- `profile:self:read`は常に含める(欠落しても422にしない)。既知のスコープ以外・停止済みは422(項目`scopes`)。差分が無ければ200で何も記録しない。
+- **縮小は常に可**(本人・管理者)。**拡大は本人のみ**。管理者が拡大を含む変更(混在含む)を行うと全体を403にする(他人の連携の権限を広げられない)。
+- 個人トークンの拡大は列挙値のみ(登録時と同じ)。`mcp_client`の拡大は、追加するスコープだけを検査する(既存の保有分は再検査しない):
+  (a) クライアントが要求した範囲(`claim_scopes`)の内であること。旧連携(`claim_scopes`がnull)は拡大できず、再接続を案内する。
+  (b) 更新系(`McpLinkScopePolicy::WRITE_SCOPES`)は、mcpが検証済みと署名した(`is_client_verified`)か、編集時点で組織が認定している(`McpClientTrustPolicy`)こと。認定解除後は更新系の拡大はできないが、縮小はできる。
+  (c) Feature・Permissionは所有者について検査する(操作者ではない。`McpLinkScopePolicy::accessViolations`)。
+- 判定順は 404(連携なし)→403(他人・管理者の拡大)→422(停止済み・未知のスコープ・検査違反)。
+- 限定トークン(連携自身)からは呼べない。このルートには`ability:`を付けず、`EnsureFullAccessOrExplicitAbility`で403になる(連携自身が自分の権限を広げられない)。
+- 一覧(`GET /users/me/integrations`)の各連携に`scopes`と`allows_write_scopes`(その連携で更新系を拡大できるか。個人トークンは常にtrue)を返す。
+
 ## UC-I003: 連携を停止・削除する
 
 1. ユーザー(または管理者、組織連携の場合)が連携一覧から対象を選ぶ
@@ -133,6 +149,17 @@ API(`McpLinkController`・`McpClientTrustController`):
 `mcp_client.untrusted`(clientId・clientName・redirectHost・untrustedByUserId・untrustedByUserName)
 関連テーブル: `mcp_trusted_clients`(認定中のクライアントの一覧。正は上記イベント)、`mcp_trust_request_links`(依頼の申請と状態の対応表。正は`workflow_request.*`のイベント)
 関連権限: `mcp_client.trust`(全社。管理者ロールに付与。既存環境は`access-control:grant-mcp-client-trust-permission`で付与する)
+
+## UC-I007: 連携の許可する操作を変更する(画面「API・MCP連携」)
+
+1. 「API・MCP連携」の行メニューから「許可する操作を変更」を選ぶ(管理画面の連携一覧からは縮小のみの操作を出さない。対象外)
+2. 許可画面と同じチェックボックス群を表示する。必須の`profile:self:read`は固定。`allows_write_scopes=false`の更新系は「未検証のため選べません」
+3. 保存で`PATCH /users/me/integrations/{id}/scopes`を呼び、一覧を再取得する
+4. 注記: 「変更はすぐ反映されます。AIアプリ側の表示には再接続が必要な場合があります。」
+
+**権限の二重防御**: トークンの`abilities`は入口の粗い制限であり、権限そのものではない。`feature.route`・`permission`は毎リクエストで所有者の実効Feature・Permissionを再判定するため、abilityを広げても権限を超えられない(両方を満たす必要がある)。逆に、abilityを縮小すれば即座にその操作は拒否される。
+
+**原則1の扱い**: Sanctumトークンは認証情報(外部作用)で、イベント再生で再現する派生物ではない(Registered・Reissuedと同じ扱い)。`integration_scopes`(Projection)とトークンの`abilities`は、補正・作り直しで乖離しうる。本変更では両者を揃える運用コマンドは作らない(対象外)。
 
 ## アプリ・MCP連携管理画面(UI)
 

@@ -273,7 +273,7 @@ class LazyLoadingTest extends TestCase
 
     public function test_search_tools_does_not_return_tools_outside_the_backend_feature(): void
     {
-        // 許可(granted_scopes)は全部あるが、backendの現在のFeatureに打刻(attendance.clock)が無い。
+        // 許可(token_scopes)は全部あるが、backendの現在のFeatureに打刻(attendance.clock)が無い。
         $this->fakeAccess(features: ['attendance', 'attendance.entry', 'attendance.timesheet'], permissions: ['attendance.read', 'attendance.update']);
         $this->actingAsLinkedUser(array_keys(config('mcp.scopes')));
 

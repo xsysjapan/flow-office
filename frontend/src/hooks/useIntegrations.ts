@@ -6,6 +6,8 @@ import {
   requestMcpLinkCertification,
   type AuthorizeMcpLinkInput,
   type CertifyMcpLinkInput,
+  changeIntegrationScopes,
+  type ChangeIntegrationScopesInput,
   fetchMyIntegrations,
   registerIntegration,
   reissueIntegrationToken,
@@ -93,6 +95,18 @@ export function useRevokeIntegration() {
 
   return useMutation({
     mutationFn: (id: string) => revokeIntegration(id),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['integrations', 'me'] })
+    },
+  })
+}
+
+/** 許可する操作を変更する。一覧(scopes・allows_write_scopes)を取り直す。 */
+export function useChangeIntegrationScopes() {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: ({ id, ...input }: { id: string } & ChangeIntegrationScopesInput) => changeIntegrationScopes(id, input),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['integrations', 'me'] })
     },

@@ -5,6 +5,7 @@ namespace Tests\Feature\Mcp;
 use App\Mcp\Tools\FlowOfficeTool;
 use App\Models\McpAuditLog;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
 use Tests\Concerns\FakesBackend;
 use Tests\TestCase;
@@ -24,9 +25,18 @@ class ToolAuthorizationTest extends TestCase
         return $this->withHeaders($headers)->postJson('/', ['jsonrpc' => '2.0', 'id' => 1, 'method' => 'tools/call', 'params' => ['name' => $name, 'arguments' => (object) $arguments]]);
     }
 
-    public function test_two_clients_of_one_user_use_their_own_backend_token_and_granted_scopes(): void
+    public function test_two_clients_of_one_user_use_their_own_backend_token_and_token_scopes(): void
     {
-        $this->fakeAccess();
+        // /access/me の token_scopes は連携トークンごとに異なる(クライアントAは打刻可、Bは参照のみ)。
+        $scopesByToken = [
+            'Bearer token-a' => ['attendance:self:clock', 'profile:self:read'],
+            'Bearer token-b' => ['attendance:self:read', 'profile:self:read'],
+        ];
+        $this->fakeBackend(['*/access/me' => fn (Request $request) => Http::response([
+            'features' => ['attendance', 'attendance.entry', 'attendance.timesheet', 'attendance.clock'],
+            'permissions' => ['attendance.read', 'attendance.update'],
+            'token_scopes' => $scopesByToken[$request->header('Authorization')[0]],
+        ], 200)]);
         $this->fakeBackend(['*/attendance/clock-in' => Http::response(['id' => 1], 201)]);
         $a = $this->createClient(['https://a.example/cb'], 'A');
         $b = $this->createClient(['https://b.example/cb'], 'B');
@@ -35,7 +45,6 @@ class ToolAuthorizationTest extends TestCase
         $this->actingAsLinkedUser(['attendance:self:read'], $b, backendToken: 'token-b');
 
         // B は打刻を許可していない: ツールとして見えず、実行できない。backendにも届かない。
-        $this->actingAsLinkedUser(['attendance:self:read'], $b, backendToken: 'token-b');
         $this->rpc('clock_in')->assertJsonPath('error.code', -32602);
         $this->assertCount(0, $this->backendRequests('POST'));
 

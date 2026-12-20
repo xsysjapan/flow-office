@@ -838,7 +838,12 @@ UC-D006の管理者モード(社員証NFCの現地登録)専用のスコープ�
 - last_used_at (nullable)
 - expires_at (nullable)
 - registered_by_user_id
+- client_id (nullable。MCP連携の署名のclient_id。個人トークン・旧連携はnull)
+- is_client_verified (nullable boolean。MCP連携の登録時にmcpが署名した`verified`。旧連携・個人トークンはnull)
+- claim_scopes (nullable json。MCP連携がクライアントの要求した範囲。許可する操作の拡大の上限。旧連携・個人トークンはnull)
 - created_at / updated_at
+
+`client_id`・`is_client_verified`・`claim_scopes`は`application_integration.registered`の同名の項目からProjectorが書く(docs/17)。
 
 個人連携(`owner_type=personal`)では、原則として連携を登録した本人の情報だけを操作可能とする
 (docs/25-usecases-integrations-mcp.md「個人連携の権限」参照)。管理職であっても個人トークンへ
@@ -853,6 +858,9 @@ UC-D006の管理者モード(社員証NFCの現地登録)専用のスコープ�
   `leave:self:read` / `leave:self:create` / `schedule:self:read` / `report:self:import` /
   `approver:search`(承認者候補の検索。`GET /users/search`のみ。参照系。このスコープの限定トークンは承認者候補(`permission=approval.execute`・承認ルートの範囲)に固定され、メールアドレスは返さず・q一致の対象にもしない(20261220-approver-search-hardening)))
 - created_at / updated_at
+
+`application_integration.registered`で作られ、`application_integration.scopes_changed`で置き換えられる(IntegrationProjectorは削除して作り直す)。
+トークンの`abilities`は同じ変更の中で更新する(トークン文字列は変えない)。`integration_scopes`とトークンの`abilities`は、補正・作り直しで乖離しうる(運用で揃えるコマンドは対象外。docs/25 UC-I007)。
 
 ### mcp_trust_request_links (MCPクライアントの認定の依頼と申請の対応表。Projection)
 

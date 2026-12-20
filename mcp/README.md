@@ -27,7 +27,7 @@ mcp/  未ログイン → GET /oauth/login → 署名付きrequest(JWT)つきで
   │   → GET /oauth/link/callback?code=<ワンタイムコード>  (キャンセル時は ?error=access_denied)
   ▼
 mcp/  POST {backend}/integrations/mcp-link/exchange (X-Mcp-Link-Secret) で個人連携トークンを受け取り
-  │   mcp_user_backend_tokens(暗号化・クライアントごと・granted_scopes)へ保存
+  │   mcp_user_backend_tokens(暗号化・クライアントごと)へ保存。許可範囲はmcp/に保存しない
   │   → 元の /oauth/authorize へ戻り、認可コードをクライアントへ → POST /oauth/token
   ▼
 AIクライアント → POST {MCP URL} (Bearer: Passportのアクセストークン 15分 / refresh 30日)
@@ -36,9 +36,9 @@ AIクライアント → POST {MCP URL} (Bearer: Passportのアクセストー�
 backend/ (Sanctum Bearer。Feature/Permission/業務ルールの判断はすべてここ)
 ```
 
-- 認可は**毎回承認ページを通る**(同意の使い回しなし)。承認結果はクライアントごとに保存され、
-  同じ社員でもクライアントAとBで許可項目・backendトークンは別。
-- OAuthのscopeは`mcp:use`のみ。実際にできる操作はbackendの許可項目(`granted_scopes`)で決まり、
+- 認可は**毎回承認ページを通る**(同意の使い回しなし)。連携トークンはクライアントごとに保存され、
+  同じ社員でもクライアントAとBで許可範囲(backendトークンのability)・backendトークンは別。
+- OAuthのscopeは`mcp:use`のみ。実際にできる操作はbackendの連携トークンの許可範囲(`/access/me`の`token_scopes`)で決まり、
   ツール一覧(`shouldRegister`)と実行時の両方で確認する。さらに実行時にbackend `/access/me` の
   Feature/Permissionも再確認する。
 - backendが401/403を返したら、そのユーザー×クライアントのPassportトークンを失効し、
@@ -204,8 +204,12 @@ docs/25-usecases-integrations-mcp.md「MCPツール一覧」に対応する全32
 - 破壊的操作(申請・取消・削除・下書き反映)は必ず直接公開し、遅延ロードにしない。
 - 各ツールにアノテーション(`IsReadOnly`/`IsDestructive`等)を付ける。読み取りはbackendのGETのみ呼ぶ。
 
-各ツールは、承認ページで許可した項目(`granted_scopes`)を満たし、かつbackendの現在のFeature/Permissionで
-使える場合だけ一覧・検索に出て、実行できる。
+各ツールは、backend `/access/me` の`token_scopes`(連携トークンのability。許可範囲の正)を満たし、かつbackendの現在の
+Feature/Permissionで使える場合だけ一覧・検索に出て、実行できる。`token_scopes`が無い・`["*"]`・取得できない場合は
+一覧に出さず、実行は「一時的に確認できません」等のエラーになる(旧方式`granted_scopes`へのフォールバックは持たない)。
+許可範囲を縮小してもbackendの403で連携は失効しない(縮小したツールは一覧から消え、実行は拒否される)。
+`ToolScopeCoverageTest`が、各ツールの`requiredScopes()`が呼び出すbackendエンドポイントの`ability:`を包含することを確かめる。
+AIクライアント側のツール一覧は再取得が必要な場合がある(`tools/list_changed`は送らない)。
 
 ### ツールを追加・変更する手順
 

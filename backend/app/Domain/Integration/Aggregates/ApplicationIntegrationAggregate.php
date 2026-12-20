@@ -4,6 +4,7 @@ namespace App\Domain\Integration\Aggregates;
 
 use App\Domain\Integration\Events\ApplicationIntegrationRegistered;
 use App\Domain\Integration\Events\ApplicationIntegrationRevoked;
+use App\Domain\Integration\Events\ApplicationIntegrationScopesChanged;
 use App\Domain\Integration\Events\ApplicationIntegrationTokenReissued;
 use Spatie\EventSourcing\AggregateRoots\AggregateRoot;
 
@@ -19,6 +20,19 @@ class ApplicationIntegrationAggregate extends AggregateRoot
     /** @var array<int, string> */
     private array $scopes = [];
 
+    private ?string $ownerUserId = null;
+
+    private ?string $clientType = null;
+
+    /** MCP連携の署名のclient_id。旧イベント・個人トークンはnull。 */
+    private ?string $clientId = null;
+
+    /** MCP連携の署名のverified。旧イベント・個人トークンはnull。 */
+    private ?bool $isClientVerified = null;
+
+    /** MCP連携がクライアントの要求した範囲。旧イベント・個人トークンはnull。 */
+    private ?array $claimScopes = null;
+
     public function status(): string
     {
         return $this->status;
@@ -32,8 +46,37 @@ class ApplicationIntegrationAggregate extends AggregateRoot
         return $this->scopes;
     }
 
+    public function ownerUserId(): ?string
+    {
+        return $this->ownerUserId;
+    }
+
+    public function clientType(): ?string
+    {
+        return $this->clientType;
+    }
+
+    public function clientId(): ?string
+    {
+        return $this->clientId;
+    }
+
+    public function isClientVerified(): ?bool
+    {
+        return $this->isClientVerified;
+    }
+
+    /**
+     * @return array<int, string>|null
+     */
+    public function claimScopes(): ?array
+    {
+        return $this->claimScopes;
+    }
+
     /**
      * @param  array<int, string>  $scopes
+     * @param  array<int, string>|null  $claimScopes
      */
     public function register(
         string $ownerType,
@@ -45,6 +88,9 @@ class ApplicationIntegrationAggregate extends AggregateRoot
         array $scopes,
         string $registeredByUserId,
         ?string $operationRoute = null,
+        ?string $clientId = null,
+        ?bool $isClientVerified = null,
+        ?array $claimScopes = null,
     ): self {
         $this->recordThat(new ApplicationIntegrationRegistered(
             ownerType: $ownerType,
@@ -55,6 +101,26 @@ class ApplicationIntegrationAggregate extends AggregateRoot
             personalAccessTokenId: $personalAccessTokenId,
             scopes: $scopes,
             registeredByUserId: $registeredByUserId,
+            operationRoute: $operationRoute,
+            clientId: $clientId,
+            isClientVerified: $isClientVerified,
+            claimScopes: $claimScopes,
+        ));
+
+        return $this;
+    }
+
+    /**
+     * 許可する操作(スコープ)を変更する。`$scopes`は変更後の全体(正規化・検証は呼び出し側のHandlerで済ませる)。
+     *
+     * @param  array<int, string>  $scopes
+     */
+    public function changeScopes(array $scopes, string $changedByUserId, ?string $operationRoute = null): self
+    {
+        $this->recordThat(new ApplicationIntegrationScopesChanged(
+            previousScopes: $this->scopes,
+            scopes: $scopes,
+            changedByUserId: $changedByUserId,
             operationRoute: $operationRoute,
         ));
 
@@ -83,6 +149,16 @@ class ApplicationIntegrationAggregate extends AggregateRoot
     protected function applyApplicationIntegrationRegistered(ApplicationIntegrationRegistered $event): void
     {
         $this->status = 'active';
+        $this->scopes = $event->scopes;
+        $this->ownerUserId = $event->ownerUserId;
+        $this->clientType = $event->clientType;
+        $this->clientId = $event->clientId;
+        $this->isClientVerified = $event->isClientVerified;
+        $this->claimScopes = $event->claimScopes;
+    }
+
+    protected function applyApplicationIntegrationScopesChanged(ApplicationIntegrationScopesChanged $event): void
+    {
         $this->scopes = $event->scopes;
     }
 

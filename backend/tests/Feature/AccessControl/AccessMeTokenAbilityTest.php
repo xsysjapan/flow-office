@@ -41,4 +41,29 @@ class AccessMeTokenAbilityTest extends TestCase
             ->assertOk()
             ->assertJsonStructure(['features', 'permissions', 'global_permissions', 'explanation']);
     }
+
+    public function test_token_scopes_lists_the_abilities_of_a_limited_token(): void
+    {
+        $user = User::factory()->create();
+        $token = $user->createToken('連携', ['profile:self:read', 'attendance:self:read'])->plainTextToken;
+
+        $this->withToken($token)->getJson('/api/access/me')
+            ->assertOk()
+            ->assertJsonPath('token_scopes', ['profile:self:read', 'attendance:self:read']);
+    }
+
+    public function test_token_scopes_is_the_wildcard_for_a_full_access_login(): void
+    {
+        $user = User::factory()->create();
+        $token = $user->createToken('login', ['*'])->plainTextToken;
+
+        $this->withToken($token)->getJson('/api/access/me')->assertOk()->assertJsonPath('token_scopes', ['*']);
+    }
+
+    public function test_token_scopes_is_the_wildcard_for_a_session_login(): void
+    {
+        $user = User::factory()->create();
+
+        $this->actingAs($user)->getJson('/api/access/me')->assertOk()->assertJsonPath('token_scopes', ['*']);
+    }
 }

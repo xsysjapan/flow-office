@@ -19,9 +19,9 @@ use Throwable;
  * (設計原則9・11)。ここで全ツールに共通して次を担保する。
  *
  * 1. backendの個人連携トークンを、認証ユーザー×現在のOAuthクライアントの組から解決する(BackendSession)。
- * 2. requiredScopes() を、承認ページで社員が選んだ granted_scopes と照合する(shouldRegisterで一覧・
- *    ToolSearchの検索・実行から外し、実行時にも拒否する)。
- * 3. 実行時に backend `/access/me` のFeature/Permissionを再確認する。
+ * 2. requiredScopes() を、backend `/access/me` の token_scopes(連携トークンのability。スコープの正)と照合する
+ *    (shouldRegisterで一覧・ToolSearchの検索・実行から外し、実行時にも拒否する)。
+ * 3. backend `/access/me` のFeature/Permissionを、requiredScopesについて毎回再確認する(hasEffectiveAccess)。
  * 4. backendが401/403を返したら、そのユーザー×クライアントのPassportトークンを失効し、レスポンスを401にする。
  * 5. 監査ログ(mcp_audit_logs。トークン・入力値の本文は保存しない)を記録する。
  */
@@ -88,13 +88,13 @@ abstract class FlowOfficeTool extends Tool
         return $tool;
     }
 
+    /**
+     * ツール一覧に出すかどうか。backendの状態(`/access/me`)を確認できないとき(取得失敗・token_scopes欠落・
+     * ["*"])は安全側で出さない。縮小したスコープ・Feature・Permissionで使えないツールも出さない。
+     */
     public function shouldRegister(BackendSession $session): bool
     {
         if ($session->user() === null || $session->link() === null) {
-            return false;
-        }
-
-        if (! $session->grantsScopes($this->requiredScopes())) {
             return false;
         }
 
@@ -103,8 +103,13 @@ abstract class FlowOfficeTool extends Tool
             return false;
         }
 
-        // backendの状態を確認できないとき(5xx・タイムアウト)は、スコープだけで通し、実行時に再確認する。
-        return $access === null || $session->hasEffectiveAccess($this->requiredScopes(), $access);
+        $tokenScopes = $session->tokenScopes();
+        if ($access === null || $tokenScopes === null) {
+            return false;
+        }
+
+        return array_diff($this->requiredScopes(), $tokenScopes) === []
+            && $session->hasEffectiveAccess($this->requiredScopes(), $access);
     }
 
     public function handle(Request $request, BackendSession $session): Response
@@ -120,27 +125,35 @@ abstract class FlowOfficeTool extends Tool
                 return Response::error('flow-officeとの連携が見つかりません。AIクライアントから接続をやり直してください。');
             }
 
-            $missing = array_diff($this->requiredScopes(), $session->grantedScopes());
-            if ($missing !== []) {
-                $result = McpAuditLog::RESULT_FORBIDDEN;
-
-                return Response::error('この連携では許可されていない操作です。必要な許可: '.implode(', ', $missing));
-            }
-
-            $request->merge($this->normalizeInput($request->all()));
-            $request->validate($this->rules(), $this->messages());
-
             $access = $session->access();
             if ($access === null) {
                 $result = $session->authFailureStatus() !== null ? McpAuditLog::RESULT_FORBIDDEN : McpAuditLog::RESULT_BACKEND_ERROR;
 
                 return Response::error('flow-office APIに接続できないか、連携が無効です。');
             }
+
+            $tokenScopes = $session->tokenScopes();
+            if ($tokenScopes === null) {
+                $result = McpAuditLog::RESULT_BACKEND_ERROR;
+
+                return Response::error('flow-officeでこの連携の許可範囲を一時的に確認できません。時間をおいて再試行してください。');
+            }
+
+            $missing = array_diff($this->requiredScopes(), $tokenScopes);
+            if ($missing !== []) {
+                $result = McpAuditLog::RESULT_FORBIDDEN;
+
+                return Response::error('この連携では許可されていない操作です。必要な許可: '.implode(', ', $missing));
+            }
+
             if (! $session->hasEffectiveAccess($this->requiredScopes(), $access)) {
                 $result = McpAuditLog::RESULT_FORBIDDEN;
 
                 return Response::error('現在のFeatureまたはPermissionではこのツールを利用できません。');
             }
+
+            $request->merge($this->normalizeInput($request->all()));
+            $request->validate($this->rules(), $this->messages());
 
             return Response::text(
                 json_encode($this->run($request, $client, $user), JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE)
