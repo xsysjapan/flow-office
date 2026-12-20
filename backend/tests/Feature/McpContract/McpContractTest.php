@@ -36,6 +36,8 @@ class McpContractTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        // 契約は環境(APP_DEBUG)に依らず同じ応答にする。デバッグ時はエラー応答にexception/file/lineが入るため固定する。
+        config(['app.debug' => false]);
         Carbon::setTestNow(Carbon::parse(self::NOW, 'Asia/Tokyo'));
     }
 
