@@ -2,33 +2,26 @@
 
 namespace App\Mcp\Tools\MonthlyDraft;
 
-use App\Mcp\Contracts\Tool;
 use App\Mcp\Support\BackendApiClient;
-use App\Mcp\Support\ToolResult;
+use App\Mcp\Tools\FlowOfficeTool;
+use App\Models\McpUser;
+use Illuminate\Contracts\JsonSchema\JsonSchema;
+use Laravel\Mcp\Request;
+use Laravel\Mcp\Server\Tools\Annotations\IsDestructive;
 
-class DeleteAttendanceDayDraftTool implements Tool
+#[IsDestructive]
+class DeleteAttendanceDayDraftTool extends FlowOfficeTool
 {
-    public function name(): string
-    {
-        return 'delete_attendance_day_draft';
-    }
+    protected string $name = 'delete_attendance_day_draft';
 
-    public function description(): string
-    {
-        return '確定済みの日次勤怠(attendance_days)を削除する(UC-A015)。月次下書き固有の削除APIは'.
-            'backendに未実装のため、既存の日次勤怠削除エンドポイントを呼び出す。';
-    }
+    protected string $description = '確定済みの日次勤怠(attendance_days)を削除する(UC-A015)。月次下書き固有の削除APIは'.
+        'backendに未実装のため、既存の日次勤怠削除エンドポイントを呼び出す。';
 
-    public function inputSchema(): array
+    public function schema(JsonSchema $schema): array
     {
         return [
-            'type' => 'object',
-            'properties' => [
-                'attendance_day_id' => ['type' => 'integer'],
-                'reason' => ['type' => 'string'],
-            ],
-            'required' => ['attendance_day_id', 'reason'],
-            'additionalProperties' => false,
+            'attendance_day_id' => $schema->integer()->required(),
+            'reason' => $schema->string()->required(),
         ];
     }
 
@@ -37,10 +30,18 @@ class DeleteAttendanceDayDraftTool implements Tool
         return ['attendance:self:update'];
     }
 
-    public function handle(array $arguments, BackendApiClient $client): array
+    protected function rules(): array
     {
-        return ToolResult::run(fn () => $client->delete("/attendance/days/{$arguments['attendance_day_id']}", [
-            'reason' => $arguments['reason'],
-        ]));
+        return [
+            'attendance_day_id' => ['required', 'integer'],
+            'reason' => ['required', 'string'],
+        ];
+    }
+
+    protected function run(Request $request, BackendApiClient $client, McpUser $user): mixed
+    {
+        return $client->delete("/attendance/days/{$request->get('attendance_day_id')}", [
+            'reason' => $request->get('reason'),
+        ]);
     }
 }

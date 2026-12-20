@@ -1,5 +1,18 @@
 import { apiFetch } from './client'
-import type { ApplicationIntegration, IntegrationClientType, IntegrationScopeType } from './types'
+import type { ApplicationIntegration, IntegrationClientType, IntegrationScopeType, McpLinkRequest } from './types'
+
+export function getMcpLinkRequest(request: string): Promise<{ data: McpLinkRequest }> {
+  return apiFetch('/users/me/integrations/mcp-link-requests', { query: { request } })
+}
+
+export interface AuthorizeMcpLinkInput {
+  request: string
+  scopes: string[]
+}
+
+export function authorizeMcpLink(input: AuthorizeMcpLinkInput): Promise<{ data: { redirect_url: string } }> {
+  return apiFetch('/users/me/integrations/mcp-link-codes', { method: 'POST', body: input })
+}
 
 export function fetchMyIntegrations(): Promise<ApplicationIntegration[]> {
   return apiFetch('/users/me/integrations')

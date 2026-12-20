@@ -1,0 +1,149 @@
+<?php
+
+namespace App\Domain\Integration\Services;
+
+use App\Domain\AccessControl\Services\EffectiveAccessResolver;
+use App\Models\IntegrationScopeType;
+use App\Models\User;
+
+/**
+ * MCP連携(承認ページ)で許可するスコープの判定。許可画面の項目(日本語ラベル・必須・更新系)と、
+ * 許可できるスコープの検証(claimsの範囲・必須・未検証クライアントの更新系・本人のPermissionの範囲)を持つ。
+ * ラベルは`mcp/`の`config/mcp.php`と同じ文言にする(インターフェース契約)。
+ */
+class McpLinkScopePolicy
+{
+    /** 参照系以外(更新系)のスコープ。 */
+    public const WRITE_SCOPES = [
+        IntegrationScopeType::ATTENDANCE_SELF_CLOCK,
+        IntegrationScopeType::ATTENDANCE_SELF_DRAFT,
+        IntegrationScopeType::ATTENDANCE_SELF_UPDATE,
+        IntegrationScopeType::ATTENDANCE_SELF_VALIDATE,
+        IntegrationScopeType::ATTENDANCE_SELF_SUBMIT,
+        IntegrationScopeType::LEAVE_SELF_CREATE,
+        IntegrationScopeType::REPORT_SELF_IMPORT,
+    ];
+
+    /** スコープ→(必要なPermission。本人の範囲)。無いスコープはAPI側にPermission判定が無い。 */
+    private const REQUIRED_PERMISSIONS = [
+        IntegrationScopeType::ATTENDANCE_SELF_READ => 'attendance.read',
+        IntegrationScopeType::REPORT_SELF_IMPORT => 'attendance.read',
+        IntegrationScopeType::ATTENDANCE_SELF_CLOCK => 'attendance.update',
+        IntegrationScopeType::ATTENDANCE_SELF_DRAFT => 'attendance.update',
+        IntegrationScopeType::ATTENDANCE_SELF_UPDATE => 'attendance.update',
+        IntegrationScopeType::ATTENDANCE_SELF_VALIDATE => 'attendance.update',
+        IntegrationScopeType::ATTENDANCE_SELF_SUBMIT => 'attendance.update',
+    ];
+
+    /** スコープ→必要なFeature(各APIの`feature.route`の対応。EnsureRouteFeatureAccessと同じ)。 */
+    private const REQUIRED_FEATURES = [
+        IntegrationScopeType::ATTENDANCE_SELF_READ => 'attendance.entry',
+        IntegrationScopeType::REPORT_SELF_IMPORT => 'attendance.entry',
+        IntegrationScopeType::ATTENDANCE_SELF_CLOCK => 'attendance.clock',
+        IntegrationScopeType::ATTENDANCE_SELF_DRAFT => 'attendance.entry',
+        IntegrationScopeType::ATTENDANCE_SELF_UPDATE => 'attendance.entry',
+        IntegrationScopeType::ATTENDANCE_SELF_VALIDATE => 'attendance.entry',
+        IntegrationScopeType::ATTENDANCE_SELF_SUBMIT => 'attendance.timesheet',
+        IntegrationScopeType::LEAVE_SELF_READ => 'paid_leave.requests',
+        IntegrationScopeType::LEAVE_SELF_CREATE => 'paid_leave.requests',
+    ];
+
+    private const LABELS = [
+        IntegrationScopeType::PROFILE_SELF_READ => '自分のプロフィールの参照(常に許可)',
+        IntegrationScopeType::ATTENDANCE_SELF_READ => '自分の勤怠の参照',
+        IntegrationScopeType::ATTENDANCE_SELF_CLOCK => '出退勤・休憩の打刻',
+        IntegrationScopeType::ATTENDANCE_SELF_DRAFT => '月次勤怠の下書きの作成・更新',
+        IntegrationScopeType::ATTENDANCE_SELF_UPDATE => '自分の勤怠の登録・修正',
+        IntegrationScopeType::ATTENDANCE_SELF_VALIDATE => '月次勤怠の提出前チェック',
+        IntegrationScopeType::ATTENDANCE_SELF_SUBMIT => '月次勤怠の提出・取消',
+        IntegrationScopeType::LEAVE_SELF_READ => '自分の休暇・有給の参照',
+        IntegrationScopeType::LEAVE_SELF_CREATE => '休暇・有給の申請',
+        IntegrationScopeType::SCHEDULE_SELF_READ => '自分の勤務予定の参照',
+        IntegrationScopeType::REPORT_SELF_IMPORT => '作業報告書の取り込み',
+    ];
+
+    public function __construct(private readonly EffectiveAccessResolver $resolver) {}
+
+    public static function isWrite(string $scope): bool
+    {
+        return in_array($scope, self::WRITE_SCOPES, true);
+    }
+
+    /**
+     * 許可画面に出す項目(claimsの`scopes`のうち、連携で許可できるスコープ)。
+     *
+     * @param  array<int, string>  $claimScopes
+     * @return array<int, array{key: string, label: string, required: bool, write: bool}>
+     */
+    public function describe(array $claimScopes): array
+    {
+        $items = [];
+        foreach (IntegrationScopeType::values() as $scope) {
+            if (! in_array($scope, $claimScopes, true)) {
+                continue;
+            }
+            $items[] = [
+                'key' => $scope,
+                'label' => self::LABELS[$scope] ?? $scope,
+                'required' => $scope === IntegrationScopeType::PROFILE_SELF_READ,
+                'write' => self::isWrite($scope),
+            ];
+        }
+
+        return $items;
+    }
+
+    /**
+     * 要求スコープの違反を`[メッセージ]`で返す(違反が無ければ空)。
+     *
+     * @param  array<int, string>  $requested
+     * @param  array<int, string>  $claimScopes
+     * @return array<int, string>
+     */
+    public function violations(User $user, array $requested, array $claimScopes, bool $verified): array
+    {
+        $errors = [];
+
+        if (! in_array(IntegrationScopeType::PROFILE_SELF_READ, $requested, true)) {
+            $errors[] = IntegrationScopeType::PROFILE_SELF_READ.'は常に必要です。';
+        }
+
+        $outOfClaims = array_diff($requested, $claimScopes);
+        if ($outOfClaims !== []) {
+            $errors[] = '要求の範囲外のスコープが含まれています: '.implode(', ', $outOfClaims);
+        }
+
+        $unknown = array_diff($requested, IntegrationScopeType::values());
+        if ($unknown !== []) {
+            $errors[] = '許可されていないスコープが含まれています: '.implode(', ', $unknown);
+        }
+
+        if (! $verified) {
+            $writes = array_values(array_filter($requested, fn (string $scope) => self::isWrite($scope)));
+            if ($writes !== []) {
+                $errors[] = '未検証のクライアントには更新系のスコープを許可できません: '.implode(', ', $writes);
+            }
+        }
+
+        $denied = [];
+        // Featureの検証は、API側(`feature.route`)と同じく、アクセス制御カタログ未設定の互換モードでは行わない。
+        $checkFeatures = ! config('access_control.allow_unconfigured_catalog', false);
+        foreach ($requested as $scope) {
+            $feature = self::REQUIRED_FEATURES[$scope] ?? null;
+            if ($checkFeatures && $feature !== null && ! $this->resolver->hasFeature($user, $feature)) {
+                $denied[] = $scope;
+
+                continue;
+            }
+            $permission = self::REQUIRED_PERMISSIONS[$scope] ?? null;
+            if ($permission !== null && ! $this->resolver->hasPermission($user, $permission, null, $user->id)) {
+                $denied[] = $scope;
+            }
+        }
+        if ($denied !== []) {
+            $errors[] = 'あなたの権限の範囲外のスコープが含まれています: '.implode(', ', $denied);
+        }
+
+        return $errors;
+    }
+}

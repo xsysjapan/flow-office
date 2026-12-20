@@ -2,6 +2,7 @@
 
 namespace App\Mcp\Support;
 
+use Closure;
 use Illuminate\Support\Facades\Http;
 
 /**
@@ -13,11 +14,14 @@ use Illuminate\Support\Facades\Http;
  *
  * FlowOfficeApiClient(TS版)と異なり、複数の人間ユーザーを同時に捌く必要があるため、
  * トークンはコンストラクタで1回だけ受け取り、呼び出し単位のインスタンスとして使う
- * (EnsureMcpAccessTokenミドルウェアがリクエストごとに解決したトークンを注入する)。
+ * (BackendSessionが認証ユーザー×現在のクライアントのトークンを解決して注入する)。
+ * backendが401/403を返したときは$onAuthFailureを呼ぶ(連携の停止・退職・無効化。呼び出し元が
+ * PassportトークンをTx外で失効するための記録だけを行う)。
  */
 class BackendApiClient
 {
-    public function __construct(private readonly string $token)
+    /** @param  (Closure(int): void)|null  $onAuthFailure */
+    public function __construct(private readonly string $token, private readonly ?Closure $onAuthFailure = null)
     {
     }
 
@@ -59,6 +63,10 @@ class BackendApiClient
         };
 
         if ($response->failed()) {
+            if (in_array($response->status(), [401, 403], true) && $this->onAuthFailure !== null) {
+                ($this->onAuthFailure)($response->status());
+            }
+
             $body = $response->json();
             $message = is_array($body) && isset($body['message'])
                 ? (string) $body['message']

@@ -2,31 +2,26 @@
 
 namespace App\Mcp\Tools\Attendance;
 
-use App\Mcp\Contracts\Tool;
 use App\Mcp\Support\BackendApiClient;
-use App\Mcp\Support\ToolResult;
+use App\Mcp\Tools\FlowOfficeTool;
+use App\Models\McpUser;
+use Illuminate\Contracts\JsonSchema\JsonSchema;
+use Laravel\Mcp\Request;
+use Laravel\Mcp\Server\Tools\Annotations\IsIdempotent;
+use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
 
-class GetMyMonthlyAttendanceStatusTool implements Tool
+#[IsReadOnly]
+#[IsIdempotent]
+class GetMyMonthlyAttendanceStatusTool extends FlowOfficeTool
 {
-    public function name(): string
-    {
-        return 'get_my_monthly_attendance_status';
-    }
+    protected string $name = 'get_my_monthly_attendance_status';
 
-    public function description(): string
-    {
-        return '指定した年月の月次勤怠の状態(未提出/提出済み/差戻し/承認済み/締め済み)を取得する。';
-    }
+    protected string $description = '指定した年月の月次勤怠の状態(未提出/提出済み/差戻し/承認済み/締め済み)を取得する。';
 
-    public function inputSchema(): array
+    public function schema(JsonSchema $schema): array
     {
         return [
-            'type' => 'object',
-            'properties' => [
-                'year_month' => ['type' => 'string', 'pattern' => '^\d{4}-\d{2}$'],
-            ],
-            'required' => ['year_month'],
-            'additionalProperties' => false,
+            'year_month' => $schema->string()->pattern('^\\d{4}-\\d{2}$')->required(),
         ];
     }
 
@@ -35,12 +30,18 @@ class GetMyMonthlyAttendanceStatusTool implements Tool
         return ['attendance:self:read'];
     }
 
-    public function handle(array $arguments, BackendApiClient $client): array
+    protected function rules(): array
     {
-        return ToolResult::run(function () use ($arguments, $client) {
-            $month = $client->get("/attendance/months/{$arguments['year_month']}");
+        return [
+            'year_month' => ['required', 'string', 'regex:/^\d{4}-\d{2}$/'],
+        ];
+    }
 
-            return ['year_month' => $arguments['year_month'], 'status' => $month['status'] ?? 'not_submitted'];
-        });
+    protected function run(Request $request, BackendApiClient $client, McpUser $user): mixed
+    {
+        $yearMonth = $request->get('year_month');
+        $month = $client->get("/attendance/months/{$yearMonth}");
+
+        return ['year_month' => $yearMonth, 'status' => $month['status'] ?? 'not_submitted'];
     }
 }

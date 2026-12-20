@@ -846,6 +846,26 @@ UC-D006の管理者モード(社員証NFCの現地登録)専用のスコープ�
   `leave:self:read` / `leave:self:create` / `schedule:self:read` / `report:self:import`)
 - created_at / updated_at
 
+### mcp_link_codes (MCP連携のワンタイムコード。認証手続きの保持領域)
+
+AIクライアントのMCP連携(UC-I004。docs/25)で、承認ページ(フロント`/mcp-link`)から`mcp/`へ連携トークンを
+1回だけ受け渡すための一時的な保管領域。**認証手続きの技術的な記録であり、連携の許可の判断(誰がどのクライアントに
+どのスコープを許可したか)は`application_integration.registered`イベントが正**である。イベントを経ず、Projectorも
+書かない(`ReadModelTableLister`の作り直しの対象外)。`application_integrations`への外部キーは張らない
+(作り直しで`application_integrations`を空にしても行が消えない・TRUNCATEが拒否されないようにするため)。
+
+- id
+- code_hash (unique。ワンタイムコード(ランダム64桁)のsha256。平文は保存しない)
+- nonce (unique。`mcp/`が署名付きrequestに入れたnonce。リプレイ防止。交換時にセッション由来のnonceと照合する)
+- integration_id (承認で作られた`application_integrations`のid。索引のみ)
+- encrypted_token (nullable。Crypt(`APP_KEY`)で暗号化した平文の連携トークン。交換時に復号して返し、nullにする)
+- expires_at (発行から2分)
+- used_at (nullable。交換で条件付きUPDATE(`used_at is null and expires_at > now`)により原子的に設定)
+- created_at
+
+期限切れで`used_at`がnullのコードは、スケジュールコマンド`integrations:prune-unlinked-mcp`(1分ごと)が、紐づく連携を
+`RevokeIntegration`で停止したうえで削除する。
+
 ### external_integration_connections (勤怠API連携の認可情報。正データ)
 
 docs/33-usecases-attendance-external-api.md参照。`application_integrations`(AIアプリ・MCPが

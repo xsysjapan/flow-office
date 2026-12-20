@@ -7,19 +7,81 @@ return [
      */
     'backend_api_base_url' => env('MCP_BACKEND_API_BASE_URL', 'http://localhost:8000/api/'),
 
+    /*
+     * MCPエンドポイント(Streamable HTTP)の内部パス。既定は'/'(サブパスにマウントした場合、
+     * マウントパスそのものがMCPのURLになる。例: https://host/flow-office/mcp)。
+     * '/'はサブパス配置+route:cacheの組み合わせでPOSTが405になる既知の問題があるため、
+     * route:cacheを使う場合は'/mcp'等に変える(その場合の外部URLは .../flow-office/mcp/mcp になる)。
+     */
+    'path' => env('MCP_PATH', '/'),
+
+    /*
+     * 全体停止スイッチ。falseのとき、MCP・OAuthの全エンドポイントが503を返す
+     * (App\Http\Middleware\EnsureMcpEnabled)。権限・許可の判断は持たない。
+     */
+    'enabled' => (bool) env('MCP_ENABLED', true),
+
+    /*
+     * SSO承認(backendのフロントエンドの承認ページ)への連携。docs/changesets/20261220-ai-connector-mcp
+     * 「インターフェース契約」。link_request_key は署名付きrequest(JWT HS256)の鍵、
+     * link_shared_secret はbackendの交換API(X-Mcp-Link-Secret)の共有シークレット。2つは別の値にする。
+     */
+    'frontend_link_url' => env('MCP_FRONTEND_LINK_URL', 'http://localhost:5173/flow-office/mcp-link'),
+    'link_request_key' => env('MCP_LINK_REQUEST_KEY'),
+    'link_shared_secret' => env('MCP_LINK_SHARED_SECRET'),
+    'link_nonce_ttl_minutes' => 10,
+    'link_request_ttl_minutes' => 10,
+
     'oauth' => [
-        'private_key_path' => env('MCP_OAUTH_PRIVATE_KEY_PATH', 'storage/oauth-private.key'),
-        'public_key_path' => env('MCP_OAUTH_PUBLIC_KEY_PATH', 'storage/oauth-public.key'),
-        'access_token_ttl_minutes' => (int) env('MCP_OAUTH_ACCESS_TOKEN_TTL_MINUTES', 60),
+        'access_token_ttl_minutes' => (int) env('MCP_OAUTH_ACCESS_TOKEN_TTL_MINUTES', 15),
         'refresh_token_ttl_days' => (int) env('MCP_OAUTH_REFRESH_TOKEN_TTL_DAYS', 30),
-        'auth_code_ttl_minutes' => (int) env('MCP_OAUTH_AUTH_CODE_TTL_MINUTES', 10),
     ],
 
     /*
-     * mcp/ のOAuthスコープ。backend/ の integration_scopes (docs/16-database-schema.md、
-     * App\Models\IntegrationScopeType)と同じ文字列をそのまま使う。ここで定義したスコープ
-     * 以上をユーザーがClaude等へ許可することはできない(必ずbackendの個人連携トークンの
-     * スコープでも制限される。App\Mcp\OAuth\Repositories\ScopeRepository参照)。
+     * DCR(動的クライアント登録, RFC 7591)。既定は無効。有効にする場合は redirect_domains を必ず
+     * 明示すること(laravel/mcp の既定は '*' で全開放になるため、ここで空配列に上書きしている)。
+     * redirect_domains は前方一致で、各エントリの末尾に'/'が付けて比較される。
+     */
+    'dcr_enabled' => (bool) env('MCP_DCR_ENABLED', false),
+    'redirect_domains' => array_values(array_filter(array_map('trim', explode(',', (string) env('MCP_REDIRECT_DOMAINS', ''))))),
+    'custom_schemes' => [],
+
+    /*
+     * MCPエンドポイントが許可するOriginヘッダー(laravel/mcp の ValidateOrigin。APP_URLのオリジンと
+     * localhostは常に許可)。カンマ区切り。Originが付かないリクエスト(サーバー間通信等)は対象外。
+     */
+    'allowed_origins' => array_values(array_filter(array_map('trim', explode(',', (string) env('MCP_ALLOWED_ORIGINS', ''))))),
+
+    /*
+     * OAuth認可サーバーのissuer(RFC 8414)。nullのときはurl('/')(=APP_URL)。サブパス配置でも
+     * 公開URLと一致させるため、Hostヘッダーからは生成しない(AppServiceProviderでAPP_URLを強制する)。
+     */
+    'authorization_server' => env('MCP_AUTHORIZATION_SERVER'),
+
+    /*
+     * 遅延ロード(ToolSearch)の上限。1回のexecute_toolsで実行できる呼び出し数は3まで。
+     */
+    'tool_search' => [
+        'max_tool_calls' => 3,
+        'max_output_bytes' => 65_536,
+    ],
+
+    /*
+     * 監査ログ(mcp_audit_logs)・未使用のDCRクライアントの保持日数。
+     */
+    'audit_log_retention_days' => 90,
+    'unused_client_retention_days' => 90,
+
+    /*
+     * laravel/mcp のMCPクライアント機能(外部MCPサーバーへ接続する側)は使わない。
+     */
+    'clients' => [],
+
+    /*
+     * backendの許可項目(承認ページで社員が選ぶ)。backend/ の integration_scopes (docs/16-database-schema.md、
+     * App\Models\IntegrationScopeType)と同じ文字列をそのまま使う。OAuthのscopeは `mcp:use` 1つだけで、
+     * この一覧は署名付きrequest(JWT)のscopesとして承認ページへ渡し、承認結果(granted_scopes)を
+     * mcp_user_backend_tokens に保存してツールごとの認可(FlowOfficeTool)に使う。
      */
     'scopes' => [
         'profile:self:read' => '自分のプロフィール情報の閲覧',

@@ -27,6 +27,12 @@
         <env name="QUEUE_CONNECTION" value="sync"/>
         <env name="SESSION_DRIVER" value="array"/>
         <env name="PULSE_ENABLED" value="false"/>
+        <env name="MCP_OAUTH_ACCESS_TOKEN_TTL_MINUTES" value="15"/>
+        <env name="MCP_OAUTH_REFRESH_TOKEN_TTL_DAYS" value="30"/>
+        <env name="MCP_DCR_ENABLED" value="false"/>
+        <env name="MCP_REDIRECT_DOMAINS" value=""/>
+        <env name="MCP_ALLOWED_ORIGINS" value=""/>
+        <env name="APP_URL" value="http://localhost"/>
         <env name="TELESCOPE_ENABLED" value="false"/>
         <env name="NIGHTWATCH_ENABLED" value="false"/>
     </php>

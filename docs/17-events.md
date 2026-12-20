@@ -251,6 +251,9 @@
 
 - `application_integration.registered` (個人または組織のAPI/MCP連携登録。スコープは登録時に
   選択するため、`scope_granted`という別イベントは持たず`registered`のpayloadに含める)
+  - `operationRoute`(nullable。操作経路。AIクライアントの承認ページ経由のMCP連携(UC-I004。`client_type=mcp_client`)は`mcp`、
+    手動登録はnull。以前のイベントにはこの項目が無くnullとして扱う)。承認ページからの入口は`AuthorizeMcpLink`を1回dispatchし、
+    このイベントが1回だけ記録される(新しいイベントは作らない。ワンタイムコードは`mcp_link_codes`。docs/16)
 - `application_integration.token_reissued` (アクセストークンの再発行)
 - `application_integration.revoked`
 

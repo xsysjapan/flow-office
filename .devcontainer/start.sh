@@ -83,7 +83,7 @@ if ! grep -q '^APP_KEY=base64' .env; then
 fi
 
 if [ ! -f storage/oauth-private.key ]; then
-  php artisan mcp:oauth-keys
+  php artisan passport:keys
 fi
 
 if [ ! -f database/database.sqlite ]; then
@@ -96,7 +96,7 @@ if [ ! -d node_modules ]; then
   npm install
 fi
 
-# mcpの画面(/link, /oauth/authorize)は変更頻度が低いため、HMR用の常駐devサーバーは
+# mcpの画面(/oauth/authorize, /oauth/login, /oauth/link/callback。承認ページ本体はfrontend)は変更頻度が低いため、HMR用の常駐devサーバーは
 # 立てずビルド済み資産で済ませる(frontendの5173とポートが衝突するのを避ける意図もある)。
 if [ ! -f public/build/manifest.json ]; then
   npm run build

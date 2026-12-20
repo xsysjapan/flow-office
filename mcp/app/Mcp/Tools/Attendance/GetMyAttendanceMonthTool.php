@@ -2,31 +2,26 @@
 
 namespace App\Mcp\Tools\Attendance;
 
-use App\Mcp\Contracts\Tool;
 use App\Mcp\Support\BackendApiClient;
-use App\Mcp\Support\ToolResult;
+use App\Mcp\Tools\FlowOfficeTool;
+use App\Models\McpUser;
+use Illuminate\Contracts\JsonSchema\JsonSchema;
+use Laravel\Mcp\Request;
+use Laravel\Mcp\Server\Tools\Annotations\IsIdempotent;
+use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
 
-class GetMyAttendanceMonthTool implements Tool
+#[IsReadOnly]
+#[IsIdempotent]
+class GetMyAttendanceMonthTool extends FlowOfficeTool
 {
-    public function name(): string
-    {
-        return 'get_my_attendance_month';
-    }
+    protected string $name = 'get_my_attendance_month';
 
-    public function description(): string
-    {
-        return '指定した年月(YYYY-MM)の自分の月次勤怠(日別明細・月次集計)を取得する。';
-    }
+    protected string $description = '指定した年月(YYYY-MM)の自分の月次勤怠(日別明細・月次集計)を取得する。';
 
-    public function inputSchema(): array
+    public function schema(JsonSchema $schema): array
     {
         return [
-            'type' => 'object',
-            'properties' => [
-                'year_month' => ['type' => 'string', 'pattern' => '^\d{4}-\d{2}$'],
-            ],
-            'required' => ['year_month'],
-            'additionalProperties' => false,
+            'year_month' => $schema->string()->pattern('^\\d{4}-\\d{2}$')->required(),
         ];
     }
 
@@ -35,8 +30,15 @@ class GetMyAttendanceMonthTool implements Tool
         return ['attendance:self:read'];
     }
 
-    public function handle(array $arguments, BackendApiClient $client): array
+    protected function rules(): array
     {
-        return ToolResult::run(fn () => $client->get("/attendance/months/{$arguments['year_month']}"));
+        return [
+            'year_month' => ['required', 'string', 'regex:/^\d{4}-\d{2}$/'],
+        ];
+    }
+
+    protected function run(Request $request, BackendApiClient $client, McpUser $user): mixed
+    {
+        return $client->get("/attendance/months/{$request->get('year_month')}");
     }
 }

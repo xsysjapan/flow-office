@@ -1,7 +1,7 @@
 # flow-office MCP サーバー
 
 docs/25-usecases-integrations-mcp.md「MCPサーバーの責務」の実装。ClaudeなどのAIアプリへ
-勤怠操作用ツールをアプリのルート(`/`、MCPのJSON-RPC 2.0、Streamable HTTP)で提供する。
+勤怠操作用ツールをアプリのルート(`/`。マウントパスそのものがMCPのURL。JSON-RPC 2.0、Streamable HTTP)で提供する。
 
 `backend/`とは完全に独立したLaravelアプリ(別の`composer.json`・別のDB)であり、
 **勤怠計算ロジックはここに実装しない**。すべて`backend/`のLaravel APIをHTTP経由で
@@ -10,26 +10,50 @@ docs/25-usecases-integrations-mcp.md「MCPサーバーの責務」の実装。Cl
 
 ## アーキテクチャ
 
+`laravel/mcp`(MCPサーバー・遅延ロード)と`laravel/passport`(OAuth2認可サーバー。内部は
+`league/oauth2-server`)を使う。自前のJSON-RPC・OAuth実装は持たない。
+
 ```
-Claude (MCPクライアント)
-  │ 1. DCR: POST /oauth/register            (RFC 7591、公開クライアント)
-  │ 2. 認可: GET /oauth/authorize (+PKCE)     ブラウザで人間が同意
-  │ 3. トークン交換: POST /oauth/token
+AIクライアント (Claude / Muse 等)
+  │ 1. 未認証で POST {MCP URL} → 401 + WWW-Authenticate(resource_metadata)
+  │ 2. GET /.well-known/oauth-protected-resource, /.well-known/oauth-authorization-server
+  │ 3. (DCR有効時のみ) POST /oauth/register  / 事前登録クライアントならスキップ
+  │ 4. ブラウザで GET /oauth/authorize (+PKCE S256)
   ▼
-mcp/ (このアプリ。独自DB: oauth_*, mcp_users, mcp_user_backend_tokens)
-  │ 4. MCPツール呼び出し: POST / (Bearer: mcp/発行のOAuthアクセストークン)
-  │    → トークンから mcp_user を解決 → 紐付け済みのbackend Sanctumトークンを取得
+mcp/  未ログイン → GET /oauth/login → 署名付きrequest(JWT)つきで
+  │   backendのフロントエンド承認ページ(MCP_FRONTEND_LINK_URL)へ
   ▼
-backend/ (既存Laravel API。Sanctum Bearer)
-  Authorization: Bearer <backendのSanctum個人連携トークン>
+フロントエンド承認ページ(flow-officeへSSOログイン済み。許可項目を選んで承認/キャンセル)
+  │   → GET /oauth/link/callback?code=<ワンタイムコード>  (キャンセル時は ?error=access_denied)
+  ▼
+mcp/  POST {backend}/integrations/mcp-link/exchange (X-Mcp-Link-Secret) で個人連携トークンを受け取り
+  │   mcp_user_backend_tokens(暗号化・クライアントごと・granted_scopes)へ保存
+  │   → 元の /oauth/authorize へ戻り、認可コードをクライアントへ → POST /oauth/token
+  ▼
+AIクライアント → POST {MCP URL} (Bearer: Passportのアクセストークン 15分 / refresh 30日)
+  │   mcp/がユーザー×クライアントのbackend連携トークンを解決して
+  ▼
+backend/ (Sanctum Bearer。Feature/Permission/業務ルールの判断はすべてここ)
 ```
 
-mcp/は2つの顔を持つ。
-
-- Claudeに対しては**OAuth2認可サーバー + リソースサーバー**(`/oauth/*`, JSON-RPCは`/`)。
-  Dynamic Client Registration(RFC 7591)・認可コード+PKCE・アクセストークン(JWT)発行を
-  自前で実装する(`league/oauth2-server`を使用)。
-- `backend/`に対しては**単なるSanctum Bearerクライアント**(DBアクセスなし)。
+- 認可は**毎回承認ページを通る**(同意の使い回しなし)。承認結果はクライアントごとに保存され、
+  同じ社員でもクライアントAとBで許可項目・backendトークンは別。
+- OAuthのscopeは`mcp:use`のみ。実際にできる操作はbackendの許可項目(`granted_scopes`)で決まり、
+  ツール一覧(`shouldRegister`)と実行時の両方で確認する。さらに実行時にbackend `/access/me` の
+  Feature/Permissionも再確認する。
+- backendが401/403を返したら、そのユーザー×クライアントのPassportトークンを失効し、
+  HTTP 401(`invalid_token`)を返す。5xx・タイムアウトはツールエラーにするだけで失効しない。
+  refresh時にもbackendへ確認する(401/403なら`invalid_grant`)。
+- PKCEは`S256`のみ(`plain`・method省略は拒否)。デバイスコード・client_credentials・password
+  グラントは無効。
+- DCR(動的クライアント登録)は既定で無効(`MCP_DCR_ENABLED=false`)。有効にする場合は
+  `MCP_REDIRECT_DOMAINS`(例 `https://claude.ai,https://muse.example`。前方一致・`*`禁止)を必ず指定する。
+  DCRで作られたクライアントは承認ページで「未検証」と表示され、`mcp:register-client`で作る
+  事前登録クライアントは「検証済み」。
+- `MCP_ENABLED=false`のとき、MCP・OAuthの全ルートが503。
+- 監査ログ`mcp_audit_logs`(ツール名・結果・プロトコルバージョン等。トークン・入力内容は記録しない)は
+  90日で削除(`mcp:prune-audit-logs`)。トークンが90日間未発行のDCRクライアントも削除(`mcp:prune-clients`)。
+  どちらも日次でスケジュールされる(`routes/console.php`。cronで`schedule:run`を実行する)。
 
 ## 作業報告書インポート・月次勤怠下書き(docs/26参照)のデータ保持
 
@@ -39,8 +63,9 @@ MCP連携特有の一時的な業務(下書き作成・差異照合・AI推定�
 勤怠データベースに持ち込まないため(CLAUDE.mdの設計原則9)。
 
 - `attendance_import_sessions` / `attendance_import_items` / `monthly_attendance_drafts` /
-  `field_provenances` — いずれもmcp/自身のDB(旧`oauth_*`, `mcp_users`,
-  `mcp_user_backend_tokens`と同じ場所)に持つテーブル。カラム定義はdocs/26参照
+  `field_provenances` — いずれもmcp/自身のDB(`mcp_users`・`mcp_user_backend_tokens`・`mcp_audit_logs`と
+  同じ場所)に持つテーブル。用途はdocs/26、mcp/のテーブル全体の用途・カラムはdocs/25の「mcp/のDBテーブル」節を参照
+  (docs/26はカラム定義を持たないため、カラムの正は`database/migrations/`)
 - ユーザーが「申請して」と明示的に指示した時点でのみ、`mcp/`がbackend/の既存API
   (日次編集の一括版・UC-A008月次提出)を呼び出し、backend/側の正データ
   (`attendance_days`/`attendance_months`)を作成する。それ以外は`mcp/`のDB内で完結し、
@@ -52,54 +77,56 @@ MCP連携特有の一時的な業務(下書き作成・差異照合・AI推定�
 cd mcp
 composer install
 cp .env.example .env && php artisan key:generate
-php artisan mcp:oauth-keys      # OAuth2アクセストークン署名用のRSA鍵ペア(storage/oauth-*.key)を生成する
+php artisan passport:keys       # アクセストークン署名用のRSA鍵ペア(storage/oauth-*.key)を生成する
 touch database/database.sqlite  # ローカル開発はsqlite
 php artisan migrate
+php artisan mcp:register-client "Claude" "https://claude.ai/api/mcp/auth_callback"   # 事前登録(検証済み)クライアント
 php artisan serve --port=8090
 php artisan test
 ```
 
+`mcp:register-client {name} {redirect_uri}`はクライアントIDを表示する(redirect URIはカンマ区切りで複数可)。
+DCRに対応しないAIクライアントや、個人がアプリを登録して個別実装のアプリから使う場合は、
+この事前登録クライアント(公開クライアント・PKCE S256)でOAuth認可コードフローを行う。
+
+環境変数(`.env.example`参照):
+
+| 変数 | 内容 |
+| --- | --- |
+| `MCP_ENABLED` | `false`で全ルート503(既定true) |
+| `MCP_BACKEND_API_BASE_URL` | backend/のAPIベースURL |
+| `MCP_FRONTEND_LINK_URL` | フロントエンドの承認ページURL(例 `https://host/flow-office/mcp-link`) |
+| `MCP_LINK_SHARED_SECRET` | backendの交換APIの共有シークレット(backend側と同じ値) |
+| `MCP_LINK_REQUEST_KEY` | 承認ページへ渡す署名付きrequest(HS256)の鍵(フロントエンドの検証側と同じ値)。上と別の値にする |
+| `MCP_DCR_ENABLED` / `MCP_REDIRECT_DOMAINS` | DCRの有効化(既定無効)と許可するredirect URIのオリジン(カンマ区切り) |
+| `MCP_ALLOWED_ORIGINS` | MCPエンドポイントが許可するOrigin(カンマ区切り。APP_URL・localhostは常に許可) |
+| `MCP_OAUTH_ACCESS_TOKEN_TTL_MINUTES` / `MCP_OAUTH_REFRESH_TOKEN_TTL_DAYS` | 既定15分 / 30日 |
+| `MCP_PATH` | MCPエンドポイントの内部パス(既定`/`) |
+| `APP_URL` | 公開URL。サブパス配置ならそれを含める(issuer・resource・各エンドポイントがこれに固定される) |
+
+共有シークレット・署名鍵は本番ではHTTPS前提で、ログや画面に出さない。
+
 `.env`の`MCP_BACKEND_API_BASE_URL`を、動作させたい`backend/`のURLに合わせる
 (既定値 `http://localhost:8000/api/`)。
 
-## 前提: 個人API/MCP連携トークンの発行
+## 使い方(AIクライアント)と画面遷移
 
-mcp/自身はAzure AD等のユーザー認証手段を持たない。そのため、ユーザーは以下の手順で
-「backendの個人連携トークンをmcp/へ紐付ける」初回セットアップを行う。
+1. AIクライアントにMCPサーバーのURL(例 `https://host/flow-office/mcp`)を登録する。
+2. クライアントがブラウザを開き、flow-officeのSSOログイン(未ログインの場合)→
+   承認ページ(クライアント名・「未検証」表示の有無・許可項目のチェック。全て選択も可)へ遷移する。
+3. 「承認」でクライアントへ戻り、以後ツールが使える。「キャンセル」ならクライアントへ`access_denied`で戻る。
+4. 承認は接続のたびに必ず行う。許可項目を変えたい・接続を止めたい場合は、アプリ連携画面で
+   連携を無効化する(backend側が401/403を返すため、mcp/のトークンも次回の利用時に失効する)。
 
-1. `backend/`のフロントエンド「アプリ・API連携」画面(または直接API)で、UC-I001の手順
-   通りに個人連携トークンを発行する。
-
-   ```
-   POST /api/users/me/integrations
-   {
-     "client_type": "mcp_client",
-     "client_name": "Claude連携",
-     "scopes": ["attendance:self:read", "attendance:self:clock", "attendance:self:draft",
-                "attendance:self:update", "attendance:self:validate", "attendance:self:submit",
-                "report:self:import"]
-   }
-   ```
-
-   レスポンスの`token`が、平文で一度だけ返る個人連携トークン。`profile:self:read`スコープは
-   選択したスコープに関わらず常に自動付与される。
-
-2. mcp/の`/oauth/authorize`に(ClaudeなどのMCPクライアント経由で)初めてアクセスすると、
-   `/link`画面へ誘導される。そこへ手順1のトークンを貼り付け、発行時に選んだのと同じスコープに
-   チェックを入れて登録する(mcp/側では選択内容をbackendに照会できないため自己申告)。
-   これにより`mcp_users`/`mcp_user_backend_tokens`(mcp/自身のDB)に暗号化して保存される。
-3. 以後、ブラウザセッションが有効な間は`/oauth/authorize`の同意画面がそのまま表示される。
+旧来の「個人連携トークンを`/link`画面へ貼り付ける」手順は廃止した。
 
 ## Claude / MCPクライアントへの登録
 
-このサーバーはHTTP(Streamable HTTP)でDynamic Client Registrationに対応しているため、
-対応するMCPクライアントであれば以下のURLを指定するだけで自己登録・OAuth認可が行われる。
+MCPのURLは、アプリのマウントパスそのもの(ローカルでは `http://localhost:8090/`)。
+DCRに対応するクライアントは、DCRを有効にした場合に限りURLを指定するだけで自己登録・OAuth認可が行われる
+(既定は無効。無効のときは事前登録クライアントを使う)。
 
-```
-http://localhost:8090/
-```
-
-discoveryメタデータ(RFC 8414 / RFC 9728)は以下で取得できる。
+discoveryメタデータ(RFC 8414 / RFC 9728)は以下で取得できる(ホストのルートからも届くようプロキシで転送する)。
 
 - `GET /.well-known/oauth-authorization-server`
 - `GET /.well-known/oauth-protected-resource`
@@ -145,33 +172,50 @@ scripts/start-ngrok.sh
 MCPクライアントへの登録URLは `https://xxxx.ngrok-free.app/flow-office/mcp` になる。
 mcpのJSON-RPCエンドポイントの実体はアプリのルート(`/`)なので、マウントパスそのものが
 そのままエンドポイントになり、`resource`/`issuer`メタデータもこのURLと一致する
-(`scripts/tunnel/Caddyfile`参照)。
+(`scripts/tunnel/Caddyfile`参照。`APP_URL`に公開URLを設定すること)。`route:cache`はサブパス+`MCP_PATH=/`の
+組み合わせでPOSTが405になる既知の問題があるため使わない(使う場合は`MCP_PATH=/mcp`にし、外部URLは`.../mcp/mcp`になる)。
 
 Ctrl+Cで`docker compose`・ngrok・Caddyをまとめて終了する。
 
-## ツール一覧
+## ツール一覧と遅延ロード
 
-docs/25-usecases-integrations-mcp.md「MCPツール一覧」に対応する。
+docs/25-usecases-integrations-mcp.md「MCPツール一覧」に対応する全31ツール。`tools/list`には
+頻用の読み取り・打刻と破壊的操作の8ツール+標準の`search_tools`・`execute_tools`の計10個だけを出し
+(全ツールを出した場合の33%以下。`tests/fixtures/tools-list-full.json`が基準)、残りの23ツールは
+`search_tools`で検索して`execute_tools`(1回3件まで)で実行する(laravel/mcpのToolSearch)。
 
-- 読み取り系: `get_my_profile`, `get_my_attendance_month`, `get_my_attendance_day`,
-  `get_my_attendance_events`, `get_my_work_schedule`, `get_my_calendar`,
-  `get_my_leave_requests`, `get_my_monthly_summary`, `get_my_monthly_attendance_status`
-- 打刻系: `clock_in`, `start_break`, `end_break`, `clock_out`
-- 日次勤怠編集系: `create_attendance_day_draft`, `update_attendance_day_draft`,
-  `bulk_update_attendance_days`, `delete_attendance_day_draft`
-- 月次勤怠系: `create_monthly_attendance_draft`, `list_my_monthly_attendance_drafts`,
-  `get_monthly_attendance_draft`, `validate_monthly_attendance`,
-  `list_attendance_draft_fields`, `confirm_attendance_draft_field`,
-  `submit_monthly_attendance`, `cancel_monthly_attendance_submission`
-- インポート・照合系: `create_attendance_import_session`, `upload_attendance_import_data`,
-  `preview_attendance_import`, `compare_import_with_existing_attendance`,
-  `apply_import_to_monthly_draft`, `get_attendance_import_status`
+- 直接公開(8): `get_my_attendance_day`, `get_my_attendance_month`, `clock_in`, `clock_out`,
+  `submit_monthly_attendance`, `cancel_monthly_attendance_submission`,
+  `delete_attendance_day_draft`, `apply_import_to_monthly_draft`
+- 遅延ロード(23): 読み取り系(`get_my_profile`, `get_my_attendance_events`, `get_my_work_schedule`,
+  `get_my_calendar`, `get_my_leave_requests`, `get_my_monthly_summary`, `get_my_monthly_attendance_status`)、
+  休憩(`start_break`, `end_break`)、日次編集(`create_attendance_day_draft`, `update_attendance_day_draft`,
+  `bulk_update_attendance_days`)、月次(`create_monthly_attendance_draft`, `list_my_monthly_attendance_drafts`,
+  `get_monthly_attendance_draft`, `validate_monthly_attendance`, `list_attendance_draft_fields`,
+  `confirm_attendance_draft_field`)、インポート(`create_attendance_import_session`,
+  `upload_attendance_import_data`, `preview_attendance_import`, `compare_import_with_existing_attendance`,
+  `get_attendance_import_status`)
+- 破壊的操作(申請・取消・削除・下書き反映)は必ず直接公開し、遅延ロードにしない。
+- 各ツールにアノテーション(`IsReadOnly`/`IsDestructive`等)を付ける。読み取りはbackendのGETのみ呼ぶ。
 
-各ツールが要求するスコープは、mcp/が発行するOAuthアクセストークンのスコープと、紐付けた
-backendの個人連携トークンのスコープの両方を満たす必要がある(いずれか一方が欠けている場合は
-`isError: true`のツール結果、または`/oauth/authorize`時点でのエラー画面として現れる)。
+各ツールは、承認ページで許可した項目(`granted_scopes`)を満たし、かつbackendの現在のFeature/Permissionで
+使える場合だけ一覧・検索に出て、実行できる。
+
+### ツールを追加・変更する手順
+
+1. `app/Mcp/Tools/<区分>/`に`FlowOfficeTool`を継承したクラスを1つ作る(`requiredScopes()`・`rules()`・`run()`。
+   アノテーション属性を付ける)。backendへの呼び出しは`BackendApiClient`経由のみ。
+2. 遅延ロードなら`app/Mcp/Servers/FlowOfficeServer.php`の`ToolSearch::class`配列に、直接公開なら
+   通常のツール配列に追加する。直接公開を増やす・説明文を長くすると`tools/list`が基準の33%を超える
+   (現在ほぼ上限。`LazyLoadingTest`が検証する)。破壊的操作は直接公開にする。
+3. `tests/Feature/Mcp/`にテストを追加する(`Http::fake`でbackendをモック)。
 
 ### 既知の制約
+
+- RFC 8707(resourceインジケーター)・RFC 7009(revokeエンドポイント)・CIMD(Client ID Metadata
+  Documents)・RFC 9207(iss応答パラメータ)は未対応。backendの交換APIの`replace_integration_id`は送らない
+  (認可の開始時に古いWebセッションを破棄するため、コード交換前に(mcp_user, クライアント)を特定できない)。
+  再接続で旧連携が残る場合は、flow-officeの「API・MCP連携」画面の停止で整理する。
 
 - `delete_attendance_day_draft` は月次下書き専用の削除APIがbackendに無いため、既存の
   日次勤怠削除(UC-A015、`DELETE /attendance/days/{id}`)を呼び出す。
@@ -186,11 +230,10 @@ backendの個人連携トークンのスコープの両方を満たす必要が�
 php artisan test
 ```
 
-`tests/Feature/Oauth/` がDynamic Client Registration・認可コード+PKCE+トークン発行の
-ハッピーパスとスコープ不足時の拒否を、`tests/Feature/Mcp/` がルート(`/`)のtools/list・
-tools/call(成功・backend APIエラーの`isError`整形・OAuthスコープ不足時の拒否)を検証する
+`tests/Feature/Oauth/`が認可フロー(SSO承認・PKCE・承認の都度要求・キャンセル・nonce・DCR・
+refresh/失効・ディスカバリ・503・秘密情報がログに出ないこと)を、`tests/Feature/Mcp/`がプロトコル・遅延ロード・
+ツール認可・監査ログ・月次下書きの業務フローを、`tests/Feature/Console/`が運用コマンドを検証する
 (いずれも`Http::fake()`でbackendをモックする)。
 
-実際に動いている`backend/`に対する手動確認は、`backend/`と`mcp/`の両方を起動したうえで、
-DCR → 認可(PKCE) → トークン交換 → `/`の順にcurlで叩くことで行える(手順は
-`docs/25-usecases-integrations-mcp.md`のUC-I001、及び本READMEの「前提」節を参照)。
+実際に動いている`backend/`・フロントエンドに対する手動確認は、3つを起動して、MCPクライアントからの
+接続(上の「使い方」の画面遷移)で行う。

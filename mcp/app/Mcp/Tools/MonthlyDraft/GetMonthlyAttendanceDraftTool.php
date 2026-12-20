@@ -2,30 +2,27 @@
 
 namespace App\Mcp\Tools\MonthlyDraft;
 
-use App\Mcp\Contracts\Tool;
 use App\Mcp\Support\BackendApiClient;
-use App\Mcp\Support\ToolResult;
+use App\Mcp\Tools\FlowOfficeTool;
+use App\Models\McpUser;
 use App\Models\MonthlyAttendanceDraft;
+use Illuminate\Contracts\JsonSchema\JsonSchema;
+use Laravel\Mcp\Request;
+use Laravel\Mcp\Server\Tools\Annotations\IsIdempotent;
+use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
 
-class GetMonthlyAttendanceDraftTool implements Tool
+#[IsReadOnly]
+#[IsIdempotent]
+class GetMonthlyAttendanceDraftTool extends FlowOfficeTool
 {
-    public function name(): string
-    {
-        return 'get_monthly_attendance_draft';
-    }
+    protected string $name = 'get_monthly_attendance_draft';
 
-    public function description(): string
-    {
-        return '月次勤怠下書きを取得する。';
-    }
+    protected string $description = '月次勤怠下書きを取得する。';
 
-    public function inputSchema(): array
+    public function schema(JsonSchema $schema): array
     {
         return [
-            'type' => 'object',
-            'properties' => ['draft_id' => ['type' => 'integer']],
-            'required' => ['draft_id'],
-            'additionalProperties' => false,
+            'draft_id' => $schema->integer()->required(),
         ];
     }
 
@@ -34,15 +31,18 @@ class GetMonthlyAttendanceDraftTool implements Tool
         return ['attendance:self:read'];
     }
 
-    public function handle(array $arguments, BackendApiClient $client): array
+    protected function rules(): array
     {
-        return ToolResult::run(function () use ($arguments) {
-            $mcpUserId = (int) request()->attributes->get('mcp_user_id');
+        return [
+            'draft_id' => ['required', 'integer'],
+        ];
+    }
 
-            return MonthlyAttendanceDraft::query()
-                ->where('user_id', $mcpUserId)
-                ->findOrFail($arguments['draft_id'])
-                ->toArray();
-        });
+    protected function run(Request $request, BackendApiClient $client, McpUser $user): mixed
+    {
+        return MonthlyAttendanceDraft::query()
+            ->where('user_id', (int) $user->getKey())
+            ->findOrFail($request->get('draft_id'))
+            ->toArray();
     }
 }

@@ -123,6 +123,7 @@ export const pageNodes: PageNode[] = [
   },
   { pattern: "/account", title: "アカウント設定", parent: null },
   { pattern: "/integrations", title: "API・MCP連携", parent: null },
+  { pattern: "/mcp-link", title: "AI連携の許可", parent: null },
   { pattern: "/notifications", title: "通知", parent: null },
   { pattern: "/admin", title: "管理メニュー", parent: null },
   ...adminListNodes,

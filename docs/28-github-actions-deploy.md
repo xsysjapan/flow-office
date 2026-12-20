@@ -34,7 +34,7 @@ ssh sshuser@ssh.example.com -p 10022
     ├── current -> releases/20260720120500-abc1234   … デプロイのたびにアトミックに張替え
     └── shared/
         ├── backend/storage/    セッション・ログ・添付ファイル(storage/app)を永続化
-        └── mcp/storage/        同上 + OAuth署名鍵(oauth-*.key)
+        └── mcp/storage/        同上 + Passportの署名鍵(oauth-private.key/oauth-public.key。`php artisan passport:keys`で生成)
 ```
 
 - `public_html/flow-office` のシンボリックリンクは**初回デプロイ時に1度だけ**作られ、以後は
@@ -116,6 +116,51 @@ vi /home/sshuser/example.com/flow-office/shared/mcp/.env       # mcp.env.product
 php artisan key:generate --show   # backend/mcp それぞれのディレクトリで実行し、.envのAPP_KEYに設定
 ```
 
+MCP連携(SSO承認)の以下の値は、空のままだと`activate-release.sh`がデプロイを中止する
+(`current`を切り替える前に検査する)。値は`backend/.env.example`・`mcp/.env.example`と同じ
+名前で、`deploy/env/*.env.production.example`にも記載してある。
+
+| ファイル | 必須の変数 |
+|---|---|
+| `shared/mcp/.env` | `MCP_LINK_REQUEST_KEY`・`MCP_LINK_SHARED_SECRET`・`MCP_FRONTEND_LINK_URL` |
+| `shared/backend/.env` | `MCP_LINK_REQUEST_KEY`・`MCP_LINK_SHARED_SECRET` |
+
+`MCP_LINK_REQUEST_KEY`と`MCP_LINK_SHARED_SECRET`は別々の値(32文字以上の乱数)にし、backendと
+mcpで同じ値を設定する。
+
+mcpのPassport署名鍵(`oauth-private.key`・`oauth-public.key`)は、`shared/mcp/storage/oauth-private.key`が
+無いときだけ`activate-release.sh`が`php artisan passport:keys`で生成する(以後は使い回す)。
+生成された鍵ファイルはPassportの鍵であり、権限は`600`に保つ(`activate-release.sh`が毎回強制する)。
+
+### 2.3.1 MCP連携の変数をGitHub Actionsで設定する(初回のみ手動実行)
+
+2.3節で`shared/backend/.env`・`shared/mcp/.env`を作成した後、MCP連携の変数は
+`.github/workflows/setup-mcp-env.yml`(Actionsの「Setup MCP env (XSERVER)」)を**手動実行**して設定できる
+(`workflow_dispatch`のみ。pushでは動かない)。ロジックは`deploy/scripts/setup-mcp-env.sh`にあり、
+`activate-release.sh`と同様にscpで配置してSSH経由で実行する。
+
+- **手動で作成する範囲**: DB接続情報・`APP_KEY`・Entra ID資格情報は対象外で、従来どおり2.3節で
+  サーバー上の`.env`に直接書く。ワークフローは`.env`を新規作成しない(両ファイルが既に存在しなければ
+  エラーで終了する)。
+- 設定するのは以下のMCP連携の変数だけ。いずれも**未設定または空のときだけ**設定し、既に値があれば維持する。
+  - `MCP_LINK_REQUEST_KEY`・`MCP_LINK_SHARED_SECRET`: `openssl rand -hex 32`で生成した乱数。
+    `shared/backend/.env`と`shared/mcp/.env`に**同じ値**を書く。片方だけ既存なら既存値を空の側へ揃える。
+  - mcp: `MCP_ENABLED=true`・`MCP_FRONTEND_LINK_URL=${APP_PUBLIC_URL}/mcp-link`・
+    `MCP_BACKEND_API_BASE_URL=${APP_PUBLIC_URL}/api/`・`MCP_DCR_ENABLED=false`
+  - backend: `MCP_LINK_CALLBACK_ALLOWED=${APP_PUBLIC_URL}/mcp/oauth/link/callback`
+  - `APP_PUBLIC_URL`(GitHub Secrets)の末尾のスラッシュは除去してから連結する。
+- 入力`overwrite`(既定`false`)。`true`にすると上記すべてを上書きし、共有シークレットを再生成して
+  backend・mcpの両方を同時に更新する。シークレットのローテーションに使う(`docs/27-release-runbook.md`
+  MCP連携節の5番。承認の途中のリクエストは10分で失効する)。
+- 書き込み前に各`.env`を同じディレクトリへ`.env.bak.<UTC日時>`として保存する(パーミッション600)。
+  書き込み後に必要な値が空でないこと、共有シークレットが両ファイルで一致することを確認し、
+  満たさなければ終了コード1で止まる(バックアップは残る)。
+- ログには値を出さず、キー名と「設定」「維持」だけを出す。
+- `config:cache`は実行しない。設定した値は**次回のデプロイ**(`activate-release.sh`が`config:cache`を
+  実行する時点)で反映される。
+- 両方の`.env`に既存の異なる値がある場合は、それぞれ維持したうえで不一致として終了コード1になる。
+  `overwrite=true`で実行すると両方が揃う。
+
 ### 2.4 データベース
 
 - backend用: 既存の `mysql.example.com` / `example_db` / `example_user` を利用する。
@@ -165,15 +210,18 @@ php artisan key:generate --show   # backend/mcp それぞれのディレクト�
 (`needs:`)。テストが失敗した場合はビルド・転送・切替のいずれも行われない。
 
 0. backend/frontendのテスト・lintがすべて成功していること(`test-backend`・`test-frontend`)。
-1. backend(`composer install --no-dev`)・mcp(同左 + `npm run build`)・frontend
+1. backend(`composer install --no-dev`)・mcp(同左。Viteビルドは行わない)・frontend
    (`npm run build`、`VITE_BASE_PATH=/flow-office/`)をGitHub Actionsランナー上でビルドする
    (`.env`はここでは一切生成しない)。
 2. `releases/<タイムスタンプ>-<sha>/` へrsyncで転送する(`.env`は含まれない)。
 3. SSHでサーバーに入り、`deploy/scripts/activate-release.sh` を実行する。このスクリプトが
    `shared/backend/.env`・`shared/mcp/.env`(2.3節で作成済みのもの)をリリースディレクトリへ
-   シンボリックリンクし、**backend・mcp両方について**`migrate --force`と各種`*:cache`を実行、
-   最後に`current`を一括切替、古いリリースを整理する。
+   シンボリックリンクし、MCP連携の必須env(前節)が空でないことを確認する(足りなければ
+   ここで終了し、`current`は切り替わらない)。その後**backend・mcp両方について**`migrate --force`と
+   各種`*:cache`を実行、最後に`current`を一括切替、古いリリースを整理する。
 4. `docs/27-release-runbook.md` 7節と同じ疎通確認(frontend/backend/mcpのcurl)を行う。
+   OAuthメタデータは`https://<ホスト>/.well-known/oauth-protected-resource/flow-office/mcp`と
+   `.../oauth-authorization-server/flow-office/mcp`(ホストルート直下)を確認する。
 
 ## 5. ロールバック
 

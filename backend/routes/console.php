@@ -25,6 +25,10 @@ $skipDuringReadModelRebuild = fn (): bool => app(ReadModelRebuildRunService::cla
 Schedule::command('user-management:apply-membership-changes')->everyMinute()->withoutOverlapping()
     ->skip($skipDuringReadModelRebuild);
 
+// UC-I004: コードの期限が切れても交換されなかったMCP連携を停止する。
+Schedule::command('integrations:prune-unlinked-mcp')->everyMinute()->withoutOverlapping()
+    ->skip($skipDuringReadModelRebuild);
+
 // メール通知など、DBキューに積まれたジョブを1分ごとに捌く。
 Schedule::command('queue:work --stop-when-empty --max-time=50')
     ->everyMinute()

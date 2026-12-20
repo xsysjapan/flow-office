@@ -11,7 +11,7 @@ docs/33-usecases-attendance-external-api.md)とは別概念・別テーブルで
 
 ## UC-I001: 個人API・MCP連携を登録する
 
-1. ユーザーが「アプリ・API連携」画面を開く
+1. ユーザーが「API・MCP連携」画面を開く
 2. 「新しい連携」を選択する
 3. 連携種別(`client_type`: `mcp_client` / `api_client` / `ai_application`)を選ぶ
 4. 連携名(`client_name`)・利用目的(`purpose`)を入力する
@@ -62,6 +62,31 @@ docs/33-usecases-attendance-external-api.md)とは別概念・別テーブルで
 関連イベント: `application_integration.revoked`
 関連テーブル: `application_integrations`
 
+## UC-I004: AIクライアント(Claude・ChatGPT・Muse等)からSSO承認でMCP連携する
+
+社員が個人連携トークンを自分で発行・貼り付けせず、AIサービスの「接続」操作とflow-officeのSSOログイン・
+許可画面だけでMCP連携(`client_type=mcp_client`)を成立させる。手動のUC-I001〜I003(自作アプリ用の
+個人トークン発行)は維持し、同じ`application_integrations`台帳に並べて管理する。
+
+1. 社員がAIサービスでflow-officeコネクターの「接続」を選ぶ(管理者が事前に組織へ登録済み。下記「接続手順」)
+2. AIサービスが`mcp/`の標準`/oauth/authorize`(認可コード+PKCE S256)へ誘導する
+3. 未ログインの`mcp/`は、署名付きリクエストを付けてフロントエンドの許可画面`/mcp-link`へリダイレクトする
+4. 未ログインならEntra IDのSSOログイン(UC-001)を行い、許可画面に戻る
+5. 許可画面にクライアント名・検証済み/未検証・接続元ホスト・許可する操作(スコープ。「すべて選択」可)を表示し、
+   社員が選択して「許可する」(または「キャンセル」)。未検証クライアント(DCR登録)は参照系のみ選べる
+6. backendが連携を登録する(`RegisterIntegration`。イベント`application_integration.registered`、操作経路`mcp`)。
+   Sanctum個人トークンを発行し、ワンタイムコード(有効2分・1回限り)とともに`mcp/`へ返す。平文トークンは
+   ブラウザを経由せず、`mcp/`がサーバー間でコードを交換して受け取る
+7. `mcp/`がPassportの認可コードを発行してAIサービスへ戻す。以後、AIサービスはMCPを呼ぶたびに
+   `mcp/`発行のOAuthアクセストークンで認可され、`mcp/`が紐付けたbackend個人トークンでAPIを呼ぶ
+
+同意は毎回この画面で取得する(同意の使い回しはしない)。停止はUC-I003(「API・MCP連携」画面)で行う。
+同じクライアントへ再接続しても旧連携は自動では停止されない(「API・MCP連携」画面の停止で整理する。既知の制約)。コード交換されなかった連携は
+`integrations:prune-unlinked-mcp`(1分ごと)が停止する。
+
+関連イベント: `application_integration.registered`(操作経路`mcp`)、`application_integration.revoked`
+関連テーブル: `application_integrations`、`mcp_link_codes`(認証手続きの保持領域。許可の判断は上記イベントが正)
+
 ## アプリ・MCP連携管理画面(UI)
 
 - 連携一覧、新規連携、権限確認(人間が理解できる説明で表示)
@@ -75,9 +100,11 @@ MCPサーバー(本リポジトリの `mcp/`)は、ClaudeなどのAIアプリへ
 だけの立場とする。backend/のDBには一切アクセスしない。**MCPサーバー内に勤怠計算ロジック
 を重複実装しない**(docs/03-architecture.md 3.5/3.7)。
 
-エンドポイントは `/mcp`(MCPのJSON-RPC 2.0、Streamable HTTP)。ClaudeなどのMCPクライアント
-との認可はmcp/自身が実装するOAuth2認可サーバー(Dynamic Client Registration、RFC 7591
-対応)で行い、backend/に新しい認可サーバーを追加することはしない(backend/は引き続き
+エンドポイントは `/mcp`(MCPのJSON-RPC 2.0、Streamable HTTP。実装は`laravel/mcp`)。ClaudeなどのMCPクライアント
+との認可は、mcp/に置いたLaravel Passport(`league/oauth2-server`)の標準OAuth2エンドポイント
+(`/oauth/authorize`・`/oauth/token`・`/.well-known/*`。事前登録クライアントを正とし、DCR(RFC 7591)は既定で無効)で行い、
+backend/に新しい認可サーバーを追加することはしない(backendはSanctumのbearerトークン方式のAPI専用で、
+ブラウザセッションを持たないため)。ユーザーの識別はUC-I004のSSO承認で行う(backend/は引き続き
 Sanctumの個人アクセストークンのみを持つ)。人間の識別・backendトークンとの紐付けは、
 mcp/が独自に持つ`mcp_users`/`mcp_user_backend_tokens`(mcp/のDB。backendのDBとは別)で
 管理する。詳細は `mcp/README.md` を参照。
@@ -99,12 +126,30 @@ mcp/が独自に持つ`mcp_users`/`mcp_user_backend_tokens`(mcp/のDB。backend�
 ### MCP認可
 
 MCPサーバー(mcp/)はClaudeそのものを信用せず、mcp/自身が発行したOAuth2アクセストークン
-(JWT)を毎回検証し(有効性・有効期限・発行先クライアント・スコープ・失効状態)、そのうえで
-紐付けられたbackendの個人連携Sanctumトークン(UC-I001で発行、`application_integrations.status`)
-を使ってbackend APIを呼び出す。mcp/が発行するOAuthスコープは、backendの個人連携トークンに
-付与されたスコープを超えることはできない(認可時にmcp/側で照合する)。
+(Passport。JWT)を毎回検証し(有効性・有効期限・発行先クライアント・失効状態)、そのうえで
+紐付けられたbackendの個人連携Sanctumトークン(UC-I004で発行、`application_integrations.status`)
+を使ってbackend APIを呼び出す。
+
+- OAuthスコープは`laravel/mcp`標準の`mcp:use`のみ。細かな権限は、承認時に社員が選んだスコープ
+  (`mcp_user_backend_tokens.granted_scopes`。ユーザー×クライアントごと)と、backendのFeature・Permission
+  (`/access/me`)で制御する。各ツールは一覧(`shouldRegister`)と実行時の両方で確認する
+- 認可コード+PKCEは`S256`のみ(`plain`・省略は拒否)。アクセストークン15分、リフレッシュトークン30日(設定可)
+- クライアント登録は事前登録(`php artisan mcp:register-client`等)が正。DCRは`MCP_DCR_ENABLED`で有効にした場合のみで、
+  `mcp.redirect_domains`は前方一致(末尾`/`付与)で明示した値に限定する(既定の`*`は全開放のため禁止)。
+  DCR登録は「未検証」で、承認画面で参照系スコープしか選べない
+- 退職・無効化(backendが401/403)・連携停止・`MCP_ENABLED=false`で即時に拒否する。refreshはPassport内で完結するため、
+  失効は次のツール呼び出し時になる場合がある(短いアクセストークンで影響を限定する)
+- 同意は毎回UC-I004の許可画面で取得し、使い回さない
+
+#### 既知の制約(標準のPassport・`laravel/mcp`が未対応のもの)
+
+RFC 8707の`resource`検証(JWTの`aud`はクライアントID。`mcp/`専用の認可サーバーとして運用して限定する)、RFC 7009のrevoke
+エンドポイント(失効は連携の停止・backendの401判定)、CIMD、RFC 9207、MCP用の細かいOAuthスコープ。
+いずれも標準が対応した時点で再検討する。
 
 ### MCPツール一覧(最低限)
+
+(下記は全31ツール。`tools/list`に出るのはうち10個(入口2+直接公開8)で、残り23個は遅延ロード。「ツールの遅延ロード」参照)
 
 **読み取り系**
 
@@ -149,6 +194,168 @@ backend/には対応するテーブルを持たない。`preview_attendance_impo
 MCP経由でファイルそのものを送れない構成の場合、Claudeが解析済みの構造化データを
 `upload_attendance_import_data`へ渡す方式にする(汎用的なPDF・Excel解析ロジックは
 勤怠管理API・MCPサーバーのいずれにも必須実装しない)。
+
+### ツールの遅延ロード
+
+`tools/list`に全ツールを載せるとAIのプロンプトを圧迫するため、`laravel/mcp`標準の`ToolSearch`
+(`search_tools`・`execute_tools`)で遅延ロードする。
+
+- `tools/list`に載るのは10個: `search_tools`・`execute_tools`、頻用の`get_my_attendance_day`・
+  `get_my_attendance_month`・`clock_in`・`clock_out`、破壊的な更新ツールの`submit_monthly_attendance`・
+  `cancel_monthly_attendance_submission`・`delete_attendance_day_draft`・`apply_import_to_monthly_draft`
+- 残り(23個)は`search_tools`で検索し(完全な入力スキーマが返る)、`execute_tools`で実行する(1回の呼び出し最大3件)。
+  遅延ロードのツールは`tools/call`で直接は呼べない
+- 破壊的な操作は、クライアントの確認ダイアログが効くよう直接公開する(`execute_tools`の注釈では個別ツールの
+  注釈がクライアントから見えないため)
+- 認可は直接も`execute_tools`経由も同じ(`shouldRegister`でスコープ・Featureを満たさないツールは検索にも出ない。
+  実行時にもbackendの`/access/me`で再確認)。全ツールにannotations(`IsReadOnly`・`IsDestructive`等)を付ける
+- `tools/list`のサイズは従来(全ツール)の40%以下を保つ(テストで確認)。クライアント内部のプロンプトトークン削減率は観測できない
+
+### 接続手順(管理者・社員)
+
+画面名・ボタン名は各サービスの公開資料に基づく想定で、実機確認までは変わりうる。接続URLは
+`https://<ホスト>/flow-office/mcp`(本番)。認証はOAuth 2.1の認可コード+PKCEのみ。管理者は組織へのコネクター登録と
+(必要なら)事前登録クライアントのClient ID入力だけを行い、社員にClient ID・Secret・APIキーは配らない。
+
+- Claude: 管理者は Organization settings → Connectors → Add → Custom → Web でURLと名称を設定し、Sign-in methodをOAuth、
+  Your own OAuth clientにClient IDを入力する(redirect URI `https://claude.ai/api/mcp/auth_callback`を事前登録クライアントに登録)。
+  社員はConnectors → flow-office → Connect → SSOログイン → 許可画面で「許可する」→会話でコネクターを有効にする
+- ChatGPT(Business / Enterprise / Edu): 管理者はPlugins → Add custom MCP server で名称・MCP URL・認証=OAuthを設定し、
+  画面に表示されるOAuthコールバックURIを事前登録クライアントのredirect URIに登録、テスト接続でツールを確認して
+  ワークスペース内に公開する。ツール変更時は再スキャン・承認・再公開する。社員は接続して`@flow-office`で利用する
+- Muse(実験的): 任意のリモートMCP対応・組織配布が公式に未確認のため、社員が各自「flow-officeのCustom Connectorを作成してください。
+  Remote MCP endpoint: <URL>、Transport: Streamable HTTP、Authentication: OAuth 2.1 Authorization Code + PKCE。会社アカウントの認証画面を
+  開いてください。認証情報をチャットに入力・保持しないでください」と依頼して登録する。redirect URIが拒否された場合は`mcp_audit_logs`の
+  拒否記録から実際のURIを確認し、確認できた正確なURIだけを事前登録クライアントに追加する(推測で追加しない)。
+  本番データ・更新操作は会社のデータ取扱の確認後に許可する
+
+エラー対応: 「許可する」が出ずログインに戻る→セッション切れ(「接続」からやり直す)。許可したのに拒否される→外したスコープまたは本人の
+権限・Featureの範囲外。切断は「API・MCP連携」画面の「停止」(即時)またはAI側のDisconnect。全体を止めるには`MCP_ENABLED=false`、または
+運用コマンド`integrations:revoke-all-mcp`で全MCP連携を停止する。ツール定義を変えたときは、ChatGPTは管理者の再スキャン・承認・再公開、
+Claudeは再接続で反映する。
+
+### 接続の検証状況
+
+自動テスト(`mcp/tests`)でプロトコル・OAuthの動作を確認している。外部サービスでの実機検証は**未実施**(完了したと記載しない)。
+
+| サービス | 対象プラン | 登録方式 | プロトコル版 | 認証 | refresh | 参照 | 更新 | 失効 | 実機検証 |
+|---|---|---|---|---|---|---|---|---|---|
+| Claude | Team/Enterprise(個人検証はFree/Pro/Max) | 事前登録(DCRは既定無効) | 未検証 | OAuth(S256) | 未検証 | 未検証 | 未検証 | 未検証 | 未実施 |
+| ChatGPT | Business/Enterprise/Edu | 事前登録 | 未検証 | OAuth(S256) | 未検証 | 未検証 | 未検証 | 未検証 | 未実施 |
+| Muse | 不明(日本での提供含め未確認) | 実測後に決定 | 未検証 | OAuth(S256) | 未検証 | 未検証 | 未検証 | 未検証 | 未実施 |
+
+## mcp/のDBテーブル
+
+`mcp/`が自身のDB(backend/のDBとは別)に持つテーブルの用途とカラム。定義の正は`mcp/database/migrations/`であり、
+ここはその要約。Laravel標準のテーブル(`users`・`sessions`・`cache`・`jobs`等)は省略する。
+作業報告書インポート・月次勤怠下書きのテーブル(`attendance_import_sessions`・`attendance_import_items`・
+`monthly_attendance_drafts`・`field_provenances`)の用途はdocs/26を参照する。
+
+### mcp_users(MCP上の人間ユーザー。モデル`McpUser`)
+
+backend/の`users`とは独立した別データ。認証手段(パスワード等)は持たず、識別子はbackendの`GET /auth/me`が返すメールアドレス。
+
+| カラム | 型 | 制約 | 用途 |
+|---|---|---|---|
+| id | bigint unsigned | PK | 利用者ID |
+| email | varchar | unique | 識別子(backendの`/auth/me`のメールアドレス) |
+| display_name | varchar | nullable | 表示名 |
+| created_at・updated_at | timestamp | nullable | 作成・更新日時 |
+
+### mcp_user_backend_tokens(ユーザー×クライアントごとのbackend連携トークン。モデル`McpUserBackendToken`)
+
+UC-I004のSSO承認で発行されたbackendの個人連携Sanctumトークンを暗号化して保持する。mcp/はこのトークンでbackend APIをHTTP経由で呼ぶ。
+
+| カラム | 型 | 制約 | 用途 |
+|---|---|---|---|
+| id | bigint unsigned | PK | |
+| mcp_user_id | bigint unsigned | FK → `mcp_users.id`、削除時カスケード | 利用者 |
+| passport_client_id | uuid | FK → `oauth_clients.id`、削除時カスケード | 連携先のMCPクライアント |
+| encrypted_token | text | | 暗号化されたbackendの個人連携トークン |
+| granted_scopes | json | | 承認時に社員が選んだ許可範囲 |
+| integration_id | varchar(64) | nullable | backendの連携台帳(`application_integrations`)のID |
+| last_used_at | timestamp | nullable | 最終利用日時 |
+| created_at・updated_at | timestamp | nullable | |
+
+- 一意制約: `(mcp_user_id, passport_client_id)`(索引名`mcp_ubt_user_client_unique`)
+
+### oauth_clients(MCPクライアント。モデル`McpClient`)
+
+Laravel Passport v13の標準定義に、DCR(動的クライアント登録)由来かを示す`dynamically_registered`を加えたもの
+(`2026_12_21_000002`)。事前登録クライアント(`mcp:register-client`・`passport:client`)は「検証済み」、
+DCR登録は「未検証」として承認画面に表示する。
+
+| カラム | 型 | 制約 | 用途 |
+|---|---|---|---|
+| id | uuid | PK | クライアントID |
+| owner_type・owner_id | varchar・bigint unsigned | nullable(ポリモーフィック) | Passport標準の所有者参照 |
+| name | varchar | | クライアント名(承認画面に表示) |
+| secret | varchar | nullable | 公開クライアントは未設定 |
+| provider | varchar | nullable | Passport標準のユーザープロバイダ名 |
+| redirect_uris | text | | 許可するリダイレクトURI |
+| grant_types | text | | 許可するグラント種別 |
+| revoked | boolean | | 失効フラグ |
+| dynamically_registered | boolean | default false | DCRで登録されたか(true=未検証) |
+| created_at・updated_at | timestamp | nullable | |
+
+### oauth_auth_codes(認可コード。Passport標準)
+
+Passport v13の標準定義(`2026_12_21_000003`)。`user_id`・`client_id`はFK制約を付けていない(索引のみ)。
+
+| カラム | 型 | 制約 | 用途 |
+|---|---|---|---|
+| id | char(80) | PK | 認可コードの識別子 |
+| user_id | bigint unsigned | index | 認可した利用者(`mcp_users.id`) |
+| client_id | uuid | | 認可先のクライアント(`oauth_clients.id`) |
+| scopes | text | nullable | 要求されたスコープ |
+| revoked | boolean | | 使用・失効済みか |
+| expires_at | datetime | nullable | 有効期限 |
+
+### oauth_access_tokens(アクセストークン。Passport標準)
+
+Passport v13の標準定義(`2026_12_21_000004`)。`client_id`はFK制約を付けていない。
+
+| カラム | 型 | 制約 | 用途 |
+|---|---|---|---|
+| id | char(80) | PK | トークンの識別子 |
+| user_id | bigint unsigned | nullable、index | 利用者(`mcp_users.id`) |
+| client_id | uuid | | 発行先のクライアント(`oauth_clients.id`) |
+| name | varchar | nullable | トークン名 |
+| scopes | text | nullable | 付与されたスコープ(既定は`mcp:use`) |
+| revoked | boolean | | 失効フラグ |
+| expires_at | datetime | nullable | 有効期限(既定15分) |
+| created_at・updated_at | timestamp | | |
+
+### oauth_refresh_tokens(リフレッシュトークン。Passport標準)
+
+Passport v13の標準定義(`2026_12_21_000005`)。
+
+| カラム | 型 | 制約 | 用途 |
+|---|---|---|---|
+| id | char(80) | PK | リフレッシュトークンの識別子 |
+| access_token_id | char(80) | index | 対応するアクセストークン(`oauth_access_tokens.id`) |
+| revoked | boolean | | 失効フラグ |
+| expires_at | datetime | nullable | 有効期限(既定30日) |
+
+### mcp_audit_logs(MCPツール呼び出しの技術的な監査ログ。モデル`McpAuditLog`)
+
+業務の正データではない(業務の変更はbackendのイベントが正)。トークン・入力値の本文・休暇理由等は保存しない。
+90日で削除する(`mcp:prune-audit-logs`)。
+
+| カラム | 型 | 制約 | 用途 |
+|---|---|---|---|
+| id | bigint unsigned | PK | |
+| request_id | varchar(64) | nullable | リクエストID |
+| mcp_user_id | bigint unsigned | nullable、index(`mcp_user_id`・`created_at`の複合) | 利用者(`mcp_users.id`。FK制約なし) |
+| client_id | varchar(64) | nullable | 実行クライアントの識別子 |
+| tool_name | varchar(100) | | 実行したツール名(`execute_tools`経由でも実ツール名)。DCR拒否は`dcr_register` |
+| result | varchar(20) | | 結果区分 |
+| protocol_version | varchar(20) | nullable | MCPプロトコル版 |
+| client_name | varchar | nullable | クライアント名 |
+| redirect_host | varchar | nullable | リダイレクト先のホスト |
+| created_at | timestamp | 既定で現在時刻 | 記録日時(`updated_at`は無い) |
+
+- 索引: `created_at`(`mcp_audit_logs_created_at_index`)、`(mcp_user_id, created_at)`(`mcp_audit_logs_user_created_index`)
 
 ## 操作主体・操作経路の監査
 

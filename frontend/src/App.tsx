@@ -55,6 +55,7 @@ import { AdminDashboardPage } from "./pages/admin/AdminDashboardPage";
 import { DeviceListPage } from "./pages/admin/DeviceListPage";
 import { ExternalIntegrationConnectionsPage } from "./pages/admin/ExternalIntegrationConnectionsPage";
 import { MyIntegrationsPage } from "./pages/integrations/MyIntegrationsPage";
+import { McpLinkPage } from "./pages/integrations/McpLinkPage";
 import { NotificationsPage } from "./pages/notifications/NotificationsPage";
 import { AccountSettingsPage } from "./pages/account/AccountSettingsPage";
 import { AssetListPage } from "./pages/asset/AssetListPage";
@@ -170,6 +171,7 @@ function App() {
           <Route path="assets/:id/edit" element={<AssetEditPage />} />
           <Route path="account" element={<AccountSettingsPage />} />
           <Route path="integrations" element={<MyIntegrationsPage />} />
+          <Route path="mcp-link" element={<McpLinkPage />} />
           <Route path="notifications" element={<NotificationsPage />} />
           <Route
             path="admin"

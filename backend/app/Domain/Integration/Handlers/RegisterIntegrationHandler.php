@@ -67,6 +67,7 @@ class RegisterIntegrationHandler implements CommandHandler
                 personalAccessTokenId: $newToken->accessToken->id,
                 scopes: $scopes,
                 registeredByUserId: $command->registeredByUserId,
+                operationRoute: $command->operationRoute,
             )
             ->persist();
 

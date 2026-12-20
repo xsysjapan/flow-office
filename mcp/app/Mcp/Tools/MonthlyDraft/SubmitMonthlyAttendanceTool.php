@@ -2,38 +2,31 @@
 
 namespace App\Mcp\Tools\MonthlyDraft;
 
-use App\Mcp\Contracts\Tool;
 use App\Mcp\Support\BackendApiClient;
-use App\Mcp\Support\ToolResult;
+use App\Mcp\Tools\FlowOfficeTool;
 use App\Models\FieldProvenance;
+use App\Models\McpUser;
 use App\Models\MonthlyAttendanceDraft;
 use App\Models\MonthlyDraftStatus;
+use Illuminate\Contracts\JsonSchema\JsonSchema;
+use Laravel\Mcp\Request;
+use Laravel\Mcp\Server\Tools\Annotations\IsDestructive;
 use RuntimeException;
 
-class SubmitMonthlyAttendanceTool implements Tool
+#[IsDestructive]
+class SubmitMonthlyAttendanceTool extends FlowOfficeTool
 {
-    public function name(): string
-    {
-        return 'submit_monthly_attendance';
-    }
+    protected string $name = 'submit_monthly_attendance';
 
-    public function description(): string
-    {
-        return '月次勤怠を申請する。ユーザーの明示的な指示があった場合にのみ呼び出すこと'.
-            '(docs/26「月次申請」。ユーザーの指示なしに呼ばない)。'.
-            '未確認のAI推定値が残っている場合はmcp/側で拒否し、backend/へは送信しない。';
-    }
+    protected string $description = '月次勤怠を申請する。ユーザーの明示的な指示があった場合にのみ呼び出すこと'.
+        '(docs/26「月次申請」。ユーザーの指示なしに呼ばない)。'.
+        '未確認のAI推定値が残っている場合はmcp/側で拒否し、backend/へは送信しない。';
 
-    public function inputSchema(): array
+    public function schema(JsonSchema $schema): array
     {
         return [
-            'type' => 'object',
-            'properties' => [
-                'draft_id' => ['type' => 'integer'],
-                'approver_user_id' => ['type' => 'integer'],
-            ],
-            'required' => ['draft_id', 'approver_user_id'],
-            'additionalProperties' => false,
+            'draft_id' => $schema->integer()->required(),
+            'approver_user_id' => $schema->integer()->required(),
         ];
     }
 
@@ -42,39 +35,44 @@ class SubmitMonthlyAttendanceTool implements Tool
         return ['attendance:self:submit'];
     }
 
-    public function handle(array $arguments, BackendApiClient $client): array
+    protected function rules(): array
     {
-        return ToolResult::run(function () use ($arguments, $client) {
-            $mcpUserId = (int) request()->attributes->get('mcp_user_id');
-            $draft = MonthlyAttendanceDraft::query()->where('user_id', $mcpUserId)->findOrFail($arguments['draft_id']);
+        return [
+            'draft_id' => ['required', 'integer'],
+            'approver_user_id' => ['required', 'integer'],
+        ];
+    }
 
-            if ($draft->status === MonthlyDraftStatus::SUBMITTED) {
-                throw new RuntimeException('この下書きは既に月次申請済みです。');
-            }
+    protected function run(Request $request, BackendApiClient $client, McpUser $user): mixed
+    {
+        $draft = MonthlyAttendanceDraft::query()->where('user_id', (int) $user->getKey())->findOrFail($request->get('draft_id'));
 
-            $unconfirmed = FieldProvenance::latestForEntity(FieldProvenance::ENTITY_MONTHLY_ATTENDANCE_DRAFT, $draft->id)
-                ->filter(fn (FieldProvenance $provenance) => $provenance->isImportantAndUnconfirmed());
+        if ($draft->status === MonthlyDraftStatus::SUBMITTED) {
+            throw new RuntimeException('この下書きは既に月次申請済みです。');
+        }
 
-            if ($unconfirmed->isNotEmpty()) {
-                throw new RuntimeException(
-                    'AI推定値のうちユーザー未確認の重要項目が残っているため申請できません(AI_INFERRED_VALUE_UNCONFIRMED): '
-                    .$unconfirmed->pluck('field_name')->implode(', ')
-                );
-            }
+        $unconfirmed = FieldProvenance::latestForEntity(FieldProvenance::ENTITY_MONTHLY_ATTENDANCE_DRAFT, $draft->id)
+            ->filter(fn (FieldProvenance $provenance) => $provenance->isImportantAndUnconfirmed());
 
-            if ($draft->status !== MonthlyDraftStatus::READY_TO_SUBMIT) {
-                throw new RuntimeException('未解決の問題が残っているため申請できません。先に検証を通過させてください。');
-            }
+        if ($unconfirmed->isNotEmpty()) {
+            throw new RuntimeException(
+                'AI推定値のうちユーザー未確認の重要項目が残っているため申請できません(AI_INFERRED_VALUE_UNCONFIRMED): '
+                .$unconfirmed->pluck('field_name')->implode(', ')
+            );
+        }
 
-            $attendanceMonth = $client->post("/attendance/months/{$draft->target_month}/submit", [
-                'approver_user_id' => $arguments['approver_user_id'],
-            ]);
+        if ($draft->status !== MonthlyDraftStatus::READY_TO_SUBMIT) {
+            throw new RuntimeException('未解決の問題が残っているため申請できません。先に検証を通過させてください。');
+        }
 
-            $draft->status = MonthlyDraftStatus::SUBMITTED;
-            $draft->submitted_at = now();
-            $draft->save();
+        $attendanceMonth = $client->post("/attendance/months/{$draft->target_month}/submit", [
+            'approver_user_id' => $request->get('approver_user_id'),
+        ]);
 
-            return ['draft' => $draft->toArray(), 'attendance_month' => $attendanceMonth];
-        });
+        $draft->status = MonthlyDraftStatus::SUBMITTED;
+        $draft->submitted_at = now();
+        $draft->save();
+
+        return ['draft' => $draft->toArray(), 'attendance_month' => $attendanceMonth];
     }
 }

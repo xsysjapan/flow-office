@@ -29,7 +29,7 @@ class IntegrationController extends Controller
     {
         $integrations = ApplicationIntegration::query()
             ->where('owner_user_id', $request->user()->id)
-            ->with('scopes')
+            ->with(['scopes', 'personalAccessToken'])
             ->orderByDesc('created_at')
             ->get();
 

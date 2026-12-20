@@ -2,32 +2,27 @@
 
 namespace App\Mcp\Tools\Attendance;
 
-use App\Mcp\Contracts\Tool;
 use App\Mcp\Support\BackendApiClient;
-use App\Mcp\Support\ToolResult;
+use App\Mcp\Tools\FlowOfficeTool;
+use App\Models\McpUser;
+use Illuminate\Contracts\JsonSchema\JsonSchema;
+use Laravel\Mcp\Request;
+use Laravel\Mcp\Server\Tools\Annotations\IsIdempotent;
+use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
 
-class GetMyAttendanceEventsTool implements Tool
+#[IsReadOnly]
+#[IsIdempotent]
+class GetMyAttendanceEventsTool extends FlowOfficeTool
 {
-    public function name(): string
-    {
-        return 'get_my_attendance_events';
-    }
+    protected string $name = 'get_my_attendance_events';
 
-    public function description(): string
-    {
-        return '指定した期間の自分の打刻ログ(出勤・休憩開始・休憩終了・退勤の生ログ)を取得する。';
-    }
+    protected string $description = '指定した期間の自分の打刻ログ(出勤・休憩開始・休憩終了・退勤の生ログ)を取得する。';
 
-    public function inputSchema(): array
+    public function schema(JsonSchema $schema): array
     {
         return [
-            'type' => 'object',
-            'properties' => [
-                'from' => ['type' => 'string'],
-                'to' => ['type' => 'string'],
-            ],
-            'required' => ['from', 'to'],
-            'additionalProperties' => false,
+            'from' => $schema->string()->required(),
+            'to' => $schema->string()->required(),
         ];
     }
 
@@ -36,11 +31,19 @@ class GetMyAttendanceEventsTool implements Tool
         return ['attendance:self:read'];
     }
 
-    public function handle(array $arguments, BackendApiClient $client): array
+    protected function rules(): array
     {
-        return ToolResult::run(fn () => $client->get('/attendance-punches', [
-            'from' => $arguments['from'],
-            'to' => $arguments['to'],
-        ]));
+        return [
+            'from' => ['required', 'string'],
+            'to' => ['required', 'string'],
+        ];
+    }
+
+    protected function run(Request $request, BackendApiClient $client, McpUser $user): mixed
+    {
+        return $client->get('/attendance-punches', [
+            'from' => $request->get('from'),
+            'to' => $request->get('to'),
+        ]);
     }
 }

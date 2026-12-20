@@ -2,29 +2,54 @@
 
 namespace App\Providers;
 
+use App\Http\Controllers\OAuth\AuthorizationController;
+use App\Http\Responses\ConsentNotAvailableResponse;
+use App\Mcp\Support\BackendSession;
+use App\Models\McpClient;
+use Carbon\CarbonInterval;
+use Illuminate\Contracts\Auth\StatefulGuard;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\URL;
 use Illuminate\Support\ServiceProvider;
+use Laravel\Passport\Contracts\AuthorizationViewResponse;
+use Laravel\Passport\Passport;
 
 class AppServiceProvider extends ServiceProvider
 {
-    /**
-     * Register any application services.
-     */
     public function register(): void
     {
-        //
+        // 1回のMCPリクエストごとに、認証ユーザー×クライアントのbackend連携を解決するコンテキスト。
+        $this->app->scoped(BackendSession::class);
+
+        // Passport標準の同意画面は使わない(承認はbackendのフロントエンドの承認ページ)。
+        $this->app->bind(AuthorizationViewResponse::class, ConsentNotAvailableResponse::class);
+
+        // Passport標準のAuthorizationControllerにしかStatefulGuardの文脈束縛が無いため、継承クラスにも与える。
+        $this->app->when(AuthorizationController::class)
+            ->needs(StatefulGuard::class)
+            ->give(fn () => Auth::guard('web'));
     }
 
-    /**
-     * Bootstrap any application services.
-     */
     public function boot(): void
     {
         // Caddy/本番Apacheがサブパス(/flow-office/mcp)を剥がしてこのアプリへ転送するため、
-        // リクエストのroot URLにはサブパスの情報が含まれない。route()/redirect()->route()が
-        // APP_URL(サブパス込み)を起点にURLを生成するよう強制する。
+        // リクエストのroot URLにはサブパスの情報が含まれない。route()/url()がAPP_URL(サブパス込み)を
+        // 起点にURLを生成するよう強制する。OAuthメタデータ(issuer・resource・各エンドポイント)も
+        // Hostヘッダーからは生成されず、APP_URLに固定される。
         if ($url = config('app.url')) {
             URL::forceRootUrl($url);
+            // スキームもAPP_URLに固定する(プロキシがX-Forwarded-Protoを渡さなくても、メタデータ・
+            // リダイレクトのURLがhttpに落ちない)。
+            if (is_string($scheme = parse_url($url, PHP_URL_SCHEME))) {
+                URL::forceScheme($scheme);
+            }
         }
+
+        Passport::useClientModel(McpClient::class);
+        Passport::tokensCan(['mcp:use' => 'flow-officeのMCPサーバーを利用する']);
+        Passport::setDefaultScope('mcp:use');
+        Passport::tokensExpireIn(CarbonInterval::minutes((int) config('mcp.oauth.access_token_ttl_minutes', 15)));
+        Passport::refreshTokensExpireIn(CarbonInterval::days((int) config('mcp.oauth.refresh_token_ttl_days', 30)));
+        Passport::$deviceCodeGrantEnabled = false;
     }
 }
