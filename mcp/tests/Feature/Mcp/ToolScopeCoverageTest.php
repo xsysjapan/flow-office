@@ -19,10 +19,10 @@ use Tests\TestCase;
 class ToolScopeCoverageTest extends TestCase
 {
     /**
-     * ツール => backendの呼び出し [HTTP, パス, 必要なability]。ability が null は、backendに ability: 指定が無い
-     * (権限(permission)のみ)か、backendにルートが無いもの(下のコメント参照)。
+     * ツール => backendの呼び出し [HTTP, パス, 必要なability]。ability は null にしない(test_no_call_has_a_null_ability で確かめる)。
+     * 存在しないAPI・ability指定の無いAPIを呼ぶツールは、限定トークンで403を受けて連携が失効するため入れない。
      *
-     * @var array<string, array<int, array{0: string, 1: string, 2: string|null}>>
+     * @var array<string, array<int, array{0: string, 1: string, 2: string}>>
      */
     private const BACKEND_CALLS = [
         'Profile/GetMyProfileTool' => [['GET', '/auth/me', 'profile:self:read']],
@@ -32,12 +32,13 @@ class ToolScopeCoverageTest extends TestCase
         'Attendance/GetMyMonthlyAttendanceStatusTool' => [['GET', '/attendance/months/{yearMonth}', 'attendance:self:read']],
         'Attendance/GetMyAttendanceEventsTool' => [['GET', '/attendance-punches', 'attendance:self:read']],
         'Attendance/GetMyLeaveRequestsTool' => [['GET', '/paid-leave/requests/mine', 'leave:self:read']],
-        // backendに /work-calendars は無い(既存の不整合。別件として報告)。ability は付与されない。
-        'Attendance/GetMyCalendarTool' => [['GET', '/work-calendars', null]],
-        // backendに /employee-shift-assignments は無い(既存の不整合。別件として報告)。
+        'Attendance/GetMyCalendarTool' => [
+            ['GET', '/auth/me', 'profile:self:read'],
+            ['GET', '/employee-calendar-entries', 'schedule:self:read'],
+        ],
         'Attendance/GetMyWorkScheduleTool' => [
             ['GET', '/auth/me', 'profile:self:read'],
-            ['GET', '/employee-shift-assignments', null],
+            ['GET', '/employee-calendar-entries', 'schedule:self:read'],
         ],
         'Approval/ListApproverCandidatesTool' => [['GET', '/users/search', 'approver:search']],
         'Clock/ClockInTool' => [['POST', '/attendance/clock-in', 'attendance:self:clock']],
@@ -74,8 +75,7 @@ class ToolScopeCoverageTest extends TestCase
             ['POST', '/attendance/days', 'attendance:self:update'],
             ['PUT', '/attendance/days/{attendanceDay}', 'attendance:self:update'],
         ],
-        // backendの日次削除ルートは ability: 指定が無く permission:attendance.update のみ。
-        'MonthlyDraft/DeleteAttendanceDayDraftTool' => [['DELETE', '/attendance/days/{attendanceDay}', null]],
+        'MonthlyDraft/DeleteAttendanceDayDraftTool' => [['DELETE', '/attendance/days/{attendanceDay}', 'attendance:self:update']],
         'MonthlyDraft/SubmitMonthlyAttendanceTool' => [['POST', '/attendance/months/{yearMonth}/submit', 'attendance:self:submit']],
         'MonthlyDraft/CancelMonthlyAttendanceSubmissionTool' => [],
         'MonthlyDraft/ValidateMonthlyAttendanceTool' => [],
@@ -107,6 +107,15 @@ class ToolScopeCoverageTest extends TestCase
         $this->assertSame($classes, $listed, '表に無い、または存在しないツールがあります(BACKEND_CALLSを更新する)');
     }
 
+    public function test_no_call_has_a_null_ability(): void
+    {
+        foreach (self::BACKEND_CALLS as $key => $calls) {
+            foreach ($calls as [$method, $path, $ability]) {
+                $this->assertNotNull($ability, "{$key} ({$method} {$path}) に ability が無い。存在しないAPI・ability無しのAPIは呼ばない。");
+            }
+        }
+    }
+
     public function test_required_scopes_cover_the_backend_abilities_each_tool_calls(): void
     {
         foreach (self::BACKEND_CALLS as $key => $calls) {
@@ -116,9 +125,6 @@ class ToolScopeCoverageTest extends TestCase
             $required = [...$tool->requiredScopes(), 'profile:self:read'];
 
             foreach ($calls as [$method, $path, $ability]) {
-                if ($ability === null) {
-                    continue;
-                }
                 $this->assertContains(
                     $ability,
                     $required,

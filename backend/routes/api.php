@@ -372,7 +372,7 @@ Route::middleware(['auth:sanctum', 'account.active', 'feature.route'])->group(fu
         Route::get('/days/{attendanceDay}', [AttendanceController::class, 'showDay'])->middleware(['ability:attendance:self:read', 'permission:attendance.read,self']);
         Route::put('/days/{attendanceDay}', [AttendanceController::class, 'updateDay'])->middleware(['ability:attendance:self:update', 'permission:attendance.update,self']);
         Route::put('/days/{attendanceDay}/calculation', [AttendanceController::class, 'adjustCalculation'])->middleware('permission:attendance.update,any');
-        Route::delete('/days/{attendanceDay}', [AttendanceController::class, 'destroyDay'])->middleware('permission:attendance.update,any');
+        Route::delete('/days/{attendanceDay}', [AttendanceController::class, 'destroyDay'])->middleware(['ability:attendance:self:update', 'permission:attendance.update,any']);
         Route::post('/legal-holiday-designations', [LegalHolidayDesignationController::class, 'store'])->middleware('permission:attendance.update,self');
         Route::get('/months/mine', [AttendanceController::class, 'myMonths'])->middleware(['ability:attendance:self:read', 'permission:attendance.read,self']);
         Route::get('/months/to-approve', [AttendanceController::class, 'monthsToApprove'])->middleware('permission:approval.execute');

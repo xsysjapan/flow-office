@@ -245,6 +245,10 @@ RFC 8707の`resource`検証(JWTの`aud`はクライアントID。`mcp/`専用の
 `get_my_attendance_events` / `get_my_work_schedule` / `get_my_calendar` /
 `get_my_leave_requests` / `get_my_monthly_summary` / `get_my_monthly_attendance_status`
 
+- `get_my_work_schedule`(`schedule:self:read`): 指定期間(`from`・`to`)の自分の勤務予定を、backendの`GET /employee-calendar-entries`(`user_id`=自分・`from`・`to`)で取得する。日別の勤務区分・休日区分を返す。
+- `get_my_calendar`(`schedule:self:read`): 対象年(`year`・任意の4桁。省略は今年)の自分の勤務カレンダー(所定休日・法定休日等)を、同じ`GET /employee-calendar-entries`で年の1/1〜12/31を指定して取得する。会社カレンダー全体は返さない(限定トークンでは読めないため)。
+- 日次勤怠の削除(`delete_attendance_day_draft`)は、backendの`DELETE /attendance/days/{id}`を`attendance:self:update`で呼ぶ(本人の日次のみ。他人の日次は403)。
+
 **承認者の検索**(`approver:search`スコープが必要。読み取り専用・遅延ロード)
 
 `list_approver_candidates`: 提出前に承認者を氏名・所属で検索する。AIは承認者のIDを推測せず、このツールで調べた候補のIDだけを`submit_monthly_attendance`の`approver_user_id`に使い、候補が複数なら利用者に確認する。

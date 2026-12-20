@@ -232,6 +232,11 @@ AIクライアント側のツール一覧は再取得が必要な場合がある
 
 - `delete_attendance_day_draft` は月次下書き専用の削除APIがbackendに無いため、既存の
   日次勤怠削除(UC-A015、`DELETE /attendance/days/{id}`)を呼び出す。
+- `get_my_work_schedule`・`get_my_calendar` は、backendの `GET /employee-calendar-entries`(`user_id`=自分)を呼ぶ。
+  `get_my_calendar` の `year`(任意・4桁、省略は今年)は1/1〜12/31の期間に変換する。会社カレンダー全体(`/work-calendars`)は
+  限定トークンで読めず、backendにもルートが無いため呼ばない。
+- 契約テスト: 上の呼び先の応答形は `backend/tests/Contracts/mcp/employee_calendar_entries__limited_token.json` を
+  フェイクに使う(`ToolScopeCoverageTest` で呼び先ごとの ability が null でないことを確かめる)。
 - `cancel_monthly_attendance_submission` はbackend未実装のため、常にエラーを返す
   (docs/26のPhase6以降で対応予定)。
 - ファイル(Excel/PDF/画像等)の解析はClaude側で行う。このサーバーに汎用パーサは実装しない

@@ -16,7 +16,7 @@ class GetMyWorkScheduleTool extends FlowOfficeTool
 {
     protected string $name = 'get_my_work_schedule';
 
-    protected string $description = '指定した期間の自分の勤務予定(シフト)を取得する。';
+    protected string $description = '指定した期間の自分の勤務予定(日別の勤務区分・休日区分)を取得する。';
 
     public function schema(JsonSchema $schema): array
     {
@@ -43,7 +43,7 @@ class GetMyWorkScheduleTool extends FlowOfficeTool
     {
         $profile = $client->get('/auth/me');
 
-        return $client->get('/employee-shift-assignments', [
+        return $client->get('/employee-calendar-entries', [
             'user_id' => $profile['id'],
             'from' => $request->get('from'),
             'to' => $request->get('to'),

@@ -134,3 +134,4 @@
 | [20261205-mysql57-ci-findings](./20261205-mysql57-ci-findings/spec.md) | MySQL 5.7 の CI ジョブで見つかった不具合(資産返却の日時)の修正と、SQLite 前提のテストの扱い | 完了 |
 | [20261220-access-me-limited-token](./20261220-access-me-limited-token/spec.md) | 限定トークンで `/access/me` が403になる不具合の修正 | 完了 |
 | [20261220-integration-scope-edit](./20261220-integration-scope-edit/spec.md) | 連携済みの許可範囲(スコープ)を後から変更できるようにする | 完了 |
+| [20261220-mcp-tool-endpoint-fixes](./20261220-mcp-tool-endpoint-fixes/spec.md) | MCPツール3本の呼び先の不具合修正(存在しないAPI・ability欠落による連携の失効) | 完了 |

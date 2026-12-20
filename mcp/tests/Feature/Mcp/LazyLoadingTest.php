@@ -9,7 +9,7 @@ use Illuminate\Support\Facades\Http;
 use Illuminate\Testing\TestResponse;
 use Laravel\Mcp\Server\Tools\ToolSearch;
 use ReflectionClass;
-use Tests\Concerns\FakesBackend;
+use Tests\Concerns\FakesContractBackend;
 use Tests\TestCase;
 
 /**
@@ -21,7 +21,7 @@ use Tests\TestCase;
  */
 class LazyLoadingTest extends TestCase
 {
-    use FakesBackend, RefreshDatabase;
+    use FakesContractBackend, RefreshDatabase;
 
     private const DIRECT = [
         'get_my_attendance_day', 'get_my_attendance_month', 'clock_in', 'clock_out',
@@ -331,7 +331,8 @@ class LazyLoadingTest extends TestCase
     {
         $this->assertSame(3, config('mcp.tool_search.max_tool_calls'));
         $this->fakeAccess();
-        $this->fakeBackend(['*/work-calendars' => Http::response(['calendars' => []], 200)]);
+        $this->fakeBackend(['*/auth/me' => Http::response(['id' => '0190a1b2-0000-7000-8000-000000000007'], 200)]);
+        $this->fakeBackendFromContract('employee_calendar_entries__limited_token', ['0190a1b2-0000-7000-8000-000000000007']);
         $this->actingAsLinkedUser(array_keys(config('mcp.scopes')));
 
         $call = ['name' => 'get_my_calendar', 'arguments' => (object) []];
@@ -341,7 +342,7 @@ class LazyLoadingTest extends TestCase
 
         $tooMany = $this->rpcBody($this->callTool('execute_tools', ['calls' => [$call, $call, $call, $call]]));
         $this->assertTrue(($tooMany['result']['isError'] ?? false) === true || isset($tooMany['error']), json_encode($tooMany));
-        $this->assertCount(3, Http::recorded(fn ($request) => str_contains($request->url(), '/work-calendars')));
+        $this->assertCount(3, Http::recorded(fn ($request) => str_contains($request->url(), '/employee-calendar-entries')));
     }
 
     public function test_every_tool_has_annotations_and_the_destructive_ones_are_marked(): void

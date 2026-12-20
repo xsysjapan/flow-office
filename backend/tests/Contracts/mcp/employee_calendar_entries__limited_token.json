@@ -1,0 +1,90 @@
+{
+    "name": "employee_calendar_entries__limited_token",
+    "request": {
+        "body": {},
+        "method": "GET",
+        "path": "/employee-calendar-entries",
+        "query": {
+            "from": "2026-11-01",
+            "to": "2026-11-03",
+            "user_id": "{uuid:1}"
+        }
+    },
+    "response": {
+        "body": {
+            "data": [
+                {
+                    "day_type": "company_holiday",
+                    "id": null,
+                    "is_company_holiday": true,
+                    "is_legal_holiday": true,
+                    "is_manually_overridden": false,
+                    "is_public_holiday": false,
+                    "is_published": true,
+                    "is_working_day": false,
+                    "planned_break_end_at": null,
+                    "planned_break_minutes": 0,
+                    "planned_break_start_at": null,
+                    "planned_end_at": null,
+                    "planned_start_at": null,
+                    "provisional": true,
+                    "public_holiday_name": null,
+                    "schedule_source": "provisional",
+                    "schedule_state": "OFF",
+                    "shift_pattern_id": null,
+                    "user_id": "{uuid:1}",
+                    "work_date": "2026-11-01",
+                    "work_style_id": null
+                },
+                {
+                    "day_type": "weekday",
+                    "id": null,
+                    "is_company_holiday": false,
+                    "is_legal_holiday": false,
+                    "is_manually_overridden": false,
+                    "is_public_holiday": false,
+                    "is_published": true,
+                    "is_working_day": true,
+                    "planned_break_end_at": null,
+                    "planned_break_minutes": 0,
+                    "planned_break_start_at": null,
+                    "planned_end_at": null,
+                    "planned_start_at": null,
+                    "provisional": true,
+                    "public_holiday_name": null,
+                    "schedule_source": "provisional",
+                    "schedule_state": "WORK",
+                    "shift_pattern_id": null,
+                    "user_id": "{uuid:1}",
+                    "work_date": "2026-11-02",
+                    "work_style_id": null
+                },
+                {
+                    "day_type": "weekday",
+                    "id": null,
+                    "is_company_holiday": false,
+                    "is_legal_holiday": false,
+                    "is_manually_overridden": false,
+                    "is_public_holiday": false,
+                    "is_published": true,
+                    "is_working_day": true,
+                    "planned_break_end_at": null,
+                    "planned_break_minutes": 0,
+                    "planned_break_start_at": null,
+                    "planned_end_at": null,
+                    "planned_start_at": null,
+                    "provisional": true,
+                    "public_holiday_name": null,
+                    "schedule_source": "provisional",
+                    "schedule_state": "WORK",
+                    "shift_pattern_id": null,
+                    "user_id": "{uuid:1}",
+                    "work_date": "2026-11-03",
+                    "work_style_id": null
+                }
+            ],
+            "provisional": true
+        },
+        "status": 200
+    }
+}

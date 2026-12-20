@@ -312,4 +312,26 @@ class McpContractTest extends TestCase
 
         $this->record('clock_in__already_clocked_in', $request, $response);
     }
+
+    /** MCPのget_my_work_schedule・get_my_calendarが呼ぶ本人の勤務予定(schedule:self:readの限定トークン)。 */
+    public function test_employee_calendar_entries__limited_token(): void
+    {
+        [, $applicant] = $this->approverAndApplicant();
+        $token = $this->issueToken($applicant, [IntegrationScopeType::SCHEDULE_SELF_READ]);
+
+        $request = [
+            'method' => 'GET',
+            'path' => '/employee-calendar-entries',
+            'query' => [
+                'user_id' => $applicant->id,
+                'from' => '2026-11-01',
+                'to' => '2026-11-03',
+            ],
+            'body' => [],
+        ];
+        $response = $this->send($token, $request);
+
+        $response->assertOk();
+        $this->record('employee_calendar_entries__limited_token', $request, $response);
+    }
 }

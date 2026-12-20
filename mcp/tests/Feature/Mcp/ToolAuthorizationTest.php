@@ -7,7 +7,7 @@ use App\Models\McpAuditLog;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
-use Tests\Concerns\FakesBackend;
+use Tests\Concerns\FakesContractBackend;
 use Tests\TestCase;
 
 /**
@@ -16,7 +16,7 @@ use Tests\TestCase;
  */
 class ToolAuthorizationTest extends TestCase
 {
-    use FakesBackend, RefreshDatabase;
+    use FakesContractBackend, RefreshDatabase;
 
     private function rpc(string $name, array $arguments = [], array $headers = []): \Illuminate\Testing\TestResponse
     {
@@ -130,9 +130,9 @@ class ToolAuthorizationTest extends TestCase
         $this->fakeAccess();
         $this->fakeBackend([
             '*/auth/me' => Http::response(['id' => 1], 200),
-            '*/work-calendars*' => Http::response(['calendars' => []], 200),
             '*/attendance/*' => Http::response(['days' => []], 200),
         ]);
+        $this->fakeBackendFromContract('employee_calendar_entries__limited_token', ['0190a1b2-0000-7000-8000-000000000007']);
         $this->actingAsLinkedUser(array_keys(config('mcp.scopes')));
         $this->rpc('get_my_attendance_day', ['date' => '2026-07-01']);
         $this->rpc('get_my_attendance_month', ['month' => '2026-07']);

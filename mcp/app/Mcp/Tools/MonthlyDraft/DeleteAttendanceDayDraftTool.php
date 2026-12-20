@@ -14,13 +14,13 @@ class DeleteAttendanceDayDraftTool extends FlowOfficeTool
 {
     protected string $name = 'delete_attendance_day_draft';
 
-    protected string $description = '確定済みの日次勤怠(attendance_days)を削除する(UC-A015)。月次下書き固有の削除APIは'.
-        'backendに未実装のため、既存の日次勤怠削除エンドポイントを呼び出す。';
+    protected string $description = '確定済みの日次勤怠(attendance_days)を削除する(UC-A015)。attendance_day_id は日次勤怠のID(UUID)。'.
+        '月次下書き固有の削除APIはbackendに未実装のため、既存の日次勤怠削除エンドポイントを呼び出す。';
 
     public function schema(JsonSchema $schema): array
     {
         return [
-            'attendance_day_id' => $schema->integer()->required(),
+            'attendance_day_id' => $schema->string()->required(),
             'reason' => $schema->string()->required(),
         ];
     }
@@ -33,7 +33,7 @@ class DeleteAttendanceDayDraftTool extends FlowOfficeTool
     protected function rules(): array
     {
         return [
-            'attendance_day_id' => ['required', 'integer'],
+            'attendance_day_id' => ['required', 'uuid'],
             'reason' => ['required', 'string'],
         ];
     }
