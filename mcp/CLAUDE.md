@@ -69,4 +69,10 @@ mcp/固有のスキルは現状なし。
 全ツールにアノテーション(読み取りは`IsReadOnly`)を付け、読み取りツールからbackendの書き込みAPIを呼ばない。
 手順の詳細は`mcp/README.md`。
 
+### ユースケース層(新規・変更するツールの規約。移行は触るツールから段階的に)
+ツールの`run()`に業務の流れを書かない。薄いアダプタ(スキーマ・スコープ・入出力変換・`ToolFailure`)にし、流れは`app/UseCases/<領域>/`のユースケースクラスに置く。
+ユースケースはポート(`BackendPort`・`DraftRepository`・`Clock`)にだけ依存し、`mcp/tests/UseCases/`でフェイクを差して直接テストする(MCPプロトコル・HTTP・DBを通さない)。
+確認フロー(下書き→確認→確定か、直接確定か)はmcp/の方針として`ConfirmationPolicy`に分離し、backendの仕様にしない。
+テストの層・契約フィクスチャの扱いは`.claude/skills/domain-test`の「MCP(mcp/)のユースケース層とテスト」と変更セット`20261220-mcp-scenario-tests-approver`を参照。
+
 既知の制約: RFC 8707(resource)・RFC 7009(revoke)・CIMD・RFC 9207は未対応。
