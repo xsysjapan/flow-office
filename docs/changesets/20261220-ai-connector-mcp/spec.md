@@ -1,4 +1,4 @@
-# 社内AIコネクター(Claude / ChatGPT / Muse)向けMCPサーバーの再構成(laravel/mcp+Passport・SSO連携・API連携の廃止)
+# 社内AIコネクター(Claude / ChatGPT / Muse)向けMCPサーバーの再構成(laravel/mcp+Passport・SSO連携。個人のアプリ登録は維持)
 
 ステータス: レビュー中
 
@@ -10,6 +10,7 @@
   - C=ツール名: 既存名を維持するか新名にするか(どちらでもよい。分かりやすい方を採用)
 - 「現行のAPI連携は利用用途もないので削除して構いません。laravel/mcpの利用も検討してください。oauth2のエンドポイントは一般的なものを使用してください。可能ならば外部ライブラリを使用してください」(2026-12-20。初版のレビュー提示後)
 - 「Museはできる限り対応したいです」(2026-12-20)
+- 「許可項目を選ばせるで良いですが、全ても選べるようにして下さい。許可画面は一般的な実装であればそれで良いです。既存は全て削除と言いましたが、個人がアプリ登録して個別実装のアプリを実行するという使い方も残しておきたいです」(2026-12-20。使用方法・画面遷移のモック提示後。**手動の個人アプリ登録の廃止を取り消す**)
 
 ## 背景・目的
 社員が自分の会社アカウントでClaude・ChatGPT(・Muse)のカスタムコネクターからflow-officeの勤怠操作を使えるようにする。現行`mcp/`はJSON-RPC・OAuthを自前実装しており(`league/oauth2-server`を直接利用)、社員にbackendの個人連携トークンを貼り付けさせている。ユーザー指示により、(1)MCPとOAuthは外部ライブラリ(`laravel/mcp`+Laravel Passport)の標準機能に置き換える、(2)手動の「API連携」は廃止する、(3)SSOで連携する、(4)ツールは遅延ロードにする、(5)Museにも可能な範囲で対応する。
@@ -29,8 +30,8 @@
 - 認可サーバーの置き場所: backendは**Sanctumのbearerトークン方式のAPI専用**(Cookieなし、SPA)で、ブラウザのセッションを前提とするPassportの`/oauth/authorize`には向かない。MCP用の認可サーバーは`mcp/`(独自DB・Webセッションあり)に置く。docs/25の「backendに認可サーバーを追加しない」を維持する。
 - 連携の正(`attendance_punches.integration_id`の外部キーがあるため台帳は残す): backendの`application_integrations`+イベント(`registered`・`revoked`)を、MCP連携の台帳として残す。手動のAPI連携(トークンを画面で発行して貼る使い方)は廃止し、台帳に載るのはSSO承認で成立するMCP連携だけにする。
 - イベントの意味: `registered`(連携の成立)・`revoked`(停止)の意味は変えない。新しいイベントは追加しない。連携の許可(誰がどのクライアントにどのスコープを許可したか)は、承認ページからの1回のCommand`RegisterIntegration`が記録する`application_integration.registered`が正(原則17・18)。`token_reissued`は新規発行を廃止するが、過去イベントの再生のためクラスは残す(`data-correction`)。
-- 横展開: ドメイン画面は変更しない。連携一覧画面は「AI連携」に改名し、停止ができる画面にとどめる(トークン発行・再発行のUIは廃止)。
-- 廃止・統合で読まれなくなるもの: `POST /api/users/me/integrations`、`reissue`、`client_type`(`api_client`/`ai_application`)・`purpose`の入力、フロントのトークン発行UI、`mcp/`の`/link`・独自同意画面・自前OAuth(`app/Mcp/OAuth/*`、`OAuth*Controller`、`McpController`、`ToolRegistry`、`Tool`契約、`oauth_*`旧テーブル)。実装時に`frontend`・`backend`・`mcp`・`docs`・テスト・storyを`grep`で全て洗い出して取り除く。
+- 横展開: ドメイン画面は変更しない。連携一覧画面(「アプリ・API連携」)は名称・手動の発行・再発行を維持し、SSO承認で成立したMCP連携(`client_type=mcp_client`)も同じ一覧に表示して停止できるようにする。
+- 廃止・統合で読まれなくなるもの(手動の個人API連携は維持): `mcp/`の`/link`(貼り付け画面。個人連携トークンをmcpへ貼る使い方のみ)・独自同意画面・自前OAuth(`app/Mcp/OAuth/*`、`OAuth*Controller`、`McpController`、`ToolRegistry`、`Tool`契約、`oauth_*`旧テーブル)。実装時に`frontend`・`backend`・`mcp`・`docs`・テスト・storyを`grep`で全て洗い出して取り除く。
 - 設計原則17・9・18: 入口1回=1つのCommand。承認ページからの入口は`RegisterIntegration`の1回(Handlerで要求スコープを本人の権限範囲で検証)。コードの交換は状態変更を持たない認証手続きとしてコマンドにしない。`mcp/`に勤怠ロジックは置かない。
 - 項目名の論理名: 新設画面は日本語。スコープは日本語の説明で表示し、物理名を生表示しない。
 
@@ -54,7 +55,7 @@
 - 理由: Entra IDの資格情報・ユーザー対応付け(`ExternalIdentity`)はbackendが持つ(`Ms365ConfigResolver`)。Bは資格情報・リダイレクトURIの二重管理と、社員とbackendユーザーの再対応付けが必要になる。
 - 仕様:
   1. MCPクライアント→`mcp/`の標準`GET /oauth/authorize`。未ログイン(ゲスト)なら、Laravel/Passport標準で`login`ルートへリダイレクトされ、元のURLがセッションの`url.intended`に保存される。`login`ルートは、セッションに1回限りのnonce(10分)を保存し、署名付き`request`を付けてフロントエンドの`/mcp-link`へリダイレクトする。
-  2. フロントエンド`/mcp-link`(新規ページ。未ログインなら既存のSSOログイン後に戻る)が、クライアント名・「検証済み/未検証」の別・redirect先のホスト名・許可される操作(日本語のスコープ名のチェックボックス。`profile:self:read`は常時付与で外せない)を表示する。「許可する」でbackend`POST /api/users/me/integrations/mcp-link-codes`を呼ぶ。**未検証クライアント(DCR登録)には更新系スコープを選べなくする**(参照系のみ)。キャンセルは`mcp/`が保存済みの検証済みredirect URIへOAuthの`access_denied`で返す(フロントが渡すURLは使わない)。
+  2. フロントエンド`/mcp-link`(新規ページ。未ログインなら既存のSSOログイン後に戻る)が、クライアント名・「検証済み/未検証」の別・redirect先のホスト名・許可される操作(日本語のスコープ名のチェックボックスと「すべて選択」。`profile:self:read`は常時付与で外せない)を表示する。「許可する」でbackend`POST /api/users/me/integrations/mcp-link-codes`を呼ぶ。**未検証クライアント(DCR登録)には更新系スコープを選べなくする**(参照系のみ)。キャンセルは`mcp/`が保存済みの検証済みredirect URIへOAuthの`access_denied`で返す(フロントが渡すURLは使わない)。
   3. backendは**1つのCommand`RegisterIntegration`**(既存を再利用。`client_type=mcp_client`、操作経路=`mcp`、`registeredByUserId`=本人。Handlerが要求スコープを本人の`/access/me`の範囲で検証)で`application_integrations`・Sanctum連携トークン・イベント`application_integration.registered`を作る。続けて同一トランザクション内で、`mcp_link_codes`に、ワンタイムコード(ランダム64桁、ハッシュ保存、有効2分、1回限り)・nonce・`integration_id`・**暗号化した平文トークン**を保存し、署名済み`request`内の`callback`のみへのredirect URLを返す。
   4. ブラウザが`mcp/`の`/oauth/link/callback?code=…`へ遷移する。`mcp/`は**セッションに保存したnonce**(callbackのクエリのnonceは信用しない)を添えて、サーバー間で`POST {backend}/api/integrations/mcp-link/exchange`を呼ぶ。backendはコードを条件付き更新で消費し、nonce一致を確認し、平文トークン・メール・表示名・`granted_scopes`・`integration_id`を返して、暗号化された平文トークンを即座に削除する。これは業務の状態変更ではなく(連携の成立は手順3で記録済み)、コマンドではなく認証手続きの技術的な処理とする。
   5. `mcp/`は`(mcp_user_id, passport_client_id)`単位で`mcp_user_backend_tokens`(暗号化・`granted_scopes`・`integration_id`)に保存する。同じ組み合わせの既存連携があれば、旧連携をbackendの`RevokeIntegration`で停止する(孤児トークンを残さない)。そのうえで`mcp_users`でWebセッションにログインし、元の`/oauth/authorize`(`url.intended`)へ戻す。
@@ -121,13 +122,17 @@
   - 検証結果(アカウント・日本での提供・refresh・解除)は`docs/25`の検証状況の表に記録し、実機で確認できるまで「未検証」とする。本番データ・更新操作の許可は、会社のデータ取扱の確認後に管理者が判断する。接続できなければMuseは無効のままにし、Claude・ChatGPTを先に完了する。
 - 未確定・要確認事項: なし
 
-### 論点8: 既存「API連携」の廃止
+### 論点8: 既存の個人API・アプリ連携(手動のトークン発行)の扱い
 - 選択肢:
-  - A. `application_integrations`・イベント・画面・APIを全て削除する。
-  - B. 手動の発行・再発行(画面・API・`api_client`/`ai_application`・`purpose`)を廃止し、MCP連携の台帳(`application_integrations`・`registered`/`revoked`・一覧と停止)は残す。
+  - A. 手動の発行・再発行を廃止し、MCP連携の台帳だけ残す(前版。ユーザー指示で取り消し)。
+  - B. 手動の個人アプリ登録(トークン発行・再発行・停止、`api_client`/`ai_application`/`mcp_client`、`purpose`)を現状のまま維持し、SSO承認によるMCP連携を同じ台帳に追加する。
 - 決定: B。
-- 理由: 台帳とイベントがないと、誰がどのクライアントにどのスコープを許可したか(権限に関わる判断)と停止の履歴が残らない(原則18)。利用用途がないのは手動の発行・貼り付けだけ。
-- 仕様: 廃止するもの: `POST /api/users/me/integrations`、`reissue`、`ReissueIntegrationToken`(コマンド・Handler・ルート。イベント`token_reissued`のクラスは過去イベントの再生のため残す)、フロントのトークン発行・再発行UI、`client_type`の`api_client`/`ai_application`と`purpose`の入力。台帳は`client_type=mcp_client`のみ新規作成できる。既存の有効な連携(手動発行分)は、管理画面の運用コマンド(`data-correction`の経路。試し実行付き)で`RevokeIntegration`を実行して全て停止し、トークンを削除する(`revoked`イベントが記録される)。画面名は「AI連携」。docs/25のUC-I001〜I003は書き換える(UC-I001=SSO承認での連携、UC-I002=権限(スコープ)、UC-I003=停止)。
+- 理由: ユーザー指示(個人がアプリを登録して個別実装のアプリを実行する使い方を残す)。台帳・イベント・スコープ(`attendance:self:*`等)・Sanctum個人トークンの仕組みはそのまま使え、MCP連携は`client_type=mcp_client`・操作経路`mcp`の行が増えるだけで済む。
+- 仕様:
+  - 維持するもの: `POST /api/users/me/integrations`・`reissue`・`revoke`・`GET`、`ReissueIntegrationToken`、イベント`token_reissued`、`client_type`・`purpose`、フロントの「アプリ・API連携」画面(名称・発行・再発行・停止。UC-I001〜I003の既存の手順)。docs/25のUC-I001〜I003は維持し、SSO承認でのMCP連携を新しいユースケース(UC-I004)として追加する。
+  - 変更するもの: 手動の登録画面のスコープ選択に**「すべて選択」**を追加する(個人連携で許可できる全スコープ。禁止事項は従来どおり)。一覧にはMCP連携も「MCP連携(クライアント名)」として表示し、停止できる。MCP連携の再発行(`reissue`)は不可(再接続で作り直す)。
+  - 既存の手動連携の一括停止の運用コマンドは作らない。MCP連携の一括停止の運用コマンド(全体OFF用)は残す。
+  - 廃止するのは`mcp/`の`/link`(個人連携トークンを`mcp/`へ貼り付ける使い方)だけ。それを使っていた`mcp/`向けの個人連携トークンは、貼り付け先が無くなるだけで、backend APIを直接呼ぶ個別アプリとしては引き続き使える。
 - 未確定・要確認事項: なし
 
 ## 仕様確定事項(まとめ)
@@ -137,11 +142,11 @@
 - `POST /api/users/me/integrations/mcp-link-codes`(本人認証・`throttle:10,1`): body `request`(署名付き)・許可スコープ。署名・期限・callback許可リスト・nonce重複・未検証クライアントの更新系スコープ不許可を検証し、`RegisterIntegration`を1回dispatch(`client_type=mcp_client`・操作経路`mcp`)、続けて同一トランザクションで`mcp_link_codes`を作り`{redirect_url}`を返す。
 - `POST /api/integrations/mcp-link/exchange`(`X-Mcp-Link-Secret`認証): `code`・`nonce`を条件付き更新(`used_at is null and expires_at > now`)で消費し、`token`・`email`・`name`・`granted_scopes`・`integration_id`を返して`encrypted_token`を削除する。再利用・期限切れ・nonce不一致は422。
 - `ApplicationIntegrationResource`の`last_used_at`は`personal_access_tokens.last_used_at`を返す。
-- 廃止(論点8)と運用コマンド(既存手動連携の一括停止、MCP連携の一括停止)。`RegisterIntegration`に操作経路`mcp`・`client_type=mcp_client`の限定を追加。`docs/17`の`token_reissued`に廃止の注記。影響するテスト: `ApplicationIntegrationTest`・`ReadModelRebuildCommandTest`・`RevokeIntegrationHandler`のテスト。
+- 既存の個人API連携(手動の発行・再発行・停止)は維持(論点8)。`RegisterIntegration`に操作経路`mcp`を渡す項目を追加し、承認ページ経由は`client_type=mcp_client`に限定する。MCP連携の一括停止の運用コマンド(`#[AdminExecutable]`・試し実行付き)を追加する。手動登録のスコープ選択に「すべて選択」を追加する(フロントのみ。バックエンドのスコープ検証は従来どおり)。影響するテスト: `ApplicationIntegrationTest`・`ReadModelRebuildCommandTest`・`RevokeIntegrationHandler`のテスト(回帰の確認)。
 - テスト(PHPUnit、SQLite、`domain-test`): 承認→コード発行・交換の正常、再利用・期限切れ・別nonce・スコープ範囲外・未検証クライアントの更新系スコープ拒否・共有シークレット誤り・並行交換(1つだけ成功)・署名`alg=none`/期限切れ/callback不一致、`registered`が1回だけ`stored_events`に記録される(原則16)、交換後に`encrypted_token`が無い、停止後に連携トークンが401になる、運用コマンドの試し実行(dry-run時にSanctumトークンを削除しない)・実行、未使用連携の掃除。
 
 ### frontend(React)
-- 新ページ`/mcp-link`(`frontend/src/pages/integrations/`。`add-page`・`add-api-hook`スキル)。既存の「アプリ・API連携」画面(`frontend/src/pages/integrations/MyIntegrationsPage*`・`api/integrations.ts`・`types.ts`・`hooks/useIntegrations.ts`・`App.tsx`のルート・nav。管理画面の`ExternalIntegrationConnectionsPage`は別ドメインで無関係)は「AI連携」に改名し、発行・再発行UIを削除して一覧(クライアント名・許可日時・最終利用・状態)と停止だけにする。story・Vitest・E2E(該当specのみ。モックOIDCでログイン→承認→`mcp/`へ戻る導線を1本)。
+- 新ページ`/mcp-link`(`frontend/src/pages/integrations/`。`add-page`・`add-api-hook`スキル)。既存の「アプリ・API連携」画面(`frontend/src/pages/integrations/MyIntegrationsPage*`・`api/integrations.ts`・`types.ts`・`hooks/useIntegrations.ts`。管理画面の`ExternalIntegrationConnectionsPage`は別ドメインで無関係)は名称・手動の発行・再発行を維持し、スコープ選択に「すべて選択」を追加、MCP連携(`mcp_client`)の行を表示・停止できるようにする。`/mcp-link`のスコープ選択にも「すべて選択」を置く(未検証クライアントでは参照系のみ選択され、更新系は無効)。story・Vitest・E2E(該当specのみ。モックOIDCでログイン→承認→`mcp/`へ戻る導線を1本)。
 
 ### mcp
 - `composer require laravel/mcp laravel/passport`(`^1.4`・`^13.14`)。不要になる自前実装と依存(`app/Mcp/OAuth/*`、`OAuth*Controller`、`McpController`、`ToolRegistry`・`Tool`契約・`ToolResult`、`EnsureMcpAccessToken`、`nyholm/psr7`・`symfony/psr-http-message-bridge`、`/link`・独自同意画面・旧`oauth_*`テーブル)を削除する。
@@ -157,7 +162,7 @@
 - 未認証のMCPアクセスが401+`WWW-Authenticate`で、PRMから認可サーバーのmetadataをたどれる(サブパス運用でも)。
 - PKCE不備(`plain`・省略を含む)・code再利用・redirect不一致が拒否される。退職・無効化・連携停止・`MCP_ENABLED=false`で既存トークンが使えなくなる。毎回の認可で承認ページを通り(同意の使い回しがない)、同一ユーザーが複数クライアントに異なるスコープで接続してもスコープが混ざらない。DCRは既定で無効で、有効にしても未検証クライアントは参照系スコープのみ。
 - `tools/list`が10個でJSONサイズが従来の33%以下。破壊的な更新ツールは直接公開され、その他は`search_tools`→`execute_tools`で呼べ、認可は直接呼び出しと同じ。更新系が最初から有効で、スコープ・Feature・Permission・backendの業務ルールで守られる。
-- 手動のAPI連携(発行・再発行・画面・`api_client`/`ai_application`)が無い。既存の手動連携は運用コマンドで停止済み。
+- 既存の手動の個人API連携(発行・再発行・停止・画面)が従来どおり動き、回帰しない。登録・許可の画面のスコープ選択に「すべて選択」がある。MCP連携が同じ一覧に表示され停止できる。
 - Museの接続は、実機で確認した結果が`docs/25`の検証状況の表に記録されている(接続できない場合は「未対応・無効」)。
 - backend・mcpのPHPUnitと、変えたfrontend画面のVitest・E2E(該当specのみ)が全てPASSし、既存テストが回帰しない。
 - `docs/25`・`docs/16`・`docs/17`・`docs/06`・`docs/27`・`mcp/README.md`・`mcp/CLAUDE.md`・`.devcontainer`・`scripts/`が実装と一致している。
@@ -174,16 +179,16 @@
 
 ## ドキュメントへの影響
 指示書の`docs/ai-connectors/`は新設せず、既存ドキュメントを改変する。
-- `docs/25-usecases-integrations-mcp.md`: UC-I001〜I003の書き換え(手動API連携の廃止、SSO承認での連携、停止)、「MCPサーバーの責務」「MCP認可」(`laravel/mcp`+Passport、標準エンドポイント、既知の制約、ADR=採用しなかった案)、「MCPツール一覧」(遅延ロード・annotations)、「接続手順(管理者・社員。Claude・ChatGPT・Museの案内文)」、「接続の検証状況」(サービス・プラン・登録方式・プロトコル版・認証・refresh・参照/更新・失効・自動/実機。実機は未検証)。
+- `docs/25-usecases-integrations-mcp.md`: UC-I001〜I003は維持し、UC-I004(AIクライアントからのSSO承認でのMCP連携)を追加、「MCPサーバーの責務」「MCP認可」(`laravel/mcp`+Passport、標準エンドポイント、既知の制約、ADR=採用しなかった案)、「MCPツール一覧」(遅延ロード・annotations)、「接続手順(管理者・社員。Claude・ChatGPT・Museの案内文)」、「接続の検証状況」(サービス・プラン・登録方式・プロトコル版・認証・refresh・参照/更新・失効・自動/実機。実機は未検証)。
 - `mcp/README.md`・`mcp/CLAUDE.md`: アーキテクチャ・ディレクトリ構成・セットアップ(`passport:keys`・`passport:client`)・環境変数・ngrok手順・エラー対応・ツール変更時の手順。`.devcontainer`・`scripts/`の関連記述の確認。
-- `docs/16-database-schema.md`(`mcp_link_codes`・`mcp_audit_logs`・Passportのテーブル・`application_integrations`の`client_type`/`purpose`の整理)、`docs/17-events.md`(`token_reissued`の廃止の注記。`registered`の操作経路`mcp`)、`docs/06-usecases-auth.md`(承認ページからのSSOログイン後の戻り)、`docs/27-release-runbook.md`(well-known転送・環境変数・`mcp.redirect_domains`の上書き確認(既定の`*`は全開放)・共有シークレットのローテーション・旧トークン失効・運用コマンド)、`docs/02-tech-stack.md`(`laravel/mcp`・Passportの採用。該当があれば)。
+- `docs/16-database-schema.md`(`mcp_link_codes`・`mcp_audit_logs`・Passportのテーブル、`docs/17-events.md`(`registered`の操作経路`mcp`)、`docs/06-usecases-auth.md`(承認ページからのSSOログイン後の戻り)、`docs/27-release-runbook.md`(well-known転送・環境変数・`mcp.redirect_domains`の上書き確認(既定の`*`は全開放)・共有シークレットのローテーション・旧トークン失効・運用コマンド)、`docs/02-tech-stack.md`(`laravel/mcp`・Passportの採用。該当があれば)。
 - `docs/changesets/README.md`: 一覧。`docs/README.md`: 変更なし(新規ドキュメントを作らないため)。
 
 ## モック・アセット
 - [assets/usage-and-screen-flow.md](./assets/usage-and-screen-flow.md): Claude・ChatGPT・Museごとの使用方法と、flow-office側の画面遷移・承認画面・AI連携一覧のモック(AIサービス側の画面は実機確認前の想定)。
 
 ## 実装対象
-- `backend/`: migration・モデル・Controller・Handler(`app/Domain/Integration/*`)・routes・OpenAPI・運用コマンド・テスト、手動連携の廃止。
+- `backend/`: migration・モデル・Controller・Handler(`app/Domain/Integration/*`)・routes・OpenAPI・運用コマンド(MCP連携の一括停止)・テスト。
 - `frontend/`: `src/pages/integrations/`・`src/api/`・`src/hooks/`・route・nav・story・test・e2e。
 - `mcp/`: 上記。`composer.json`・`composer.lock`・`config/*`・migration・routes・views・tests。
 - `docs/`: 上記。
@@ -198,6 +203,7 @@
 ## レビュー履歴
 - 初版(2026-12-20): `league`直接の自前OAuthの補強を前提に作成。独立設計レビュー(13件)を反映済み(最終利用の更新経路、署名鍵・nonce束縛・redirect検証、`link_authorized`イベント、サブパスPRM、既存トークン失効など)。
 - 2026-12-20(作り直し): ユーザー指示(手動API連携の削除、`laravel/mcp`の検討、一般的なOAuth2エンドポイント・外部ライブラリ、Muse対応)により、前提(自前OAuthの補強)が覆ったため、「設計前提の検証」から作り直した。`laravel/mcp` v1.4.0・Passport v13.14.0の実測(Laravel 13対応、プロトコル版交渉、Origin検証、DCR、標準の`ToolSearch`による遅延ロード、`resource`検証・revokeの未対応)に基づき、方式をB(`laravel/mcp`+Passport)に変更し、初版の自作部分(自前のresource・aud検証、入口ツール4個、DCR制限の自作、revoke自作、プロトコル版交渉)を取り下げた。SSO連携(ワンタイムコード+nonce・署名鍵分離)・サブパスPRM・監査ログは維持した(`link_authorized`・全体OFFは再レビューで変更)。
+- 2026-12-20(ユーザー指示で変更): 手動の個人API連携の廃止を取り消し、維持に変更(論点8をBへ)。`/link`のみ廃止。許可・登録画面のスコープ選択に「すべて選択」を追加。許可画面は一般的な同意画面の実装でよいとの指示。受け入れ条件・docs影響・実装対象を更新。
 - 2026-12-20(再レビュー反映): 独立設計レビュー(12件)を反映。同意の再利用防止(1回限りフラグ・セッション破棄・device code無効化)、DCRの前方一致仕様の訂正(事前登録をP0・DCR既定無効・未検証クライアントは参照系のみ)、`plain`を実ソースで確認済みとし`AuthCodeGrant`を拡張、`mcp_user_backend_tokens`を(ユーザー,クライアント)単位に、破壊的ツールを直接公開(`tools/list`10個・33%以下・`max_tool_calls`=3)、`link_authorized`・`ExchangeMcpLinkCode`・全体OFF用`system_settings`を廃止して`RegisterIntegration`1回に統合(暗号化トークンをコード行に一時保存)、nonceはセッション由来、スパイクの更新、廃止範囲(テスト・frontendファイル・`ExternalIntegrationConnectionsPage`は対象外)を追記。前提は覆っていない(方式B・SSO連携・標準ToolSearchは維持)ため、作り直しはしていない。
 
 ## 実装結果
