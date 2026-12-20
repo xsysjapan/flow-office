@@ -1,6 +1,6 @@
 # MCPの業務シナリオテストと、承認者が分かるMCPツールの設計(TDD)
 
-ステータス: 検討中
+ステータス: 実装中
 
 ## 変更要望(原文)
 - 「管理系機能はまだ実装しなくて良いです。運用・品質まわりも対応不要です。」(2026-12-20。直前の機能提案のうち、管理者向けの連携管理・通知・接続診断・本番の自動確認・実クライアント検証・操作ログ閲覧などは本件の対象外。候補として`candidates-20261220-ai-connect.md`に残す)
@@ -76,3 +76,17 @@ docs/25(ツール一覧・承認者の決め方・新スコープ)、docs/16(int
 2. 新スコープ`approver:search`を追加し、`/users/search`にability付与+同意画面に項目追加してよいか(承認者候補検索はAI連携の「閲覧」系の許可として扱う案)。
 3. 候補に返す情報を氏名・所属・役職(emailなし)とする案でよいか。
 4. 契約フィクスチャをbackend側に置き、mcpがそれを読む向き(照合のみ・更新は明示実行)でよいか。
+
+## 仕様確定事項(実装用。2026-12-20 ユーザー承認済み。曖昧さなし)
+ユーザー指示: 「あまりファジーな実装にしない」「テストで問題が出たら過去の要件に遡って仕様を確定。できなければ質問」。以降の実装はこの節に従う。
+1. **論点0**: `submit_monthly_attendance`の`approver_user_id`は`string`(UUID。mcp側の検証は`nullable|string`のみで、形式の検証はbackend)・任意。スキーマ説明に「承認者のID(UUID)。`list_approver_candidates`で調べた候補のIDだけを使い、推測しない。承認不要の月は省略」と書く。
+2. **スコープ**: `approver:search`(表示名「承認者候補の検索」。**読み取り**扱い。必須Feature・Permissionなし)を追加。backend`IntegrationScopeType`・`integration_scopes`の許可値・`McpLinkScopePolicy`(LABELS。`WRITE_SCOPES`には入れない)・mcp`config/mcp.php`の`scopes`・frontend(`api/types.ts`のスコープ型、`MyIntegrationsPage`の手動登録のスコープ一覧)・docs/16・docs/25を揃える。backendの`GET /users/search`に`->middleware('ability:approver:search')`を付ける(フルアクセス`*`のトークンは従来どおり通る。SPAのトークンへの影響なし)。
+3. **ツール`list_approver_candidates`**(遅延ロード側。`IsReadOnly`。必要スコープ`approver:search`): 入力`query`(必須・1〜100文字)。ユースケースは`GET /users/search`を`q=<query>&permission=approval.execute&matches_any_scope=1&per_page=20`で呼ぶ(フィルタ条件は固定でモデルが変えられない)。backend応答の各ユーザーのうち、`name`・`department`・`job_title`のいずれかが`query`を(大文字小文字を区別せず)部分一致で含むものだけを候補にする(メールアドレスだけの一致は除外)。戻り値は`{"candidates":[{"id","name","department","job_title"}],"total_matched":<backendのmeta.total>,"truncated":<meta.totalがper_pageを超えるか>}`。`email`は返さない。`truncated`がtrueのときは`message`に「候補が多すぎます。氏名や所属をより具体的に指定してください」を入れる。`is_self`は作らない(自己承認の可否はbackendの判定=提出時の422に従う)。
+4. **提出のエラー**: backendの422(`errors.approver_user_id`を含む)のとき、`ToolFailure`のメッセージはbackendのメッセージの後ろに「承認者は`list_approver_candidates`で調べた候補のIDから選び直してください。」を付ける。それ以外のエラーは従来どおり。
+5. **ユースケース層**(`mcp/app/UseCases/`): `Ports/BackendPort`(`get(string $path, array $query=[]): mixed`・`post(string $path, array $body=[]): mixed`。失敗は`BackendApiException`)を`BackendApiClient`が実装。`Ports/DraftRepository`(`findForUser(int $userId, int $draftId): ?DraftSnapshot`・`unconfirmedImportantFields(int $draftId): array`・`markSubmitted(int $draftId): void`)を`EloquentDraftRepository`が実装(`DraftSnapshot`は`id,targetMonth,status`の値オブジェクト)。ユースケース: `Attendance\ClockIn`、`Approval\ListApproverCandidates`、`MonthlyDraft\SubmitMonthlyAttendance`(現行`SubmitMonthlyAttendanceTool::run`のロジックを移す)。`Policy/ConfirmationPolicy`(`requiresConfirmedAiFields(string $operation): bool`。`config('mcp.confirmation.submit_monthly_attendance')`が`draft_confirm`(既定)ならtrue、`direct`ならfalse)。`direct`でも「ready_to_submit」でない下書き・申請済みの下書きの拒否は維持する(backend検証に基づく状態のため)。ツールは入出力変換とスコープ・`ToolFailure`変換だけにする。移行対象は上記3ユースケースと対応ツール(`clock_in`・`list_approver_candidates`・`submit_monthly_attendance`)のみ。
+6. **契約フィクスチャ**: `backend/tests/Contracts/mcp/<name>.json`。形式:
+   `{"name":"<name>","request":{"method":"POST","path":"/attendance/months/2026-11/submit","query":{},"body":{...}},"response":{"status":200,"body":{...}}}`。UUID文字列は出現順に`{uuid:1}`,`{uuid:2}`…、ISO8601日時文字列は`{datetime}`へ正規化する(キーはアルファベット順、整形JSON、末尾改行)。パスのUUIDも正規化。backendテストは、実際のリクエスト(メソッド・パス・クエリ・ボディ)と応答(ステータス・ボディ)を正規化し、ファイルと**完全一致**を照合する(不一致は失敗。環境変数`UPDATE_CONTRACTS=1`のときだけファイルを書き換える)。mcp側は、フィクスチャ`response`を`BackendPort`/`Http::fake`の応答として返し、mcpが実際に送ったリクエストを同じ規則で正規化して`request`と完全一致で照合する(`Tests\Support\ContractFixtures`)。
+7. **契約フィクスチャの一覧(最初の範囲)**: `users_search__approver_found`・`users_search__no_match`・`users_search__scope_denied`(`approver:search`の無い限定トークン→403)・`months_submit__with_approver`・`months_submit__approval_not_required`(承認不要設定の月。承認者なしで200)・`months_submit__approver_lacks_permission`(422)・`months_submit__self_approval_without_permission`(422)・`months_submit__already_submitted`(エラー応答。実際の応答コードを記録)・`clock_in__ok`・`clock_in__already_clocked_in`。作成は`backend/tests/Feature/McpContract/`のテストで、限定トークン(`ability:`付きの連携トークン相当)で呼ぶ。
+8. **台本テスト**(層B。`mcp/tests/Scenario/`): S1 日常の打刻(出勤→重複出勤の失敗)、S2 月末の提出(`list_approver_candidates`→候補のIDで`submit_monthly_attendance`。提出のbodyの`approver_user_id`が直前の候補のIDと一致)、S3 承認者の難所(同姓の候補が複数返る/承認権限なしの指定→422→選び直して成功/承認不要の月は承認者なしで提出/限定スコープ`approver:search`なしで候補検索が拒否される)、S4 提出の取消と再提出(`cancel_monthly_attendance_submission`。このフィクスチャは対象外のため、既存テストのHttp::fakeのまま、承認者IDのみUUIDに修正)。各台本は`tools/list`→`search_tools`(遅延側のツール)→`execute_tools`/直接ツール呼び出しの経路を含める。
+9. **テストの置き場所と実行**: ユースケース`mcp/tests/UseCases/`(フェイク`BackendPort`・インメモリ`DraftRepository`。DB・HTTP・MCPなし)、ツール`mcp/tests/Feature/Mcp/`、台本`mcp/tests/Scenario/`、契約`backend/tests/Feature/McpContract/`。CIは既存の`tests`/`test-mcp`ジョブでそのまま実行され、`UPDATE_CONTRACTS`は設定しない。
+10. 既存`MonthlyAttendanceDraftFlowTest`: 提出の承認者を整数から実形式(UUID文字列)へ直す。`tools-list-full.json`・`LazyLoadingTest`を新ツール分(遅延側が24個、tools/list直接は10個のまま)に更新。
