@@ -219,3 +219,11 @@ Projectorと集約が今までどおり読む(作り直しで同じ状態にな�
 対応表`asset_loan_workflow_links`から読み、`workflow_requests`・`request_types`は読まない(変更セット `20261129-workflow-link-tables`)。承認者候補は
   `asset.manage`Permission保有者に絞る。詳細は[34章 備品管理](./34-usecases-asset-management.md)、
   `changesets/20260830-equipment-management/spec.md`論点1・論点2を参照。
+
+### アプリ利用の依頼(subject_type=mcp_client)
+
+MCPクライアントの認定を管理者に依頼する申請(変更セット `20261220-trusted-mcp-clients`)。申請種別マスタは使わず、
+経費精算・月次勤怠と同じくsubject型で作る(`subject_id`はMCPクライアントの`client_id`)。依頼のイベント
+(`mcp_client.trust_requested`)を受けて、ワークフロー側のReactorが下書きと提出を行う。承認されると、Integration文脈の
+Reactorが組織として認定する(承認者が`mcp_client.trust`を失っていれば承認は失敗する)。業務と連携した申請のため、
+却下はできず差戻しを使う(上の業務ルール)。詳細は[25章 UC-I005](./25-usecases-integrations-mcp.md)。

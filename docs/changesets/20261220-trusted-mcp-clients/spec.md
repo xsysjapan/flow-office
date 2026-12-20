@@ -1,6 +1,6 @@
 # 管理者がMCPクライアントを「信頼」できるようにする
 
-ステータス: 実装中
+ステータス: 完了
 
 ## 変更要望(原文)
 「管理者が登録済みのアプリケーションを信頼できるようにしてください」(2026-12-20。直前の経緯: DCRで登録したMuseが許可画面で「未検証」と表示され、参照系の操作しか許可できない。`MCP_REDIRECT_DOMAINS`は登録の許可範囲であって信頼ではない)。
@@ -40,8 +40,8 @@
 - `mcp_client.trusted`・`untrusted`は操作主体(`trustedByUserId`)・`clientId`・`clientName`・`redirectHost`を持つ。操作経路は通常どおりメタに記録される(`20261220-input-source-display`)。監査ログ(UC-M003)で確認できる。
 
 ### 決定5: 一般社員が管理者に「利用の依頼」をできる(ユーザー追加要望 2026-12-20「管理者に権限設定の申請ができるようにしてください」)
-- 解釈: 許可画面で未検証クライアントに当たった一般社員(`mcp_client.trust`を持たない)が、**管理者に「このアプリの利用を認めてほしい」と依頼**できる。申請は統合ワークフロー(`workflow_requests`。原則14)の新しい申請種別`mcp_client_trust`として扱い、`subject_type=mcp_client`・`subject_id=<mcpのclient_id>`で連携する。業務ロジック(信頼の付与)は`McpClientTrust`集約側に留め、ワークフロー側に混入させない。
-- 申請フォーム(`request_types.form_schema`): クライアント名(自動入力・変更不可)・接続先ホスト(自動入力)・利用目的(必須・自由記述)。承認者は**申請時に都度指定**(原則5)。承認者の候補・検証は既存の「承認者が`approval.execute`を持つこと」に加え、**`mcp_client.trust`を持つこと**を提出時にbackendで拒否検査する(`20261220-approver-permission-check`と同じ流儀。422、項目名`approver_user_id`)。
+- 解釈: 許可画面で未検証クライアントに当たった一般社員(`mcp_client.trust`を持たない)が、**管理者に「このアプリの利用を認めてほしい」と依頼**できる。申請は統合ワークフロー(`workflow_requests`。原則14)のsubject型の申請(`subject_type=mcp_client`・`subject_id=<mcpのclient_id>`。申請種別マスタは使わない。段階Bの設計確定を参照)として扱う。業務ロジック(信頼の付与)は`McpClientTrust`集約側に留め、ワークフロー側に混入させない。
+- 申請フォーム(依頼のフォームの値): クライアント名(自動入力・変更不可)・接続先ホスト(自動入力)・利用目的(必須・自由記述)。承認者は**申請時に都度指定**(原則5)。承認者の候補・検証は既存の「承認者が`approval.execute`を持つこと」に加え、**`mcp_client.trust`を持つこと**を提出時にbackendで拒否検査する(`20261220-approver-permission-check`と同じ流儀。422、項目名`approver_user_id`)。
 - 承認されると、`workflow_request.approved`を購読する**同期Reactor**が`TrustMcpClient`を発行して信頼を付与する(原則15。Commandは冪等:すでに信頼済みなら何もしない)。却下・差戻し・取下げでは信頼は付与されない。承認は取り消せない(原則13)ため、信頼を戻すには別の`UntrustMcpClient`(決定2の管理画面)で行う。
 - 許可画面(一般社員): 未検証クライアントの案内に「このアプリの利用を管理者に依頼する」ボタンを出す(申請ダイアログ=承認者選択+利用目的)。申請済み(承認待ち)の同一クライアント・同一申請者の重複申請は拒否し、画面に「申請中」と申請詳細へのリンクを出す。承認後は「このアプリが認定されました。更新操作も選べます(画面を再読込してください)」と表示する(同じ許可画面のリクエストが有効な間は、再読込で更新系が選べるようになる)。
 - 申請・承認の記録は`stored_events`に残る(ワークフローのイベント+`mcp_client.trusted`の操作主体は承認の結果として起動した旨を`trustedByUserId`=承認者で記録)。
@@ -68,7 +68,7 @@
 ## 実装の段階
 - 段階A(backend): Permission・既存管理者ロールへの付与の移行・`McpClientTrust`集約/イベント/Projector・`McpClientTrustPolicy`・認定API・管理画面API・docs。
 - 段階C(frontend): 許可画面の認定ボタン・バッジ・説明、管理画面「認定アプリ」、api/hook/型。段階Aと並行(上のAPI契約をモックして進める)。
-- 段階B(backend+frontend): 申請種別`mcp_client_trust`・Reactor・依頼API・依頼ダイアログ。A完了後。
+- 段階B(backend+frontend): subject型の依頼(申請)・Reactor・依頼API・依頼ダイアログ。A完了後。
 
 ## 受け入れ条件(案)
 - 管理者が許可画面で未検証のMuseを信頼すると、同じ画面で更新系スコープを選べる。一般社員の画面には信頼ボタンが出ない(権限なしのAPIは403)。
@@ -87,7 +87,17 @@
 3. 新設Permission名・付与先ロール(`mcp_client.trust`を管理者ロールだけ)でよいか。
 4. 申請は「その場で信頼を求める」用途(決定5)に絞ってよいか。それとも、より広い「権限設定の申請」(例: 自分の連携に更新系スコープの許可を求める、一般の権限付与申請)まで含めるか。
 
-## 実装結果(段階A・C 完了、段階B 未着手)
+## 段階Bの設計確定(2026-12-20)
+- 申請種別マスタ(`request_types`)は作らず、経費精算・月次勤怠の前例どおり**subject型**(`subject_type=mcp_client`・`subject_id=client_id`)の統合ワークフロー申請とする(上の「申請種別`mcp_client_trust`」はこの意味に読み替える)。
+- 入口は`RequestMcpClientTrust`(1 Command)→`mcp_client.trust_requested`→同期Reactorがworkflowの下書き+提出。承認待ちの判定・重複検査はIntegration側の対応表`mcp_trust_request_links`(Projector)で行い、`workflow_requests`を直接読まない。承認者の`mcp_client.trust`検査はIntegration側のHandler(`RequestMcpClientTrustHandler`)。承認時にその権限が無ければReactorが承認を失敗させる(`TrustMcpClientOnWorkflowRequestApprovedReactor`)。
+- **却下は不可(実装の結果。決定の訂正)**: 業務と連携した申請(`subject_type`付き)は既存の業務ルールで却下できない(`RejectWorkflowRequestHandler`。docs/10「業務と連携した申請は却下できません。差戻しを使ってください。」)。依頼の承認者も却下できず、差戻しを使う。却下を許すには既存の業務ルールの変更が要るため、**未決(依頼元の判断待ち)**。差戻し・取下げでは認定されない。
+- 申請フォームは`request_types`を使わず、依頼のイベントの値(クライアント名・接続先ホスト・利用目的)を申請の`form_data`に入れる。申請の詳細の`subject`は`form_data`から作る(`WorkflowRequestController::buildMcpClientTrustSubject`。他文脈は読まない)。画面の表示(フロント)は未対応。
+
+## 実装結果(段階A・C 完了、段階B 完了)
 - 段階A(backend): 全件2835 passed。解除イベントの項目は untrustedByUserId/untrustedByUserName(操作主体を誤読させないため仕様から変更)。既存管理者ロールへの付与は運用コマンド `access-control:grant-mcp-client-trust-permission`(管理画面の運用コマンドから `--execute`。デプロイ後に環境ごとに1回実行が必要)。
 - 段階C(frontend): 全件2123 passed。権限は、ページ・ナビは `system_settings.read` のみ、「認定アプリ」セクションだけ `mcp_client.trust`。
-- 残り: 段階B(依頼API・申請種別・ダイアログ)、docs/27 へ運用コマンド実行手順の追記、実APIとの結合確認。
+- 段階B(backend): 依頼API・subject型の申請・対応表・承認時の認定Reactor・許可画面の`pending_trust_request`を実装(テストは`tests/Feature/Integration/McpClientTrustRequestTest.php`・`McpTrustRequestLinkRebuildTest.php`)。申請の詳細の表示(frontend)と、却下の扱い(上の未決)が残り。
+
+## 段階B 実装結果(2026-12-20)
+- backend全件2858 passed、frontend 2147 passed。申請詳細・承認画面に依頼内容(名前・接続先・利用目的)を表示。subject付き申請は却下不可の既存ルートに従い、承認者は差戻しで拒否する。差戻し後の再依頼は許可画面から接続をやり直す(詳細画面に案内。「申請し直す」は出さない)。
+- 承認者候補は `mcp_client.trust` 保持者で絞る(`ApproverPicker` に `permission` prop を追加)。

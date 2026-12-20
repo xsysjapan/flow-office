@@ -23,6 +23,19 @@ export function certifyMcpLink(input: CertifyMcpLinkInput): Promise<{ data: { cl
   return apiFetch('/users/me/integrations/mcp-link-requests/certify', { method: 'POST', body: input })
 }
 
+export interface RequestMcpLinkCertificationInput {
+  request: string
+  approver_user_id: string
+  purpose: string
+}
+
+/** 一般社員が、未認定のアプリの利用を管理者(承認者)に依頼する(アプリ利用の依頼の申請を作成・提出する)。 */
+export function requestMcpLinkCertification(
+  input: RequestMcpLinkCertificationInput,
+): Promise<{ data: { workflow_request_id: string } }> {
+  return apiFetch('/users/me/integrations/mcp-link-requests/certification-requests', { method: 'POST', body: input })
+}
+
 export function fetchMyIntegrations(): Promise<ApplicationIntegration[]> {
   return apiFetch('/users/me/integrations')
 }

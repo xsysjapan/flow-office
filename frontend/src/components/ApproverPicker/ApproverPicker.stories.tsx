@@ -22,14 +22,14 @@ const paginatedUsers: Paginated<User> = {
   links: { next: null, prev: null },
 }
 
-function withSeededValue(value: string | undefined) {
+function withSeededValue(value: string | undefined, permission?: string) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } })
-  queryClient.setQueryData(['users', 'search', '', 100, 'approval.execute', 'any-scope'], paginatedUsers)
+  queryClient.setQueryData(['users', 'search', '', 100, permission ?? 'approval.execute', 'any-scope'], paginatedUsers)
 
   return function Decorator() {
     return (
       <QueryClientProvider client={queryClient}>
-        <ApproverPicker id="approver" value={value} onChange={fn()} />
+        <ApproverPicker id="approver" value={value} onChange={fn()} permission={permission} />
       </QueryClientProvider>
     )
   }
@@ -47,4 +47,10 @@ type Story = StoryObj<typeof meta>
 export const Empty: Story = {
   args: { id: 'approver', value: undefined, onChange: fn() },
   render: withSeededValue(undefined),
+}
+
+/** 権限を指定した候補(アプリ利用の依頼の承認者は`mcp_client.trust`保持者に絞る)。 */
+export const TrustPermission: Story = {
+  args: { id: 'approver', value: undefined, onChange: fn(), permission: 'mcp_client.trust' },
+  render: withSeededValue(undefined, 'mcp_client.trust'),
 }

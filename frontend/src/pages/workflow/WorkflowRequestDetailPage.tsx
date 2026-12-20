@@ -30,7 +30,7 @@ import {
   useWorkflowRequest,
   useWorkflowRequestHistory,
 } from '../../hooks/useWorkflowRequests'
-import { resubmissionPath } from '../../utils/resubmission'
+import { canResubmit, resubmissionPath } from '../../utils/resubmission'
 import { workflowRequestHistoryActionLabel, workflowRequestStatusLabel } from '../../utils/statusLabels'
 
 function formatDateTime(value: string): string {
@@ -245,7 +245,11 @@ export function WorkflowRequestDetailPage() {
             (入力内容・履歴)を確認した直後に選べる位置に置く方がFittsの法則的にも妥当なため、
             Detail Page下部への直置きを維持する。 */}
         <div className="flex flex-wrap items-center gap-3">
-          {isApplicant && request.status === 'returned' && (
+          {isApplicant && request.status === 'returned' && !canResubmit(request) && (
+            <p className="text-sm text-muted-foreground">再度依頼するには、AI連携の許可画面から接続をやり直してください。</p>
+          )}
+
+          {isApplicant && request.status === 'returned' && canResubmit(request) && (
             <div className="flex flex-col gap-2">
               <Button
                 isLoading={resubmitDraft.isPending}

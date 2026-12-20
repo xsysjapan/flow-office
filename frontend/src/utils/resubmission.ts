@@ -19,6 +19,14 @@ function assertNever(value: never): never {
 }
 
 /**
+ * 「申請し直す」を出せるかどうか。アプリ利用の依頼(mcp_client)は出さない。再依頼は
+ * AI連携の許可画面から接続をやり直す(署名付きのrequestが必要なため詳細画面からは作れない)。
+ */
+export function canResubmit(request: WorkflowRequest): boolean {
+  return request.subject?.type !== 'mcp_client'
+}
+
+/**
  * 差し戻された申請の「申請し直す」の移動先(元の内容を入れた新規申請の画面)。
  * 差戻しは最終の結果で同じ申請は提出し直せないため、全ての種類で新しい申請を作る画面へ移る。
  * `null`を返すのは備品の貸出(`subject_type`なし・専用の画面なし)のみで、呼び出し側が
@@ -63,6 +71,10 @@ export function resubmissionPath(request: WorkflowRequest): string | null {
             : '/special-leave'
       return `${base}?${params}`
     }
+    case 'mcp_client':
+      // 到達しない: アプリ利用の依頼は canResubmit が false のため「申請し直す」を出さない。
+      // 黙って別の経路に落とさないため、未対応として失敗させる(assertNeverと同じ扱い)。
+      throw new Error(`resubmissionPath: 未対応の subject.type です: ${subject.type}`)
     case 'attendance_month':
       params.set(RESUBMISSION_OF_PARAM, request.id)
       return `/attendance/months/${subject.year_month}?${params}`

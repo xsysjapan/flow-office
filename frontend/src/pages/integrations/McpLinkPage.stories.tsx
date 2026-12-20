@@ -19,6 +19,7 @@ const linkRequest: McpLinkRequest = {
     { key: 'attendance:self:update', label: '自分の日次勤怠の編集', required: false, write: true },
   ],
   cancel_url: 'https://claude.ai/callback?error=access_denied&nonce=abc',
+  pending_trust_request: null,
 }
 
 function withSeeded(data: McpLinkRequest) {
@@ -48,9 +49,20 @@ export const Verified: Story = {
   render: withSeeded(linkRequest),
 }
 
-/** 未検証・本人は認定できない(参照のみ。認定ボタンは出ない)。 */
-export const Unverified: Story = {
+/** 未検証・本人は認定できない(参照のみ)。依頼できる状態なので「このアプリの利用を管理者に依頼する」ボタンが出る。 */
+export const Requestable: Story = {
   render: withSeeded({ ...linkRequest, client_name: 'Unknown AI', verified: false, redirect_host: 'example.com' }),
+}
+
+/** 未検証・管理者への依頼が承認待ち。依頼ボタンの代わりに「依頼中」と申請詳細へのリンクを出す。 */
+export const Requested: Story = {
+  render: withSeeded({
+    ...linkRequest,
+    client_name: 'Muse',
+    verified: false,
+    redirect_host: 'muse.example.com',
+    pending_trust_request: { workflow_request_id: 'wr-0001' },
+  }),
 }
 
 /** 未検証・管理者(mcp_client.trust)が認定できる。「組織でこのアプリの利用を認める」ボタンが出る。 */

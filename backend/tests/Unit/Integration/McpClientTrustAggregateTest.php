@@ -2,6 +2,7 @@
 
 namespace Tests\Unit\Integration;
 
+use App\Domain\EventSourcing\Exceptions\DomainRuleException;
 use App\Domain\Integration\Aggregates\McpClientTrustAggregate;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
@@ -65,5 +66,13 @@ class McpClientTrustAggregateTest extends TestCase
 
         $this->assertSame(2, $this->eventCount('mcp_client.trusted'));
         $this->assertSame(1, $this->eventCount('mcp_client.untrusted'));
+    }
+
+    public function test_requesting_for_a_certified_client_is_refused(): void
+    {
+        McpClientTrustAggregate::retrieve('client-1')->trust('Claude', 'claude.ai', 'user-a', 'Admin A')->persist();
+
+        $this->expectException(DomainRuleException::class);
+        McpClientTrustAggregate::retrieve('client-1')->requestTrust('Claude', 'claude.ai', 'employee-a', 'admin-b', '勤怠の打刻');
     }
 }

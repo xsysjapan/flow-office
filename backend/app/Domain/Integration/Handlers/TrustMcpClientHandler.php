@@ -25,7 +25,9 @@ class TrustMcpClientHandler implements CommandHandler
     {
         assert($command instanceof TrustMcpClient);
 
-        $actor = User::query()->findOrFail($command->trustedByUserId);
+        // Reactorからの認定は、連鎖の起点の操作者(承認者)を操作主体にする。
+        $actorId = $command->viaReactor ? ($command->initiatedByUserId ?? $command->trustedByUserId) : $command->trustedByUserId;
+        $actor = User::query()->findOrFail($actorId);
         if (! $this->access->hasGlobalPermission($actor, McpClientTrustPolicy::PERMISSION)) {
             throw new AuthorizationException('MCPクライアントを認定するには、管理権限が必要です。');
         }

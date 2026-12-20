@@ -854,6 +854,19 @@ UC-D006の管理者モード(社員証NFCの現地登録)専用のスコープ�
   `approver:search`(承認者候補の検索。`GET /users/search`のみ。参照系。このスコープの限定トークンは承認者候補(`permission=approval.execute`・承認ルートの範囲)に固定され、メールアドレスは返さず・q一致の対象にもしない(20261220-approver-search-hardening)))
 - created_at / updated_at
 
+### mcp_trust_request_links (MCPクライアントの認定の依頼と申請の対応表。Projection)
+
+MCPクライアントの認定の依頼(UC-I005の依頼。docs/25、docs/changesets/20261220-trusted-mcp-clients 段階B)の対応表。
+主キーは依頼の申請(`workflow_requests`)のUUID。正は`workflow_request.drafted`(`subject_type=mcp_client`のもの)と、提出・承認・差戻し・取消のイベント
+(`McpTrustRequestLinkProjector`が書く。作り直しで同じ行が再生成される)。Integration文脈は`workflow_requests`を読まず、この表で依頼中の判定をする。
+外部キーは置かない。インデックス `mcp_trust_req_links_client_req_status_idx`(client_id・requester_user_id・status)。
+
+- workflow_request_id (主キー)
+- client_id / client_name / redirect_host (依頼の時点の値。申請フォームの値)
+- requester_user_id (依頼者)・approver_user_id (承認者。提出の時点の値。nullable)
+- purpose (利用目的)
+- status (`draft`・`pending`・`approved`・`rejected`・`returned`・`withdrawn`・`cancelled`。依頼中は`draft`と`pending`)
+
 ### mcp_trusted_clients (組織が認定しているMCPクライアント。Projection)
 
 MCPクライアントの組織としての認定(UC-I005。docs/25、docs/changesets/20261220-trusted-mcp-clients)の一覧。
@@ -1770,7 +1783,7 @@ ReadModelの作り直し(`read-models:rebuild`)の実行の記録。運用の記
 | 正データ (書き込み対象) | `users`, `workflow_requests`, `backoffice_tasks`, `employee_calendar_entries`, `employee_rotation_assignments`, `calendar_bulk_operations`, `calendar_bulk_operation_targets`, `attendance_days`, `attendance_breaks`, `attendance_leave_segments`, `legal_holiday_designations`, `paid_leave_grants`, `attachments`, `authentication_keys`, `application_integrations`, `integration_scopes`, `monthly_attendance_drafts`, `attendance_import_sessions`, `attendance_import_items`, `field_provenances`, `expense_claims`, `expense_items` | Command経由でのみ更新。 |
 | 参考ログ (正ではない) | `attendance_punches` | 矛盾があっても記録される生ログ。矛盾なく組み立てられた場合のみ正データ (`attendance_days`) に反映される。 |
 | 観測値(直接書く。イベントを経ない) | `device_heartbeats` | 端末の疎通確認の状態(`POST /devices/heartbeat` が直接書く)。業務の事実ではなく、Projector も書かないため、作り直しの対象外(`ReadModelTableLister` に入らない)。 |
-| Projection (再生成可能) | `mcp_trusted_clients`(組織が認定しているMCPクライアント。イベントが正), `devices`(owner_type を問わない)・`paid_leave_usages`・`authentication_key_device_rules`(イベントが正。表はProjectorが書くReadModel。`authentication_key_device_rules`は書き手が無く読み取りのみ), `attendance_daily_calculations`, `attendance_months`, `notifications`, `paid_leave_requests`(休暇申請文脈のProjector)、`attendance_day_leaves`・`leave_request_workflow_links`・出勤率ビュー・代休の付与ビュー(下記「休暇まわりの新設テーブル」) | `stored_events` + 正データから再計算できる派生データ。`projections:rebuild`で再生成できる。 |
+| Projection (再生成可能) | `mcp_trusted_clients`(組織が認定しているMCPクライアント。イベントが正), `mcp_trust_request_links`(認定の依頼の対応表。ワークフローのイベントが正), `devices`(owner_type を問わない)・`paid_leave_usages`・`authentication_key_device_rules`(イベントが正。表はProjectorが書くReadModel。`authentication_key_device_rules`は書き手が無く読み取りのみ), `attendance_daily_calculations`, `attendance_months`, `notifications`, `paid_leave_requests`(休暇申請文脈のProjector)、`attendance_day_leaves`・`leave_request_workflow_links`・出勤率ビュー・代休の付与ビュー(下記「休暇まわりの新設テーブル」) | `stored_events` + 正データから再計算できる派生データ。`projections:rebuild`で再生成できる。 |
 
 #### マスタの規約上の分類(CQRS・Event Sourcing 適用規約。docs/03 3.11)
 

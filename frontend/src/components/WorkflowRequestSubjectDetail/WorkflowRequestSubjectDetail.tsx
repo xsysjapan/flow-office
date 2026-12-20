@@ -4,6 +4,7 @@ import type {
   WorkflowRequestCompensatoryLeaveCancellationSubject,
   WorkflowRequestCompensatoryLeaveRequestSubject,
   WorkflowRequestExpenseClaimSubject,
+  WorkflowRequestMcpClientSubject,
   WorkflowRequestPaidLeaveCancellationSubject,
   WorkflowRequestPaidLeaveRequestSubject,
   WorkflowRequestShiftSwapRequestSubject,
@@ -304,6 +305,35 @@ export function ShiftSwapRequestSubjectView({ subject }: { subject: WorkflowRequ
   )
 }
 
+/**
+ * アプリ利用の依頼(subject_type=mcp_client)。承認者が、依頼されているアプリの名前・接続先ホスト・
+ * 利用目的を確認する。名前は接続先が自己申告した名称である旨を添える。承認すると組織で認定される
+ * ことを注意として出す(「信頼」は画面の語として使わない)。
+ */
+export function McpClientSubjectView({ subject }: { subject: WorkflowRequestMcpClientSubject }) {
+  return (
+    <div className="flex flex-col gap-4">
+      <SectionHeading>アプリの利用の依頼</SectionHeading>
+
+      <div className="rounded-md border border-warning/40 bg-warning/10 p-3 text-sm text-foreground">
+        承認するとこのアプリが組織で認定され、全社員が打刻・下書き作成などの更新操作を許可できるようになります。
+      </div>
+
+      <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 text-sm">
+        <dt className="font-medium text-muted-foreground">名前</dt>
+        <dd className="text-foreground">
+          {subject.client_name ?? '-'}{' '}
+          <span className="text-xs text-muted-foreground">(接続先が自己申告した名称)</span>
+        </dd>
+        <dt className="font-medium text-muted-foreground">接続先ホスト</dt>
+        <dd className="text-foreground">{subject.redirect_host ?? '-'}</dd>
+        <dt className="font-medium text-muted-foreground">利用目的</dt>
+        <dd className="text-foreground">{subject.purpose ?? '-'}</dd>
+      </dl>
+    </div>
+  )
+}
+
 export interface WorkflowRequestSubjectDetailProps {
   request: WorkflowRequest
 }
@@ -332,6 +362,9 @@ export function WorkflowRequestSubjectDetail({ request }: WorkflowRequestSubject
   }
   if (request.subject_type === 'shift_swap_request' && request.subject?.type === 'shift_swap_request') {
     return <ShiftSwapRequestSubjectView subject={request.subject} />
+  }
+  if (request.subject_type === 'mcp_client' && request.subject?.type === 'mcp_client') {
+    return <McpClientSubjectView subject={request.subject} />
   }
   if (request.subject_type === 'compensatory_leave_request' && request.subject?.type === 'compensatory_leave_request') {
     return <CompensatoryLeaveRequestSubjectView subject={request.subject} />

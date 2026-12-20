@@ -109,17 +109,29 @@ docs/33-usecases-attendance-external-api.md)とは別概念・別テーブルで
 - 認定しても、許可画面は毎回出る(同意の使い回しはしない)。本人の権限の範囲で選ぶ検証(`McpLinkScopePolicy`)は緩めない
 - 解除(管理画面「AI連携の設定」の「認定アプリ」一覧)後の新しい許可は未検証扱い(参照系のみ)になる。解除しても既存の連携は
   自動では止まらない(「API・MCP連携」画面で停止する。既知の制約)
-- 一般社員が認定を依頼する導線(段階B)は別の変更で扱う
+- 一般社員が認定を依頼する(UC-I005の依頼。docs/changesets/20261220-trusted-mcp-clients 決定5・段階B):
+  - 許可画面で、権限`mcp_client.trust`を持たない社員には未検証のクライアントに「このアプリの利用を管理者に依頼する」を出す。
+    承認者(`mcp_client.trust`を持つ社員)と利用目的(必須)を申請時に指定する
+  - 依頼は統合ワークフローの申請(`subject_type=mcp_client`・`subject_id=client_id`。申請種別マスタは使わない)。
+    申請の作成と提出は、依頼のイベントを受けるワークフロー側のReactorが行う(1回の依頼=1 Command。原則17)
+  - 依頼の判定(Handler): 既に認定済み・依頼者が`mcp_client.trust`を持つ・承認者が`mcp_client.trust`を持たない(422 `approver_user_id`)・
+    同じクライアントの依頼者による下書き・承認待ちの依頼がある(重複)は拒否する
+  - 承認されると、承認者を操作主体として認定する(冪等)。承認の時点で承認者が`mcp_client.trust`を失っていれば承認は失敗し、巻き戻る。
+    業務と連携した申請は却下できない(既存の業務ルール。docs/10)ため、承認者は差戻しを使う。差戻し・取下げでは認定されない
+  - 依頼中(下書き・承認待ち)の行は`mcp_trust_request_links`(Integration文脈の対応表。`workflow_requests`を読まない)で判定する
 
 API(`McpLinkController`・`McpClientTrustController`):
 - `POST /users/me/integrations/mcp-link-requests/certify`(本文`{request: <JWT>}`): 署名付きrequestを検証し、その`client_id`だけを認定する。
   nonceは消費しない。権限なし403・JWT不正/期限切れ/callback不許可422
-- `GET /users/me/integrations/mcp-link-requests`の応答に`verified`(最終判定)・`certified_by_org`・`can_certify`を含む
+- `GET /users/me/integrations/mcp-link-requests`の応答に`verified`(最終判定)・`certified_by_org`・`can_certify`・`pending_trust_request`(本人・同じクライアントの依頼中の申請`{workflow_request_id}`またはnull)を含む
+- `POST /users/me/integrations/mcp-link-requests/certification-requests`(本文`{request: <JWT>, approver_user_id, purpose}`): 依頼して201 `{data:{workflow_request_id}}`。
+  `client_id`はJWTのクレームだけを使う。判定に失敗すると422(重複・認定済み・依頼者が管理権限を持つ・承認者に権限が無い)
 - `GET /admin/mcp-clients/certified`・`POST /admin/mcp-clients/{clientId}/uncertify`(解除。未認定でも204)
 
-関連イベント: `mcp_client.trusted`(clientId・clientName・redirectHost・trustedByUserId・trustedByUserName)、
+関連イベント: `mcp_client.trust_requested`(clientId・clientName・redirectHost・requesterUserId・approverUserId・purpose。依頼の記録。申請はワークフローのイベント)、
+`mcp_client.trusted`(clientId・clientName・redirectHost・trustedByUserId・trustedByUserName)、
 `mcp_client.untrusted`(clientId・clientName・redirectHost・untrustedByUserId・untrustedByUserName)
-関連テーブル: `mcp_trusted_clients`(認定中のクライアントの一覧。正は上記イベント)
+関連テーブル: `mcp_trusted_clients`(認定中のクライアントの一覧。正は上記イベント)、`mcp_trust_request_links`(依頼の申請と状態の対応表。正は`workflow_request.*`のイベント)
 関連権限: `mcp_client.trust`(全社。管理者ロールに付与。既存環境は`access-control:grant-mcp-client-trust-permission`で付与する)
 
 ## アプリ・MCP連携管理画面(UI)

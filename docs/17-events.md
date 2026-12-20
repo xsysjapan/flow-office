@@ -264,7 +264,10 @@
 ### MCPクライアントの認定(UC-I005。docs/25 UC-I005、docs/changesets/20261220-trusted-mcp-clients)
 
 集約はMCPクライアントの`client_id`単位(`McpClientTrustAggregate`)。認定済みへの認定・未認定への解除は記録しない(冪等)。
-- `mcp_client.trusted` (組織がMCPクライアントを認定した。権限`mcp_client.trust`の本人が、許可画面の認定API経由で行う)
+- `mcp_client.trust_requested` (一般社員が管理者(承認者)に認定を依頼した。UC-I005の依頼。申請(`subject_type=mcp_client`)の作成と提出は、ワークフロー側のReactorがこのイベントから行う)
+  - `clientId`・`clientName`・`redirectHost`(署名付きrequestの検証済みのクレーム)
+  - `requesterUserId`(依頼者)・`approverUserId`(承認者)・`purpose`(利用目的)
+- `mcp_client.trusted` (組織がMCPクライアントを認定した。権限`mcp_client.trust`の本人が、許可画面の認定API経由で行う。依頼の承認(`workflow_request.approved`)からも発行される。その場合の操作主体は承認者)
   - `clientId`・`clientName`・`redirectHost`(署名付きrequestの検証済みのクレーム。名前は自己申告)
   - `trustedByUserId`・`trustedByUserName`(認定した管理者)
 - `mcp_client.untrusted` (認定を解除した。管理画面「認定アプリ」から)

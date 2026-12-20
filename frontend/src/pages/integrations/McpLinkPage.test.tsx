@@ -5,7 +5,8 @@ import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError } from '../../api/client'
 import * as integrationsApi from '../../api/integrations'
-import type { McpLinkRequest } from '../../api/types'
+import * as usersApi from '../../api/users'
+import type { McpLinkRequest, Paginated, UserSearchResult } from '../../api/types'
 import { notify } from '../../lib/notify'
 import { McpLinkPage } from './McpLinkPage'
 
@@ -24,6 +25,7 @@ const baseRequest: McpLinkRequest = {
     { key: 'attendance:self:update', label: '自分の日次勤怠の編集', required: false, write: true },
   ],
   cancel_url: 'https://claude.ai/callback?error=access_denied&nonce=abc',
+  pending_trust_request: null,
 }
 
 const assign = vi.fn()
@@ -246,6 +248,186 @@ describe('McpLinkPage', () => {
     expect(await screen.findByText('権限がありません。')).toBeInTheDocument()
     expect(screen.getByRole('dialog')).toBeInTheDocument()
     expect(notify.success).not.toHaveBeenCalled()
+  })
+
+  describe('依頼(一般社員が管理者に利用の依頼をする)', () => {
+    const approver: UserSearchResult = {
+      id: 'approver-1',
+      name: '承認者花子',
+      email: 'hanako@example.com',
+      department: null,
+      job_title: null,
+    }
+    const approvers: Paginated<UserSearchResult> = {
+      data: [approver],
+      meta: { current_page: 1, last_page: 1, total: 1 },
+      links: { next: null, prev: null },
+    }
+    const REQUEST_BUTTON = 'このアプリの利用を管理者に依頼する'
+
+    function mockApproverSearch() {
+      vi.spyOn(usersApi, 'searchUsers').mockResolvedValue(approvers)
+    }
+
+    async function openRequestDialog(user: ReturnType<typeof userEvent.setup>) {
+      await user.click(await screen.findByRole('button', { name: REQUEST_BUTTON }))
+      return within(screen.getByRole('dialog'))
+    }
+
+    async function pickApprover(user: ReturnType<typeof userEvent.setup>, dialog: ReturnType<typeof within>) {
+      await user.click(dialog.getByRole('combobox'))
+      await user.click(await screen.findByRole('option', { name: '承認者花子(hanako@example.com)' }))
+    }
+
+    it('shows the request button for an unverified client the user cannot certify and with no pending request', async () => {
+      mockRequest({ verified: false, can_certify: false, certified_by_org: false, pending_trust_request: null })
+      renderPage()
+
+      expect(await screen.findByRole('button', { name: REQUEST_BUTTON })).toBeInTheDocument()
+      expect(screen.queryByText('依頼中')).not.toBeInTheDocument()
+    })
+
+    it('shows 依頼中 and a link to the request detail instead of the request button when a request is pending', async () => {
+      mockRequest({ verified: false, pending_trust_request: { workflow_request_id: 'wr-0001' } })
+      renderPage()
+
+      expect(await screen.findByText('依頼中')).toBeInTheDocument()
+      expect(screen.getByRole('link', { name: '依頼の申請詳細を見る' })).toHaveAttribute('href', '/requests/wr-0001')
+      expect(screen.queryByRole('button', { name: REQUEST_BUTTON })).not.toBeInTheDocument()
+    })
+
+    it('hides the request button for a user who can certify, and shows the certify button instead', async () => {
+      mockRequest({ verified: false, can_certify: true, pending_trust_request: null })
+      renderPage()
+
+      expect(await screen.findByRole('button', { name: '組織でこのアプリの利用を認める' })).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: REQUEST_BUTTON })).not.toBeInTheDocument()
+    })
+
+    it('hides the request button for a client the organization has already certified', async () => {
+      mockRequest({ verified: true, certified_by_org: true, pending_trust_request: null })
+      renderPage()
+
+      expect(await screen.findByText('認定済み')).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: REQUEST_BUTTON })).not.toBeInTheDocument()
+    })
+
+    it('shows the required-field messages and does not call the API when submitted empty', async () => {
+      const user = userEvent.setup()
+      mockRequest({ verified: false })
+      mockApproverSearch()
+      const requestSpy = vi.spyOn(integrationsApi, 'requestMcpLinkCertification')
+      renderPage()
+
+      const dialog = await openRequestDialog(user)
+      expect(dialog.getByText('アプリの利用を管理者に依頼')).toBeInTheDocument()
+      await user.click(dialog.getByRole('button', { name: '依頼する' }))
+
+      expect(dialog.getByText('承認者を選択してください。')).toBeInTheDocument()
+      expect(dialog.getByText('利用目的を入力してください。')).toBeInTheDocument()
+      expect(requestSpy).not.toHaveBeenCalled()
+    })
+
+    it('submits the approver and the trimmed purpose, then refetches the request and shows 依頼中', async () => {
+      const user = userEvent.setup()
+      const showSpy = vi
+        .spyOn(integrationsApi, 'getMcpLinkRequest')
+        .mockResolvedValueOnce({ data: { ...baseRequest, verified: false, pending_trust_request: null } })
+        .mockResolvedValue({ data: { ...baseRequest, verified: false, pending_trust_request: { workflow_request_id: 'wr-0002' } } })
+      mockApproverSearch()
+      const requestSpy = vi
+        .spyOn(integrationsApi, 'requestMcpLinkCertification')
+        .mockResolvedValue({ data: { workflow_request_id: 'wr-0002' } })
+      renderPage()
+
+      const dialog = await openRequestDialog(user)
+      await pickApprover(user, dialog)
+      await user.type(dialog.getByRole('textbox', { name: /利用目的/ }), '  Museで勤怠を下書きしたい  ')
+      await user.click(dialog.getByRole('button', { name: '依頼する' }))
+
+      await vi.waitFor(() => {
+        expect(requestSpy).toHaveBeenCalledWith({
+          request: 'signed.jwt.value',
+          approver_user_id: 'approver-1',
+          purpose: 'Museで勤怠を下書きしたい',
+        })
+      })
+      expect(notify.success).toHaveBeenCalledWith('管理者に依頼しました', expect.anything())
+      expect(await screen.findByText('依頼中')).toBeInTheDocument()
+      expect(showSpy.mock.calls.length).toBeGreaterThanOrEqual(2)
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    })
+
+    it('limits the approver candidates to users who hold mcp_client.trust', async () => {
+      const user = userEvent.setup()
+      mockRequest({ verified: false })
+      mockApproverSearch()
+      renderPage()
+
+      const dialog = await openRequestDialog(user)
+      await user.click(dialog.getByRole('combobox'))
+
+      await vi.waitFor(() => {
+        expect(usersApi.searchUsers).toHaveBeenCalledWith('', 100, 'mcp_client.trust', undefined, true)
+      })
+      expect(usersApi.searchUsers).not.toHaveBeenCalledWith('', 100, 'approval.execute', undefined, true)
+    })
+
+    it('shows the 422 approver error under the approver field and keeps the dialog open', async () => {
+      const user = userEvent.setup()
+      mockRequest({ verified: false })
+      mockApproverSearch()
+      vi.spyOn(integrationsApi, 'requestMcpLinkCertification').mockRejectedValue(
+        new ApiError(422, 'The approver user id is invalid.', {
+          approver_user_id: ['承認者にはアプリを認定できる社員を指定してください。'],
+        }),
+      )
+      renderPage()
+
+      const dialog = await openRequestDialog(user)
+      await pickApprover(user, dialog)
+      await user.type(dialog.getByRole('textbox', { name: /利用目的/ }), '勤怠の下書き')
+      await user.click(dialog.getByRole('button', { name: '依頼する' }))
+
+      expect(await dialog.findByText('承認者にはアプリを認定できる社員を指定してください。')).toBeInTheDocument()
+      expect(screen.getByRole('dialog')).toBeInTheDocument()
+      expect(notify.success).not.toHaveBeenCalled()
+    })
+
+    it('shows the 422 purpose error under the purpose field', async () => {
+      const user = userEvent.setup()
+      mockRequest({ verified: false })
+      mockApproverSearch()
+      vi.spyOn(integrationsApi, 'requestMcpLinkCertification').mockRejectedValue(
+        new ApiError(422, 'The purpose is too long.', { purpose: ['利用目的は1000文字以内で入力してください。'] }),
+      )
+      renderPage()
+
+      const dialog = await openRequestDialog(user)
+      await pickApprover(user, dialog)
+      await user.type(dialog.getByRole('textbox', { name: /利用目的/ }), '勤怠の下書き')
+      await user.click(dialog.getByRole('button', { name: '依頼する' }))
+
+      expect(await dialog.findByText('利用目的は1000文字以内で入力してください。')).toBeInTheDocument()
+    })
+
+    it('shows the duplicate-request 422 message in the dialog', async () => {
+      const user = userEvent.setup()
+      mockRequest({ verified: false })
+      mockApproverSearch()
+      vi.spyOn(integrationsApi, 'requestMcpLinkCertification').mockRejectedValue(
+        new ApiError(422, 'このアプリの利用は、すでに依頼中です。'),
+      )
+      renderPage()
+
+      const dialog = await openRequestDialog(user)
+      await pickApprover(user, dialog)
+      await user.type(dialog.getByRole('textbox', { name: /利用目的/ }), '勤怠の下書き')
+      await user.click(dialog.getByRole('button', { name: '依頼する' }))
+
+      expect(await dialog.findByText('このアプリの利用は、すでに依頼中です。')).toBeInTheDocument()
+      expect(notify.success).not.toHaveBeenCalled()
+    })
   })
 
   it('shows an invalid-request message when the request query is missing', () => {

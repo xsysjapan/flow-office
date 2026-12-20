@@ -276,6 +276,24 @@ describe('WorkflowRequestDetailPage', () => {
       expect(screen.queryByRole('button', { name: '取消' })).not.toBeInTheDocument()
     })
 
+    it('hides "申請し直す" for a returned app trust request (mcp_client) and guides to the AI connect screen', async () => {
+      renderPage({
+        ...returnedRequest,
+        subject_type: 'mcp_client',
+        subject: { type: 'mcp_client', client_id: 'client-1', client_name: 'Claude Desktop', redirect_host: 'claude.ai', purpose: null },
+      })
+
+      expect(await screen.findByText('再度依頼するには、AI連携の許可画面から接続をやり直してください。')).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: '申請し直す' })).not.toBeInTheDocument()
+    })
+
+    it('still shows "申請し直す" for a returned paid leave request', async () => {
+      renderPage({ ...returnedRequest, subject_type: 'paid_leave_request', subject: undefined })
+
+      expect(await screen.findByRole('button', { name: '申請し直す' })).toBeInTheDocument()
+      expect(screen.queryByText('再度依頼するには、AI連携の許可画面から接続をやり直してください。')).not.toBeInTheDocument()
+    })
+
     it('shows submit only for a draft', async () => {
       renderPage({ ...submittedRequest, status: 'draft' })
 

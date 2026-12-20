@@ -21,6 +21,7 @@ const APPROVER_SCREENS = [
   'pages/expense/ExpenseClaimDetailPage.tsx',
   'components/LeaveCancelDialog/LeaveCancelDialog.tsx',
   'pages/asset/AssetDetailPage.tsx',
+  'pages/integrations/McpLinkPage.tsx',
 ]
 
 describe('approver selection uses ApproverPicker', () => {
@@ -33,6 +34,12 @@ describe('approver selection uses ApproverPicker', () => {
       }
     }
     expect(offenders).toEqual([])
+  })
+
+  it('narrows the MCP link approver candidates to mcp_client.trust holders', () => {
+    const entry = Object.entries(sources).find(([path]) => path.endsWith('/pages/integrations/McpLinkPage.tsx'))
+    expect(entry).toBeDefined()
+    expect(entry![1]).toMatch(/<ApproverPicker[^>]*?permission="mcp_client\.trust"/)
   })
 
   it('renders ApproverPicker in each of the approver screens', () => {

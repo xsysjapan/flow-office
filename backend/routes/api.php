@@ -553,6 +553,8 @@ Route::middleware(['auth:sanctum', 'account.active', 'feature.route'])->group(fu
     Route::post('/users/me/integrations/mcp-link-codes', [McpLinkController::class, 'store'])->middleware('throttle:10,1');
     // UC-I005: 管理者がMCPクライアントを組織として認定する(署名付きrequestのclient_idだけ。権限 mcp_client.trust)。
     Route::post('/users/me/integrations/mcp-link-requests/certify', [McpLinkController::class, 'certify'])->middleware('throttle:10,1');
+    // UC-I006: 一般社員が管理者(承認者)に認定を依頼する(申請。署名付きrequestのclient_idだけ。依頼者は管理権限を持たない)。
+    Route::post('/users/me/integrations/mcp-link-requests/certification-requests', [McpLinkController::class, 'requestCertification'])->middleware('throttle:10,1');
     Route::post('/users/me/integrations/{integration}/reissue', [IntegrationController::class, 'reissue']);
     Route::post('/users/me/integrations/{integration}/revoke', [IntegrationController::class, 'revoke']);
 

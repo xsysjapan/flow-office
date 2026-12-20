@@ -312,12 +312,14 @@ use App\Domain\ExpenseClaim\Handlers\UpdateExpenseClaimTitleHandler;
 use App\Domain\ExpenseClaim\Handlers\UpdateExpenseItemHandler;
 use App\Domain\Integration\Commands\AuthorizeMcpLink;
 use App\Domain\Integration\Commands\RegisterIntegration;
+use App\Domain\Integration\Commands\RequestMcpClientTrust;
 use App\Domain\Integration\Commands\ReissueIntegrationToken;
 use App\Domain\Integration\Commands\RevokeIntegration;
 use App\Domain\Integration\Commands\TrustMcpClient;
 use App\Domain\Integration\Commands\UntrustMcpClient;
 use App\Domain\Integration\Handlers\AuthorizeMcpLinkHandler;
 use App\Domain\Integration\Handlers\RegisterIntegrationHandler;
+use App\Domain\Integration\Handlers\RequestMcpClientTrustHandler;
 use App\Domain\Integration\Handlers\ReissueIntegrationTokenHandler;
 use App\Domain\Integration\Handlers\RevokeIntegrationHandler;
 use App\Domain\Integration\Handlers\TrustMcpClientHandler;
@@ -612,6 +614,7 @@ return [
         RevokeIntegration::class => RevokeIntegrationHandler::class,
         ReissueIntegrationToken::class => ReissueIntegrationTokenHandler::class,
         TrustMcpClient::class => TrustMcpClientHandler::class,
+        RequestMcpClientTrust::class => RequestMcpClientTrustHandler::class,
         UntrustMcpClient::class => UntrustMcpClientHandler::class,
 
         ConfirmNotification::class => ConfirmNotificationHandler::class,

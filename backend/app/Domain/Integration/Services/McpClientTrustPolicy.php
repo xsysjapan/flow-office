@@ -15,6 +15,9 @@ class McpClientTrustPolicy
     /** 認定の操作に必要な権限(全社の管理権限。管理者ロールだけに付与する)。 */
     public const PERMISSION = 'mcp_client.trust';
 
+    /** 認定の依頼(ワークフロー)の申請対象の種別(`workflow_requests.subject_type`)。subject_idはMCPクライアントの`client_id`。 */
+    public const SUBJECT_TYPE = 'mcp_client';
+
     /**
      * @param  array<string, mixed>  $claims  `McpLinkRequestVerifier::verify`の戻り値
      */

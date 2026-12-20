@@ -115,3 +115,20 @@ export const PaidLeaveCancellation: Story = {
     },
   },
 }
+
+export const McpClientRequest: Story = {
+  args: {
+    request: {
+      ...baseRequest,
+      title: 'アプリ利用の依頼',
+      subject_type: 'mcp_client',
+      subject: {
+        type: 'mcp_client',
+        client_id: 'client-uuid-1',
+        client_name: 'Claude Desktop',
+        redirect_host: 'claude.ai',
+        purpose: '勤怠の下書き作成',
+      },
+    },
+  },
+}

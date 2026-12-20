@@ -270,6 +270,7 @@ export type WorkflowRequestSubjectType =
   | "paid_leave_cancellation"
   | "special_leave_cancellation"
   | "compensatory_leave_cancellation"
+  | "mcp_client"
   | null;
 
 /** 一覧(GET /workflow-requests/mine, /to-approve)に含まれる、対象ドメインの要約表示。 */
@@ -489,7 +490,21 @@ export type WorkflowRequestCompensatoryLeaveCancellationSubject = Omit<
     type: "compensatory_leave_cancellation";
   };
 
+/**
+ * アプリ利用の依頼(subject_type=mcp_client)の詳細。承認すると、接続先アプリが組織で認定される。
+ * 名前(client_name)は接続先が自己申告した名称で、組織が確認したものではない。
+ * 値は依頼の申請フォームの値(依頼の時点の値)。
+ */
+export interface WorkflowRequestMcpClientSubject {
+  type: "mcp_client";
+  client_id: string;
+  client_name: string | null;
+  redirect_host: string | null;
+  purpose: string | null;
+}
+
 export type WorkflowRequestSubject =
+  | WorkflowRequestMcpClientSubject
   | WorkflowRequestPaidLeaveCancellationSubject
   | WorkflowRequestSpecialLeaveCancellationSubject
   | WorkflowRequestCompensatoryLeaveCancellationSubject
@@ -1720,6 +1735,8 @@ export interface McpLinkRequest {
   redirect_host: string;
   scopes: McpLinkRequestScope[];
   cancel_url: string;
+  /** 本人がこのアプリの利用を管理者に依頼中のアプリ利用の依頼(承認待ち)。無ければnull。 */
+  pending_trust_request: { workflow_request_id: string } | null;
 }
 
 /** 管理画面「AI連携の設定」の認定アプリ一覧(`GET /admin/mcp-clients/certified`)の1件。 */

@@ -391,7 +391,7 @@ describe('ApprovalDetailPanel', () => {
   it('disables actions for a shift swap request subject that is not submitted', () => {
     const approvedShiftSwap: WorkflowRequest = {
       ...shiftSwapRequest,
-      subject: { ...shiftSwapRequest.subject!, status: 'approved' },
+      subject: { ...shiftSwapRequest.subject!, status: 'approved' } as WorkflowRequest['subject'],
     }
     renderPanel(approvedShiftSwap)
 
@@ -431,7 +431,7 @@ describe('ApprovalDetailPanel', () => {
   it('keeps the comment error in the summary when the comment input is not drawn', () => {
     const approvedExpense: WorkflowRequest = {
       ...expenseRequest,
-      subject: { ...expenseRequest.subject!, status: 'approved' },
+      subject: { ...expenseRequest.subject!, status: 'approved' } as WorkflowRequest['subject'],
     }
     renderPanel(approvedExpense, {
       actionError: new ApiError(422, '最初のエラーの文', { comment: ['差戻しコメントのエラー'] }),
@@ -444,7 +444,7 @@ describe('ApprovalDetailPanel', () => {
   it('disables actions when the subject is not in an actionable state', () => {
     const approvedExpense: WorkflowRequest = {
       ...expenseRequest,
-      subject: { ...expenseRequest.subject!, status: 'approved' },
+      subject: { ...expenseRequest.subject!, status: 'approved' } as WorkflowRequest['subject'],
     }
     renderPanel(approvedExpense)
 

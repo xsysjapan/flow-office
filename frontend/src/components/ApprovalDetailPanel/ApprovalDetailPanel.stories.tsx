@@ -165,5 +165,5 @@ export const ExpenseClaim: Story = {
 }
 
 export const NotActionable: Story = {
-  args: { request: { ...expenseRequest, subject: { ...expenseRequest.subject!, status: 'approved' } } },
+  args: { request: { ...expenseRequest, subject: { ...expenseRequest.subject!, status: 'approved' } as WorkflowRequest['subject'] } },
 }

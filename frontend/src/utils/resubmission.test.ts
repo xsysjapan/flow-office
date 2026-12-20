@@ -5,7 +5,7 @@ import type {
   WorkflowRequestPaidLeaveCancellationSubject,
   WorkflowRequestShiftSwapRequestSubject,
 } from '../api/types'
-import { resubmissionPath } from './resubmission'
+import { canResubmit, resubmissionPath } from './resubmission'
 
 const base: WorkflowRequest = {
   id: 'wf-1',
@@ -143,5 +143,28 @@ describe('resubmissionPath', () => {
     expect(() =>
       resubmissionPath({ ...base, subject_type: 'future_kind' as never, subject: { type: 'future_kind' } as never }),
     ).toThrow(/future_kind/)
+  })
+})
+
+describe('canResubmit', () => {
+  it('is false for an app trust request (mcp_client)', () => {
+    expect(
+      canResubmit({
+        ...base,
+        subject_type: 'mcp_client',
+        subject: { type: 'mcp_client', client_id: 'client-1', client_name: null, redirect_host: null, purpose: null },
+      }),
+    ).toBe(false)
+  })
+
+  it('is true for the other kinds (generic, paid leave, cancellation, no subject)', () => {
+    expect(canResubmit(base)).toBe(true)
+    expect(
+      canResubmit({
+        ...base,
+        subject_type: 'paid_leave_cancellation',
+        subject: { type: 'paid_leave_cancellation' } as WorkflowRequestPaidLeaveCancellationSubject,
+      }),
+    ).toBe(true)
   })
 })
