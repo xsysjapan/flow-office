@@ -24,23 +24,30 @@
 - 監査ログ(`AuditLogController`)は`stored_events`のaggregate_type/event_type/user_id/期間で検索。`meta_data`は検索も表示もしない。JSON列へのLIKEが既存の流儀。
 
 ## 決定事項(論点ごと)
-### 決定1: 入力元はサーバーが認証情報から決める(申告を信用しない)
-- 入力元(`operation_route`)の値は4種: `web`(SPAのログイントークン=ability`*`)、`integration`(連携トークン。`application_integrations`を`personal_access_token_id`で引き、`client_type`も記録)、`device`(`Device`による端末打刻)、`system`(認証済みリクエストが無い経路=Reactor・バッチ・運用コマンド。リクエスト内のCommandから連鎖するReactorは**起点リクエストの文脈を引き継ぐ**)。値の追加は別途変更セットで決める。
-- 連携トークンで`/attendance-punches`に`source`を送っても**無視**し、サーバー決定の値で記録する(Web・端末の既存の値は維持)。
+### 決定1: 入力元はサーバーが認証情報から決める(申告を信用しない)。`operation_route`は5値の表で1か所に定義
+| 値 | 条件 | 付けるメタ |
+|---|---|---|
+| `web` | (a)ログイン済みで、トークンがability`*`(SPA)・セッション・テストの`actingAs()`。(b)**認証前のHTTP経路**(SSOコールバック・ローカルログイン・初回オンボーディング・`/integrations/mcp-link/exchange`。操作主体はイベント側の`event_properties`に残る)。(c)**管理画面から実行する運用コマンド**(補正・移行・リビルド) | なし |
+| `integration` | ログイン済みで、トークンがability`*`でない(連携トークン)。`application_integrations`を`personal_access_token_id`で引き、あれば`integration_id`・`integration_client_type`を付ける。**引けない限定トークンも`integration`(client_typeなし)とし、`web`にフォールバックしない** | `integration_id`、`integration_client_type`(あれば) |
+| `device` | `$request->user()`が`Device`(端末・IC・外部端末の打刻) | `device_id` |
+| `system` | HTTPリクエストの外: CLI・キューのジョブ・schedule | なし |
+| (メタなし=「不明」) | 過去イベント、および`stored_events`を直接書き換える経路(`RequestTypeEventMigrator`・`AttendanceBackOfficeTaskHistoryBackfiller`・`StoredEventCorrector`)。`system`扱いにしない | なし |
+- 同期Reactorの連鎖は起点リクエストの文脈を引き継ぐ。**キュー・ジョブ内のCommandは`system`**(本番はDBキューのため。テストの`QUEUE_CONNECTION=sync`で引き継がれて本番と食い違わないよう、ジョブ経路のテストはキューを`fake`するか`database`で確認する)。
+- 打刻APIの`source`のリクエスト入力は**常に無視**する(`required`を外し、受けても使わない。Webトークンでも`source`を偽装できないようにする)。frontendの`source:'web'`送信は廃止。OpenAPI・契約フィクスチャを更新。
 
-### 決定2: 文脈の持たせ方は「リクエスト単位の`OperationContext`+`StoredEventRepository`のmeta合成」の1か所
-- リクエストごとに`OperationContext`(`operation_route`・`integration_id`・`integration_client_type`・`device_id`)を認証後のミドルウェアで解決して保持する(`app()->scoped`)。
-- `stored_event_repository`(config)を`EloquentStoredEventRepository`の拡張に差し替え、**全イベントの保存時に**`OperationContext`を`meta_data`へ合成する(キー: `operation_route`・`integration_id`・`integration_client_type`・`device_id`。値が無いキーは書かない)。Command・Handlerには何も足さない(原則9・17の違反にならず、打刻以外のイベントも一括で対象になる)。コンテキストが無い(CLI・キュー等)ときは`operation_route=system`。
-- 操作主体は従来どおり`event_properties`(変更しない)。管理者の代理打刻で`actorUserId`が対象社員になる件は本件の対象外(別件として記録)。
+### 決定2: 文脈は`OperationContext`(リクエスト単位)+`StoredEventRepository`のmeta合成の1か所
+- `OperationContext`(`operation_route`・`integration_id`・`integration_client_type`・`device_id`)を、(1)API全体にかかるグローバルミドルウェア(認証前に`web`で初期化)と(2)認証後のミドルウェア(上表で精緻化)で設定し、**毎リクエスト上書き・`terminate`で必ずクリア**する(テストでHTTPの後に直接Commandをdispatchしたら`system`になることを確認)。解決ロジックは単体で呼べる純粋なクラスに分け、`TokenAccess::hasFullAccess`を再利用する。
+- `config/event-sourcing.php`の`stored_event_repository`を`EloquentStoredEventRepository`の拡張に差し替え、**`persist`のオーバーライド1つ**(`persistMany`は内部で`persist`を呼ぶ)で、`$event->setMetaData($event->metaData() + $ctx)`してから`parent::persist()`する(既存キー・`history-normalization`・`created-at`を上書きしない。スナップショットは別リポジトリで対象外)。コンテキストが無いときは`operation_route=system`(定義は決定1の表の1か所のみ)。
+- 業務状態はメタに依存させない(メタは監査用。打刻の`source`・`integration_id`はProjectorが使うため**イベントのプロパティ**に持たせる=決定3)。操作主体は従来どおり`event_properties`。
 
-### 決定3: 打刻の`source`と表示
-- `attendance_punches.source`の値(Webボタン経路含む全入口、サーバー決定): `web`、`integration:<client_type>`(例`integration:mcp_client`)、`device:<device_type>`(既存)。MCP・連携トークン経由の`/attendance/clock-in`等も`WebPunchDispatcher`が`OperationContext`から決める(**固定`web`をやめる**)。
-- `attendance_punches.integration_id`を埋める: `AttendancePunchRecorded`に`integrationId`(nullable、過去イベントはnull)を追加しProjectorで反映(docs/16・17の記述に合わせる)。
-- **画面表示は打刻のみ**: 日次勤怠(`AttendanceDayPage`の`PunchLogRow`)と`AttendanceReferencePage`の打刻行に入力元バッジ。ラベル: `web`=Web、`integration:mcp_client`・`integration:ai_application`=AI連携、`integration:api_client`・`integration:external_application`=API連携、`device:*`=端末(`device:nfc_reader`=ICカード等の既存ラベルは`device_type`の表示名を流用)、不明な値は原文。打刻以外の画面は変えない。
+### 決定3: 打刻の`source`・`integration_id`と表示
+- `source`の値は**`OperationContext`から決め、Handler(`RecordAttendancePunchHandler`)の直前の1か所**で組み立てる: `web`→`web`、`integration`→`integration:<client_type>`(client_typeなしは`integration`)、`device`→`device:<device_type>`(既存)。`WebPunchDispatcher`の固定`'web'`はやめる(MCP・連携トークン経由の`/attendance/clock-in`等も`integration:*`になる)。
+- `AttendancePunchRecorded`と`AttendancePunchCorrected`に`integrationId`を**末尾・nullable・デフォルトnull**で追加(過去イベントの復元を壊さない)。訂正(`CorrectAttendancePunchHandler`)は元の打刻の`source`・`integrationId`を引き継ぐ(表示は「その打刻の入力元」)。Projectorで`attendance_punches.integration_id`へ反映。`ReadModelRebuilder`の再構築順でFK(`application_integrations`)違反が出ないか確認(連携行は物理削除しない)。docs/16・17の記述に合わせる。
+- **表示ラベル表(打刻バッジと監査ログで共通)**: `web`=Web / `integration`+`mcp_client`・`ai_application`=AI連携 / `integration`+`api_client`・`external_application`=API連携 / `integration`+client_typeなし=連携 / `device:*`=端末(`device_type`の表示名を流用) / メタなし=不明。監査ログのラベルは`operation_route`+`integration_client_type`から導く(`ApplicationIntegrationRegistered.operationRoute`は別概念で使わない)。
+- 画面表示は打刻のみ: `AttendanceDayPage`の`PunchLogRow`と`AttendanceReferencePage`の打刻行に`InputSourceBadge`。打刻以外の画面は変えない。
 
 ### 決定4: 監査ログに「操作経路」列と絞り込み
-- `AuditLogController`の応答・CSVに`operation_route`・`integration_client_type`を追加し、絞り込み`operation_route`(web/integration/device/system)を追加(`meta_data`のLIKE。既存の流儀)。`AuditLogPage`に列とフィルタ。**過去イベント(metaなし)は列を「不明」と表示**し、どの絞り込みにも該当しない(過去分のWeb/MCP区別は不可能なため推定しない)。
-- 全件メモリ処理(`->get()`)は既存の制約として据え置く(記録のみ)。
+- `AuditLogController`の応答・CSVに`operation_route`・`integration_client_type`を追加(`meta_data`を取得)。絞り込み`operation_route`(web/integration/device/system)は**`where('meta_data->operation_route', $v)`のJSONパス**で実装する(LIKEは使わない。MySQL・SQLite両対応。MySQLのJSON正規化で`"key": "value"`となり文字列LIKEが一致しない恐れがあるため)。過去イベント・メタなしは列を「不明」と表示し、どの絞り込みにも該当しない。全件メモリ処理(`->get()`)は据え置き。
 
 ### 決定5: 原則11の改定(文言)
 - `CLAUDE.md`原則11を次に置き換える: 「**AIは勤怠ルールを決定しない**: Claude等のAIアプリ・MCPサーバーは入力内容の読解・下書き・対話を担うが、労働時間計算・休日判定・休暇残高・締め判定・承認ルール・権限は必ず勤怠管理API側で行う。AI・外部アプリ経由の入力も、他の入力元と同じCommandで処理して即時に反映してよい(ユーザー確認を必須としない)。ただし**入力元(操作経路)を必ず記録し**、打刻は画面で、それ以外は監査ログで確認できるようにする(docs/03-architecture.md 3.5・3.7)。」
@@ -52,21 +59,22 @@
 - 代案: 既定は`draft_confirm`のまま改定を文書のみに留める(変更が最小。AIは従来どおりユーザー確認を待つ)。
 
 ## 仕様確定事項(実装用。決定6は回答後に確定)
-1. backend`OperationContext`(`app/Support/`相当)+認証後ミドルウェア+`scoped`登録。解決ロジックは単体で呼べる純粋なクラスに分け、`TokenAccess::hasFullAccess`(`20261220-token-access-dedup`で新設)を再利用する。連携の特定は`application_integrations.personal_access_token_id`。
-2. `EloquentStoredEventRepository`拡張(`config/event-sourcing.php`の`stored_event_repository`)で、`persist`・`persistMany`・スナップショット以外の保存で`OperationContext`をmetaへ合成。既存の`meta_data`キー(`history-normalization`・Spatieの`created-at`等)は上書きしない。
-3. 打刻: `WebPunchDispatcher`・`AttendancePunchController::store`・端末打刻の`source`決定を`OperationContext`ベースに。`AttendancePunchRecorded.integrationId`追加(デフォルトnull)とProjector・docs/16・17。
-4. 監査ログAPI・CSV・`AuditLogPage`に操作経路の列・フィルタ。打刻表示のバッジ(共通の`InputSourceBadge`コンポーネント+ラベル変換関数)を日次勤怠・参照画面に。
-5. docs・CLAUDE.md・mcp文書の改定(決定5)。決定6の結果に応じて`mcp/config/mcp.php`・`ConfirmationPolicy`・docsを更新。
-6. テスト(PHPUnit): 経路ごと(web/連携/端末/system)にイベントの`meta_data`が付くこと、Reactor連鎖で起点の経路を引き継ぐこと、連携トークンの`source`申告が無視されること、MCP経由の打刻が`integration:*`で記録されること、過去イベント(metaなし)の再構築・監査ログ表示が壊れないこと、監査ログの絞り込み。frontend: バッジとラベル変換、監査ログの列・フィルタ。画面はブラウザで確認し、モックとの差を実装結果に書く(モック: `assets/`に追加する)。
+1. backend: `OperationContext`・グローバル+認証後ミドルウェア・`StoredEventRepository`拡張(決定1・2)。
+2. 打刻: `source`を無視してサーバー決定(`required`削除)、`WebPunchDispatcher`・`AttendancePunchController::store`・端末打刻の`source`決定を一本化、`AttendancePunchRecorded`・`AttendancePunchCorrected`に`integrationId`、Projector・docs/16・17(決定3)。frontendの`source`送信を廃止。
+3. 監査ログAPI・CSV・`AuditLogPage`、共通`InputSourceBadge`+ラベル変換関数(決定3の表)。
+4. docs・CLAUDE.md・mcp文書の改定(決定5)。決定6の結果に応じて`mcp/config/mcp.php`・`ConfirmationPolicy`・docsを更新。
+5. テスト(PHPUnit): 経路ごと(web/連携/端末/system)の`meta_data`、認証前HTTP経路(ログイン・SSO・オンボーディング・mcp-link exchange)が`system`にならず`web`、引けない限定トークンが`integration`、Reactor連鎖の継承、キュー/ジョブは`system`、HTTP後の直接dispatchで文脈が残らない、Webトークンでも`source`申告が無視される、MCP経由の打刻が`integration:*`、過去イベントの再構築(`EventRestorabilityChecker`と`isOffline`欠落の確認を含む)、訂正が入力元を引き継ぐ、監査ログの絞り込み(JSONパス)。frontend: バッジ・ラベル変換、監査ログの列・フィルタ。画面はブラウザで確認し、モックとの差を実装結果に書く。
 
 ## 対象外(記録のみ)
 - 管理者の代理打刻で`actorUserId`が対象社員になる件(代理操作の記録は別件)。
 - 打刻以外の画面への入力元表示。個人トークンの方式変更。監査ログの全件メモリ処理の改善。過去データの入力元の推定。
-- 新しい`operation_route`値の追加。`AttendancePunchRecorded::$isOffline`が過去イベントで欠落する場合の再構築可否は、実装時にテストで確認し、問題があれば別件。
+- 新しい`operation_route`値の追加。管理者の代理打刻(入力元=`web`・操作者≠対象者。`actorUserId`が対象社員になる件)は別件。
+- (`isOffline`の過去イベント欠落による再構築可否は対象外ではなく受け入れ条件に含める。決定3・テスト項)
 
 ## 受け入れ条件
 - 連携トークンで`source: web`を送っても、記録される入力元は`integration:*`(なりすまし不可)。MCP経由の打刻はWeb打刻と区別できる。
-- すべてのCommandのイベントの`meta_data`に操作経路が残り、監査ログで経路別に絞り込める(過去分は「不明」)。
+- 認証済み・認証前のHTTP経路、端末、キュー/CLIを含む**`persist`を通る全イベント**の`meta_data`に操作経路が残り、監査ログで経路別に絞り込める(過去分と直接DB書き換え経路は「不明」)。
+- 認証前HTTP経路が`system`にならない。引けない限定トークンは`integration`。HTTPの後に直接dispatchしても文脈が残らない。
 - 打刻の表示に入力元が出る。打刻以外の画面は変わらない。
 - 業務ルール・連鎖のテストで経路ごとの記録と上書きを網羅する。
 
