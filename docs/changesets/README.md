@@ -20,6 +20,7 @@
 | [20261220-ci-mcp-tests-and-docs](./20261220-ci-mcp-tests-and-docs/spec.md) | mcpテストのCI追加とmcpのDBテーブル定義のドキュメント化(不具合修正) | 完了 |
 | [20261220-tests-workflow-name](./20261220-tests-workflow-name/spec.md) | tests.ymlのワークフロー名をMCPを含む名前に変更 | 完了 |
 | [20261220-healthcheck-wellknown](./20261220-healthcheck-wellknown/spec.md) | デプロイのヘルスチェック修正(well-known確認の404) | 完了 |
+| [20261220-ai-connect-ui](./20261220-ai-connect-ui/spec.md) | AI連携の登録・利用フローのUI改善(「API・MCP連携」画面の再設計) | 検討中 |
 | [20261205-backoffice-task-type-filter](./20261205-backoffice-task-type-filter/spec.md) | バックオフィスタスク一覧に種別の絞り込みを追加し、キーワードから種別を外す | 完了 |
 | [20261205-approval-requirement-in-handlers](./20261205-approval-requirement-in-handlers/spec.md) | 承認要否の判定を Controller から Handler に移し、プレースホルダの承認者を廃止する(B1) | 完了 |
 | [20261205-architecture-convention](./20261205-architecture-convention/spec.md) | CQRS・Event Sourcing 適用規約の追加(業務マスター・業務設定の扱い。原則18) | 完了 |
