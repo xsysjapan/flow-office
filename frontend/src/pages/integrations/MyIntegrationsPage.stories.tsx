@@ -1,6 +1,9 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { Meta, StoryObj } from '@storybook/react-vite'
-import type { ApplicationIntegration } from '../../api/types'
+import { userEvent, within } from 'storybook/test'
+import { MemoryRouter } from 'react-router-dom'
+import type { ApplicationIntegration, User } from '../../api/types'
+import { AuthContext, type AuthContextValue } from '../../auth/AuthContext'
 import { MyIntegrationsPage } from './MyIntegrationsPage'
 
 const integrations: ApplicationIntegration[] = [
@@ -30,14 +33,38 @@ const integrations: ApplicationIntegration[] = [
   },
 ]
 
-function withSeeded() {
+const mockUser: User = {
+  id: 'user-1',
+  name: '山田 太郎',
+  email: 'yamada@example.com',
+  department: '開発部',
+  job_title: 'エンジニア',
+  employment_status: 'active',
+  last_login_at: null,
+  effective_permissions: ['system_settings.read'],
+}
+
+const mockAuthValue: AuthContextValue = {
+  user: mockUser,
+  status: 'authenticated',
+  login: async () => {},
+  completeLogin: async () => {},
+  applySession: () => {},
+  logout: async () => {},
+}
+
+function withSeeded(seeded: ApplicationIntegration[]) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } })
-  queryClient.setQueryData(['integrations', 'me'], integrations)
+  queryClient.setQueryData(['integrations', 'me'], seeded)
 
   return function Decorator() {
     return (
       <QueryClientProvider client={queryClient}>
-        <MyIntegrationsPage />
+        <AuthContext.Provider value={mockAuthValue}>
+          <MemoryRouter>
+            <MyIntegrationsPage />
+          </MemoryRouter>
+        </AuthContext.Provider>
       </QueryClientProvider>
     )
   }
@@ -52,5 +79,29 @@ export default meta
 type Story = StoryObj<typeof meta>
 
 export const Default: Story = {
-  render: withSeeded(),
+  render: withSeeded(integrations),
+}
+
+export const Empty: Story = {
+  render: withSeeded([]),
+}
+
+/** 入口でClaudeを選んで「次へ」を押した状態(Claudeのウィザードが開く)。 */
+export const ClaudeWizard: Story = {
+  render: withSeeded(integrations),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await userEvent.click(await canvas.findByLabelText('Claude'))
+    await userEvent.click(canvas.getByRole('button', { name: '次へ' }))
+  },
+}
+
+/** 入口で個人トークンを選んで「次へ」を押した状態(個人トークンのウィザードが開く)。 */
+export const PersonalTokenWizard: Story = {
+  render: withSeeded(integrations),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await userEvent.click(await canvas.findByLabelText('自分で作ったアプリ・個人トークン'))
+    await userEvent.click(canvas.getByRole('button', { name: '次へ' }))
+  },
 }

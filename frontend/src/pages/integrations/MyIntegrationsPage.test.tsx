@@ -1,11 +1,14 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { MemoryRouter } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError } from '../../api/client'
 import * as integrationsApi from '../../api/integrations'
-import type { ApplicationIntegration } from '../../api/types'
+import type { ApplicationIntegration, User } from '../../api/types'
+import { AuthContext, type AuthContextValue } from '../../auth/AuthContext'
 import { notify } from '../../lib/notify'
+import { getMcpEndpointUrl } from '../../lib/mcpEndpoint'
 import { MyIntegrationsPage } from './MyIntegrationsPage'
 
 vi.mock('../../lib/notify', () => ({ notify: { success: vi.fn() } }))
@@ -49,15 +52,61 @@ const integrations: ApplicationIntegration[] = [
   },
 ]
 
-function renderPage() {
+const mockUser: User = {
+  id: 'user-1',
+  name: '山田 太郎',
+  email: 'yamada@example.com',
+  department: '開発部',
+  job_title: 'エンジニア',
+  employment_status: 'active',
+  last_login_at: null,
+}
+
+function authValue(permissions: string[] = []): AuthContextValue {
+  return {
+    user: { ...mockUser, effective_permissions: permissions },
+    status: 'authenticated',
+    login: vi.fn(),
+    completeLogin: vi.fn(),
+    applySession: vi.fn(),
+    logout: vi.fn(),
+  }
+}
+
+function renderPage(permissions: string[] = []) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   vi.spyOn(integrationsApi, 'fetchMyIntegrations').mockResolvedValue(integrations)
 
   return render(
     <QueryClientProvider client={queryClient}>
-      <MyIntegrationsPage />
+      <AuthContext.Provider value={authValue(permissions)}>
+        <MemoryRouter>
+          <MyIntegrationsPage />
+        </MemoryRouter>
+      </AuthContext.Provider>
     </QueryClientProvider>,
   )
+}
+
+/** 「連携を始める」で入口を選び「次へ」を押して、ウィザードのダイアログを開く。 */
+async function openWizard(user: ReturnType<typeof userEvent.setup>, entryLabel: string) {
+  await screen.findByRole('radiogroup', { name: '連携するアプリ' })
+  await user.click(screen.getByLabelText(entryLabel))
+  await user.click(screen.getByRole('button', { name: '次へ' }))
+  return await screen.findByRole('dialog')
+}
+
+/** ウィザードの「閉じる」(完了ボタン)。DialogContentの右上の閉じるボタンより前にDOMがあるので先頭を使う。 */
+function wizardFinishButton(dialog: HTMLElement) {
+  return within(dialog).getAllByRole('button', { name: '閉じる' })[0]
+}
+
+/** 個人トークンのウィザードで、名称と許可する操作を入れて手順3まで進める。 */
+async function fillPersonalTokenStepsUntilConfirm(user: ReturnType<typeof userEvent.setup>, dialog: HTMLElement) {
+  await user.type(within(dialog).getByLabelText('名称'), 'Claude Code')
+  await user.click(within(dialog).getByRole('button', { name: '次へ' }))
+  await user.click(within(dialog).getByLabelText('自分の勤怠を閲覧する'))
+  await user.click(within(dialog).getByRole('button', { name: '次へ' }))
 }
 
 describe('MyIntegrationsPage', () => {
@@ -65,13 +114,97 @@ describe('MyIntegrationsPage', () => {
     vi.mocked(notify.success).mockClear()
   })
 
-  it('lists integrations with type and status', async () => {
+  it('lists integrations with type, status and connection date', async () => {
     renderPage()
 
     expect(await screen.findByText('Claude Desktop')).toBeInTheDocument()
     expect(screen.getByText('旧連携')).toBeInTheDocument()
     expect(screen.getAllByText('有効')).toHaveLength(2)
     expect(screen.getByText('停止済み')).toBeInTheDocument()
+    expect(screen.getByRole('columnheader', { name: '接続日' })).toBeInTheDocument()
+    expect(screen.getByText(new Date('2026-07-01T09:00:00+09:00').toLocaleDateString('ja-JP'))).toBeInTheDocument()
+  })
+
+  it('shows the API・MCP連携 title and the two sections', async () => {
+    renderPage()
+
+    expect(await screen.findByText('連携を始める')).toBeInTheDocument()
+    expect(screen.getByText('API・MCP連携')).toBeInTheDocument()
+    expect(screen.getByText('連携中のアプリ')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '新規登録' })).not.toBeInTheDocument()
+  })
+
+  it('disables 次へ until an entry is selected, then opens the wizard for it', async () => {
+    const user = userEvent.setup()
+    renderPage()
+
+    await screen.findByText('Claude Desktop')
+    const next = screen.getByRole('button', { name: '次へ' })
+    expect(next).toBeDisabled()
+
+    await user.click(screen.getByLabelText('ChatGPT'))
+    expect(next).toBeEnabled()
+    await user.click(next)
+
+    const dialog = await screen.findByRole('dialog')
+    expect(within(dialog).getByText('ChatGPTと連携する')).toBeInTheDocument()
+    expect(within(dialog).getByText('ステップ 1/3: 会社でコネクターが登録済みか確認')).toBeInTheDocument()
+  })
+
+  it('shows the Claude wizard with 3 steps and the notice', async () => {
+    const user = userEvent.setup()
+    renderPage()
+
+    const dialog = await openWizard(user, 'Claude')
+    expect(within(dialog).getByText('画面名・ボタン名は各社の更新で異なる場合があります(実機未確認)')).toBeInTheDocument()
+    expect(within(dialog).getByText('ステップ 1/3: 会社でコネクターが登録済みか確認')).toBeInTheDocument()
+
+    await user.click(within(dialog).getByRole('button', { name: '次へ' }))
+    expect(within(dialog).getByText('ステップ 2/3: Claudeで接続する')).toBeInTheDocument()
+    await user.click(within(dialog).getByRole('button', { name: '次へ' }))
+    expect(within(dialog).getByText('ステップ 3/3: 許可して完了')).toBeInTheDocument()
+    expect(wizardFinishButton(dialog)).toBeEnabled()
+  })
+
+  it('shows the 管理者 settings link on the Claude wizard for users with system_settings.read', async () => {
+    const user = userEvent.setup()
+    renderPage(['system_settings.read'])
+
+    const dialog = await openWizard(user, 'Claude')
+    expect(within(dialog).getByRole('link', { name: 'AI連携の設定を開く' })).toHaveAttribute('href', '/admin/ai-connect')
+  })
+
+  it('hides the 管理者 settings link for users without system_settings.read', async () => {
+    const user = userEvent.setup()
+    renderPage([])
+
+    const dialog = await openWizard(user, 'Claude')
+    expect(within(dialog).queryByRole('link', { name: 'AI連携の設定を開く' })).not.toBeInTheDocument()
+  })
+
+  it('shows the connection URL and the request text with the URL for Muse', async () => {
+    const user = userEvent.setup()
+    renderPage()
+
+    const dialog = await openWizard(user, 'Muse(実験的)')
+    expect(within(dialog).getByText('ステップ 1/3: 接続用URLをコピー')).toBeInTheDocument()
+    const mcpUrl = getMcpEndpointUrl()
+    expect(within(dialog).getByRole('group', { name: '接続用URL' })).toHaveTextContent(mcpUrl)
+
+    await user.click(within(dialog).getByRole('button', { name: '次へ' }))
+    expect(within(dialog).getByText('ステップ 2/3: Museに依頼する')).toBeInTheDocument()
+    expect(within(dialog).getByRole('group', { name: 'Museに送る依頼文' })).toHaveTextContent(`Remote MCP endpoint: ${mcpUrl}`)
+  })
+
+  it('shows no admin link for Muse even with system_settings.read and keeps the Muse wizard at 3 steps', async () => {
+    const user = userEvent.setup()
+    renderPage(['system_settings.read'])
+
+    const dialog = await openWizard(user, 'Muse(実験的)')
+    expect(within(dialog).queryByRole('link', { name: 'AI連携の設定を開く' })).not.toBeInTheDocument()
+    await user.click(within(dialog).getByRole('button', { name: '次へ' }))
+    await user.click(within(dialog).getByRole('button', { name: '次へ' }))
+    expect(within(dialog).getByText('ステップ 3/3: 許可して完了')).toBeInTheDocument()
   })
 
   it('only offers the reissue/stop menu for active integrations', async () => {
@@ -97,13 +230,16 @@ describe('MyIntegrationsPage', () => {
     expect(screen.queryByRole('menuitem', { name: 'トークン再発行' })).not.toBeInTheDocument()
   })
 
-  it('toggles every selectable scope with すべて選択 in the registration form', async () => {
+  it('toggles every selectable scope with すべて選択 in the personal token wizard', async () => {
     const user = userEvent.setup()
     renderPage()
 
     await screen.findByText('Claude Desktop')
-    await user.click(screen.getByRole('button', { name: '新規登録' }))
-    const selectAll = screen.getByLabelText('すべて選択')
+    const dialog = await openWizard(user, '自分で作ったアプリ・個人トークン')
+    await user.type(within(dialog).getByLabelText('名称'), 'Claude Code')
+    await user.click(within(dialog).getByRole('button', { name: '次へ' }))
+
+    const selectAll = within(dialog).getByLabelText('すべて選択')
     const scopeLabels = [
       '自分の勤怠を閲覧する',
       '自分の打刻を行う',
@@ -120,12 +256,12 @@ describe('MyIntegrationsPage', () => {
 
     await user.click(selectAll)
     for (const label of scopeLabels) {
-      expect(screen.getByLabelText(label)).toBeChecked()
+      expect(within(dialog).getByLabelText(label)).toBeChecked()
     }
 
     await user.click(selectAll)
     for (const label of scopeLabels) {
-      expect(screen.getByLabelText(label)).not.toBeChecked()
+      expect(within(dialog).getByLabelText(label)).not.toBeChecked()
     }
   })
 
@@ -134,34 +270,81 @@ describe('MyIntegrationsPage', () => {
     renderPage()
 
     await screen.findByText('Claude Desktop')
-    await user.click(screen.getByRole('button', { name: '新規登録' }))
+    const dialog = await openWizard(user, '自分で作ったアプリ・個人トークン')
 
-    const typeSelect = screen.getByLabelText('種別')
+    const typeSelect = within(dialog).getByLabelText('種別')
     const optionLabels = within(typeSelect).getAllByRole('option').map((option) => option.textContent)
     expect(optionLabels).toEqual(['APIクライアント', 'AIアプリケーション', '外部アプリケーション'])
     expect(optionLabels).not.toContain('MCPクライアント(Claude等)')
-    expect(within(typeSelect).queryByRole('option', { name: 'MCPクライアント(Claude等)' })).not.toBeInTheDocument()
     expect(typeSelect).toHaveValue('api_client')
   })
 
-  it('registers a new integration and displays the issued token once', async () => {
+  it('keeps 次へ disabled on the personal token wizard until the name is entered', async () => {
     const user = userEvent.setup()
-    vi.spyOn(integrationsApi, 'registerIntegration').mockResolvedValue({
+    renderPage()
+
+    await screen.findByText('Claude Desktop')
+    const dialog = await openWizard(user, '自分で作ったアプリ・個人トークン')
+
+    const next = within(dialog).getByRole('button', { name: '次へ' })
+    expect(next).toBeDisabled()
+    await user.type(within(dialog).getByLabelText('名称'), 'Claude Code')
+    expect(next).toBeEnabled()
+  })
+
+  it('keeps 次へ disabled on the scope step until at least one scope is selected', async () => {
+    const user = userEvent.setup()
+    renderPage()
+
+    await screen.findByText('Claude Desktop')
+    const dialog = await openWizard(user, '自分で作ったアプリ・個人トークン')
+    await user.type(within(dialog).getByLabelText('名称'), 'Claude Code')
+    await user.click(within(dialog).getByRole('button', { name: '次へ' }))
+
+    expect(within(dialog).getByRole('button', { name: '次へ' })).toBeDisabled()
+    await user.click(within(dialog).getByLabelText('自分の勤怠を閲覧する'))
+    expect(within(dialog).getByRole('button', { name: '次へ' })).toBeEnabled()
+  })
+
+  it('issues a token from the confirm step, shows it once and does not show it again after closing', async () => {
+    const user = userEvent.setup()
+    const registerSpy = vi.spyOn(integrationsApi, 'registerIntegration').mockResolvedValue({
       integration: integrations[0],
       token: 'plain-text-token-xyz',
     })
     renderPage()
 
     await screen.findByText('Claude Desktop')
-    await user.click(screen.getByRole('button', { name: '新規登録' }))
-    await user.type(screen.getByLabelText('名称'), 'Claude Code')
-    await user.click(screen.getByLabelText('自分の勤怠を閲覧する'))
-    await user.click(screen.getByRole('button', { name: '登録する' }))
+    const dialog = await openWizard(user, '自分で作ったアプリ・個人トークン')
+    await fillPersonalTokenStepsUntilConfirm(user, dialog)
 
-    expect(await screen.findByText('plain-text-token-xyz')).toBeInTheDocument()
+    expect(within(dialog).getByText('ステップ 3/3: 確認して発行')).toBeInTheDocument()
+    expect(wizardFinishButton(dialog)).toBeDisabled()
+    await user.click(within(dialog).getByRole('button', { name: '発行' }))
+
+    expect(registerSpy).toHaveBeenCalledWith({
+      client_type: 'api_client',
+      client_name: 'Claude Code',
+      purpose: undefined,
+      scopes: ['attendance:self:read'],
+    })
+    expect(await within(dialog).findByText('plain-text-token-xyz')).toBeInTheDocument()
+    expect(within(dialog).getByText('一度のみ表示・必ずこの場でコピーしてください。閉じると二度と表示されません。')).toBeInTheDocument()
+    expect(within(dialog).queryByRole('button', { name: '発行' })).not.toBeInTheDocument()
     await vi.waitFor(() => {
       expect(notify.success).toHaveBeenCalledWith('Claude Codeを登録しました')
     })
+
+    expect(wizardFinishButton(dialog)).toBeEnabled()
+    await user.click(wizardFinishButton(dialog))
+    await vi.waitFor(() => {
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    })
+    expect(screen.queryByText('plain-text-token-xyz')).not.toBeInTheDocument()
+
+    // 再度開いても前回のトークンは出ない
+    const reopened = await openWizard(user, '自分で作ったアプリ・個人トークン')
+    expect(within(reopened).queryByText('plain-text-token-xyz')).not.toBeInTheDocument()
   })
 
   it('confirms before reissuing the token and shows a toast without replacing the issued token display', async () => {
@@ -211,7 +394,7 @@ describe('MyIntegrationsPage', () => {
     })
   })
 
-  it('shows each 422 field error once under its field and the rest in the summary', async () => {
+  it('shows each 422 field error once with its field name on the confirm step and the rest in the summary', async () => {
     const user = userEvent.setup()
     const errors = {
       client_type: ['種別のエラー'],
@@ -225,16 +408,33 @@ describe('MyIntegrationsPage', () => {
     renderPage()
 
     await screen.findByText('Claude Desktop')
-    await user.click(screen.getByRole('button', { name: '新規登録' }))
-    await user.type(screen.getByLabelText('名称'), 'Claude Code')
-    await user.click(screen.getByLabelText('自分の勤怠を閲覧する'))
-    await user.click(screen.getByRole('button', { name: '登録する' }))
+    const dialog = await openWizard(user, '自分で作ったアプリ・個人トークン')
+    await fillPersonalTokenStepsUntilConfirm(user, dialog)
+    await user.click(within(dialog).getByRole('button', { name: '発行' }))
 
-    expect(await screen.findByText('入力内容を確認してください。')).toBeInTheDocument()
+    expect(await within(dialog).findByText('入力内容を確認してください。')).toBeInTheDocument()
     for (const messages of Object.values(errors)) {
-      expect(screen.getAllByText(messages[0])).toHaveLength(1)
+      expect(within(dialog).getAllByText(messages[0])).toHaveLength(1)
     }
-    expect(screen.getByLabelText('名称')).toHaveAccessibleDescription('名称のエラー')
-    expect(screen.queryByText('最初のエラーの文')).not.toBeInTheDocument()
+    expect(within(dialog).getByText('名称:')).toBeInTheDocument()
+    expect(within(dialog).queryByText('最初のエラーの文')).not.toBeInTheDocument()
+    expect(within(dialog).getByRole('button', { name: '発行' })).toBeEnabled()
+    expect(wizardFinishButton(dialog)).toBeDisabled()
+  })
+
+  it('shows the empty state that points to the entry section', async () => {
+    vi.spyOn(integrationsApi, 'fetchMyIntegrations').mockResolvedValue([])
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(
+      <QueryClientProvider client={queryClient}>
+        <AuthContext.Provider value={authValue()}>
+          <MemoryRouter>
+            <MyIntegrationsPage />
+          </MemoryRouter>
+        </AuthContext.Provider>
+      </QueryClientProvider>,
+    )
+
+    expect(await screen.findByText('まだ連携していません。上の「連携を始める」から始めてください')).toBeInTheDocument()
   })
 })

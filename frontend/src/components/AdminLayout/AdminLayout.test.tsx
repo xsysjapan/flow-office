@@ -124,6 +124,18 @@ describe("AdminLayout", () => {
     expect(screen.getByRole("link", { name: "採番ルール設定" })).toBeInTheDocument();
   });
 
+  it("shows AI連携の設定 for a user with system_settings.read", () => {
+    renderLayout({ ...mockUser, effective_features: ["administration.settings"], effective_permissions: ["system_settings.read"] });
+
+    expect(screen.getByRole("link", { name: "AI連携の設定" })).toBeInTheDocument();
+  });
+
+  it("hides AI連携の設定 without the system_settings.read permission", () => {
+    renderLayout({ ...mockUser, effective_features: ["administration.settings"], effective_permissions: ["audit_log.view"] });
+
+    expect(screen.queryByRole("link", { name: "AI連携の設定" })).not.toBeInTheDocument();
+  });
+
   it("hides 採番ルール設定 without the asset.manage permission", () => {
     renderLayout({ ...mockUser, effective_features: ["attendance.entry"], effective_permissions: ["user.view"] });
 

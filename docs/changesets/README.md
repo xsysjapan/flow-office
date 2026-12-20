@@ -20,7 +20,7 @@
 | [20261220-ci-mcp-tests-and-docs](./20261220-ci-mcp-tests-and-docs/spec.md) | mcpテストのCI追加とmcpのDBテーブル定義のドキュメント化(不具合修正) | 完了 |
 | [20261220-tests-workflow-name](./20261220-tests-workflow-name/spec.md) | tests.ymlのワークフロー名をMCPを含む名前に変更 | 完了 |
 | [20261220-healthcheck-wellknown](./20261220-healthcheck-wellknown/spec.md) | デプロイのヘルスチェック修正(well-known確認の404) | 完了 |
-| [20261220-ai-connect-ui](./20261220-ai-connect-ui/spec.md) | AI連携の登録・利用フローのUI改善(「API・MCP連携」画面の再設計) | 検討中 |
+| [20261220-ai-connect-ui](./20261220-ai-connect-ui/spec.md) | AI連携の登録・利用フローのUI改善(「API・MCP連携」画面の再設計) | 完了 |
 | [20261220-input-source-display](./20261220-input-source-display/spec.md) | 入力元(操作経路)の記録・表示と、AI判断の即時反映(原則11の改定) | 検討中 |
 | [20261220-mcp-scenario-tests-approver](./20261220-mcp-scenario-tests-approver/spec.md) | MCPの業務シナリオテスト(2層・契約フィクスチャ)と、承認者が分かるMCPツールの設計(TDD) | 検討中 |
 | [20261220-approver-permission-check](./20261220-approver-permission-check/spec.md) | 承認権限のない他者を承認者に指定した提出をbackendで拒否する | 完了 |
