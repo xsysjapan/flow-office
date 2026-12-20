@@ -42,6 +42,39 @@ jobs:
         # ParaTest で並列実行する。各プロセスは別々の SQLite メモリ DB を使う(phpunit.xml の :memory:)。
         run: php artisan test --parallel --processes=$(nproc)
 
+  # mcp/ は backend/ とは別の Laravel アプリ(別の composer.json・別の DB)。テストは phpunit.xml で
+  # SQLite の :memory: を使い、OAuth の署名鍵はテスト内で生成するため(TestCase::useTestOAuthKeys)、
+  # passport:keys は CI では不要。
+  test-mcp:
+    runs-on: ubuntu-latest
+
+    defaults:
+      run:
+        working-directory: mcp
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: 8.4
+          extensions: dom, curl, libxml, mbstring, zip, pcntl, pdo, sqlite, pdo_sqlite
+          coverage: none
+
+      - name: Install Composer dependencies
+        run: composer install --prefer-dist --no-interaction --no-progress
+
+      - name: Copy environment file
+        run: cp .env.example .env
+
+      - name: Generate app key
+        run: php artisan key:generate
+
+      - name: Execute tests
+        run: php artisan test
+
   # 通常のtestsジョブはsqliteで実行するため、MySQL固有のDDL制約(識別子長64文字上限など)は
   # ここでは検知できず、本番(XSERVER/MySQL)のmigrate --forceで初めて失敗することがあった
   # (docs/27-release-runbook.md参照)。本番投入前にマイグレーションを実際にMySQLへ適用して

@@ -244,6 +244,119 @@ Claudeは再接続で反映する。
 | ChatGPT | Business/Enterprise/Edu | 事前登録 | 未検証 | OAuth(S256) | 未検証 | 未検証 | 未検証 | 未検証 | 未実施 |
 | Muse | 不明(日本での提供含め未確認) | 実測後に決定 | 未検証 | OAuth(S256) | 未検証 | 未検証 | 未検証 | 未検証 | 未実施 |
 
+## mcp/のDBテーブル
+
+`mcp/`が自身のDB(backend/のDBとは別)に持つテーブルの用途とカラム。定義の正は`mcp/database/migrations/`であり、
+ここはその要約。Laravel標準のテーブル(`users`・`sessions`・`cache`・`jobs`等)は省略する。
+作業報告書インポート・月次勤怠下書きのテーブル(`attendance_import_sessions`・`attendance_import_items`・
+`monthly_attendance_drafts`・`field_provenances`)の用途はdocs/26を参照する。
+
+### mcp_users(MCP上の人間ユーザー。モデル`McpUser`)
+
+backend/の`users`とは独立した別データ。認証手段(パスワード等)は持たず、識別子はbackendの`GET /auth/me`が返すメールアドレス。
+
+| カラム | 型 | 制約 | 用途 |
+|---|---|---|---|
+| id | bigint unsigned | PK | 利用者ID |
+| email | varchar | unique | 識別子(backendの`/auth/me`のメールアドレス) |
+| display_name | varchar | nullable | 表示名 |
+| created_at・updated_at | timestamp | nullable | 作成・更新日時 |
+
+### mcp_user_backend_tokens(ユーザー×クライアントごとのbackend連携トークン。モデル`McpUserBackendToken`)
+
+UC-I004のSSO承認で発行されたbackendの個人連携Sanctumトークンを暗号化して保持する。mcp/はこのトークンでbackend APIをHTTP経由で呼ぶ。
+
+| カラム | 型 | 制約 | 用途 |
+|---|---|---|---|
+| id | bigint unsigned | PK | |
+| mcp_user_id | bigint unsigned | FK → `mcp_users.id`、削除時カスケード | 利用者 |
+| passport_client_id | uuid | FK → `oauth_clients.id`、削除時カスケード | 連携先のMCPクライアント |
+| encrypted_token | text | | 暗号化されたbackendの個人連携トークン |
+| granted_scopes | json | | 承認時に社員が選んだ許可範囲 |
+| integration_id | varchar(64) | nullable | backendの連携台帳(`application_integrations`)のID |
+| last_used_at | timestamp | nullable | 最終利用日時 |
+| created_at・updated_at | timestamp | nullable | |
+
+- 一意制約: `(mcp_user_id, passport_client_id)`(索引名`mcp_ubt_user_client_unique`)
+
+### oauth_clients(MCPクライアント。モデル`McpClient`)
+
+Laravel Passport v13の標準定義に、DCR(動的クライアント登録)由来かを示す`dynamically_registered`を加えたもの
+(`2026_12_21_000002`)。事前登録クライアント(`mcp:register-client`・`passport:client`)は「検証済み」、
+DCR登録は「未検証」として承認画面に表示する。
+
+| カラム | 型 | 制約 | 用途 |
+|---|---|---|---|
+| id | uuid | PK | クライアントID |
+| owner_type・owner_id | varchar・bigint unsigned | nullable(ポリモーフィック) | Passport標準の所有者参照 |
+| name | varchar | | クライアント名(承認画面に表示) |
+| secret | varchar | nullable | 公開クライアントは未設定 |
+| provider | varchar | nullable | Passport標準のユーザープロバイダ名 |
+| redirect_uris | text | | 許可するリダイレクトURI |
+| grant_types | text | | 許可するグラント種別 |
+| revoked | boolean | | 失効フラグ |
+| dynamically_registered | boolean | default false | DCRで登録されたか(true=未検証) |
+| created_at・updated_at | timestamp | nullable | |
+
+### oauth_auth_codes(認可コード。Passport標準)
+
+Passport v13の標準定義(`2026_12_21_000003`)。`user_id`・`client_id`はFK制約を付けていない(索引のみ)。
+
+| カラム | 型 | 制約 | 用途 |
+|---|---|---|---|
+| id | char(80) | PK | 認可コードの識別子 |
+| user_id | bigint unsigned | index | 認可した利用者(`mcp_users.id`) |
+| client_id | uuid | | 認可先のクライアント(`oauth_clients.id`) |
+| scopes | text | nullable | 要求されたスコープ |
+| revoked | boolean | | 使用・失効済みか |
+| expires_at | datetime | nullable | 有効期限 |
+
+### oauth_access_tokens(アクセストークン。Passport標準)
+
+Passport v13の標準定義(`2026_12_21_000004`)。`client_id`はFK制約を付けていない。
+
+| カラム | 型 | 制約 | 用途 |
+|---|---|---|---|
+| id | char(80) | PK | トークンの識別子 |
+| user_id | bigint unsigned | nullable、index | 利用者(`mcp_users.id`) |
+| client_id | uuid | | 発行先のクライアント(`oauth_clients.id`) |
+| name | varchar | nullable | トークン名 |
+| scopes | text | nullable | 付与されたスコープ(既定は`mcp:use`) |
+| revoked | boolean | | 失効フラグ |
+| expires_at | datetime | nullable | 有効期限(既定15分) |
+| created_at・updated_at | timestamp | | |
+
+### oauth_refresh_tokens(リフレッシュトークン。Passport標準)
+
+Passport v13の標準定義(`2026_12_21_000005`)。
+
+| カラム | 型 | 制約 | 用途 |
+|---|---|---|---|
+| id | char(80) | PK | リフレッシュトークンの識別子 |
+| access_token_id | char(80) | index | 対応するアクセストークン(`oauth_access_tokens.id`) |
+| revoked | boolean | | 失効フラグ |
+| expires_at | datetime | nullable | 有効期限(既定30日) |
+
+### mcp_audit_logs(MCPツール呼び出しの技術的な監査ログ。モデル`McpAuditLog`)
+
+業務の正データではない(業務の変更はbackendのイベントが正)。トークン・入力値の本文・休暇理由等は保存しない。
+90日で削除する(`mcp:prune-audit-logs`)。
+
+| カラム | 型 | 制約 | 用途 |
+|---|---|---|---|
+| id | bigint unsigned | PK | |
+| request_id | varchar(64) | nullable | リクエストID |
+| mcp_user_id | bigint unsigned | nullable、index(`mcp_user_id`・`created_at`の複合) | 利用者(`mcp_users.id`。FK制約なし) |
+| client_id | varchar(64) | nullable | 実行クライアントの識別子 |
+| tool_name | varchar(100) | | 実行したツール名(`execute_tools`経由でも実ツール名)。DCR拒否は`dcr_register` |
+| result | varchar(20) | | 結果区分 |
+| protocol_version | varchar(20) | nullable | MCPプロトコル版 |
+| client_name | varchar | nullable | クライアント名 |
+| redirect_host | varchar | nullable | リダイレクト先のホスト |
+| created_at | timestamp | 既定で現在時刻 | 記録日時(`updated_at`は無い) |
+
+- 索引: `created_at`(`mcp_audit_logs_created_at_index`)、`(mcp_user_id, created_at)`(`mcp_audit_logs_user_created_index`)
+
 ## 操作主体・操作経路の監査
 
 MCP経由の操作では、監査ログ(`stored_events`)に次を区別して記録する(docs/03-architecture.md

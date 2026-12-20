@@ -43,7 +43,8 @@ app/
                           attendance_import_sessions等(docs/26参照)
 
 routes/api.php   MCP・/oauth/token・DCR・well-known  routes/web.php  /oauth/authorize・login・link/callback
-database/        mcp/自身のDBのmigrations(backend/のDBとは無関係)
+database/        mcp/自身のDBのmigrations(backend/のDBとは無関係)。テーブルの用途・カラムは
+                 docs/25「mcp/のDBテーブル」節(定義の正はmigrations)
 ```
 
 ## 効率的なコード参照

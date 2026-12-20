@@ -63,8 +63,9 @@ MCP連携特有の一時的な業務(下書き作成・差異照合・AI推定�
 勤怠データベースに持ち込まないため(CLAUDE.mdの設計原則9)。
 
 - `attendance_import_sessions` / `attendance_import_items` / `monthly_attendance_drafts` /
-  `field_provenances` — いずれもmcp/自身のDB(旧`oauth_*`, `mcp_users`,
-  `mcp_user_backend_tokens`と同じ場所)に持つテーブル。カラム定義はdocs/26参照
+  `field_provenances` — いずれもmcp/自身のDB(`mcp_users`・`mcp_user_backend_tokens`・`mcp_audit_logs`と
+  同じ場所)に持つテーブル。用途はdocs/26、mcp/のテーブル全体の用途・カラムはdocs/25の「mcp/のDBテーブル」節を参照
+  (docs/26はカラム定義を持たないため、カラムの正は`database/migrations/`)
 - ユーザーが「申請して」と明示的に指示した時点でのみ、`mcp/`がbackend/の既存API
   (日次編集の一括版・UC-A008月次提出)を呼び出し、backend/側の正データ
   (`attendance_days`/`attendance_months`)を作成する。それ以外は`mcp/`のDB内で完結し、

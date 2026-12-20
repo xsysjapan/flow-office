@@ -16,6 +16,8 @@
 |---|---|---|
 | [20261220-ai-connector-mcp](./20261220-ai-connector-mcp/spec.md) | 社内AIコネクター(Claude/ChatGPT/Muse)向けMCPの再構成(laravel/mcp+Passport・SSO連携。個人のアプリ登録は維持) | 完了 |
 | [20261220-deploy-pipeline-mcp](./20261220-deploy-pipeline-mcp/spec.md) | デプロイパイプラインのMCP再構成への追従(不具合修正) | 完了 |
+| [20261220-setup-env-workflow](./20261220-setup-env-workflow/spec.md) | MCP連携用の環境変数をサーバーへ設定するGitHub Actions(初回のみ手動) | 完了 |
+| [20261220-ci-mcp-tests-and-docs](./20261220-ci-mcp-tests-and-docs/spec.md) | mcpテストのCI追加とmcpのDBテーブル定義のドキュメント化(不具合修正) | 完了 |
 | [20261205-backoffice-task-type-filter](./20261205-backoffice-task-type-filter/spec.md) | バックオフィスタスク一覧に種別の絞り込みを追加し、キーワードから種別を外す | 完了 |
 | [20261205-approval-requirement-in-handlers](./20261205-approval-requirement-in-handlers/spec.md) | 承認要否の判定を Controller から Handler に移し、プレースホルダの承認者を廃止する(B1) | 完了 |
 | [20261205-architecture-convention](./20261205-architecture-convention/spec.md) | CQRS・Event Sourcing 適用規約の追加(業務マスター・業務設定の扱い。原則18) | 完了 |
