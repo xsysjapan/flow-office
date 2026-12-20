@@ -66,6 +66,9 @@ mcp/固有のスキルは現状なし。
 
 直接公開か遅延ロードかを`FlowOfficeServer`で決める(破壊的操作は直接公開)。直接公開のツールを増やす・
 説明を長くすると`tools/list`が`tests/fixtures/tools-list-full.json`の40%を超えるので、`LazyLoadingTest`で確認する。
+基準の`tests/fixtures/tools-list-full.json`は手編集しない。ツールの追加・スキーマ変更時は
+`UPDATE_FIXTURES=1 php artisan test --filter=LazyLoadingTest`で再生成し、git diffで差分をレビューしてコミットする
+(基準はサーバー実出力(annotations含む)。全32ツールは`tools/list`と`search_tools`の出力から組み立てる)。
 全ツールにアノテーション(読み取りは`IsReadOnly`)を付け、読み取りツールからbackendの書き込みAPIを呼ばない。
 手順の詳細は`mcp/README.md`。
 

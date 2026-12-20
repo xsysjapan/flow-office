@@ -278,4 +278,36 @@ class LazyLoadingTest extends TestCase
             'list_approver_candidates',
         ], $readOnly);
     }
+
+    /**
+     * UPDATE_FIXTURES=1 のときだけ、現行の全32ツール(直接公開8個+遅延ロード24個)の定義で
+     * tests/fixtures/tools-list-full.json を再生成する。環境変数なしではskipし、ファイルには触れない。
+     * 並びは直接公開(tools/list の順)→遅延(名前昇順)。出力はcompact・非エスケープ(サイズ比較の基準のため)。
+     */
+    public function test_regenerate_tools_list_full_fixture(): void
+    {
+        if (getenv('UPDATE_FIXTURES') !== '1') {
+            $this->markTestSkipped('UPDATE_FIXTURES=1 のときだけ tests/fixtures/tools-list-full.json を再生成する。');
+        }
+
+        $this->fakeAccess();
+        $this->actingAsLinkedUser(array_keys(config('mcp.scopes')));
+
+        // 配列への変換で空オブジェクト({})が[]にならないよう、stdClassのまま扱う。
+        $listed = json_decode($this->rpc('tools/list')->assertOk()->getContent())->result->tools;
+        $direct = array_values(array_filter($listed, fn ($tool) => ! in_array($tool->name, ['search_tools', 'execute_tools'], true)));
+
+        $search = $this->callTool('search_tools', ['query' => '', 'limit' => 50])->assertOk();
+        $result = json_decode(json_decode($search->getContent())->result->content[0]->text);
+        $this->assertTrue($result->ok);
+        $this->assertFalse($result->hasMore);
+        $deferred = $result->tools;
+        usort($deferred, fn ($a, $b) => strcmp($a->name, $b->name));
+
+        $tools = [...$direct, ...$deferred];
+        $this->assertCount(32, $tools);
+
+        $json = json_encode(['tools' => $tools], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        file_put_contents(base_path('tests/fixtures/tools-list-full.json'), $json);
+    }
 }

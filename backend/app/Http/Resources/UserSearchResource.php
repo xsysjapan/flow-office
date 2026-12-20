@@ -2,6 +2,7 @@
 
 namespace App\Http\Resources;
 
+use App\Support\TokenAccess;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -20,13 +21,11 @@ class UserSearchResource extends JsonResource
      * 現在のリクエストが承認者候補の検索の限定トークン(`*`能力を持たないSanctumトークン)か。
      * 検索の絞り込み(UserController::search)と応答のemail省略(toArray)はこの判定を共有する。
      * トークンを解決できない場合(セッション認証・テストのactingAs())はフルアクセスとして扱う
-     * (Controller::currentTokenHasFullAccessと同じ判定)。
+     * (TokenAccess::hasFullAccessと同じ判定)。
      */
     public static function isLimitedApproverSearch(Request $request): bool
     {
-        $token = $request->user()?->currentAccessToken();
-
-        return $token !== null && method_exists($token, 'can') && ! $token->can('*');
+        return ! TokenAccess::hasFullAccess($request);
     }
 
     /**

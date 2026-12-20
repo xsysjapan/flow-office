@@ -209,6 +209,12 @@ docs/25-usecases-integrations-mcp.md「MCPツール一覧」に対応する全32
    通常のツール配列に追加する。直接公開を増やす・説明文を長くすると`tools/list`が基準の33%を超える
    (現在ほぼ上限。`LazyLoadingTest`が検証する)。破壊的操作は直接公開にする。
 3. `tests/Feature/Mcp/`にテストを追加する(`Http::fake`でbackendをモック)。
+4. ツールを追加・スキーマを変更したら、基準フィクスチャを再生成して差分をレビューする:
+   `UPDATE_FIXTURES=1 php artisan test --filter=LazyLoadingTest`
+   (`tests/fixtures/tools-list-full.json`を上書きする。環境変数なしの通常実行では書き換えない)。
+   基準はサーバーの実出力(annotations含む)で、全32ツール(直接8個+`search_tools`の遅延24個)を
+   `tools/list`と`search_tools`の出力から組み立てる。`git diff`で差分を確認してからコミットする。
+   フィクスチャを手で編集しない。
 
 ### 既知の制約
 
