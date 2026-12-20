@@ -82,7 +82,6 @@ class DevicePunchController extends Controller
             workDate: $data['work_date'],
             punchType: $data['punch_type'],
             punchedAt: $data['punched_at'],
-            source: 'device:'.$device->device_type,
             note: $data['note'] ?? null,
             deviceId: $device->id,
             authenticationKeyId: $authenticationKeyId,

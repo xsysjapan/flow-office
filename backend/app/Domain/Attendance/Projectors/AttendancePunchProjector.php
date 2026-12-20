@@ -34,6 +34,7 @@ class AttendancePunchProjector extends Projector
                 'device_id' => $event->deviceId,
                 'authentication_key_id' => $event->authenticationKeyId,
                 'actor_user_id' => $event->actorUserId,
+                'integration_id' => $event->integrationId,
                 'is_offline' => $event->isOffline,
                 'idempotency_key' => $event->idempotencyKey,
                 'request_id' => $event->requestId,
@@ -58,6 +59,7 @@ class AttendancePunchProjector extends Projector
                 'utc_offset_minutes' => $utcOffsetMinutes,
                 'source' => $event->source,
                 'note' => $event->note,
+                'integration_id' => $event->integrationId,
                 'status' => PunchStatus::ACTIVE,
             ],
         );

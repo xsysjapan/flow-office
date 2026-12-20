@@ -5,13 +5,16 @@ namespace App\Domain\Attendance\Handlers;
 use App\Domain\Attendance\Aggregates\AttendancePunchAggregate;
 use App\Domain\Attendance\Commands\RecordAttendancePunch;
 use App\Domain\Attendance\Services\AttendanceDayPunchSyncer;
+use App\Domain\Attendance\Support\PunchInputSource;
 use App\Domain\EventSourcing\Contracts\Command;
 use App\Domain\EventSourcing\Contracts\CommandHandler;
 use App\Domain\EventSourcing\Exceptions\DomainRuleException;
 use App\Models\AttendancePunch;
+use App\Models\Device;
 use App\Models\PunchStatus;
 use App\Models\User;
 use App\Support\LocalDateTime;
+use App\Support\OperationContextHolder;
 use Illuminate\Support\Str;
 use Spatie\EventSourcing\AggregateRoots\AggregateRoot;
 
@@ -33,6 +36,7 @@ class RecordAttendancePunchHandler implements CommandHandler
 {
     public function __construct(
         private readonly AttendanceDayPunchSyncer $syncer,
+        private readonly OperationContextHolder $operationContext,
     ) {}
 
     public function handle(Command $command): AttendancePunch
@@ -59,13 +63,20 @@ class RecordAttendancePunchHandler implements CommandHandler
         $user = User::query()->findOrFail($command->userId);
         [$punchedAtNaive, $utcOffsetMinutes] = LocalDateTime::splitOffset($command->punchedAt);
 
+        // 入力元は操作の文脈(認証情報)から決める。リクエストの申告値は使わない(PunchInputSource)。
+        $context = $this->operationContext->current();
+        $deviceType = $context->deviceId === null
+            ? null
+            : Device::query()->whereKey($context->deviceId)->value('device_type');
+        $inputSource = PunchInputSource::from($context, $deviceType);
+
         $punchId = (string) Str::uuid();
         $punchAggregate = AttendancePunchAggregate::retrieve($punchId)->record(
             userId: $command->userId,
             workDate: $command->workDate,
             punchType: $command->punchType,
             punchedAt: LocalDateTime::formatWithOffsetMinutes($punchedAtNaive, $utcOffsetMinutes),
-            source: $command->source,
+            source: $inputSource->source,
             note: $command->note,
             deviceId: $command->deviceId,
             authenticationKeyId: $command->authenticationKeyId,
@@ -73,6 +84,7 @@ class RecordAttendancePunchHandler implements CommandHandler
             isOffline: $command->isOffline,
             idempotencyKey: $command->idempotencyKey,
             requestId: $command->requestId,
+            integrationId: $inputSource->integrationId,
         );
 
         // まだ永続化されていない今回の打刻を含めた、有効な打刻の一覧を組み立てる

@@ -64,6 +64,8 @@ class CorrectAttendancePunchHandler implements CommandHandler
             note: $original->note,
             reason: $command->reason,
             correctedByUserId: $command->correctedByUserId,
+            // 訂正は元の打刻の入力元を引き継ぐ(訂正操作の文脈では決めない)。
+            integrationId: $original->integration_id,
         );
 
         // 元の打刻を「訂正済み」に置き換え、新しい訂正後の打刻を有効な打刻として扱った

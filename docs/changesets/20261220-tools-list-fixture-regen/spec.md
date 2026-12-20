@@ -22,3 +22,4 @@ backendの契約フィクスチャ(別機構`UPDATE_CONTRACTS=1`)。
 - テスト: 通常の`php artisan test`全件は133件中132件通過・1件skip(再生成テスト)。40%以下のテストは通過。通常実行ではフィクスチャが書き換わらないことを確認済み。
 - docs: `mcp/CLAUDE.md`と`mcp/README.md`に再生成コマンドと運用ルールを追記。
 - コミットは未実施。
+- 追記(2026-12-20): `20261220-tools-list-fixture-removal`で廃止。フィクスチャ`tests/fixtures/tools-list-full.json`と再生成テスト・`UPDATE_FIXTURES`は削除し、`LazyLoadingTest`が実装から全ツール一覧を組み立てて比較する。本節の再生成手順は履歴として残す(現在は無効)。

@@ -119,6 +119,58 @@ class MonthlyAttendanceDraftFlowTest extends TestCase
 
     public function test_submit_is_rejected_locally_when_an_important_ai_inferred_field_is_unconfirmed(): void
     {
+        // 既定は direct(未確認チェックなし)。拒否の経路は draft_confirm を明示した場合に従来どおり働く。
+        config(['mcp.confirmation.submit_monthly_attendance' => 'draft_confirm']);
+        $applied = $this->applyDraftWithUnconfirmedAiField();
+
+        [$isError, $text] = $this->rawResult('submit_monthly_attendance', ['draft_id' => $applied['draft']['id'], 'approver_user_id' => self::APPROVER]);
+
+        $this->assertTrue($isError);
+        $this->assertStringContainsString('AI_INFERRED_VALUE_UNCONFIRMED', $text);
+        Http::assertNotSent(fn ($request) => str_contains((string) $request->url(), '/submit'));
+    }
+
+    public function test_submit_goes_through_with_an_unconfirmed_ai_inferred_field_under_the_default_direct_policy(): void
+    {
+        $applied = $this->applyDraftWithUnconfirmedAiField();
+
+        $submitted = $this->callTool('submit_monthly_attendance', ['draft_id' => $applied['draft']['id'], 'approver_user_id' => self::APPROVER]);
+
+        $this->assertSame('submitted', $submitted['draft']['status']);
+        Http::assertSent(fn ($request) => $request->method() === 'POST' && str_contains((string) $request->url(), '/attendance/months/2026-11/submit'));
+    }
+
+    public function test_validate_then_submit_goes_through_with_an_unconfirmed_ai_inferred_field_under_the_default_direct_policy(): void
+    {
+        $applied = $this->applyDraftWithUnconfirmedAiField();
+        $draftId = $applied['draft']['id'];
+
+        $validated = $this->callTool('validate_monthly_attendance', ['draft_id' => $draftId]);
+        $this->assertSame('ready_to_submit', $validated['draft']['status']);
+        $this->assertNotEmpty($validated['unconfirmed_fields'], '未確認の項目は情報として返す');
+
+        $submitted = $this->callTool('submit_monthly_attendance', ['draft_id' => $draftId, 'approver_user_id' => self::APPROVER]);
+
+        $this->assertSame('submitted', $submitted['draft']['status']);
+    }
+
+    public function test_validate_keeps_the_draft_needs_review_under_draft_confirm_and_submit_stays_blocked(): void
+    {
+        config(['mcp.confirmation.submit_monthly_attendance' => 'draft_confirm']);
+        $applied = $this->applyDraftWithUnconfirmedAiField();
+        $draftId = $applied['draft']['id'];
+
+        $validated = $this->callTool('validate_monthly_attendance', ['draft_id' => $draftId]);
+        $this->assertSame('needs_review', $validated['draft']['status']);
+
+        [$isError, $text] = $this->rawResult('submit_monthly_attendance', ['draft_id' => $draftId, 'approver_user_id' => self::APPROVER]);
+        $this->assertTrue($isError);
+        $this->assertStringContainsString('AI_INFERRED_VALUE_UNCONFIRMED', $text);
+    }
+
+    /** 未確認のAI推定値(差異あり・ユーザー未確認)が残る下書きを作り、適用結果を返す。 */
+    private function applyDraftWithUnconfirmedAiField(): array
+    {
         $scopes = [
             'report:self:import', 'attendance:self:read', 'attendance:self:draft',
             'attendance:self:update', 'attendance:self:validate', 'attendance:self:submit',
@@ -151,12 +203,7 @@ class MonthlyAttendanceDraftFlowTest extends TestCase
             ],
         ]);
         $this->callTool('preview_attendance_import', ['session_id' => $session['id']]);
-        $applied = $this->callTool('apply_import_to_monthly_draft', ['session_id' => $session['id']]);
 
-        [$isError, $text] = $this->rawResult('submit_monthly_attendance', ['draft_id' => $applied['draft']['id'], 'approver_user_id' => self::APPROVER]);
-
-        $this->assertTrue($isError);
-        $this->assertStringContainsString('AI_INFERRED_VALUE_UNCONFIRMED', $text);
-        Http::assertNotSent(fn ($request) => str_contains((string) $request->url(), '/submit'));
+        return $this->callTool('apply_import_to_monthly_draft', ['session_id' => $session['id']]);
     }
 }

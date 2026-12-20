@@ -3,7 +3,8 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
-use App\Http\Resources\StoredEventResource;
+use App\Http\Resources\AuditLogEventResource;
+use App\Support\OperationContext;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
@@ -11,6 +12,7 @@ use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
 use OpenApi\Attributes as OA;
 use Spatie\EventSourcing\StoredEvents\Models\EloquentStoredEvent;
 use Symfony\Component\HttpFoundation\StreamedResponse;
@@ -28,6 +30,18 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 class AuditLogController extends Controller
 {
     private const PER_PAGE = 50;
+
+    /**
+     * 絞り込みに使える操作経路(OperationContextの値。メタの無い過去イベントは含めない)。
+     *
+     * @var array<int, string>
+     */
+    private const OPERATION_ROUTES = [
+        OperationContext::ROUTE_WEB,
+        OperationContext::ROUTE_INTEGRATION,
+        OperationContext::ROUTE_DEVICE,
+        OperationContext::ROUTE_SYSTEM,
+    ];
 
     /**
      * ペイロード中でユーザーIDを表す代表的なキー(event_propertiesのcamelCase表記に変換して使う)。
@@ -49,7 +63,7 @@ class AuditLogController extends Controller
         operationId: 'auditLog.index',
         summary: '監査ログを検索する',
         tags: ['監査ログ'],
-        parameters: [new OA\Parameter(name: 'aggregate_type', in: 'query', required: false, schema: new OA\Schema(type: 'string')), new OA\Parameter(name: 'aggregate_id', in: 'query', required: false, schema: new OA\Schema(type: 'string')), new OA\Parameter(name: 'event_type', in: 'query', required: false, schema: new OA\Schema(type: 'string')), new OA\Parameter(name: 'user_id', in: 'query', required: false, schema: new OA\Schema(type: 'string', format: 'uuid')), new OA\Parameter(name: 'from', in: 'query', required: false, schema: new OA\Schema(type: 'string', format: 'date')), new OA\Parameter(name: 'to', in: 'query', required: false, schema: new OA\Schema(type: 'string', format: 'date'))],
+        parameters: [new OA\Parameter(name: 'aggregate_type', in: 'query', required: false, schema: new OA\Schema(type: 'string')), new OA\Parameter(name: 'aggregate_id', in: 'query', required: false, schema: new OA\Schema(type: 'string')), new OA\Parameter(name: 'event_type', in: 'query', required: false, schema: new OA\Schema(type: 'string')), new OA\Parameter(name: 'user_id', in: 'query', required: false, schema: new OA\Schema(type: 'string', format: 'uuid')), new OA\Parameter(name: 'from', in: 'query', required: false, schema: new OA\Schema(type: 'string', format: 'date')), new OA\Parameter(name: 'to', in: 'query', required: false, schema: new OA\Schema(type: 'string', format: 'date')), new OA\Parameter(name: 'operation_route', in: 'query', required: false, description: '操作経路(web・integration・device・system)。メタの無い過去イベントはどの値にも該当しない', schema: new OA\Schema(type: 'string', enum: ['web', 'integration', 'device', 'system']))],
         responses: [new OA\Response(response: 200, description: 'Successful response'), new OA\Response(response: 401, description: 'Unauthenticated')],
     )]
     public function index(Request $request): AnonymousResourceCollection
@@ -67,7 +81,7 @@ class AuditLogController extends Controller
             ['path' => $request->url(), 'query' => $request->query()],
         );
 
-        return StoredEventResource::collection($paginator);
+        return AuditLogEventResource::collection($paginator);
     }
 
     #[OA\Get(
@@ -75,7 +89,7 @@ class AuditLogController extends Controller
         operationId: 'auditLog.exportCsv',
         summary: '監査ログCSVを出力する',
         tags: ['監査ログ'],
-        parameters: [new OA\Parameter(name: 'aggregate_type', in: 'query', required: false, schema: new OA\Schema(type: 'string')), new OA\Parameter(name: 'aggregate_id', in: 'query', required: false, schema: new OA\Schema(type: 'string')), new OA\Parameter(name: 'event_type', in: 'query', required: false, schema: new OA\Schema(type: 'string')), new OA\Parameter(name: 'user_id', in: 'query', required: false, schema: new OA\Schema(type: 'string', format: 'uuid')), new OA\Parameter(name: 'from', in: 'query', required: false, schema: new OA\Schema(type: 'string', format: 'date')), new OA\Parameter(name: 'to', in: 'query', required: false, schema: new OA\Schema(type: 'string', format: 'date'))],
+        parameters: [new OA\Parameter(name: 'aggregate_type', in: 'query', required: false, schema: new OA\Schema(type: 'string')), new OA\Parameter(name: 'aggregate_id', in: 'query', required: false, schema: new OA\Schema(type: 'string')), new OA\Parameter(name: 'event_type', in: 'query', required: false, schema: new OA\Schema(type: 'string')), new OA\Parameter(name: 'user_id', in: 'query', required: false, schema: new OA\Schema(type: 'string', format: 'uuid')), new OA\Parameter(name: 'from', in: 'query', required: false, schema: new OA\Schema(type: 'string', format: 'date')), new OA\Parameter(name: 'to', in: 'query', required: false, schema: new OA\Schema(type: 'string', format: 'date')), new OA\Parameter(name: 'operation_route', in: 'query', required: false, description: '操作経路(web・integration・device・system)。メタの無い過去イベントはどの値にも該当しない', schema: new OA\Schema(type: 'string', enum: ['web', 'integration', 'device', 'system']))],
         responses: [new OA\Response(response: 200, description: 'Successful response'), new OA\Response(response: 401, description: 'Unauthenticated')],
     )]
     public function exportCsv(Request $request): StreamedResponse
@@ -84,7 +98,7 @@ class AuditLogController extends Controller
 
         return response()->streamDownload(function () use ($events) {
             $handle = fopen('php://output', 'w');
-            fputcsv($handle, ['occurred_at', 'aggregate_type', 'aggregate_id', 'event_type', 'payload']);
+            fputcsv($handle, ['occurred_at', 'aggregate_type', 'aggregate_id', 'event_type', 'operation_route', 'integration_client_type', 'payload']);
 
             foreach ($events as $event) {
                 fputcsv($handle, [
@@ -92,6 +106,8 @@ class AuditLogController extends Controller
                     $event->aggregate_type,
                     $event->aggregate_id,
                     $event->event_type,
+                    $event->operation_route,
+                    $event->integration_client_type,
                     json_encode($event->payload),
                 ]);
             }
@@ -110,6 +126,7 @@ class AuditLogController extends Controller
             'aggregate_id' => ['nullable', 'string'],
             'event_type' => ['nullable', 'string'],
             'user_id' => ['nullable', 'string'],
+            'operation_route' => ['nullable', Rule::in(self::OPERATION_ROUTES)],
             'from' => ['nullable', 'date'],
             'to' => ['nullable', 'date'],
         ]);
@@ -136,6 +153,11 @@ class AuditLogController extends Controller
             $query->where('created_at', '<=', $data['to']);
         }
 
+        if (isset($data['operation_route'])) {
+            // JSONパスで完全一致させる(LIKEは使わない)。メタの無い過去イベントは該当しない。
+            $query->where('meta_data->operation_route', $data['operation_route']);
+        }
+
         if (isset($data['user_id'])) {
             $userId = $data['user_id'];
             $query->where(function (Builder $sub) use ($userId) {
@@ -154,6 +176,8 @@ class AuditLogController extends Controller
                 'aggregate_id' => $event->aggregate_uuid,
                 'version' => $event->aggregate_version,
                 'event_type' => $event->event_class,
+                'operation_route' => $event->meta_data['operation_route'] ?? null,
+                'integration_client_type' => $event->meta_data['integration_client_type'] ?? null,
                 'payload' => $event->event_properties,
                 'occurred_at' => Carbon::parse($event->created_at),
             ]);

@@ -1,6 +1,6 @@
 # 入力元(操作経路)の記録・表示と、AI判断の即時反映(原則11の改定)
 
-ステータス: レビュー中
+ステータス: 完了
 
 ## 変更要望(原文)
 - 「4. について原則としてAIに確定を任せて良いです。AI側で判断した内容を即座に反映することは問題ないです。ただし、AI経由の操作であるということは画面上でわかるようにしてください。AIというよりは何から入力があったかということです。ただし、画面表示として基本は打刻のみ表示して、それ以外は監査ログ上で見られれば良いです。」(2026-12-20。直前の提案4「AI経由の操作の見える化」への回答)
@@ -54,9 +54,8 @@
 - `docs/03` 3.7の「AI推定値の確認要件」(L205-208)、`docs/25`(L192の未確認AI推定値の検証)、`docs/26`(L166-172・L233)、`mcp/README.md`・`mcp/CLAUDE.md`の確認前提の記述を合わせて改める。
 - **「ユーザーの明示的な指示なしに月次申請しない」(docs/26 UC-R002手順3)は維持**する(AIが勝手に申請しない、という振る舞いの規定であり、推定値の確認とは別)。
 
-### 決定6: MCPの確認ポリシー(**ユーザーに要確認の唯一の論点**)
-- 推奨: `MCP_CONFIRM_SUBMIT`の既定を`direct`(提出時に未確認のAI推定値を理由に止めない)へ変更する。ユーザーの「AIに確定を任せてよい・即座に反映してよい」に沿う。下書き→提出の2段階のツール構成・`draft_confirm`モード自体は残す(必要な環境で戻せる)。提出は引き続き承認者の承認を要する。
-- 代案: 既定は`draft_confirm`のまま改定を文書のみに留める(変更が最小。AIは従来どおりユーザー確認を待つ)。
+### 決定6: MCPの確認ポリシー(**ユーザー決定済み 2026-12-20: A案**)
+- `MCP_CONFIRM_SUBMIT`の既定を`direct`(提出時に未確認のAI推定値を理由に止めない)へ変更する。下書き→提出の2段階のツール構成・`draft_confirm`モード自体は残す(環境変数で戻せる)。提出は引き続き承認者の承認を要する。`ConfirmationPolicy`の既定値・`mcp/config/mcp.php`の既定・`.env.example`・関連テストの期待値(既定が`direct`になる)・docsを更新。**原則11の文言(決定5)もユーザー承認済み**。
 
 ## 仕様確定事項(実装用。決定6は回答後に確定)
 1. backend: `OperationContext`・グローバル+認証後ミドルウェア・`StoredEventRepository`拡張(決定1・2)。
@@ -80,3 +79,11 @@
 
 ## ドキュメントへの影響
 CLAUDE.md原則11、docs/03(3.5・3.7)、docs/16(attendance_punches.source・integration_id)、docs/17(`AttendancePunchRecorded`、イベントmeta)、docs/25・26、docs/15(UC-M003監査ログ画面)、mcp/README.md・mcp/CLAUDE.md。
+
+## 実装結果(2026-12-20)
+- **決定**: ユーザー承認(A案=`MCP_CONFIRM_SUBMIT`既定`direct`、原則11の文言そのまま)。`CLAUDE.md`原則11を改定。
+- **backend**: `OperationContext`(+Holder・Resolver)・グローバル/認証後ミドルウェア・`OperationContextStoredEventRepository`(`persist`でmeta合成)。打刻の`source`はサーバー決定(`PunchInputSource`: web / integration:<client_type> / device:<device_type> / system)、リクエストの`source`は無視。`AttendancePunchRecorded`・`Corrected`に`integrationId`(末尾nullable)、訂正は入力元を引き継ぐ。監査ログに`operation_route`・`integration_client_type`(一覧・CSV・JSONパス絞り込み)。全2807件成功。
+- **mcp**: `MCP_CONFIRM_SUBMIT`既定`direct`。`validate_monthly_attendance`も未確認AI項目を理由に`needs_review`にしない(`draft_confirm`時は従来どおり)。`submit_monthly_attendance`の説明文を修正。138件成功。
+- **frontend**: 打刻の入力元バッジ(`InputSourceBadge`・`lib/inputSource.ts`)、監査ログの「操作経路」列・絞り込み。2107件成功。スクリーンショットでモックと突合(差: 表ではなく行内バッジ、端末は既存の種別名「NFCリーダー」)。
+- **実装時の判断**: 監査ログは`StoredEventResource`を変えず専用`AuditLogEventResource`を新設(共有する他の履歴APIが壊れたため)。system文脈の打刻は例外ではなく`source=system`。`OperationContextHolder`を追加。
+- **未確認・別件**: (1)`AttendancePunchRecorded::$isOffline`は既定値が無く、キーの欠けた過去イベントは`EventRestorabilityChecker`で復元不可と検出される(本番データで欠けているかは未確認。要確認)。(2)MySQL実機での監査ログ絞り込みは未確認(生成SQLのみ確認)。(3)`validate_monthly_attendance`が、拒否行で付いた`needs_review`を`ready_to_submit`に上書きしうる(既存挙動。仕様確認が必要)。(4)frontendのe2eサポート(`frontend/e2e/support/api.ts`)は`source`を送るが無視される。(5)管理者の代理打刻で`actorUserId`が対象社員になる件。(6)Claude/ChatGPT/Muse実機確認は未実施。

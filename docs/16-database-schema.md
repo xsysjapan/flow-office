@@ -643,10 +643,16 @@ A勤・B勤・C勤・休のような繰り返し周期を1つの働き方の中�
 - punched_at (実際に打刻が発生した日時)
 - utc_offset_minutes (punched_atに適用されたUTCオフセット(分)。打刻元から送信された通りの
   値をタイムゾーン変換せずそのまま保持する (docs/03-architecture.md 3.4))
-- source (打刻元。`web` / `ic_card` / `mobile` / `shared_device` / `personal_device` /
-  `external_device` / `mcp` など、将来のデバイス種別を自由に追加できる文字列。表示用の
-  簡易ラベル。どの端末・認証キー経由かの正確な参照は下記`device_id`/`authentication_key_id`
-  を使う)
+- source (打刻の入力元。リクエストの申告値は使わず、認証情報からサーバーが決める。値は次の3形式のみ
+  (変更セット 20261220-input-source-display 決定1・3。実装は`PunchInputSource`)。
+  - `web`: ログイン済みのWeb画面・SPA・セッション
+  - `integration:<client_type>`: 連携トークン経由。`client_type`は`mcp_client`・`api_client`・
+    `ai_application`・`external_application`。client_typeの無い限定トークンは`integration`
+  - `device:<device_type>`: 端末(共有Android打刻リーダー・個人端末・IC読取端末など)経由。
+    `<device_type>`は`devices.device_type`(`android`・`nfc_reader`など)
+  - `system`: HTTPリクエストの外(CLI・キューのジョブ・schedule)からの打刻
+  どの端末・認証キー・連携経由かの正確な参照は下記`device_id`/`authentication_key_id`/`integration_id`
+  を使う。`source`は表示用の簡易ラベル。過去の行には旧い値(`ic_card`・`mobile`など)が残る)
 - note
 - status (`active` / `corrected` / `deleted`。既定値 `active`。
   docs/07-usecases-attendance.md UC-A013/UC-A014)
@@ -663,8 +669,9 @@ A勤・B勤・C勤・休のような繰り返し周期を1つの働き方の中�
 - actor_user_id (nullable。操作主体の社員。対象社員(`user_id`)と異なる場合がある
   (管理者代理操作、UC-A012の「本人または管理者」原則)。共有端末で認証キーから解決した
   本人が打刻した場合は`user_id`と同じ値になる)
-- integration_id (nullable。`application_integrations`への外部キー。個人API/MCP連携経由の
-  打刻の場合に設定する。Claude等のAIアプリ自体は操作主体にならない(docs/03-architecture.md 3.5))
+- integration_id (nullable。`application_integrations`への外部キー。連携トークン経由
+  (`source`が`integration:*`・`integration`)の打刻の場合に、その連携のidを設定する。連携行が
+  引けない限定トークンの場合はnull。Claude等のAIアプリ自体は操作主体にならない(docs/03-architecture.md 3.5))
 - is_offline (boolean。既定値false。端末がオフライン時にローカルキューされ、後から送信された
   打刻かどうか。docs/23-usecases-devices.md「オフライン対応」参照)
 - idempotency_key (nullable。端末・クライアントが生成する冪等性キー。同一キーでの再送を

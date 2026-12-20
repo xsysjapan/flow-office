@@ -189,8 +189,10 @@ backendの`GET /users/search`を`permission=approval.execute&matches_any_scope=1
 `cancel_monthly_attendance_submission`
 
 下書き(`monthly_attendance_drafts`)は`mcp/`自身のDBに保持し、backend/には書き込まない。
-`submit_monthly_attendance`が呼ばれ、下書き段階の検証(未確認のAI推定値が無いこと等)を
+`submit_monthly_attendance`が呼ばれ、下書き段階の検証(状態が`ready_to_submit`であること等)を
 `mcp/`側で満たした場合のみ、backend/の既存API(日次編集の一括版・UC-A008月次提出)を呼び出し、
+未確認のAI推定値は既定(`MCP_CONFIRM_SUBMIT=direct`)では提出を止めない。`draft_confirm`にすると、
+未確認の重要項目が残る間は`mcp/`側で拒否する(docs/26参照。入力元は監査ログで確認できる。`20261220-input-source-display`で実装中)。
 backend/の正データ(`attendance_days`/`attendance_months`)を作成する(docs/26参照)。
 
 **インポート・照合系**(`report:self:import`スコープが必要。docs/26参照)

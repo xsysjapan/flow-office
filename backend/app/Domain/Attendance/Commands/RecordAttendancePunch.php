@@ -16,7 +16,6 @@ class RecordAttendancePunch implements Command
         public readonly string $workDate,
         public readonly string $punchType,
         public readonly string $punchedAt,
-        public readonly string $source,
         public readonly ?string $note,
         public readonly ?string $deviceId = null,
         public readonly ?string $authenticationKeyId = null,

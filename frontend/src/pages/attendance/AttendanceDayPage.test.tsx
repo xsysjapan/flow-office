@@ -277,6 +277,32 @@ describe('AttendanceDayPage', () => {
     )
   })
 
+  it('shows the input source of each punch as a badge (AI連携・Web)', async () => {
+    const basePunch: AttendancePunch = {
+      id: 'punch-20',
+      user_id: 'user-1',
+      work_date: date,
+      punch_type: 'clock_in',
+      punched_at: `${date}T09:30:00+09:00`,
+      source: 'integration:mcp_client',
+      note: null,
+      status: 'active',
+      correction_reason: null,
+      corrected_by_user_id: null,
+      corrected_at: null,
+      superseded_by_punch_id: null,
+      created_at: null,
+    }
+    vi.spyOn(attendanceApi, 'fetchPunches').mockResolvedValue([
+      basePunch,
+      { ...basePunch, id: 'punch-21', punch_type: 'clock_out', punched_at: `${date}T18:00:00+09:00`, source: 'web' },
+    ])
+    renderPage([recordedDay])
+
+    expect(await screen.findByText('AI連携')).toBeInTheDocument()
+    expect(screen.getByText('Web')).toBeInTheDocument()
+  })
+
   it('shows the punch log and corrects an active punch (UC-A013)', async () => {
     const punch: AttendancePunch = {
       id: 'punch-10',
@@ -342,7 +368,6 @@ describe('AttendanceDayPage', () => {
         work_date: date,
         punch_type: 'clock_out',
         punched_at: `${date}T18:00:00+09:00`,
-        source: 'web',
       }),
     )
   })

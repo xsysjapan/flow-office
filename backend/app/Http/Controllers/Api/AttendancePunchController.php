@@ -67,7 +67,8 @@ class AttendancePunchController extends Controller
         operationId: 'attendancePunches.store',
         summary: '打刻ログを記録する',
         tags: ['打刻ログ'],
-        requestBody: new OA\RequestBody(required: true, content: new OA\JsonContent(required: ['work_date', 'punch_type', 'punched_at', 'source'], properties: [new OA\Property(property: 'user_id', type: 'string', format: 'uuid', nullable: true), new OA\Property(property: 'work_date', type: 'string', format: 'date'), new OA\Property(property: 'punch_type', type: 'string'), new OA\Property(property: 'punched_at', type: 'string', format: 'date-time'), new OA\Property(property: 'source', type: 'string'), new OA\Property(property: 'note', type: 'string', nullable: true)])),
+        // 入力元(source)はリクエストで指定できない。認証情報から必ずサーバーが決める(送られても無視する)。
+        requestBody: new OA\RequestBody(required: true, content: new OA\JsonContent(required: ['work_date', 'punch_type', 'punched_at'], properties: [new OA\Property(property: 'user_id', type: 'string', format: 'uuid', nullable: true), new OA\Property(property: 'work_date', type: 'string', format: 'date'), new OA\Property(property: 'punch_type', type: 'string'), new OA\Property(property: 'punched_at', type: 'string', format: 'date-time'), new OA\Property(property: 'note', type: 'string', nullable: true)])),
         responses: [new OA\Response(response: 200, description: 'Successful response'), new OA\Response(response: 401, description: 'Unauthenticated')],
     )]
     public function store(Request $request, CommandBus $commandBus): AttendancePunchResource
@@ -77,7 +78,6 @@ class AttendancePunchController extends Controller
             'work_date' => ['required', 'date'],
             'punch_type' => ['required', Rule::in(PunchType::values())],
             'punched_at' => ['required', 'date', LocalDateTime::OFFSET_REQUIRED_RULE],
-            'source' => ['required', 'string', 'max:50'],
             'note' => ['nullable', 'string'],
         ]);
 
@@ -88,7 +88,6 @@ class AttendancePunchController extends Controller
             workDate: $data['work_date'],
             punchType: $data['punch_type'],
             punchedAt: $data['punched_at'],
-            source: $data['source'],
             note: $data['note'] ?? null,
         ));
 

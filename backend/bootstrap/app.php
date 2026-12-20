@@ -2,6 +2,7 @@
 
 use App\Domain\EventSourcing\BulkOperationRejected;
 use App\Domain\EventSourcing\Exceptions\DomainRuleException;
+use App\Http\Middleware\ApplyOperationContextFromAuth;
 use App\Http\Middleware\BlockDuringReadModelRebuild;
 use App\Http\Middleware\CheckAbilitiesOrFullSession;
 use App\Http\Middleware\CheckForAnyAbilityOrFullSession;
@@ -10,6 +11,7 @@ use App\Http\Middleware\EnsureEffectiveFeature;
 use App\Http\Middleware\EnsureEffectivePermission;
 use App\Http\Middleware\EnsureFullAccessOrExplicitAbility;
 use App\Http\Middleware\EnsureRouteFeatureAccess;
+use App\Http\Middleware\SetOperationContext;
 use Dotenv\Dotenv;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
@@ -64,6 +66,11 @@ return Application::configure(basePath: dirname(__DIR__))
 
         // ReadModelの作り直しの実行中は全APIを503(メンテナンス中)にする。認証より前に判定する。
         $middleware->api(prepend: [BlockDuringReadModelRebuild::class]);
+
+        // 操作の入力元(文脈)。認証より前に既定のwebで初期化し、認証後に連携・端末へ精緻化する。
+        // どちらもterminateでクリアする(docs/03-architecture.md・原則9の入力元の記録)。
+        $middleware->api(prepend: [SetOperationContext::class]);
+        $middleware->api(append: [ApplyOperationContextFromAuth::class]);
 
         $middleware->redirectGuestsTo(
             fn (Request $request) => $isApiRequest($request) ? null : route('login'),

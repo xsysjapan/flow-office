@@ -14,6 +14,8 @@ const events: StoredEvent[] = [
     event_type: 'workflow_request.drafted',
     payload: { title: 'タクシー代' },
     occurred_at: '2026-07-01T00:00:00+09:00',
+    operation_route: 'web',
+    integration_client_type: null,
   },
   {
     id: 'evt-2',
@@ -24,6 +26,20 @@ const events: StoredEvent[] = [
     event_type: 'workflow_request.submitted',
     payload: {},
     occurred_at: '2026-07-01T01:00:00+09:00',
+    operation_route: 'integration',
+    integration_client_type: 'mcp_client',
+  },
+  {
+    id: 'evt-3',
+    event_id: 'evt-3',
+    aggregate_type: 'attendance_month',
+    aggregate_id: '2',
+    version: 1,
+    event_type: 'attendance_month.submitted',
+    payload: {},
+    occurred_at: '2026-06-01T09:00:00+09:00',
+    operation_route: null,
+    integration_client_type: null,
   },
 ]
 

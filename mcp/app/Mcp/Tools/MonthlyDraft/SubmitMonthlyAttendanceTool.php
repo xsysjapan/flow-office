@@ -24,7 +24,7 @@ class SubmitMonthlyAttendanceTool extends FlowOfficeTool
 
     protected string $description = '月次勤怠を申請する。ユーザーの明示的な指示があった場合にのみ呼び出すこと'.
         '(docs/26「月次申請」。ユーザーの指示なしに呼ばない)。'.
-        '未確認のAI推定値が残っている場合はmcp/側で拒否し、backend/へは送信しない。';
+        'MCP_CONFIRM_SUBMITがdraft_confirmの場合のみ、未確認のAI推定値が残っていればmcp/側で拒否し、backend/へは送信しない。';
 
     public function schema(JsonSchema $schema): array
     {

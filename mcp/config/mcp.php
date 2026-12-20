@@ -68,11 +68,11 @@ return [
 
     /*
      * 確認フロー(AI推定値をユーザーが確認してから確定させるか)。mcp/の方針であり、backend/の仕様ではない
-     * (App\UseCases\Policy\ConfirmationPolicy)。値は draft_confirm(既定: 未確認の重要項目があれば拒否)か
-     * direct(未確認チェックを行わない)。それ以外の値は例外になる。
+     * (App\UseCases\Policy\ConfirmationPolicy)。値は direct(既定: 未確認チェックを行わない。AI推定値は即時反映)か
+     * draft_confirm(未確認の重要項目があれば拒否)。それ以外の値は例外になる。
      */
     'confirmation' => [
-        'submit_monthly_attendance' => env('MCP_CONFIRM_SUBMIT', 'draft_confirm'),
+        'submit_monthly_attendance' => env('MCP_CONFIRM_SUBMIT', 'direct'),
     ],
 
     /*

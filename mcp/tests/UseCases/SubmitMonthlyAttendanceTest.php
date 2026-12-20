@@ -107,6 +107,17 @@ class SubmitMonthlyAttendanceTest extends TestCase
         $this->assertSame(MonthlyDraftStatus::SUBMITTED, $this->drafts->statusOf(1));
     }
 
+    public function test_submits_with_unconfirmed_ai_fields_under_the_default_policy_when_the_setting_is_absent(): void
+    {
+        config(['mcp.confirmation' => []]);
+        $this->drafts->add(1, self::USER_ID, unconfirmed: ['2026-11-02:start_time', '2026-11-03:end_time']);
+
+        $this->usecase()->handle(self::USER_ID, 1, self::APPROVER);
+
+        $this->assertCount(1, $this->backend->calls);
+        $this->assertSame(MonthlyDraftStatus::SUBMITTED, $this->drafts->statusOf(1));
+    }
+
     public function test_direct_policy_still_rejects_a_draft_that_is_not_ready_to_submit(): void
     {
         config(['mcp.confirmation.submit_monthly_attendance' => ConfirmationPolicy::DIRECT]);

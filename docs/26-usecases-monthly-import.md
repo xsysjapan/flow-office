@@ -138,9 +138,12 @@ backend/がこの機能のために提供するのは次の2つだけで、専�
 3. ユーザーが明示的に「内容に問題ないので申請して」のように指示した場合のみ、Claudeが
    `submit_monthly_attendance`をMCP経由で呼び出す。**ユーザーの明示的な指示なしに月次申請
    しない**
-4. 未解決のエラーがある場合、または対象月に`field_provenances.source_type=ai_inferred`かつ
+4. 申請時の確認フロー(`MCP_CONFIRM_SUBMIT`、`App\UseCases\Policy\ConfirmationPolicy`)。
+   既定の`direct`では、未確認のAI推定値を理由に申請を止めない(AI推定値は即時に反映し、出所と入力元は記録する。
+   CLAUDE.md 原則11)。未解決のエラー(下書きが`ready_to_submit`でない)は、どちらの設定でも拒否する。
+   `draft_confirm`を設定した場合のみ、対象月に`field_provenances.source_type=ai_inferred`かつ
    `confirmed_at`未設定の重要項目(出勤時刻・退勤時刻・休憩時間・勤務日・休日勤務・休暇との
-   競合)が残っている場合は、`mcp/`が申請自体をbackend/へ送らずに拒否する
+   競合)が残っていれば、`mcp/`が申請自体をbackend/へ送らずに拒否する
    (`AI_INFERRED_VALUE_UNCONFIRMED`エラー)。この判定は`mcp/`自身のDB
    (`monthly_attendance_drafts`/`field_provenances`)だけで完結し、backend/には問い合わせない
 5. 警告のみの場合は組織ルール(`system_settings`等)に従い申請可否を決める
@@ -166,8 +169,9 @@ backend/がこの機能のために提供するのは次の2つだけで、専�
 - 値・出所・信頼度・元資料参照・AI推定理由・ユーザー確認日時・確認者・変更前後の値を保存する
 
 `ai_inferred`のまま残っている重要項目(出勤時刻・退勤時刻・休憩時間・勤務日・休日勤務・
-休暇との競合)は、ユーザー確認(`field_provenance.confirmed`イベント、`user_confirmed`への
-遷移)なしに月次申請できない(UC-R002手順4)。この出所管理はAI連携特有の業務であるため
+休暇との競合)は、既定の`direct`ではユーザー確認なしに月次申請できる(入力元と出所は記録する。
+UC-R002手順4)。`MCP_CONFIRM_SUBMIT=draft_confirm`の場合のみ、ユーザー確認(`field_provenance.confirmed`
+イベント、`user_confirmed`への遷移)なしには月次申請できない。この出所管理はAI連携特有の業務であるため
 `mcp/`側だけで完結させ、backend/にはこの概念を持ち込まない
 (CLAUDE.mdの設計原則11「AIは勤怠ルールを決定しない」)。
 
@@ -230,8 +234,8 @@ Claude・ユーザーから見た入出力は一括更新の形に揃え、日�
 
 - 作業報告書由来の構造化データから下書きを作成できる(`mcp/`自身のDBのみに保存される)
 - 既存勤怠との差異・休暇との競合・休日勤務を検出できる
-- AI推定値を識別でき、未確認のAI推定値がある場合に申請を拒否できる(backend/へ送信する前に
-  `mcp/`側で拒否する)
+- AI推定値を識別できる。`draft_confirm`を設定した場合は、未確認のAI推定値がある間に申請を拒否できる
+  (backend/へ送信する前に`mcp/`側で拒否する)。既定の`direct`では拒否せず申請できる
 - 問題のない日だけ一括登録でき、日別エラーを返せる(backend/の日次編集APIへの個々の
   呼び出し結果を集約する)
 - 楽観ロック競合を検出できる、締め済み月には登録できない

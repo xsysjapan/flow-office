@@ -65,17 +65,18 @@ mcp/固有のスキルは現状なし。
 ## ツールの追加・変更
 
 直接公開か遅延ロードかを`FlowOfficeServer`で決める(破壊的操作は直接公開)。直接公開のツールを増やす・
-説明を長くすると`tools/list`が`tests/fixtures/tools-list-full.json`の40%を超えるので、`LazyLoadingTest`で確認する。
-基準の`tests/fixtures/tools-list-full.json`は手編集しない。ツールの追加・スキーマ変更時は
-`UPDATE_FIXTURES=1 php artisan test --filter=LazyLoadingTest`で再生成し、git diffで差分をレビューしてコミットする
-(基準はサーバー実出力(annotations含む)。全32ツールは`tools/list`と`search_tools`の出力から組み立てる)。
-全ツールにアノテーション(読み取りは`IsReadOnly`)を付け、読み取りツールからbackendの書き込みAPIを呼ばない。
-手順の詳細は`mcp/README.md`。
+説明を長くすると`tools/list`が肥大するので、`LazyLoadingTest`で確認する。`LazyLoadingTest`は全ツール一覧を
+`tools/list`(直接公開)と`search_tools`(遅延)の出力から毎回組み立てて比較する。フィクスチャ(基準ファイル)は
+無いので、ツールの追加・スキーマ変更時に更新するものは無い。確認する内容は、`tools/list`が全ツールの40%以下、
+絶対上限5500バイト以下(定数`TOOLS_LIST_MAX_BYTES`)、登録済みの全ツールが直接公開か遅延のどちらか一方に出ること、
+破壊的ツールは直接公開のみ。全ツールにアノテーション(読み取りは`IsReadOnly`)を付け、読み取りツールからbackendの
+書き込みAPIを呼ばない。手順の詳細は`mcp/README.md`。
 
 ### ユースケース層(新規・変更するツールの規約。移行は触るツールから段階的に)
 ツールの`run()`に業務の流れを書かない。薄いアダプタ(スキーマ・スコープ・入出力変換・`ToolFailure`)にし、流れは`app/UseCases/<領域>/`のユースケースクラスに置く。
 ユースケースはポート(`BackendPort`・`DraftRepository`・`Clock`)にだけ依存し、`mcp/tests/UseCases/`でフェイクを差して直接テストする(MCPプロトコル・HTTP・DBを通さない)。
 確認フロー(下書き→確認→確定か、直接確定か)はmcp/の方針として`ConfirmationPolicy`に分離し、backendの仕様にしない。
+既定は直接確定(`MCP_CONFIRM_SUBMIT=direct`。未確認のAI推定値で止めない。原則11の改定)。`draft_confirm`にすると未確認の重要項目が残る間は申請を拒否する。
 テストの層・契約フィクスチャの扱いは`.claude/skills/domain-test`の「MCP(mcp/)のユースケース層とテスト」と変更セット`20261220-mcp-scenario-tests-approver`を参照。
 
 既知の制約: RFC 8707(resource)・RFC 7009(revoke)・CIMD・RFC 9207は未対応。

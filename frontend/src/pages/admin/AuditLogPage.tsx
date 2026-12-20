@@ -12,13 +12,24 @@ import { Pagination } from '../../components/Pagination/Pagination'
 import { ListFilterBar } from '../../components/ListFilterBar/ListFilterBar'
 import { filterWidth } from '../../components/ListFilterBar/filterWidth'
 import { TextFilterInput } from '../../components/TextFilterInput/TextFilterInput'
+import { InputSourceBadge } from '../../components/InputSourceBadge/InputSourceBadge'
+import { NativeSelect } from '../../components/ui/native-select'
 import { downloadAuditLogCsv, type AuditLogFilters } from '../../api/auditLog'
 import { useAuditLog } from '../../hooks/useAuditLog'
+import { labelForOperationRoute } from '../../lib/inputSource'
 import { isValidDateParam, isValidPageParam } from '../../utils/searchParamValidators'
 
-const FILTER_KEYS = ['aggregate_type', 'aggregate_id', 'event_type', 'user_id', 'from', 'to'] as const
+const FILTER_KEYS = ['aggregate_type', 'aggregate_id', 'event_type', 'user_id', 'operation_route', 'from', 'to'] as const
 
 const TEXT_MAX_LENGTH = 100
+
+/** 操作経路の絞り込み(URLの値は`operation_route`。「すべて」は値なし)。 */
+const OPERATION_ROUTE_OPTIONS = [
+  { value: 'web', label: 'Web' },
+  { value: 'integration', label: '連携' },
+  { value: 'device', label: '端末' },
+  { value: 'system', label: 'システム' },
+] as const
 
 function formatDateTime(value: string): string {
   return new Date(value).toLocaleString('ja-JP', { dateStyle: 'medium', timeStyle: 'short' })
@@ -36,6 +47,9 @@ export function AuditLogPage() {
   const aggregateId = searchParams.get('aggregate_id') ?? ''
   const eventType = searchParams.get('event_type') ?? ''
   const userId = searchParams.get('user_id') ?? ''
+  // 選択肢以外の値は「すべて」として扱う(表示と検索条件を一致させる)
+  const operationRouteParam = searchParams.get('operation_route') ?? ''
+  const operationRoute = OPERATION_ROUTE_OPTIONS.some((option) => option.value === operationRouteParam) ? operationRouteParam : ''
   const fromParam = searchParams.get('from')
   const toParam = searchParams.get('to')
   const pageParam = searchParams.get('page')
@@ -64,7 +78,7 @@ export function AuditLogPage() {
     )
   }, [isInvalidFrom, shouldDropTo, isInvalidPage, setSearchParams])
 
-  const isFiltered = Boolean(aggregateType || aggregateId || eventType || userId || from || to)
+  const isFiltered = Boolean(aggregateType || aggregateId || eventType || userId || operationRoute || from || to)
   const advancedActiveCount = (aggregateType ? 1 : 0) + (aggregateId ? 1 : 0)
 
   function updateParam(key: (typeof FILTER_KEYS)[number], value: string) {
@@ -124,6 +138,7 @@ export function AuditLogPage() {
     aggregate_id: aggregateId || undefined,
     event_type: eventType || undefined,
     user_id: userId || undefined,
+    operation_route: operationRoute || undefined,
     from: from || undefined,
     to: to || undefined,
   }
@@ -178,6 +193,20 @@ export function AuditLogPage() {
           value={userId || null}
           onChange={(next) => updateParam('user_id', next ?? '')}
         />
+        <FormField label="操作経路" htmlFor="audit-operation-route" className={filterWidth.select}>
+          <NativeSelect
+            id="audit-operation-route"
+            value={operationRoute}
+            onChange={(e) => updateParam('operation_route', e.target.value)}
+          >
+            <option value="">すべて</option>
+            {OPERATION_ROUTE_OPTIONS.map((option) => (
+              <option key={option.value} value={option.value}>
+                {option.label}
+              </option>
+            ))}
+          </NativeSelect>
+        </FormField>
         <FormField label="期間" htmlFor="audit-range" className={filterWidth.dateRange}>
           <DateRangePicker
             id="audit-range"
@@ -218,6 +247,7 @@ export function AuditLogPage() {
                     <span className="break-all text-muted-foreground">{event.aggregate_type}</span>
                     <span className="break-all text-muted-foreground">#{event.aggregate_id}</span>
                     <span className="break-all text-foreground">{event.event_type}</span>
+                    <InputSourceBadge label={labelForOperationRoute(event.operation_route, event.integration_client_type)} />
                   </div>
                   <details className="mt-1">
                     <summary className="cursor-pointer text-sm text-muted-foreground hover:text-foreground">

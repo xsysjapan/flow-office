@@ -10,11 +10,11 @@ class ConfirmationPolicyTest extends TestCase
 {
     private const OPERATION = 'submit_monthly_attendance';
 
-    public function test_defaults_to_draft_confirm_when_the_setting_is_absent(): void
+    public function test_defaults_to_direct_when_the_setting_is_absent(): void
     {
         config(['mcp.confirmation' => []]);
 
-        $this->assertTrue((new ConfirmationPolicy)->requiresConfirmedAiFields(self::OPERATION));
+        $this->assertFalse((new ConfirmationPolicy)->requiresConfirmedAiFields(self::OPERATION));
     }
 
     public function test_draft_confirm_requires_confirmed_ai_fields(): void

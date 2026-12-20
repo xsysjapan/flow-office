@@ -160,6 +160,10 @@ WEB画面のControllerフォームHandlerで持つのは「本日は既に出勤
 MCP経由の場合はユーザー本人(Claude等のAIアプリはあくまでクライアントであり操作主体にはならない)
 となる。
 
+操作経路は入力元(どの入口から入力されたか)として記録する。AI連携(MCP)経由の操作も他の入力元と
+同じCommandで処理して即時に反映し、入力元を記録する(3.7節)。入力元の記録と、打刻の画面表示・
+監査ログでの確認は変更セット`20261220-input-source-display`で実装中(記録の方式・表示の対象は同変更セットを参照)。
+
 ## 3.6 打刻と勤怠編集を区別する
 
 「打刻」と「勤怠編集」は目的が異なる別の操作として扱う。
@@ -202,10 +206,14 @@ AIやMCPサーバー側に重複実装しない。
 申請者自身の通常操作としては提供しない(`CancelPaidLeaveRequestHandler`の
 `isAdminAction`分岐、`docs/09-usecases-paid-leave.md`「実装上のポイント」参照)。
 
-そのため`AI_INFERRED`(AI推定)な値は、それだけでは正データとして確定させず、必ず
-`field_provenances`(項目ごとの値の出所、docs/26参照)で出所を保持し、ユーザー確認
-(`USER_CONFIRMED`)を経てから月次勤怠として申請できるようにする(docs/26-usecases-monthly-import.md
-「AI生成値の出所管理」参照)。
+AI推定値(`AI_INFERRED`)は、他の入力元と同じCommandで処理して即時に反映してよい(ユーザー確認を
+必須としない。CLAUDE.md 原則11の改定。変更セット`20261220-input-source-display`)。その代わり、値の出所
+(`field_provenances`で項目ごとに保持。docs/26参照)と入力元(操作経路)を必ず記録し、打刻は画面で、
+それ以外は監査ログで確認できるようにする(docs/26-usecases-monthly-import.md「AI生成値の出所管理」参照)。
+MCP(`mcp/`)の月次申請では、未確認のAI推定値を理由に提出を止める運用(`MCP_CONFIRM_SUBMIT=draft_confirm`)も
+選べる。既定は`direct`(止めない)。
+
+入力元の表示(打刻は画面、それ以外は監査ログ)は`20261220-input-source-display`で実装中。
 
 ## 3.9 「申請(ワークフロー)」と「業務」を分離する
 

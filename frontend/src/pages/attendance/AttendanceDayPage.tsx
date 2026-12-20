@@ -41,6 +41,8 @@ import {
 import { Input } from '../../components/ui/input'
 import { NativeSelect } from '../../components/ui/native-select'
 import { ApproverPicker } from '../../components/ApproverPicker/ApproverPicker'
+import { InputSourceBadge } from '../../components/InputSourceBadge/InputSourceBadge'
+import { labelForPunchSource } from '../../lib/inputSource'
 import type {
   AttendanceDay,
   AttendanceDayDefaults,
@@ -376,6 +378,7 @@ function PunchLogRow({ punch, isEdited, isEditing }: { punch: AttendancePunch; i
         <span className="text-muted-foreground">{isoToLocalDatetimeLiteral(punch.punched_at).replace('T', ' ')}</span>
         {isEdited && <span className="text-muted-foreground">(編集済)</span>}
         <Badge tone={tone}>{label}</Badge>
+        <InputSourceBadge label={labelForPunchSource(punch.source)} />
         {isEditing && punch.status === 'active' && mode === 'view' && (
           <div className="ml-auto flex gap-1.5">
             <Button variant="secondary" onClick={startEditing}>
@@ -477,7 +480,7 @@ function PunchAddForm({ date }: { date: string }) {
     const combined = combineDatetimeLocalWithOffset(punchedAt, offset)
     if (!combined) return
     createPunch.mutate(
-      { work_date: date, punch_type: punchType, punched_at: combined, source: 'web' },
+      { work_date: date, punch_type: punchType, punched_at: combined },
       {
         onSuccess: () => {
           setPunchedAt('')
