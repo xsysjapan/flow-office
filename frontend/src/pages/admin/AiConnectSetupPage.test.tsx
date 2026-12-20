@@ -115,13 +115,13 @@ describe("AiConnectSetupPage", () => {
     expect(stepItems(dialog)).toHaveLength(4);
   });
 
-  it("opens a 2-step wizard for Muse", async () => {
+  it("opens a 3-step wizard for Muse", async () => {
     const user = userEvent.setup();
     renderPage();
 
     const dialog = await openWizard(user, "Muse");
 
     expect(within(dialog).getByText(GUIDE_NOTICE)).toBeInTheDocument();
-    expect(stepItems(dialog)).toHaveLength(2);
+    expect(stepItems(dialog)).toHaveLength(3);
   });
 });

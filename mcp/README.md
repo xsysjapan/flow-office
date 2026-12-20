@@ -47,9 +47,10 @@ backend/ (Sanctum Bearer。Feature/Permission/業務ルールの判断はすべ�
 - PKCEは`S256`のみ(`plain`・method省略は拒否)。デバイスコード・client_credentials・password
   グラントは無効。
 - DCR(動的クライアント登録)は既定で無効(`MCP_DCR_ENABLED=false`)。有効にする場合は
-  `MCP_REDIRECT_DOMAINS`(例 `https://claude.ai,https://muse.example`。前方一致・`*`禁止)を必ず指定する。
-  DCRで作られたクライアントは承認ページで「未検証」と表示され、`mcp:register-client`で作る
-  事前登録クライアントは「検証済み」。
+  `MCP_DCR_ENABLED=true`と`MCP_REDIRECT_DOMAINS`(例 `https://agent.meta.ai,https://claude.ai`。前方一致・`*`禁止)を必ず指定する。
+  本番はGitHub Actionsの`setup-mcp-env`(`dcr_enabled`・`redirect_domains`入力。docs/28 2.3.1)で設定する。
+  DCRで作られたクライアントは承認ページで「未検証」と表示され、同意は毎回表示される。`mcp:register-client`で作る
+  事前登録クライアントは「検証済み」で、DCR有効時も併用できる。DCR無効時は`registration_endpoint`を広告しない。
 - `MCP_ENABLED=false`のとき、MCP・OAuthの全ルートが503。
 - 監査ログ`mcp_audit_logs`(ツール名・結果・プロトコルバージョン等。トークン・入力内容は記録しない)は
   90日で削除(`mcp:prune-audit-logs`)。トークンが90日間未発行のDCRクライアントも削除(`mcp:prune-clients`)。

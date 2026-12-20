@@ -146,12 +146,22 @@ mcpのPassport署名鍵(`oauth-private.key`・`oauth-public.key`)は、`shared/m
   - `MCP_LINK_REQUEST_KEY`・`MCP_LINK_SHARED_SECRET`: `openssl rand -hex 32`で生成した乱数。
     `shared/backend/.env`と`shared/mcp/.env`に**同じ値**を書く。片方だけ既存なら既存値を空の側へ揃える。
   - mcp: `MCP_ENABLED=true`・`MCP_FRONTEND_LINK_URL=${APP_PUBLIC_URL}/mcp-link`・
-    `MCP_BACKEND_API_BASE_URL=${APP_PUBLIC_URL}/api/`・`MCP_DCR_ENABLED=false`
+    `MCP_BACKEND_API_BASE_URL=${APP_PUBLIC_URL}/api/`(いずれも未設定または空のときだけ設定)。
+    DCRのキーは入力`dcr_enabled`に従う(上記。`unchanged`のときは触れない)
   - backend: `MCP_LINK_CALLBACK_ALLOWED=${APP_PUBLIC_URL}/mcp/oauth/link/callback`
   - `APP_PUBLIC_URL`(GitHub Secrets)の末尾のスラッシュは除去してから連結する。
-- 入力`overwrite`(既定`false`)。`true`にすると上記すべてを上書きし、共有シークレットを再生成して
-  backend・mcpの両方を同時に更新する。シークレットのローテーションに使う(`docs/27-release-runbook.md`
-  MCP連携節の5番。承認の途中のリクエストは10分で失効する)。
+- 入力`overwrite`(既定`false`)。`true`にすると共有シークレットを再生成して backend・mcpの両方を同時に更新する
+  (シークレットのローテーションに使う。`docs/27-release-runbook.md` MCP連携節の5番。承認の途中のリクエストは10分で失効する)。
+  `overwrite`はDCRの設定には作用しない。
+- 入力`dcr_enabled`(選択: `unchanged`(既定)・`true`・`false`)と`redirect_domains`(カンマ区切り文字列)でDCR(動的クライアント登録)を設定する。
+  `overwrite`と無関係に、入力された値で`MCP_DCR_ENABLED`(・`MCP_REDIRECT_DOMAINS`)を更新する。現在値と違えば更新する(入力が同意)。
+  - `unchanged`(既定): `MCP_DCR_ENABLED`・`MCP_REDIRECT_DOMAINS`の両方に触れない。
+  - `true`: `MCP_DCR_ENABLED=true`と`MCP_REDIRECT_DOMAINS`を設定する。`redirect_domains`は必須で、
+    各要素は`https://<host>[:port]`形式のみ(パス・`*`・`http://`・空要素・空白は不可。末尾の`/`は除去する)。違反は終了コード1で止まる。
+    例: `redirect_domains=https://agent.meta.ai`(Museのredirect URIのオリジン。Claude・ChatGPTも併記する場合はそのオリジンを追記する)。
+  - `false`: `MCP_DCR_ENABLED=false`を設定する。`MCP_REDIRECT_DOMAINS`には触れない。
+  - DCRの更新ではシークレット(`MCP_LINK_*`)に触れない(再生成されない)。
+  - `redirect_domains`に`A-Z a-z 0-9 : / . , _ -`以外の文字(引用符・空白・記号)があれば、サーバーへ接続する前のステップで失敗する。
 - 書き込み前に各`.env`を同じディレクトリへ`.env.bak.<UTC日時>`として保存する(パーミッション600)。
   書き込み後に必要な値が空でないこと、共有シークレットが両ファイルで一致することを確認し、
   満たさなければ終了コード1で止まる(バックアップは残る)。
