@@ -219,9 +219,16 @@ mcpのPassport署名鍵(`oauth-private.key`・`oauth-public.key`)は、`shared/m
    シンボリックリンクし、MCP連携の必須env(前節)が空でないことを確認する(足りなければ
    ここで終了し、`current`は切り替わらない)。その後**backend・mcp両方について**`migrate --force`と
    各種`*:cache`を実行、最後に`current`を一括切替、古いリリースを整理する。
-4. `docs/27-release-runbook.md` 7節と同じ疎通確認(frontend/backend/mcpのcurl)を行う。
-   OAuthメタデータは`https://<ホスト>/.well-known/oauth-protected-resource/flow-office/mcp`と
-   `.../oauth-authorization-server/flow-office/mcp`(ホストルート直下)を確認する。
+4. ヘルスチェック(`deploy.yml`の`Health check`ステップ)で疎通を確認する。確認の前に各URLと期待値を
+   表示し、失敗時はどのURLが期待と異なったかを`::error::`で出す。
+   - **必須**(失敗するとデプロイ失敗): `$BASE_URL/`と`$BASE_URL/api/onboarding/status`が200、
+     mcpアプリ自体として`$BASE_URL/mcp/.well-known/oauth-protected-resource`・
+     `$BASE_URL/mcp/.well-known/oauth-authorization-server`が200、`POST $BASE_URL/mcp/`が401。
+   - **警告のみ**(失敗にしない。`::warning::`とジョブサマリーに出す): ホストルート直下の
+     `https://<ホスト>/.well-known/oauth-protected-resource/flow-office/mcp`と
+     `.../oauth-authorization-server/flow-office/mcp`が200であること。404などの場合はサーバーの
+     well-known転送が未設定なので、AIクライアントの接続(docs/27 5節4.)に必要な設定を入れる。
+     転送が入っていなくてもデプロイ自体は成功する。
 
 ## 5. ロールバック
 
