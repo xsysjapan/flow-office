@@ -1,6 +1,6 @@
 # AI連携の登録・利用フローのUI改善(「API・MCP連携」画面の再設計)
 
-ステータス: 検討中
+ステータス: 実装中
 
 ## 変更要望(原文)
 - 「AIのプラグイン登録のフローも改善するようにようけんをまとめたつもりですが、UIが以前のまま変わっていません。なぜ変わっていないのでしょうか。機能を追加したり、改修する際に使いやすいuiを検討するようにしてください。それ以外に改善点がないかも考えてください」(2026-12-20)
@@ -56,6 +56,26 @@ docs/25(画面名・フロー・手順の正)、docs/18(メニュー名)、`.cla
 ## レビュー履歴
 - 2026-12-20 独立レビュー(general-purpose)1回: 10件。重大2(登録入口の利用者の取り違え=管理者/社員、接続用URL・Client IDの出所)、重要3(原因分析の事実誤認、メニュー名変更の影響範囲、接続通知の発火条件が未定義)、中4(論点5の候補のリスク、モック不整合、UI規約との整合、受け入れ条件の漏れ)、軽1。**論点1・2・5はユーザー確認後に作り直す**(下記「ユーザー確認事項」)。
 
+## 仕様確定事項(実装用。2026-12-20 ユーザー指示「実装に進んでください」。「ファジーにしない」「問題が出たら過去の要件で確定、できなければ質問」)
+実装前の確認事項(権限・メニュー・文言)は次のとおり確定する。
+1. **共通部品**(`add-frontend-component`スキルに従い、component+story+testの3点):
+   - `components/StepWizard/StepWizard.tsx`: props `steps: { title: string; content: ReactNode }[]`、`onFinish: () => void`、任意`finishLabel`(既定「閉じる」)、`canProceed?: (stepIndex: number) => boolean`(既定は常にtrue)、`onBeforeNext?: (stepIndex) => Promise<boolean> | boolean`(最終の前のステップで「発行」等の副作用が要るときに使う。falseなら進まない)。見出し「ステップ n/N: <title>」、進行表示(`<ol>`、現在は`aria-current="step"`)、「戻る」(1ステップ目はdisabled)・「次へ」(最終ステップでは`finishLabel`のボタンに変わり`onFinish`)。`Button`・既存の`ui-design-system`のトークンのみ使う。
+   - `components/CopyableValue/CopyableValue.tsx`: props `value: string`、`label: string`(aria-labelにも使う)、`multiline?: boolean`。値をmonospaceで表示し「コピー」ボタンで`navigator.clipboard.writeText`、成功後2秒間「コピーしました」を表示(`aria-live="polite"`)。clipboardが使えないときは値を選択状態にしてメッセージ「コピーできませんでした。値を選択してコピーしてください」を出す。
+   - `lib/mcpEndpoint.ts`: `getMcpEndpointUrl(origin = window.location.origin, baseUrl = import.meta.env.BASE_URL): string` = origin(末尾スラッシュなし)+ baseUrl(前後のスラッシュを1つに正規化)+ `mcp`(例: `https://example.com` + `/flow-office/` → `https://example.com/flow-office/mcp`。baseUrlが`/`なら`https://example.com/mcp`)。単体テストで3パターン。
+2. **手順の文言**: `pages/integrations/aiConnectGuides.ts`に定数(型付き)で持つ。正は`docs/25-usecases-integrations-mcp.md`「接続手順」(同ファイル冒頭コメントに明記)。社員向け・管理者向けのステップ配列を`employeeGuides`・`adminGuides`として、サービス別(`claude`・`chatgpt`・`muse`)に定義。各ガイドの先頭に注記「画面名・ボタン名は各社の更新で異なる場合があります(実機未確認)」を表示。
+3. **社員向け「AI連携」(`/integrations`。`MyIntegrationsPage`を改修。ファイル名はそのまま)**:
+   - 見出し「AI連携」。上段カード「連携を始める」: ラジオ(`RadioGroup`)4択 =「Claude」「ChatGPT」「Muse(実験的)」「自分で作ったアプリ・個人トークン」、ボタン「次へ」(未選択はdisabled)→選択に応じた`Dialog`内の`StepWizard`を開く。インラインの「新規登録」フォームとボタンは廃止し、個人トークンはこのDialogのウィザードに移す。
+   - Claude・ChatGPT(社員、3ステップ): 1「会社でコネクターが登録済みか確認」(管理者が登録済みならそのまま次へ。未登録なら管理者に「AI連携の設定」での登録を依頼する旨。管理者の場合のみ`/admin/ai-connect`へのリンクを表示=`effective_permissions`に`system_settings.read`があるとき)、2「<サービス>で接続する」(docs/25の社員の手順)、3「許可して完了」(flow-officeの許可画面で内容を確認して「許可する」。完了後は一覧に表示される)。
+   - Muse(3ステップ): 1「接続用URLをコピー」(`CopyableValue`で`getMcpEndpointUrl()`)、2「Museに依頼する」(docs/25の依頼文テンプレートをURL差し込みで`CopyableValue multiline`表示)、3「許可して完了」。
+   - 個人トークン(3ステップ): 1「種別・名称・用途」(既存フォームの種別(`mcp_client`を除く)・名称・用途。名称は必須)、2「許可する操作」(既存のスコープ選択+「すべて選択」)、3「確認して発行」(入力内容の確認表示。「発行」ボタン=`onBeforeNext`で既存の登録mutationを呼び、成功したらトークンを`CopyableValue`で一度だけ表示し、「閉じる」で終了。失敗(422等)時は既存と同じエラー表示を該当ステップのフォーム項目に出して進まない)。発行したトークンは従来どおり閉じると二度と表示しない(警告文あり)。
+   - 下段カード「連携中のAIアプリ」: 既存の一覧(名称・種別・許可された操作・状態・最終利用・「⋯」メニュー)に**列「接続日」(`created_at`)を追加**。空の状態は`EmptyState`「まだ連携していません。上の「連携を始める」から始めてください」。再発行・停止の操作(「⋯」メニュー+確認ダイアログ)は現状のまま変えない。
+   - 画面名・メニュー・パンくず: `routeManifest.ts`のlabel、`pageHierarchy.ts`のtitle、`McpLinkPage`の文言(「API・MCP連携」→「AI連携」)、テスト・storiesの文言を「AI連携」に統一(backendのOpenAPIタグは変更しない)。
+4. **管理者向け「AI連携の設定」(`/admin/ai-connect`。新規ページ`pages/admin/AiConnectSetupPage.tsx`)**:
+   - 管理メニュー(`adminNavGroups.ts`)のシステム設定グループに追加: label「AI連携の設定」、description「AIアプリ(Claude・ChatGPT・Muse)への接続用情報と登録手順を確認する」、feature`administration.settings`、permission`system_settings.read`。`App.tsx`のAdminLayout配下にルート、`pageHierarchy.ts`にtitle「AI連携の設定」・parent「/admin」。表示のみ(設定の保存・APIはなし)。
+   - 画面: 接続用URL(`CopyableValue`)と、ラジオ3択(Claude/ChatGPT/Muse)+「次へ」で管理者向けウィザード(Dialog内`StepWizard`)。Claude(4ステップ): 1接続用URLのコピー、2「Organization settings → Connectors → Add → Custom → Web」でURLと名称(`flow-office`)を設定、3「Sign-in method=OAuth、Your own OAuth client にClient IDを入力」(Client IDは運用担当者が`php artisan mcp:register-client`で発行した値。docs/27参照。画面に値は出さない)+redirect URI`https://claude.ai/api/mcp/auth_callback`(`CopyableValue`。運用担当者が事前登録クライアントに登録する値)、4完了(社員は「AI連携」画面から接続できる旨)。ChatGPT(4ステップ): 1URLコピー、2「Plugins → Add custom MCP server」で名称・MCP URL・認証=OAuth、3画面に表示されるOAuthコールバックURIを運用担当者に伝えて事前登録クライアントのredirect URIに追加してもらう、4テスト接続でツールを確認してワークスペース内に公開(ツール変更時は再スキャン・承認・再公開)。Muse(2ステップ): 1「Museは管理者の組織登録が不要。社員が各自登録する」旨と、2社員向け「AI連携」画面への案内(社員向けの手順へのリンク`/integrations`)。
+5. **権限・Feature**: 管理者ページは`effective_permissions`に`system_settings.read`が無い利用者には既存の`PermissionDenied`表示(他の管理ページと同じ)。メニューは`adminNavGroups`の既存の判定に従う。
+6. **テスト**: StepWizard・CopyableValue・mcpEndpoint・`aiConnectGuides`(各ガイドのステップ数が上記どおり、先頭に注記があること)・社員向けページ(入口の選択→ウィザード→個人トークン発行の成功・422エラー・「すべて選択」、Claude/Chatgpt/Museの各ウィザードの表示、空の状態、接続日列、管理者にだけ`/admin/ai-connect`リンク)・管理者ページ(権限なしで拒否、各サービスのウィザードのステップ数、URLのコピーボタン)をVitestで。既存の`MyIntegrationsPage.test.tsx`・`McpLinkPage.test.tsx`・`AdminLayout.test.tsx`・`pageHierarchy`関連テストの期待値を新しい仕様に合わせて更新する(削除・弱める変更はしない)。storyは新規コンポーネント・ページに付ける。E2Eは追加しない(既存のe2eで`integrations`を参照するspecが無いことを確認)。
+7. **実装後の確認**: ブラウザ(Storybookまたは`npm run dev`+MSW等、手段は実装担当が選ぶ)で社員向け・管理者向けのウィザードを開き、スクリーンショットを取って`assets/`のモックとの差を報告する。委譲元(メイン)も画面を開いて突合する。
+
 ## 実装前の確認事項
-- 管理者向け「AI連携の設定」の権限名(既存のFeature・Permissionにどう載せるか)、メニューの置き場所。
-- ウィザードのステップ文言(docs/25の手順の転記)の最終確認。
+(上記で確定済み。ユーザーへの質問はなし)
