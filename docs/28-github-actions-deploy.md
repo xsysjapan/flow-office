@@ -34,7 +34,7 @@ ssh sshuser@ssh.example.com -p 10022
     ├── current -> releases/20260720120500-abc1234   … デプロイのたびにアトミックに張替え
     └── shared/
         ├── backend/storage/    セッション・ログ・添付ファイル(storage/app)を永続化
-        └── mcp/storage/        同上 + OAuth署名鍵(oauth-*.key)
+        └── mcp/storage/        同上 + Passportの署名鍵(oauth-private.key/oauth-public.key。`php artisan passport:keys`で生成)
 ```
 
 - `public_html/flow-office` のシンボリックリンクは**初回デプロイ時に1度だけ**作られ、以後は
@@ -116,6 +116,22 @@ vi /home/sshuser/example.com/flow-office/shared/mcp/.env       # mcp.env.product
 php artisan key:generate --show   # backend/mcp それぞれのディレクトリで実行し、.envのAPP_KEYに設定
 ```
 
+MCP連携(SSO承認)の以下の値は、空のままだと`activate-release.sh`がデプロイを中止する
+(`current`を切り替える前に検査する)。値は`backend/.env.example`・`mcp/.env.example`と同じ
+名前で、`deploy/env/*.env.production.example`にも記載してある。
+
+| ファイル | 必須の変数 |
+|---|---|
+| `shared/mcp/.env` | `MCP_LINK_REQUEST_KEY`・`MCP_LINK_SHARED_SECRET`・`MCP_FRONTEND_LINK_URL` |
+| `shared/backend/.env` | `MCP_LINK_REQUEST_KEY`・`MCP_LINK_SHARED_SECRET` |
+
+`MCP_LINK_REQUEST_KEY`と`MCP_LINK_SHARED_SECRET`は別々の値(32文字以上の乱数)にし、backendと
+mcpで同じ値を設定する。
+
+mcpのPassport署名鍵(`oauth-private.key`・`oauth-public.key`)は、`shared/mcp/storage/oauth-private.key`が
+無いときだけ`activate-release.sh`が`php artisan passport:keys`で生成する(以後は使い回す)。
+生成された鍵ファイルはPassportの鍵であり、権限は`600`に保つ(`activate-release.sh`が毎回強制する)。
+
 ### 2.4 データベース
 
 - backend用: 既存の `mysql.example.com` / `example_db` / `example_user` を利用する。
@@ -165,15 +181,18 @@ php artisan key:generate --show   # backend/mcp それぞれのディレクト�
 (`needs:`)。テストが失敗した場合はビルド・転送・切替のいずれも行われない。
 
 0. backend/frontendのテスト・lintがすべて成功していること(`test-backend`・`test-frontend`)。
-1. backend(`composer install --no-dev`)・mcp(同左 + `npm run build`)・frontend
+1. backend(`composer install --no-dev`)・mcp(同左。Viteビルドは行わない)・frontend
    (`npm run build`、`VITE_BASE_PATH=/flow-office/`)をGitHub Actionsランナー上でビルドする
    (`.env`はここでは一切生成しない)。
 2. `releases/<タイムスタンプ>-<sha>/` へrsyncで転送する(`.env`は含まれない)。
 3. SSHでサーバーに入り、`deploy/scripts/activate-release.sh` を実行する。このスクリプトが
    `shared/backend/.env`・`shared/mcp/.env`(2.3節で作成済みのもの)をリリースディレクトリへ
-   シンボリックリンクし、**backend・mcp両方について**`migrate --force`と各種`*:cache`を実行、
-   最後に`current`を一括切替、古いリリースを整理する。
+   シンボリックリンクし、MCP連携の必須env(前節)が空でないことを確認する(足りなければ
+   ここで終了し、`current`は切り替わらない)。その後**backend・mcp両方について**`migrate --force`と
+   各種`*:cache`を実行、最後に`current`を一括切替、古いリリースを整理する。
 4. `docs/27-release-runbook.md` 7節と同じ疎通確認(frontend/backend/mcpのcurl)を行う。
+   OAuthメタデータは`https://<ホスト>/.well-known/oauth-protected-resource/flow-office/mcp`と
+   `.../oauth-authorization-server/flow-office/mcp`(ホストルート直下)を確認する。
 
 ## 5. ロールバック
 

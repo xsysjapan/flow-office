@@ -86,15 +86,44 @@ for app in backend mcp; do
   ln -sfn "$SHARED_ENV" "$RELEASE_DIR/$app/.env"
 done
 
+# MCP連携(SSO承認)に必要な環境変数が空・未設定のまま切り替えると、本番で承認フローが動かなくなる。
+# current切替・config:cacheより前に検査し、足りなければ切替前に止める。
+# .envはsourceせず、該当行の値だけをgrepで取り出す(値はログに出さない)。
+# 値が「""」「''」だけの場合も未設定として扱う。
+check_env_has_value() {
+  local env_file="$1" key="$2" value
+  value=$(grep -E "^${key}=" "$env_file" | tail -n 1 | cut -d= -f2- || true)
+  value="${value//\"/}"
+  value="${value//\'/}"
+  if [ -z "$value" ]; then
+    echo "missing or empty $key in $env_file" >&2
+    return 1
+  fi
+}
+
+env_missing=0
+MCP_ENV="$BASE_DIR/shared/mcp/.env"
+BACKEND_ENV="$BASE_DIR/shared/backend/.env"
+check_env_has_value "$MCP_ENV" MCP_LINK_REQUEST_KEY || env_missing=1
+check_env_has_value "$MCP_ENV" MCP_LINK_SHARED_SECRET || env_missing=1
+check_env_has_value "$MCP_ENV" MCP_FRONTEND_LINK_URL || env_missing=1
+check_env_has_value "$BACKEND_ENV" MCP_LINK_REQUEST_KEY || env_missing=1
+check_env_has_value "$BACKEND_ENV" MCP_LINK_SHARED_SECRET || env_missing=1
+if [ "$env_missing" -ne 0 ]; then
+  echo "required MCP link settings are missing (see above). Fill them in shared/*/.env and redeploy (docs/28-github-actions-deploy.md)." >&2
+  exit 1
+fi
+
 # frontend/dist内に、backend・mcpのpublic/への相対シンボリックリンクを張る
 # (同一リリースディレクトリ内で完結する相対パスなので、リリースをまたいでも壊れない)。
 ln -sfn "../../backend/public" "$RELEASE_DIR/frontend/dist/api"
 ln -sfn "../../mcp/public" "$RELEASE_DIR/frontend/dist/mcp"
 
-# mcpのOAuth署名鍵は初回のみ生成し、以後はshared/mcp/storageに永続化されたものを使い回す
-# (devの鍵を使い回さない。生成のたびにリフレッシュトークンが無効になるため)。
+# mcpのPassport署名鍵(oauth-private.key/oauth-public.key)は初回のみ生成し、以後は
+# shared/mcp/storageに永続化されたものを使い回す(devの鍵を使い回さない。生成のたびに
+# リフレッシュトークンが無効になるため)。
 if [ ! -f "$BASE_DIR/shared/mcp/storage/oauth-private.key" ]; then
-  (cd "$RELEASE_DIR/mcp" && "$PHP_BIN" artisan mcp:oauth-keys)
+  (cd "$RELEASE_DIR/mcp" && "$PHP_BIN" artisan passport:keys)
 fi
 chmod 600 "$BASE_DIR/shared/mcp/storage/oauth-private.key" "$BASE_DIR/shared/mcp/storage/oauth-public.key"
 

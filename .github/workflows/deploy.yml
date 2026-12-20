@@ -60,10 +60,7 @@ jobs:
 
       - name: Build mcp
         working-directory: mcp
-        run: |
-          composer install --prefer-dist --no-dev --optimize-autoloader --no-interaction
-          npm ci
-          npm run build
+        run: composer install --prefer-dist --no-dev --optimize-autoloader --no-interaction
 
       - name: Build frontend
         working-directory: frontend
@@ -137,8 +134,12 @@ jobs:
           BASE_URL="${{ secrets.APP_PUBLIC_URL }}"
           curl -fsS -o /dev/null "$BASE_URL/"
           curl -fsS "$BASE_URL/api/onboarding/status" > /dev/null
-          curl -fsS -o /dev/null "$BASE_URL/mcp/link"
-          curl -fsS "$BASE_URL/mcp/.well-known/oauth-authorization-server" > /dev/null
+          # OAuthメタデータ(RFC 9728のパス付き形式)はホストルート直下に置かれる
+          # (docs/27-release-runbook.md 7節のcurl例)。APP_PUBLIC_URLは/flow-officeを含むため、
+          # 末尾のパスを落としてオリジンを求める。
+          ORIGIN="${BASE_URL%/flow-office}"
+          curl -fsS "$ORIGIN/.well-known/oauth-protected-resource/flow-office/mcp" > /dev/null
+          curl -fsS "$ORIGIN/.well-known/oauth-authorization-server/flow-office/mcp" > /dev/null
           # 末尾スラッシュなしの POST "$BASE_URL/mcp" は、Apache本体(mod_dir)が
           # frontend/dist/.htaccessのRewriteRuleより先にディレクトリ判定を行ってしまい、
           # 301や403/404になることがある(docs/27-release-runbook.md参照)。実際に動作する
