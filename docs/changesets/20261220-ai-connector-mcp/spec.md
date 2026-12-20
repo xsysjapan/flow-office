@@ -180,7 +180,7 @@
 - `docs/changesets/README.md`: 一覧。`docs/README.md`: 変更なし(新規ドキュメントを作らないため)。
 
 ## モック・アセット
-なし(`/mcp-link`の画面はstoryで確認する)
+- [assets/usage-and-screen-flow.md](./assets/usage-and-screen-flow.md): Claude・ChatGPT・Museごとの使用方法と、flow-office側の画面遷移・承認画面・AI連携一覧のモック(AIサービス側の画面は実機確認前の想定)。
 
 ## 実装対象
 - `backend/`: migration・モデル・Controller・Handler(`app/Domain/Integration/*`)・routes・OpenAPI・運用コマンド・テスト、手動連携の廃止。
