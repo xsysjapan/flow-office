@@ -47,9 +47,14 @@ backend/ (Sanctum Bearer。Feature/Permission/業務ルールの判断はすべ�
 - PKCEは`S256`のみ(`plain`・method省略は拒否)。デバイスコード・client_credentials・password
   グラントは無効。
 - DCR(動的クライアント登録)は既定で無効(`MCP_DCR_ENABLED=false`)。有効にする場合は
-  `MCP_REDIRECT_DOMAINS`(例 `https://claude.ai,https://muse.example`。前方一致・`*`禁止)を必ず指定する。
-  DCRで作られたクライアントは承認ページで「未検証」と表示され、`mcp:register-client`で作る
-  事前登録クライアントは「検証済み」。
+  `MCP_DCR_ENABLED=true`にする。`MCP_REDIRECT_DOMAINS`(前方一致・`*`禁止)は次のとおり扱う。
+  - **未設定**(この行を書かない・コメントアウト): 既定のオリジン `https://claude.ai`・`https://claude.com`・`https://chatgpt.com`・`https://agent.meta.ai`(定数は`config/mcp.php`)。
+  - **空文字**(`MCP_REDIRECT_DOMAINS=`): 許可なし(どのredirect URIも登録できない)。未設定とは別の意味になるため、既定を使うなら行ごと外す。
+  - **値あり**: その値だけを許可(既定は使われない。例 `https://agent.meta.ai,https://claude.ai`)。
+  Claude・ChatGPTの既定オリジンのコールバックURIは想定値で実機未確認(`docs/25`の表)。
+  本番はGitHub Actionsの`setup-mcp-env`(`dcr_enabled=true`・`redirect_domains`は任意。docs/28 2.3.1)で設定する。
+  DCRで作られたクライアントは承認ページで「未検証」と表示され、同意は毎回表示される。`mcp:register-client`で作る
+  事前登録クライアントは「検証済み」で、DCR有効時も併用できる。DCR無効時は`registration_endpoint`を広告しない。
 - `MCP_ENABLED=false`のとき、MCP・OAuthの全ルートが503。
 - 監査ログ`mcp_audit_logs`(ツール名・結果・プロトコルバージョン等。トークン・入力内容は記録しない)は
   90日で削除(`mcp:prune-audit-logs`)。トークンが90日間未発行のDCRクライアントも削除(`mcp:prune-clients`)。
@@ -98,7 +103,7 @@ DCRに対応しないAIクライアントや、個人がアプリを登録して
 | `MCP_FRONTEND_LINK_URL` | フロントエンドの承認ページURL(例 `https://host/flow-office/mcp-link`) |
 | `MCP_LINK_SHARED_SECRET` | backendの交換APIの共有シークレット(backend側と同じ値) |
 | `MCP_LINK_REQUEST_KEY` | 承認ページへ渡す署名付きrequest(HS256)の鍵(フロントエンドの検証側と同じ値)。上と別の値にする |
-| `MCP_DCR_ENABLED` / `MCP_REDIRECT_DOMAINS` | DCRの有効化(既定無効)と許可するredirect URIのオリジン(カンマ区切り) |
+| `MCP_DCR_ENABLED` / `MCP_REDIRECT_DOMAINS` | DCRの有効化(既定無効)と許可するredirect URIのオリジン(カンマ区切り)。未設定=既定の4オリジン、空文字=許可なし、値あり=その値だけ |
 | `MCP_ALLOWED_ORIGINS` | MCPエンドポイントが許可するOrigin(カンマ区切り。APP_URL・localhostは常に許可) |
 | `MCP_CONFIRM_SUBMIT` | 月次勤怠の申請時の確認フロー。`direct`(既定: 未確認のAI推定値で申請を止めない)か`draft_confirm`(未確認の重要項目が残る間は申請を拒否)。docs/26参照 |
 | `MCP_OAUTH_ACCESS_TOKEN_TTL_MINUTES` / `MCP_OAUTH_REFRESH_TOKEN_TTL_DAYS` | 既定15分 / 30日 |

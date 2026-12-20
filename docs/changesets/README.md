@@ -25,6 +25,8 @@
 | [20261220-tools-list-fixture-regen](./20261220-tools-list-fixture-regen/spec.md) | tools-list-full.json の再生成手順を用意する | 完了 |
 | [20261220-token-access-dedup](./20261220-token-access-dedup/spec.md) | 「フルアクセストークンか」の判定を1か所に一元化する(リファクタ) | 完了 |
 | [20261220-tools-list-fixture-removal](./20261220-tools-list-fixture-removal/spec.md) | tools-list-full.json を廃止し、遅延ロードのテストを実装から導く | 完了 |
+| [20261220-enable-dcr](./20261220-enable-dcr/spec.md) | DCRを有効にしてクライアントIDなしでAIアプリを接続できるようにする | 完了 |
+| [20261220-dcr-default-domains](./20261220-dcr-default-domains/spec.md) | DCRの許可redirectオリジンの既定値にメジャーなAIサービスを入れる | 完了 |
 | [20261220-input-source-display](./20261220-input-source-display/spec.md) | 入力元(操作経路)の記録・表示と、AI判断の即時反映(原則11の改定) | 完了 |
 | [20261220-mcp-scenario-tests-approver](./20261220-mcp-scenario-tests-approver/spec.md) | MCPの業務シナリオテスト(2層・契約フィクスチャ)と、承認者が分かるMCPツールの設計(TDD) | 検討中 |
 | [20261220-approver-permission-check](./20261220-approver-permission-check/spec.md) | 承認権限のない他者を承認者に指定した提出をbackendで拒否する | 完了 |

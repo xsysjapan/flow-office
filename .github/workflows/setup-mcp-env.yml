@@ -2,15 +2,28 @@ name: Setup MCP env (XSERVER)
 
 # 本番(XSERVER)のshared/backend/.envとshared/mcp/.envへ、MCP連携用の変数だけを設定する。
 # 初回セットアップ時、または共有シークレットのローテーション(overwrite=true)のときだけ手動で実行する。
+# DCRの有効・無効は overwrite と無関係に dcr_enabled で明示する(DCRの更新ではシークレットに触れない)。
 # DB接続・APP_KEY・Entra資格情報は対象外(サーバー上で手動管理。docs/28-github-actions-deploy.md 2.3節)。
 # 設定ロジックは deploy/scripts/setup-mcp-env.sh にある。
 on:
   workflow_dispatch:
     inputs:
       overwrite:
-        description: "既存のMCP連携の値(乱数・URL・フラグ)を上書きする。trueでは共有シークレットを再生成し、backend・mcpの両方を同時に更新する"
+        description: "既存のMCP連携の値(乱数・URL・フラグ)を上書きする。trueでは共有シークレットを再生成し、backend・mcpの両方を同時に更新する。DCRの設定には作用しない"
         type: boolean
         default: false
+      dcr_enabled:
+        description: "DCR(MCP_DCR_ENABLED)。unchanged=両キーに触れない(既定) / true=有効化(redirect_domainsを指定したときは検証のうえ設定。空なら MCP_REDIRECT_DOMAINS に触れず既定オリジン=claude.ai・claude.com・chatgpt.com・agent.meta.ai) / false=無効化(MCP_DCR_ENABLEDをfalseに設定。MCP_REDIRECT_DOMAINSは触れない)"
+        type: choice
+        options:
+          - unchanged
+          - "true"
+          - "false"
+        default: unchanged
+      redirect_domains:
+        description: "DCRで許可するredirect URIのオリジン(カンマ区切り。https://<host>形式のみ。例 https://agent.meta.ai)。dcr_enabled=trueのとき任意(空なら既定オリジンを使い、キーに触れない)。* ・http://・パス付きは不可"
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -32,6 +45,19 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@v6
+
+      - name: Check inputs before connecting to the server
+        env:
+          REDIRECT_DOMAINS: ${{ inputs.redirect_domains }}
+        run: |
+          # redirect_domainsはリモートのシェルで引用して渡すため、許可する文字以外(特に ' や空白)は
+          # サーバーへ接続する前に失敗させる。空は許可する(dcr_enabled=trueのときの必須確認はスクリプトで行う)。
+          case "$REDIRECT_DOMAINS" in
+            *[!A-Za-z0-9:/.,_-]*)
+              echo "::error::redirect_domains may contain only A-Z a-z 0-9 : / . , _ - (no quotes, spaces or other symbols)" >&2
+              exit 1
+              ;;
+          esac
 
       - name: Set up SSH
         run: |
@@ -58,9 +84,11 @@ jobs:
         env:
           APP_PUBLIC_URL: ${{ secrets.APP_PUBLIC_URL }}
           OVERWRITE: ${{ inputs.overwrite }}
+          DCR_MODE: ${{ inputs.dcr_enabled }}
+          REDIRECT_DOMAINS: ${{ inputs.redirect_domains }}
         run: |
           scp -F "$HOME/.ssh/config" deploy/scripts/setup-mcp-env.sh deploy-target:/tmp/setup-mcp-env.sh
-          ssh deploy-target "chmod +x /tmp/setup-mcp-env.sh && /tmp/setup-mcp-env.sh '$DEPLOY_BASE_DIR' '$APP_PUBLIC_URL' '$OVERWRITE'; rc=\$?; rm -f /tmp/setup-mcp-env.sh; exit \$rc"
+          ssh deploy-target "chmod +x /tmp/setup-mcp-env.sh && /tmp/setup-mcp-env.sh '$DEPLOY_BASE_DIR' '$APP_PUBLIC_URL' '$OVERWRITE' '$DCR_MODE' '$REDIRECT_DOMAINS'; rc=\$?; rm -f /tmp/setup-mcp-env.sh; exit \$rc"
 
       - name: Notice
         run: |

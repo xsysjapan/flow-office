@@ -144,8 +144,18 @@ MCPサーバー(mcp/)はClaudeそのものを信用せず、mcp/自身が発行�
   (`/access/me`)で制御する。各ツールは一覧(`shouldRegister`)と実行時の両方で確認する
 - 認可コード+PKCEは`S256`のみ(`plain`・省略は拒否)。アクセストークン15分、リフレッシュトークン30日(設定可)
 - クライアント登録は事前登録(`php artisan mcp:register-client`等)が正。DCRは`MCP_DCR_ENABLED`で有効にした場合のみで、
-  `mcp.redirect_domains`は前方一致(末尾`/`付与)で明示した値に限定する(既定の`*`は全開放のため禁止)。
+  `mcp.redirect_domains`は前方一致(末尾`/`付与)で許可するオリジンに限定する(`laravel/mcp`の既定の`*`は全開放のため禁止)。
+  許可オリジンの既定値(`MCP_REDIRECT_DOMAINS`が**未設定**のとき): `https://claude.ai`・`https://claude.com`・`https://chatgpt.com`・`https://agent.meta.ai`
+  (定数は`mcp/config/mcp.php`)。`MCP_REDIRECT_DOMAINS`を**設定すると既定は使われず**その値だけになる。**空文字(`MCP_REDIRECT_DOMAINS=`)は許可なし**で、
+  未設定(既定)とは区別する。Claude・ChatGPTのコールバックURIは想定値で**実機未確認**(確認結果は下の表に記録する)。
+  Gemini・Cursor・VS Code等の追加は、実コールバックURIを確認してから定数へ1行追加する(テストも追加する)。
   DCR登録は「未検証」で、承認画面で参照系スコープしか選べない
+- DCR有効時の運用: 本番では`setup-mcp-env`ワークフローの`dcr_enabled`(`true`で有効化・`false`で無効化・`unchanged`で触れない)と`redirect_domains`入力で設定する(docs/28 2.3.1)。
+  DCRの設定は`overwrite`と無関係に入力値で更新され、共有シークレットは再生成されない。
+  `redirect_domains`を空のまま`dcr_enabled=true`で実行すると、`MCP_REDIRECT_DOMAINS`には触れず既定のオリジンを使う。
+  値を入力したときは、その値だけを許可するオリジンとして設定する(例: `https://agent.meta.ai`)。
+  未検証クライアントの同意画面は毎回表示される。
+  事前登録クライアントはDCR有効時も併用できる。DCR無効時は`registration_endpoint`を広告しない(docs/27 7節の疎通確認)
 - 退職・無効化(backendが401/403)・連携停止・`MCP_ENABLED=false`で即時に拒否する。refreshはPassport内で完結するため、
   失効は次のツール呼び出し時になる場合がある(短いアクセストークンで影響を限定する)
 - 同意は毎回UC-I004の許可画面で取得し、使い回さない
@@ -242,8 +252,12 @@ MCP経由でファイルそのものを送れない構成の場合、Claudeが�
   ワークスペース内に公開する。ツール変更時は再スキャン・承認・再公開する。社員は接続して`@flow-office`で利用する
 - Muse(実験的): 任意のリモートMCP対応・組織配布が公式に未確認のため、社員が各自「flow-officeのCustom Connectorを作成してください。
   Remote MCP endpoint: <URL>、Transport: Streamable HTTP、Authentication: OAuth 2.1 Authorization Code + PKCE。会社アカウントの認証画面を
-  開いてください。認証情報をチャットに入力・保持しないでください」と依頼して登録する。redirect URIが拒否された場合は`mcp_audit_logs`の
-  拒否記録から実際のURIを確認し、確認できた正確なURIだけを事前登録クライアントに追加する(推測で追加しない)。
+  開いてください。認証情報をチャットに入力・保持しないでください」と依頼して登録する。管理者の組織登録は不要。
+  DCR(`MCP_DCR_ENABLED=true`)が有効な環境では、クライアントIDも不要。
+  つながらない場合の注記: 実機確認(2026-12-20)では、Museは接続時にクライアントIDを求めた(DCR無効のため)。その場合は運用担当者が
+  `php artisan mcp:register-client "Muse" "https://agent.meta.ai/api/hatch/oauth/callback"`で発行したクライアントIDを社員に伝え、Museへ入力させる
+  (redirect URIはMuseの案内で確認した`https://agent.meta.ai/api/hatch/oauth/callback`。許可オリジンは`https://agent.meta.ai`)。
+  redirect URIが拒否された場合は`mcp_audit_logs`の拒否記録から実際のURIを確認し、確認できた正確なURIだけを事前登録クライアントに追加する(推測で追加しない)。
   本番データ・更新操作は会社のデータ取扱の確認後に許可する
 
 エラー対応: 「許可する」が出ずログインに戻る→セッション切れ(「接続」からやり直す)。許可したのに拒否される→外したスコープまたは本人の
@@ -260,6 +274,10 @@ Claudeは再接続で反映する。
 | Claude | Team/Enterprise(個人検証はFree/Pro/Max) | 事前登録(DCRは既定無効) | 未検証 | OAuth(S256) | 未検証 | 未検証 | 未検証 | 未検証 | 未実施 |
 | ChatGPT | Business/Enterprise/Edu | 事前登録 | 未検証 | OAuth(S256) | 未検証 | 未検証 | 未検証 | 未検証 | 未実施 |
 | Muse | 不明(日本での提供含め未確認) | 実測後に決定 | 未検証 | OAuth(S256) | 未検証 | 未検証 | 未検証 | 未検証 | 未実施 |
+
+既定の許可オリジン(DCR)の実コールバックURIの確認状況: Claude(`https://claude.ai/api/mcp/auth_callback`)・ChatGPT(`https://chatgpt.com/connector_platform_oauth_redirect`)は
+ドキュメントの記載に基づく想定で**実機未確認**。Museの`https://agent.meta.ai/api/hatch/oauth/callback`はユーザー提示の値(2026-12-20)。
+`https://claude.com`は既定の許可オリジンとして入れたが、対応するコールバックURIは未確認。確認結果はこの表に追記する。
 
 ## mcp/のDBテーブル
 

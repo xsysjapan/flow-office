@@ -921,8 +921,8 @@ MCP_ENABLED=true                       # falseでMCP・OAuthの全エンドポ�
 MCP_FRONTEND_LINK_URL=https://example.com/flow-office/mcp-link   # フロントの許可画面
 MCP_LINK_REQUEST_KEY=...               # 署名付きrequest(JWT HS256)の鍵。32バイト以上。backendと同じ値
 MCP_LINK_SHARED_SECRET=...             # ワンタイムコード交換のシークレット。上の鍵とは別の値。backendと同じ値
-MCP_DCR_ENABLED=false                  # DCR(動的クライアント登録)。既定は無効
-MCP_REDIRECT_DOMAINS=                  # DCRを有効にする場合のみ。前方一致のオリジン形式(例 https://claude.ai)。`*`は禁止
+MCP_DCR_ENABLED=false                  # DCR(動的クライアント登録)。既定は無効。変更はsetup-mcp-envの dcr_enabled(true/false)で行う(docs/28 2.3.1)
+# MCP_REDIRECT_DOMAINS=                # DCR有効時のみ使用。未設定(この行を書かない)なら既定(claude.ai・claude.com・chatgpt.com・agent.meta.ai)。空文字(`MCP_REDIRECT_DOMAINS=`)は許可なし。値を入れるとその値だけ(例 https://agent.meta.ai)。`*`・http://・パス付きは不可
 ```
 
 backend/の`.env`にも`MCP_LINK_REQUEST_KEY`・`MCP_LINK_SHARED_SECRET`(mcp/と同じ値)と`MCP_LINK_CALLBACK_ALLOWED`
@@ -933,10 +933,14 @@ backend/の`.env`にも`MCP_LINK_REQUEST_KEY`・`MCP_LINK_SHARED_SECRET`(mcp/と
 1. **発行済みトークンは全て失効する**: 認可サーバーが自前実装からPassportへ変わるため、既存のOAuthトークン・クライアントは使えなくなる。
    全社員がAIサービスで再接続する。事前に周知する(本機能は未展開のため影響は限定的)
 2. **事前登録クライアントを作る**: `php artisan mcp:register-client "<名前>" "<redirect URI>"`をClaude・ChatGPT(・Muse)ごとに実行する。
-   redirect URIは各サービスの画面に表示される値と完全一致させる(Claudeは`https://claude.ai/api/mcp/auth_callback`)。
+   redirect URIは各サービスの画面に表示される値と完全一致させる(Claudeは`https://claude.ai/api/mcp/auth_callback`。
+   Museは`https://agent.meta.ai/api/hatch/oauth/callback`。DCR有効時はMuseのクライアントIDは不要で、DCR無効の環境でだけ発行する)。
    発行されたClient IDだけを管理者がAIサービスの管理画面に入力する(Secretは扱わない。公開クライアント+PKCE)
-3. **`mcp.redirect_domains`の既定は`*`(全開放)**: `laravel/mcp`の既定のため、`config/mcp.php`・`MCP_REDIRECT_DOMAINS`で必ず上書きされていることを確認する。
-   DCRは既定で無効(`MCP_DCR_ENABLED=false`)。有効にする場合は前方一致・末尾`/`付与で比較される仕様に注意する
+3. **`mcp.redirect_domains`の既定は`*`(全開放)にしない**: `laravel/mcp`の既定は`*`のため、`config/mcp.php`で必ず上書きする(現在は主要AIサービスの4オリジンを既定とする定数。`MCP_REDIRECT_DOMAINS`が未設定のときだけ使う)。
+   本番の`MCP_REDIRECT_DOMAINS`は「未設定」「空文字(許可なし)」「値あり(その値だけ)」の3通りで意味が違うため、設定の変更時は確認する。
+   DCRは既定で無効(`MCP_DCR_ENABLED=false`)。有効にする場合は`setup-mcp-env`の`dcr_enabled=true`(`redirect_domains`は任意)で設定し、
+   無効にする場合は`dcr_enabled=false`で設定する(docs/28 2.3.1)。DCRの設定は`overwrite`と無関係に入力値で更新され、共有シークレットは再生成されない。
+   前方一致・末尾`/`付与で比較される仕様に注意する
 4. **well-knownの転送**: OAuthのメタデータ(RFC 9728のパス付き形式)は、ホストルート直下の
    `https://example.com/.well-known/oauth-protected-resource/flow-office/mcp`と`.../oauth-authorization-server/flow-office/mcp`に置く必要がある。
    これらを`mcp/`のwell-knownへ転送する設定を、Apache(ドキュメントルート直下の`.htaccess`等)・リバースプロキシに入れる
@@ -972,7 +976,7 @@ curl -I https://example.com/flow-office/                                  # 200 
 curl    https://example.com/flow-office/api/onboarding/status             # 200 JSON (backend)
 curl -I https://example.com/flow-office/api/api-docs                      # 200 (Swagger UI)
 curl    https://example.com/.well-known/oauth-protected-resource/flow-office/mcp   # 200 JSON(resourceがMCP URLと一致すること)
-curl    https://example.com/.well-known/oauth-authorization-server/flow-office/mcp # 200 JSON(S256のみ。registration_endpointが無いこと=DCR無効)
+curl    https://example.com/.well-known/oauth-authorization-server/flow-office/mcp # 200 JSON(S256のみ。DCR無効: registration_endpointが無い / DCR有効: registration_endpointがある)
 curl -I -X POST https://example.com/flow-office/mcp/                      # 401 + WWW-Authenticate(トークン無し。404/405/500ではないこと)
 ```
 

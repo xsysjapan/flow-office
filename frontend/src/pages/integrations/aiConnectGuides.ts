@@ -16,6 +16,8 @@ export const GUIDE_NOTICE = '画面名・ボタン名は各社の更新で異な
 
 export const CLAUDE_REDIRECT_URI = 'https://claude.ai/api/mcp/auth_callback'
 
+export const MUSE_REDIRECT_URI = 'https://agent.meta.ai/api/hatch/oauth/callback'
+
 type GuideOptions = { mcpUrl: string }
 
 const ADMIN_CONFIRM_STEP: GuideStep = {
@@ -81,7 +83,13 @@ export function getEmployeeGuide(service: ServiceKey, { mcpUrl }: GuideOptions):
             },
           ],
         },
-        finishStep,
+        {
+          ...finishStep,
+          body: [
+            ...finishStep.body,
+            'クライアントIDは通常不要です。接続画面でクライアントIDを求められた場合は、管理者に依頼してください(管理者は「管理者向け」の手順の注記で発行します)。',
+          ],
+        },
       ]
   }
 }
@@ -151,11 +159,21 @@ export function getAdminGuide(service: ServiceKey, { mcpUrl }: GuideOptions): Gu
           title: '組織への登録は不要',
           body: [
             'Museは管理者が組織に登録する必要はありません。社員が各自で「API・MCP連携」画面から登録します。',
+            'クライアントIDも不要です(DCRで社員が各自登録します)。',
           ],
         },
         {
           title: '社員への案内',
           body: ['社員は「API・MCP連携」画面の「Muse」を選ぶと、登録手順を確認できます。'],
+        },
+        {
+          title: 'つながらない場合の注記',
+          body: [
+            'Museの接続画面でクライアントIDを求められた場合だけ、運用担当者が事前登録クライアントを発行します。',
+            '運用担当者は次のコマンドを実行し、表示されたクライアントIDを社員に伝えます。redirect URIは下の値をそのまま使います。',
+            'php artisan mcp:register-client "Muse" "<下のredirect URI>"',
+          ],
+          copyValues: [{ label: 'Museのredirect URI', value: MUSE_REDIRECT_URI }],
         },
       ]
   }
