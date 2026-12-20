@@ -1711,10 +1711,25 @@ export interface McpLinkRequestScope {
 
 export interface McpLinkRequest {
   client_name: string;
+  /** 最終判定(mcpの検証済み OR 組織の認定)。更新系スコープを選べるかはこの値で決まる。 */
   verified: boolean;
+  /** 組織が認定しているか(「認定済み」バッジ用)。 */
+  certified_by_org: boolean;
+  /** 本人が組織の認定を行えるか(`mcp_client.trust`を保持し、未認定のとき)。 */
+  can_certify: boolean;
   redirect_host: string;
   scopes: McpLinkRequestScope[];
   cancel_url: string;
+}
+
+/** 管理画面「AI連携の設定」の認定アプリ一覧(`GET /admin/mcp-clients/certified`)の1件。 */
+export interface CertifiedMcpClient {
+  client_id: string;
+  client_name: string;
+  redirect_host: string;
+  trusted_by_user_id: string;
+  trusted_by_user_name: string;
+  trusted_at: string;
 }
 
 /** UC-N001: 自分宛て通知。confirmed_atがnullなら未読。 */

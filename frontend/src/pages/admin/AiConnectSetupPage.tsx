@@ -1,15 +1,23 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
+import type { CertifiedMcpClient } from '../../api/types'
 import { useAuth } from '../../auth/useAuth'
 import { Button } from '../../components/Button/Button'
 import { Card } from '../../components/Card/Card'
+import { ConfirmActionDialog } from '../../components/ConfirmActionDialog/ConfirmActionDialog'
 import { CopyableValue } from '../../components/CopyableValue/CopyableValue'
+import { EmptyState } from '../../components/EmptyState/EmptyState'
+import { ErrorMessage } from '../../components/ErrorMessage/ErrorMessage'
+import { LoadingState } from '../../components/LoadingState/LoadingState'
 import { PageHeader } from '../../components/PageHeader/PageHeader'
 import { PermissionDenied } from '../../components/PermissionDenied/PermissionDenied'
 import { StepWizard, type WizardStep } from '../../components/StepWizard/StepWizard'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '../../components/ui/dialog'
 import { Label } from '../../components/ui/label'
 import { RadioGroup, RadioGroupItem } from '../../components/ui/radio-group'
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../components/ui/table'
+import { useCertifiedMcpClients, useUncertifyMcpClient } from '../../hooks/useMcpClients'
+import { notify } from '../../lib/notify'
 import { getMcpEndpointUrl } from '../../lib/mcpEndpoint'
 import { GUIDE_NOTICE, getAdminGuide, type GuideStep, type ServiceKey } from '../integrations/aiConnectGuides'
 
@@ -38,13 +46,104 @@ function toWizardSteps(guide: GuideStep[]): WizardStep[] {
   }))
 }
 
-/** UC: 管理者がClaude・ChatGPTのコネクター登録に使う接続用URLと、組織への登録手順を確認する(表示のみ)。 */
+function formatDateTime(value: string): string {
+  return new Date(value).toLocaleString('ja-JP', { dateStyle: 'medium', timeStyle: 'short' })
+}
+
+/**
+ * 管理者が組織として認定したMCPクライアント(認定アプリ)の一覧と、認定の解除。
+ * 解除しても既存の連携は残る(「API・MCP連携」画面で停止する。決定3・決定12)。
+ */
+function CertifiedMcpClientsSection() {
+  const { data, isLoading, error } = useCertifiedMcpClients()
+  const uncertify = useUncertifyMcpClient()
+  const [target, setTarget] = useState<CertifiedMcpClient | null>(null)
+
+  const handleUncertify = async () => {
+    if (target === null) return
+    await uncertify.mutateAsync(target.client_id)
+    notify.success('認定を解除しました', { description: '既存の連携は「API・MCP連携」画面で停止してください。' })
+  }
+
+  return (
+    <Card title="認定アプリ">
+      <div className="flex flex-col gap-4">
+        <p className="text-sm text-muted-foreground">
+          組織として利用を認めたアプリです。認定されたアプリは、社員が許可画面で更新操作も選べます。
+        </p>
+        {isLoading && <LoadingState />}
+        {error && <ErrorMessage error={error} fallback="認定アプリの一覧を取得できませんでした。" />}
+        {data && data.data.length === 0 && (
+          <EmptyState
+            title="認定済みのアプリはありません"
+            description="未検証のアプリは、社員が許可画面で接続したときに「組織でこのアプリの利用を認める」から認定できます。"
+          />
+        )}
+        {data && data.data.length > 0 && (
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>名前</TableHead>
+                <TableHead>接続先</TableHead>
+                <TableHead>認定した人</TableHead>
+                <TableHead>認定日時</TableHead>
+                <TableHead>操作</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {data.data.map((client) => (
+                <TableRow key={client.client_id}>
+                  <TableCell className="whitespace-normal font-medium text-foreground">{client.client_name}</TableCell>
+                  <TableCell className="text-muted-foreground">{client.redirect_host}</TableCell>
+                  <TableCell className="text-muted-foreground">{client.trusted_by_user_name}</TableCell>
+                  <TableCell className="text-muted-foreground">{formatDateTime(client.trusted_at)}</TableCell>
+                  <TableCell>
+                    <Button size="sm" variant="secondary" onClick={() => setTarget(client)}>
+                      認定を解除
+                    </Button>
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        )}
+        <p className="text-xs text-muted-foreground">
+          既存の連携は残ります。『API・MCP連携』で停止してください。
+        </p>
+      </div>
+
+      <ConfirmActionDialog
+        open={target !== null}
+        onOpenChange={(open) => {
+          if (!open) {
+            setTarget(null)
+            uncertify.reset()
+          }
+        }}
+        title="このアプリの認定を解除しますか?"
+        description={
+          <>
+            <span className="block">{target?.client_name}(接続先: {target?.redirect_host})</span>
+            <span className="mt-2 block">既存の連携は残ります。『API・MCP連携』で停止してください。解除後に新しく許可するアプリは、未検証として参照のみ使えます。</span>
+          </>
+        }
+        confirmLabel="認定を解除する"
+        onConfirm={handleUncertify}
+        isPending={uncertify.isPending}
+        error={uncertify.error}
+      />
+    </Card>
+  )
+}
+
+/** UC: 管理者がClaude・ChatGPTのコネクター登録に使う接続用URLと、組織への登録手順を確認する。認定アプリの一覧と解除も行う。 */
 export function AiConnectSetupPage() {
   const { user } = useAuth()
   const [selected, setSelected] = useState<ServiceKey | null>(null)
   const [openService, setOpenService] = useState<ServiceKey | null>(null)
 
   const canView = user?.effective_permissions?.includes('system_settings.read') ?? false
+  const canTrust = user?.effective_permissions?.includes('mcp_client.trust') ?? false
   if (!canView) {
     return (
       <div className="flex flex-col gap-8">
@@ -104,6 +203,8 @@ export function AiConnectSetupPage() {
           )}
         </DialogContent>
       </Dialog>
+
+      {canTrust && <CertifiedMcpClientsSection />}
 
       <p className="text-xs text-muted-foreground">
         社員は<Link to="/integrations" className="underline">API・MCP連携</Link>画面から、自分のAIアプリを接続します。

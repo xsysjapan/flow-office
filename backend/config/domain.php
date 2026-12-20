@@ -314,10 +314,14 @@ use App\Domain\Integration\Commands\AuthorizeMcpLink;
 use App\Domain\Integration\Commands\RegisterIntegration;
 use App\Domain\Integration\Commands\ReissueIntegrationToken;
 use App\Domain\Integration\Commands\RevokeIntegration;
+use App\Domain\Integration\Commands\TrustMcpClient;
+use App\Domain\Integration\Commands\UntrustMcpClient;
 use App\Domain\Integration\Handlers\AuthorizeMcpLinkHandler;
 use App\Domain\Integration\Handlers\RegisterIntegrationHandler;
 use App\Domain\Integration\Handlers\ReissueIntegrationTokenHandler;
 use App\Domain\Integration\Handlers\RevokeIntegrationHandler;
+use App\Domain\Integration\Handlers\TrustMcpClientHandler;
+use App\Domain\Integration\Handlers\UntrustMcpClientHandler;
 use App\Domain\Notification\Commands\ConfirmNotification;
 use App\Domain\Notification\Handlers\ConfirmNotificationHandler;
 use App\Domain\PaidLeave\Commands\ApprovePaidLeaveRequest;
@@ -607,6 +611,8 @@ return [
         AuthorizeMcpLink::class => AuthorizeMcpLinkHandler::class,
         RevokeIntegration::class => RevokeIntegrationHandler::class,
         ReissueIntegrationToken::class => ReissueIntegrationTokenHandler::class,
+        TrustMcpClient::class => TrustMcpClientHandler::class,
+        UntrustMcpClient::class => UntrustMcpClientHandler::class,
 
         ConfirmNotification::class => ConfirmNotificationHandler::class,
 

@@ -14,6 +14,15 @@ export function authorizeMcpLink(input: AuthorizeMcpLinkInput): Promise<{ data: 
   return apiFetch('/users/me/integrations/mcp-link-codes', { method: 'POST', body: input })
 }
 
+export interface CertifyMcpLinkInput {
+  request: string
+}
+
+/** 本人が組織の認定を行う(`mcp_client.trust`が必要)。対象クライアントは署名付きrequestのクレームで決まる。 */
+export function certifyMcpLink(input: CertifyMcpLinkInput): Promise<{ data: { client_id: string; certified: true } }> {
+  return apiFetch('/users/me/integrations/mcp-link-requests/certify', { method: 'POST', body: input })
+}
+
 export function fetchMyIntegrations(): Promise<ApplicationIntegration[]> {
   return apiFetch('/users/me/integrations')
 }

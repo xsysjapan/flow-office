@@ -94,6 +94,34 @@ docs/33-usecases-attendance-external-api.md)とは別概念・別テーブルで
 関連イベント: `application_integration.registered`(操作経路`mcp`)、`application_integration.revoked`
 関連テーブル: `application_integrations`、`mcp_link_codes`(認証手続きの保持領域。許可の判断は上記イベントが正)
 
+## UC-I005: 管理者がMCPクライアントを組織として認定する(認定アプリ)
+
+未検証のMCPクライアント(DCR登録で、mcpが`verified=false`と署名したもの)は、参照系のスコープしか許可できない。
+管理者は、組織として利用を認めたクライアントを「認定」できる。認定したクライアントは、以後の許可で更新系のスコープも
+選べる(docs/changesets/20261220-trusted-mcp-clients)。画面の言葉は「認定アプリ」で、「信頼」とは呼ばない。
+
+- 有効な検証済み = mcpが`verified=true`と署名したクレーム OR backendで認定されている(`mcp_trusted_clients`に載っている)。
+  判定は`McpClientTrustPolicy::isVerified`の1か所だけで行い、許可画面の表示(`show`)と許可(`AuthorizeMcpLinkHandler`)が使う
+- 認定の単位はMCPクライアントの`client_id`(UUID)。redirect URI・名前が変わっても別クライアントとして扱う。DCRの再登録で
+  新しい`client_id`になるため、認定のし直しが要る
+- 許可画面(`/mcp-link`)で、権限`mcp_client.trust`を持つ管理者にだけ「組織でこのアプリの利用を認める」を出す。確認ダイアログに
+  接続先ホスト・名前(自己申告)と「この操作で、全社員がこのアプリの更新操作を許可できるようになります」を表示する
+- 認定しても、許可画面は毎回出る(同意の使い回しはしない)。本人の権限の範囲で選ぶ検証(`McpLinkScopePolicy`)は緩めない
+- 解除(管理画面「AI連携の設定」の「認定アプリ」一覧)後の新しい許可は未検証扱い(参照系のみ)になる。解除しても既存の連携は
+  自動では止まらない(「API・MCP連携」画面で停止する。既知の制約)
+- 一般社員が認定を依頼する導線(段階B)は別の変更で扱う
+
+API(`McpLinkController`・`McpClientTrustController`):
+- `POST /users/me/integrations/mcp-link-requests/certify`(本文`{request: <JWT>}`): 署名付きrequestを検証し、その`client_id`だけを認定する。
+  nonceは消費しない。権限なし403・JWT不正/期限切れ/callback不許可422
+- `GET /users/me/integrations/mcp-link-requests`の応答に`verified`(最終判定)・`certified_by_org`・`can_certify`を含む
+- `GET /admin/mcp-clients/certified`・`POST /admin/mcp-clients/{clientId}/uncertify`(解除。未認定でも204)
+
+関連イベント: `mcp_client.trusted`(clientId・clientName・redirectHost・trustedByUserId・trustedByUserName)、
+`mcp_client.untrusted`(clientId・clientName・redirectHost・untrustedByUserId・untrustedByUserName)
+関連テーブル: `mcp_trusted_clients`(認定中のクライアントの一覧。正は上記イベント)
+関連権限: `mcp_client.trust`(全社。管理者ロールに付与。既存環境は`access-control:grant-mcp-client-trust-permission`で付与する)
+
 ## アプリ・MCP連携管理画面(UI)
 
 - 社員向け「API・MCP連携」(`/integrations`。AIだけでなくAPI利用もセルフサービスで許すため名称・個人トークン発行機能を維持): 「連携を始める」で入口(Claude / ChatGPT / Muse / 自分で作ったアプリ・個人トークン)を選ぶと、対応する手順ウィザードを表示する。下段の「連携中のアプリ」に連携一覧(接続日・最終利用・状態・行内で停止・再発行)

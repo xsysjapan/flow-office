@@ -1,8 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   authorizeMcpLink,
+  certifyMcpLink,
   getMcpLinkRequest,
   type AuthorizeMcpLinkInput,
+  type CertifyMcpLinkInput,
   fetchMyIntegrations,
   registerIntegration,
   reissueIntegrationToken,
@@ -34,6 +36,18 @@ export function useAuthorizeMcpLink() {
     mutationFn: (input: AuthorizeMcpLinkInput) => authorizeMcpLink(input),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['integrations', 'me'] })
+    },
+  })
+}
+
+/** 認定後は許可画面の表示(show)を取り直し、更新系スコープを選べる状態にする。 */
+export function useCertifyMcpLink() {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: (input: CertifyMcpLinkInput) => certifyMcpLink(input),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['integrations', 'mcp-link-request'] })
     },
   })
 }

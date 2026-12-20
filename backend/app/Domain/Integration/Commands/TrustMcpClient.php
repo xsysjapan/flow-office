@@ -1,0 +1,19 @@
+<?php
+
+namespace App\Domain\Integration\Commands;
+
+use App\Domain\EventSourcing\Contracts\Command;
+
+/**
+ * UC-I005: 管理者がMCPクライアントを組織として認定する(冪等。認定済みなら何もしない)。
+ * 入力の`clientId`・`clientName`・`redirectHost`は、署名付きrequest(JWT)を検証した結果だけを入れる。
+ */
+class TrustMcpClient implements Command
+{
+    public function __construct(
+        public readonly string $clientId,
+        public readonly string $clientName,
+        public readonly string $redirectHost,
+        public readonly string $trustedByUserId,
+    ) {}
+}

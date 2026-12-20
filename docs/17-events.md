@@ -261,6 +261,16 @@
 - `application_integration.token_reissued` (アクセストークンの再発行)
 - `application_integration.revoked`
 
+### MCPクライアントの認定(UC-I005。docs/25 UC-I005、docs/changesets/20261220-trusted-mcp-clients)
+
+集約はMCPクライアントの`client_id`単位(`McpClientTrustAggregate`)。認定済みへの認定・未認定への解除は記録しない(冪等)。
+- `mcp_client.trusted` (組織がMCPクライアントを認定した。権限`mcp_client.trust`の本人が、許可画面の認定API経由で行う)
+  - `clientId`・`clientName`・`redirectHost`(署名付きrequestの検証済みのクレーム。名前は自己申告)
+  - `trustedByUserId`・`trustedByUserName`(認定した管理者)
+- `mcp_client.untrusted` (認定を解除した。管理画面「認定アプリ」から)
+  - `clientId`・`clientName`・`redirectHost`(認定時の値を引き継ぐ)
+  - `untrustedByUserId`・`untrustedByUserName`(解除した管理者。認定時の`trustedBy*`とは別の操作主体)
+
 ## AttendanceImport / MonthlyAttendanceDraft (docs/26-usecases-monthly-import.md)
 
 - `attendance_import_session.created`

@@ -1,6 +1,6 @@
 # 管理者がMCPクライアントを「信頼」できるようにする
 
-ステータス: 検討中
+ステータス: 実装中
 
 ## 変更要望(原文)
 「管理者が登録済みのアプリケーションを信頼できるようにしてください」(2026-12-20。直前の経緯: DCRで登録したMuseが許可画面で「未検証」と表示され、参照系の操作しか許可できない。`MCP_REDIRECT_DOMAINS`は登録の許可範囲であって信頼ではない)。
@@ -55,6 +55,21 @@
 - **決定11 信頼単位の根拠**: 署名鍵(`MCP_LINK_REQUEST_KEY`)を持つのはmcpとbackendだけで、`client_id`は推測不能なUUID。第三者は自分のclient_idしか名乗れず偽装できないためclient_id単位とする(名前+ホスト単位は偽装可能で不採用)。DCRは再登録で新しいclient_idになり、認定のし直しが必要(画面の説明に記載)。`PruneClients`(90日未使用のDCRクライアント削除)でmcp側から消えても認定の行は残りうる(解除で消せる)。認定は環境(backend)ごとに必要。1つのclient_idの複数redirect URIの全てに効く(DCRのredirect_uriは`redirect_domains`で限定されている)。
 - **決定12 管理画面の「認定アプリ」**: `GET /admin/mcp-clients/certified`(一覧)・`POST /admin/mcp-clients/{clientId}/uncertify`(解除)を新設(OpenAPI・frontendのapi/hook/型・story・test)。権限は一覧・解除とも`mcp_client.trust`(ナビは既存の`administration.settings`Featureの下で`mcp_client.trust`を必須に)。解除時の既存連携の扱い: 現状`ApplicationIntegrationRegistered`に`client_id`が無く、解除時に該当クライアントの既存連携一覧を出せない。解除ダイアログと一覧に「既存の連携は残ります。『API・MCP連携』で停止してください」と明記する(一括停止・既存連携の一覧化は、`registered`イベントへのclient_id追加が前提の後続)。
 
+## ユーザー確認済み(2026-12-20)
+信頼の単位=client_id、導線=許可画面でその場で認定、権限`mcp_client.trust`は管理者ロールのみ、一般社員の依頼は「アプリの認定」に限る、の方針で実装に進む(「その方針で認定アプリを進めてください」)。
+
+## API契約(実装の分担のため先に固定)
+- `GET /users/me/integrations/mcp-link-requests?request=<JWT>`(既存show)の応答`data`に追加: `verified`(最終判定=mcpの検証済み OR 組織の認定)、`certified_by_org`(bool)、`can_certify`(bool。`mcp_client.trust`保持かつ未認定)、`pending_trust_request`(`{workflow_request_id: string}`|null。段階B)。
+- `POST /users/me/integrations/mcp-link-requests/certify` 本文`{request: <JWT>}` → 200 `{data:{client_id, certified:true}}`。権限なし403、JWT不正・期限切れ・callback不許可422。
+- `GET /admin/mcp-clients/certified` → `{data:[{client_id, client_name, redirect_host, trusted_by_user_id, trusted_by_user_name, trusted_at}]}`(権限`mcp_client.trust`)。
+- `POST /admin/mcp-clients/{clientId}/uncertify` → 204(未認定でも204=冪等)。
+- 段階B: `POST /users/me/integrations/mcp-link-requests/certification-requests` 本文`{request: <JWT>, approver_user_id, purpose}` → 201 `{data:{workflow_request_id}}`(重複申請は422、承認者が`mcp_client.trust`を持たなければ422`approver_user_id`)。
+
+## 実装の段階
+- 段階A(backend): Permission・既存管理者ロールへの付与の移行・`McpClientTrust`集約/イベント/Projector・`McpClientTrustPolicy`・認定API・管理画面API・docs。
+- 段階C(frontend): 許可画面の認定ボタン・バッジ・説明、管理画面「認定アプリ」、api/hook/型。段階Aと並行(上のAPI契約をモックして進める)。
+- 段階B(backend+frontend): 申請種別`mcp_client_trust`・Reactor・依頼API・依頼ダイアログ。A完了後。
+
 ## 受け入れ条件(案)
 - 管理者が許可画面で未検証のMuseを信頼すると、同じ画面で更新系スコープを選べる。一般社員の画面には信頼ボタンが出ない(権限なしのAPIは403)。
 - 信頼済みクライアントでの新規連携は、以後、全社員が更新系を選べる。信頼を解除すると、新しい許可は参照系のみに戻る。
@@ -71,3 +86,8 @@
 2. 信頼を許可画面でその場で行う導線(管理者が自分で接続して初めて信頼できる)でよいか。
 3. 新設Permission名・付与先ロール(`mcp_client.trust`を管理者ロールだけ)でよいか。
 4. 申請は「その場で信頼を求める」用途(決定5)に絞ってよいか。それとも、より広い「権限設定の申請」(例: 自分の連携に更新系スコープの許可を求める、一般の権限付与申請)まで含めるか。
+
+## 実装結果(段階A・C 完了、段階B 未着手)
+- 段階A(backend): 全件2835 passed。解除イベントの項目は untrustedByUserId/untrustedByUserName(操作主体を誤読させないため仕様から変更)。既存管理者ロールへの付与は運用コマンド `access-control:grant-mcp-client-trust-permission`(管理画面の運用コマンドから `--execute`。デプロイ後に環境ごとに1回実行が必要)。
+- 段階C(frontend): 全件2123 passed。権限は、ページ・ナビは `system_settings.read` のみ、「認定アプリ」セクションだけ `mcp_client.trust`。
+- 残り: 段階B(依頼API・申請種別・ダイアログ)、docs/27 へ運用コマンド実行手順の追記、実APIとの結合確認。

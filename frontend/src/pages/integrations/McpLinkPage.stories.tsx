@@ -9,6 +9,8 @@ const REQUEST = 'signed.jwt.value'
 const linkRequest: McpLinkRequest = {
   client_name: 'Claude',
   verified: true,
+  certified_by_org: false,
+  can_certify: false,
   redirect_host: 'claude.ai',
   scopes: [
     { key: 'profile:self:read', label: '自分のプロフィール情報の閲覧', required: true, write: false },
@@ -46,6 +48,17 @@ export const Verified: Story = {
   render: withSeeded(linkRequest),
 }
 
+/** 未検証・本人は認定できない(参照のみ。認定ボタンは出ない)。 */
 export const Unverified: Story = {
   render: withSeeded({ ...linkRequest, client_name: 'Unknown AI', verified: false, redirect_host: 'example.com' }),
+}
+
+/** 未検証・管理者(mcp_client.trust)が認定できる。「組織でこのアプリの利用を認める」ボタンが出る。 */
+export const Certifiable: Story = {
+  render: withSeeded({ ...linkRequest, client_name: 'Muse', verified: false, redirect_host: 'muse.example.com', can_certify: true }),
+}
+
+/** 組織が認定済み。「認定済み」バッジで、更新系スコープも選べる。 */
+export const Certified: Story = {
+  render: withSeeded({ ...linkRequest, client_name: 'Muse', verified: true, certified_by_org: true, redirect_host: 'muse.example.com' }),
 }

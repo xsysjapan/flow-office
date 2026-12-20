@@ -1,16 +1,21 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError } from '../../api/client'
 import * as integrationsApi from '../../api/integrations'
 import type { McpLinkRequest } from '../../api/types'
+import { notify } from '../../lib/notify'
 import { McpLinkPage } from './McpLinkPage'
+
+vi.mock('../../lib/notify', () => ({ notify: { success: vi.fn() } }))
 
 const baseRequest: McpLinkRequest = {
   client_name: 'Claude',
   verified: true,
+  certified_by_org: false,
+  can_certify: false,
   redirect_host: 'claude.ai',
   scopes: [
     { key: 'profile:self:read', label: '自分のプロフィール情報の閲覧', required: true, write: false },
@@ -42,6 +47,7 @@ function mockRequest(overrides: Partial<McpLinkRequest> = {}) {
 describe('McpLinkPage', () => {
   beforeEach(() => {
     assign.mockReset()
+    vi.mocked(notify.success).mockClear()
     Object.defineProperty(window, 'location', {
       configurable: true,
       value: { ...originalLocation, assign },
@@ -147,6 +153,99 @@ describe('McpLinkPage', () => {
 
     expect(await screen.findByText('許可できない操作が含まれています。')).toBeInTheDocument()
     expect(assign).not.toHaveBeenCalled()
+  })
+
+  it('shows the unverified note with the approved wording and no certify button for a user without mcp_client.trust', async () => {
+    mockRequest({ verified: false, can_certify: false })
+    renderPage()
+
+    expect(await screen.findByText('未検証')).toBeInTheDocument()
+    expect(
+      screen.getByText('未検証のアプリは参照のみ使えます。管理者が認定すると、打刻・下書き作成などの更新操作も使えます。'),
+    ).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '組織でこのアプリの利用を認める' })).not.toBeInTheDocument()
+  })
+
+  it('shows the 認定済み badge when the organization has certified the client', async () => {
+    mockRequest({ verified: true, certified_by_org: true })
+    renderPage()
+
+    expect(await screen.findByText('認定済み')).toBeInTheDocument()
+    expect(screen.queryByText('検証済み')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '組織でこのアプリの利用を認める' })).not.toBeInTheDocument()
+  })
+
+  it('lets a certified-by-org client select write scopes and shows no unverified note', async () => {
+    const user = userEvent.setup()
+    mockRequest({ verified: true, certified_by_org: true })
+    renderPage()
+
+    await screen.findByText('認定済み')
+    expect(screen.queryByText(/未検証のアプリは参照のみ使えます/)).not.toBeInTheDocument()
+    await user.click(screen.getByLabelText('すべて選択'))
+    expect(screen.getByLabelText(/自分の打刻/)).toBeChecked()
+  })
+
+  it('shows the certify button for an unverified client when can_certify is true', async () => {
+    mockRequest({ verified: false, can_certify: true })
+    renderPage()
+
+    expect(await screen.findByRole('button', { name: '組織でこのアプリの利用を認める' })).toBeInTheDocument()
+  })
+
+  it('confirms with the host, the self-declared name and the all-members warning before certifying', async () => {
+    const user = userEvent.setup()
+    mockRequest({ verified: false, can_certify: true })
+    const certifySpy = vi.spyOn(integrationsApi, 'certifyMcpLink').mockResolvedValue({ data: { client_id: 'c-1', certified: true } })
+    renderPage()
+
+    await user.click(await screen.findByRole('button', { name: '組織でこのアプリの利用を認める' }))
+    const dialog = screen.getByRole('dialog')
+
+    expect(within(dialog).getByText('組織でこのアプリの利用を認めますか?')).toBeInTheDocument()
+    expect(within(dialog).getByText('接続先: claude.ai')).toBeInTheDocument()
+    expect(within(dialog).getByText(/接続先が自己申告した名称です/)).toBeInTheDocument()
+    expect(within(dialog).getByText('この操作で、全社員がこのアプリの更新操作を許可できるようになります。')).toBeInTheDocument()
+    expect(certifySpy).not.toHaveBeenCalled()
+
+    await user.click(within(dialog).getByRole('button', { name: '利用を認める' }))
+
+    await vi.waitFor(() => {
+      expect(certifySpy).toHaveBeenCalledWith({ request: 'signed.jwt.value' })
+    })
+    expect(notify.success).toHaveBeenCalledWith('このアプリの利用を組織で認めました', expect.anything())
+  })
+
+  it('refetches the request after certifying so the write scopes become selectable', async () => {
+    const user = userEvent.setup()
+    const showSpy = vi
+      .spyOn(integrationsApi, 'getMcpLinkRequest')
+      .mockResolvedValueOnce({ data: { ...baseRequest, verified: false, can_certify: true } })
+      .mockResolvedValue({ data: { ...baseRequest, verified: true, certified_by_org: true, can_certify: false } })
+    vi.spyOn(integrationsApi, 'certifyMcpLink').mockResolvedValue({ data: { client_id: 'c-1', certified: true } })
+    renderPage()
+
+    await user.click(await screen.findByRole('button', { name: '組織でこのアプリの利用を認める' }))
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: '利用を認める' }))
+
+    expect(await screen.findByText('認定済み')).toBeInTheDocument()
+    expect(showSpy.mock.calls.length).toBeGreaterThanOrEqual(2)
+    expect(screen.getByLabelText(/自分の打刻/)).toBeEnabled()
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+
+  it('keeps the dialog open and shows the error when certifying fails', async () => {
+    const user = userEvent.setup()
+    mockRequest({ verified: false, can_certify: true })
+    vi.spyOn(integrationsApi, 'certifyMcpLink').mockRejectedValue(new ApiError(403, '権限がありません。'))
+    renderPage()
+
+    await user.click(await screen.findByRole('button', { name: '組織でこのアプリの利用を認める' }))
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: '利用を認める' }))
+
+    expect(await screen.findByText('権限がありません。')).toBeInTheDocument()
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
+    expect(notify.success).not.toHaveBeenCalled()
   })
 
   it('shows an invalid-request message when the request query is missing', () => {
