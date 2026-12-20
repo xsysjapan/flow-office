@@ -20,6 +20,7 @@ use Tests\Feature\SpecialLeave\SpecialLeaveTestHelpers;
 use Tests\Support\ApprovesWorkflowRequests;
 use Tests\TestCase;
 use Tests\Support\CreatesSpecialLeaveTypes;
+use Tests\Support\GrantsApprovalPermission;
 
 /**
  * 勤怠管理表(Excel)の日別の備考(K列)に、その日の休暇が種類(特別休暇は種別名)と単位つきで出ることを、
@@ -28,6 +29,7 @@ use Tests\Support\CreatesSpecialLeaveTypes;
  */
 class AttendanceExcelLeaveNoteTest extends TestCase
 {
+    use GrantsApprovalPermission;
     use ApprovesWorkflowRequests;
     use CreatesSpecialLeaveTypes;
 
@@ -48,7 +50,7 @@ class AttendanceExcelLeaveNoteTest extends TestCase
     private function setUpEmployee(): array
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $admin = User::factory()->create();
         $this->assignRole($admin, Role::query()->create(['code' => Role::ADMIN, 'name' => '管理者']));
 

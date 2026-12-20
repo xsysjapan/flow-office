@@ -3,6 +3,7 @@
 namespace Tests\Concerns;
 
 use Illuminate\Http\Client\Request;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
 
@@ -44,7 +45,7 @@ trait FakesBackend
         $this->fakeBackend(['*/access/me' => Http::response(['features' => $features, 'permissions' => $permissions], 200)]);
     }
 
-    /** @return \Illuminate\Support\Collection<int, array{0: Request, 1: mixed}> */
+    /** @return Collection<int, array{0: Request, 1: mixed}> */
     protected function backendRequests(?string $method = null)
     {
         return Http::recorded()->filter(fn ($pair) => $method === null || strtoupper($method) === $pair[0]->method());

@@ -78,7 +78,8 @@ function withSeeded(days: AttendanceDay[], punches: AttendancePunch[] = []) {
   const monday = '2026-07-06'
   const queryClient = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } })
   queryClient.setQueryData(['attendance', 'week', monday], days)
-  queryClient.setQueryData(['attendance', 'punches', date, date], punches)
+  // usePunchesのキーは userId(本人の場合 undefined)を末尾に含むため、同じ形で seed する
+  queryClient.setQueryData(['attendance', 'punches', date, date, undefined], punches)
   queryClient.setQueryData(['attendance', 'day-defaults', currentUser.id, date], {
     source: 'none',
     actual_start_at: null,
@@ -129,4 +130,17 @@ const dayWithAbsence: AttendanceDay = {
 /** 2時間遅刻し、その時間を欠勤扱いにした日(docs/07-usecases-attendance.md「不就労時間の処理区分」参照)。 */
 export const WithAbsence: Story = {
   render: withSeeded([dayWithAbsence], [punch]),
+}
+
+/** 打刻の入力元(Web・AI連携・API連携・端末)が混在する日。打刻行の入力元バッジを確かめる。 */
+export const PunchInputSources: Story = {
+  render: withSeeded(
+    [recordedDay],
+    [
+      { ...punch, id: 'punch-30', punch_type: 'clock_in', punched_at: `${date}T09:02:00+09:00`, source: 'web' },
+      { ...punch, id: 'punch-31', punch_type: 'break_start', punched_at: `${date}T12:00:00+09:00`, source: 'integration:mcp_client' },
+      { ...punch, id: 'punch-32', punch_type: 'break_end', punched_at: `${date}T13:00:00+09:00`, source: 'device:nfc_reader' },
+      { ...punch, id: 'punch-33', punch_type: 'clock_out', punched_at: `${date}T18:05:00+09:00`, source: 'integration:api_client' },
+    ],
+  ),
 }

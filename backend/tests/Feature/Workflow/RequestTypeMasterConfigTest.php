@@ -9,12 +9,14 @@ use App\Models\WorkflowRequest;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\Support\CreatesRequestTypes;
 use Tests\TestCase;
+use Tests\Support\GrantsApprovalPermission;
 
 /**
  * UC-W001: 申請種別マスタで設定する「申請可能な対象者」「添付必須有無」の検証。
  */
 class RequestTypeMasterConfigTest extends TestCase
 {
+    use GrantsApprovalPermission;
     use CreatesRequestTypes;
     use RefreshDatabase;
 
@@ -25,7 +27,7 @@ class RequestTypeMasterConfigTest extends TestCase
             'eligible_role_codes' => [Role::ADMIN],
         ]);
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
 
         $this->actingAs($employee)->postJson('/api/workflow-requests', [
             'request_type_code' => $requestType->code,
@@ -41,7 +43,7 @@ class RequestTypeMasterConfigTest extends TestCase
         ]);
         $admin = User::factory()->create();
         $this->assignRole($admin, Role::query()->create(['code' => Role::ADMIN, 'name' => '管理者']));
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
 
         $this->actingAs($admin)->postJson('/api/workflow-requests', [
             'request_type_code' => $requestType->code,
@@ -56,7 +58,7 @@ class RequestTypeMasterConfigTest extends TestCase
             'requires_attachment' => true,
         ]);
         $applicant = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $workflowRequest = WorkflowRequest::query()->create([
             'request_type_id' => $requestType->id, 'title' => 'タクシー代', 'applicant_user_id' => $applicant->id,
             'approver_user_id' => $approver->id, 'status' => 'draft', 'form_data' => [],
@@ -74,7 +76,7 @@ class RequestTypeMasterConfigTest extends TestCase
             'requires_attachment' => true,
         ]);
         $applicant = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $workflowRequest = WorkflowRequest::query()->create([
             'request_type_id' => $requestType->id, 'title' => 'タクシー代', 'applicant_user_id' => $applicant->id,
             'approver_user_id' => $approver->id, 'status' => 'draft', 'form_data' => [],

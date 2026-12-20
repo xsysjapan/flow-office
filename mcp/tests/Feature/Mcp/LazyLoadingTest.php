@@ -2,16 +2,22 @@
 
 namespace Tests\Feature\Mcp;
 
+use App\Mcp\Servers\FlowOfficeServer;
 use App\Mcp\Tools\FlowOfficeTool;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Testing\TestResponse;
+use Laravel\Mcp\Server\Tools\ToolSearch;
+use ReflectionClass;
 use Tests\Concerns\FakesBackend;
 use Tests\TestCase;
 
 /**
  * ツールの遅延ロード(laravel/mcp 標準の ToolSearch)。tools/list は10個(頻用4+破壊的4+search_tools・execute_tools)、
- * 残りの23個は search_tools で検索し execute_tools で実行する。認可は直接呼び出しと同じ。
+ * 残りは search_tools で検索し execute_tools で実行する。認可は直接呼び出しと同じ。
+ *
+ * 全ツール一覧は基準ファイルを持たず、tools/list(直接公開)と search_tools(遅延)の出力から毎回組み立てる。
+ * 更新忘れが起きないよう、フィクスチャの更新は不要。
  */
 class LazyLoadingTest extends TestCase
 {
@@ -28,6 +34,14 @@ class LazyLoadingTest extends TestCase
         'submit_monthly_attendance', 'cancel_monthly_attendance_submission',
         'delete_attendance_day_draft', 'apply_import_to_monthly_draft',
     ];
+
+    /**
+     * tools/list(compact・非エスケープ)の絶対サイズ上限(バイト)。現状4538バイト。
+     * 超えたら説明文を短くするか、遅延ロード対象を見直す。上限の変更はこの定数1か所だけ。
+     */
+    private const TOOLS_LIST_MAX_BYTES = 5500;
+
+    private const JSON_FLAGS = JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES;
 
     private function rpc(string $method, array $params = []): TestResponse
     {
@@ -48,6 +62,64 @@ class LazyLoadingTest extends TestCase
         return json_decode($this->rpcBody($response)['result']['content'][0]['text'], true);
     }
 
+    /**
+     * tools/list の結果(直接公開)。配列への変換で空オブジェクト({})が[]にならないよう、stdClassのまま返す。
+     *
+     * @return \stdClass[]
+     */
+    private function listedTools(): array
+    {
+        return json_decode($this->rpc('tools/list')->assertOk()->getContent())->result->tools;
+    }
+
+    /**
+     * 全ツール定義。直接公開(tools/list。search_tools・execute_tools を除く)+遅延(search_tools の全件)。
+     * サイズ比較の母数に使うため、stdClassのまま(空オブジェクトを保つ)。
+     *
+     * @return \stdClass[]
+     */
+    private function fullToolList(): array
+    {
+        $direct = array_values(array_filter(
+            $this->listedTools(),
+            fn ($tool) => ! in_array($tool->name, ['search_tools', 'execute_tools'], true),
+        ));
+
+        $response = $this->callTool('search_tools', ['query' => '', 'limit' => 50])->assertOk();
+        $result = json_decode(json_decode($response->getContent())->result->content[0]->text);
+        $this->assertTrue($result->ok);
+        $this->assertFalse($result->hasMore, 'search_tools の limit で全件に届いていない');
+        $deferred = $result->tools;
+        usort($deferred, fn ($a, $b) => strcmp($a->name, $b->name));
+
+        return [...$direct, ...$deferred];
+    }
+
+    /**
+     * サーバーの登録リスト(FlowOfficeServer::$tools の既定値)から、直接公開と遅延の名前を引く。
+     * 公開メソッドは足さず、プロパティの既定値をリフレクションで読む(テスト専用)。
+     *
+     * @return array{direct: string[], deferred: string[]}
+     */
+    private function registeredToolNames(): array
+    {
+        $registered = (new ReflectionClass(FlowOfficeServer::class))->getDefaultProperties()['tools'];
+
+        $direct = [];
+        $deferred = [];
+        foreach ($registered as $key => $value) {
+            if ($key === ToolSearch::class) {
+                foreach ($value as $class) {
+                    $deferred[] = app($class)->name();
+                }
+            } else {
+                $direct[] = app($value)->name();
+            }
+        }
+
+        return ['direct' => $direct, 'deferred' => $deferred];
+    }
+
     /** @return string[] */
     private function allToolClasses(): array
     {
@@ -66,25 +138,59 @@ class LazyLoadingTest extends TestCase
 
         $names = array_column($this->rpc('tools/list')->assertOk()->json('result.tools'), 'name');
 
+        // tools/list の名前集合は DIRECT 定数と一致し、DIRECT の業務ツールは実装の直接公開の登録と一致する。
         $this->assertEqualsCanonicalizing(self::DIRECT, $names);
-        $this->assertCount(10, $names);
+        $registeredDirect = $this->registeredToolNames()['direct'];
+        $this->assertEqualsCanonicalizing($registeredDirect, array_values(array_diff(self::DIRECT, ['search_tools', 'execute_tools'])));
     }
 
-    public function test_tools_list_json_is_at_most_a_third_of_the_full_list(): void
+    public function test_tools_list_json_is_at_most_40_percent_of_the_full_list(): void
     {
         $this->fakeAccess();
         $this->actingAsLinkedUser(array_keys(config('mcp.scopes')));
 
-        $tools = $this->rpc('tools/list')->assertOk()->json('result.tools');
-        $flags = JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES;
-        $actual = strlen(json_encode(['tools' => $tools], $flags));
+        $actual = strlen(json_encode(['tools' => $this->listedTools()], self::JSON_FLAGS));
+        $full = $this->fullToolList();
+        $fullSize = strlen(json_encode(['tools' => $full], self::JSON_FLAGS));
 
-        // 基準: 遅延ロード前(31ツール全部)の tools/list の出力(compact・非エスケープ)。上書きしない。
-        $baseline = file_get_contents(base_path('tests/fixtures/tools-list-full.json'));
-        $this->assertCount(31, json_decode($baseline, true)['tools']);
         // 上限は40%。33%だと余裕が1バイト未満で、説明文を直しただけで落ちる脆い状態だったため緩めた
         // (それでも遅延ロード前の半分未満で、トークン削減の目的は保たれる)。
-        $this->assertLessThanOrEqual(0.40 * strlen($baseline), $actual, "tools/list is {$actual} bytes vs full ".strlen($baseline));
+        $this->assertLessThanOrEqual(0.40 * $fullSize, $actual, "tools/list is {$actual} bytes vs full {$fullSize}");
+    }
+
+    public function test_tools_list_stays_under_the_absolute_byte_limit(): void
+    {
+        $this->fakeAccess();
+        $this->actingAsLinkedUser(array_keys(config('mcp.scopes')));
+
+        $actual = strlen(json_encode(['tools' => $this->listedTools()], self::JSON_FLAGS));
+
+        $this->assertLessThanOrEqual(
+            self::TOOLS_LIST_MAX_BYTES,
+            $actual,
+            "tools/list が肥大した({$actual}バイト > 上限".self::TOOLS_LIST_MAX_BYTES.'バイト)。説明文を短くするか、遅延ロード対象を見直す。',
+        );
+    }
+
+    public function test_every_registered_tool_is_listed_directly_or_deferred(): void
+    {
+        $this->fakeAccess();
+        $this->actingAsLinkedUser(array_keys(config('mcp.scopes')));
+
+        $registered = $this->registeredToolNames();
+        $direct = array_values(array_filter(
+            array_column($this->listedTools(), 'name'),
+            fn ($name) => ! in_array($name, ['search_tools', 'execute_tools'], true),
+        ));
+        $deferred = array_column($this->search('', 50)['tools'], 'name');
+
+        // 登録ツールは直接公開か遅延のどちらか一方に必ず出る(未分類・重複が無い)。件数は固定値にせず登録数と比べる。
+        $this->assertEqualsCanonicalizing($registered['direct'], $direct);
+        $this->assertEqualsCanonicalizing($registered['deferred'], $deferred);
+        $this->assertSame(
+            count($registered['direct']) + count($registered['deferred']),
+            count(array_unique([...$direct, ...$deferred])),
+        );
     }
 
     public function test_empty_input_schemas_are_json_objects(): void
@@ -103,16 +209,14 @@ class LazyLoadingTest extends TestCase
         $this->fakeAccess();
         $this->actingAsLinkedUser(array_keys(config('mcp.scopes')));
 
+        $registered = $this->registeredToolNames();
         $deferred = array_column($this->search()['tools'], 'name');
 
         foreach (self::DESTRUCTIVE as $name) {
             $this->assertNotContains($name, $deferred);
             $this->assertContains($name, array_column($this->rpc('tools/list')->json('result.tools'), 'name'));
+            $this->assertContains($name, $registered['direct']);
         }
-        // 遅延ロード対象の23個+直接公開の8個で、従来の31ツール全部。
-        $this->assertCount(23, $deferred);
-        $fixture = array_column(json_decode(file_get_contents(base_path('tests/fixtures/tools-list-full.json')), true)['tools'], 'name');
-        $this->assertEqualsCanonicalizing($fixture, [...$deferred, ...array_diff(self::DIRECT, ['search_tools', 'execute_tools'])]);
     }
 
     public function test_search_tools_returns_complete_input_schema_and_annotations(): void
@@ -243,7 +347,9 @@ class LazyLoadingTest extends TestCase
     public function test_every_tool_has_annotations_and_the_destructive_ones_are_marked(): void
     {
         $classes = $this->allToolClasses();
-        $this->assertCount(31, $classes);
+        $registered = $this->registeredToolNames();
+        // 固定件数にせず、登録数(直接公開+遅延)と一致すること。ツール追加時の登録漏れを検出する。
+        $this->assertCount(count($registered['direct']) + count($registered['deferred']), $classes);
 
         $readOnly = [];
         foreach ($classes as $class) {
@@ -275,6 +381,7 @@ class LazyLoadingTest extends TestCase
             'get_my_work_schedule', 'get_my_calendar', 'get_my_leave_requests', 'get_my_monthly_summary',
             'get_my_monthly_attendance_status', 'list_my_monthly_attendance_drafts', 'get_monthly_attendance_draft',
             'list_attendance_draft_fields', 'get_attendance_import_status', 'compare_import_with_existing_attendance',
+            'list_approver_candidates',
         ], $readOnly);
     }
 }

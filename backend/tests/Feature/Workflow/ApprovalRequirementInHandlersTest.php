@@ -115,7 +115,7 @@ class ApprovalRequirementInHandlersTest extends TestCase
     {
         SystemSetting::current()->update(['attendance_requires_approval' => true]);
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $yearMonth = $this->monthReady($employee);
 
         $this->postJson("/api/attendance/months/{$yearMonth}/submit", ['approver_user_id' => $approver->id])
@@ -133,7 +133,7 @@ class ApprovalRequirementInHandlersTest extends TestCase
     {
         SystemSetting::current()->update(['expense_claim_requires_approval' => true]);
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $claimId = $this->claimReady($employee);
 
         $this->postJson("/api/expense-claims/{$claimId}/submit", ['approver_user_id' => $approver->id])
@@ -200,7 +200,7 @@ class ApprovalRequirementInHandlersTest extends TestCase
     {
         SystemSetting::current()->update(['attendance_requires_approval' => false]);
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $yearMonth = $this->monthReady($employee);
         if ($revoke) {
             $this->revokeApprovalBaseline($employee);
@@ -223,7 +223,7 @@ class ApprovalRequirementInHandlersTest extends TestCase
     {
         SystemSetting::current()->update(['expense_claim_requires_approval' => false]);
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $claimId = $this->claimReady($employee);
         if ($revoke) {
             $this->revokeApprovalBaseline($employee);
@@ -280,7 +280,7 @@ class ApprovalRequirementInHandlersTest extends TestCase
     public function test_leave_approval_guard_failure_rolls_back_the_draft_workflow_request(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $workStyle = $this->makeCompensatoryWorkStyle();
         $this->makeCompensatoryWorkingDayShift($employee, $workStyle, '2026-08-10');
         $type = $this->createSpecialLeaveType(['name' => '誕生日休暇', 'is_active' => true, 'requires_grant' => false]);
@@ -329,7 +329,7 @@ class ApprovalRequirementInHandlersTest extends TestCase
         $this->assertSame(0, EntityShare::query()->count());
 
         // 旧イベント(承認者あり。sharedWithUserIdとapproverUserIdを持つ形)は従来どおり読める。
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $this->assertSame($approver->id, (new WorkflowRequestSubmitted(submittedByUserId: $workflowSubmitted->submittedByUserId, approverUserId: $approver->id))->approverUserId);
     }
 }

@@ -45,6 +45,27 @@ abstract class FlowOfficeTool extends Tool
     }
 
     /**
+     * バリデーションのエラーメッセージ(属性別。既定はLaravelの標準文言)。
+     *
+     * @return array<string, string>
+     */
+    protected function messages(): array
+    {
+        return [];
+    }
+
+    /**
+     * バリデーションの前に入力を正規化する(例: 空文字を null にする)。既定は何もしない。
+     *
+     * @param  array<string, mixed>  $input
+     * @return array<string, mixed>
+     */
+    protected function normalizeInput(array $input): array
+    {
+        return $input;
+    }
+
+    /**
      * ツール本体。成功時の戻り値はJSONとして返す。失敗は例外(BackendApiException等)で表す。
      */
     abstract protected function run(Request $request, BackendApiClient $client, McpUser $user): mixed;
@@ -106,7 +127,8 @@ abstract class FlowOfficeTool extends Tool
                 return Response::error('この連携では許可されていない操作です。必要な許可: '.implode(', ', $missing));
             }
 
-            $request->validate($this->rules());
+            $request->merge($this->normalizeInput($request->all()));
+            $request->validate($this->rules(), $this->messages());
 
             $access = $session->access();
             if ($access === null) {

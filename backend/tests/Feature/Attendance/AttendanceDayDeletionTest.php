@@ -18,6 +18,7 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Artisan;
 use Tests\TestCase;
 use Tests\Support\ApprovesWorkflowRequests;
+use Tests\Support\GrantsApprovalPermission;
 
 /**
  * UC-A015: 日次勤怠を削除する。承認前(未提出・提出済み・差戻し)のみ可能で、
@@ -25,6 +26,7 @@ use Tests\Support\ApprovesWorkflowRequests;
  */
 class AttendanceDayDeletionTest extends TestCase
 {
+    use GrantsApprovalPermission;
     use ApprovesWorkflowRequests;
     use RefreshDatabase;
 
@@ -156,7 +158,7 @@ class AttendanceDayDeletionTest extends TestCase
     public function test_a_day_cannot_be_deleted_or_edited_once_the_month_is_approved_even_before_close(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
 
         $this->actingAs($employee)->postJson('/api/attendance/clock-in')->assertSuccessful();
         $this->actingAs($employee)->postJson('/api/attendance/clock-out')->assertSuccessful();
@@ -186,7 +188,7 @@ class AttendanceDayDeletionTest extends TestCase
     public function test_a_day_cannot_be_deleted_once_the_month_is_closed(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $admin = User::factory()->create();
         $this->assignRole($admin, Role::query()->create(['code' => Role::ADMIN, 'name' => '管理者']));
 
@@ -209,7 +211,7 @@ class AttendanceDayDeletionTest extends TestCase
     public function test_a_day_with_consumed_paid_leave_cannot_be_deleted(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $targetDate = '2026-08-10';
 
         $calendar = CompanyCalendar::query()->create(['name' => '2026年度', 'week_starts_on' => 1]);

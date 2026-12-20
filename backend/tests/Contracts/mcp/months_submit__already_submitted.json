@@ -1,0 +1,17 @@
+{
+    "name": "months_submit__already_submitted",
+    "request": {
+        "body": {
+            "approver_user_id": "{uuid:1}"
+        },
+        "method": "POST",
+        "path": "/attendance/months/2026-11/submit",
+        "query": {}
+    },
+    "response": {
+        "body": {
+            "message": "この月次勤怠は現在のステータスからは提出できません。"
+        },
+        "status": 422
+    }
+}

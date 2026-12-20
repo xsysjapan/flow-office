@@ -37,6 +37,12 @@ final class IntegrationScopeType
     public const REPORT_SELF_IMPORT = 'report:self:import';
 
     /**
+     * 承認者候補の検索(GET /users/search のみ)。承認権限を持つ社員を探すための参照系スコープ。
+     * 必須のFeature・Permissionは設けない(検索の可否は既存の`/users/search`の仕様に従う)。
+     */
+    public const APPROVER_SEARCH = 'approver:search';
+
+    /**
      * @return array<int, string>
      */
     public static function values(): array
@@ -46,6 +52,7 @@ final class IntegrationScopeType
             self::ATTENDANCE_SELF_READ, self::ATTENDANCE_SELF_CLOCK, self::ATTENDANCE_SELF_DRAFT,
             self::ATTENDANCE_SELF_UPDATE, self::ATTENDANCE_SELF_VALIDATE, self::ATTENDANCE_SELF_SUBMIT,
             self::LEAVE_SELF_READ, self::LEAVE_SELF_CREATE, self::SCHEDULE_SELF_READ, self::REPORT_SELF_IMPORT,
+            self::APPROVER_SEARCH,
         ];
     }
 }

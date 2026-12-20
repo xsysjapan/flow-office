@@ -16,6 +16,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Tests\Support\CreatesRequestTypes;
 use Tests\TestCase;
+use Tests\Support\GrantsApprovalPermission;
 
 /**
  * バックオフィスのタスクは申請時点の申請種別マスタの値で作られ、遷移の判定も申請時点の遷移マスタで行う
@@ -23,6 +24,7 @@ use Tests\TestCase;
  */
 class BackOfficeWorkflowTaskSettingTest extends TestCase
 {
+    use GrantsApprovalPermission;
     use CreatesRequestTypes;
     use RefreshDatabase;
 
@@ -52,7 +54,7 @@ class BackOfficeWorkflowTaskSettingTest extends TestCase
     private function draftSubmitAndApprove(RequestType $requestType): string
     {
         $applicant = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $draft = $this->bus()->dispatch(new DraftWorkflowRequest(
             requestTypeCode: $requestType->code,
             applicantUserId: $applicant->id,
@@ -145,7 +147,7 @@ class BackOfficeWorkflowTaskSettingTest extends TestCase
         // 起票のあとに、申請種別マスタを変える(名称・処理区分・担当部署)。
         $this->updateRequestType($requestType, ['name' => '変更後の名称', 'backoffice_task_type' => 'other', 'backoffice_department' => '経理部']);
 
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $this->bus()->dispatch(new SubmitWorkflowRequest(
             workflowRequestId: $draft->id,
             submittedByUserId: $applicant->id,

@@ -84,4 +84,4 @@ Permissionの集合を`Role`として分離する。Roleはユーザーまたは
 貸出申請の承認自体は、既存の`workflow_requests`の仕組み(指定された`approver_user_id`本人のみ
 実行可、`approval.execute` Permission)をそのまま使う。申請UIでの承認者候補は
 `approval.execute`権限保有者(承認ルートと同じ範囲: globalまたはapproval_taskスコープ)に絞る
-(変更セット `20261205-self-approval-requires-permission`)。自己承認(承認者に自分を指定)も同じ権限があるときだけ。
+(変更セット `20261205-self-approval-requires-permission`)。自己承認(承認者に自分を指定)も同じ権限があるときだけ。他者を承認者に指定した提出も、提出時に承認者の同じ権限を検査し、無ければ`approver_user_id`の422で拒否する(変更セット `20261220-approver-permission-check`)。

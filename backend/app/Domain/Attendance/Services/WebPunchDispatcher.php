@@ -43,7 +43,6 @@ class WebPunchDispatcher
             workDate: $workDate,
             punchType: $punchType,
             punchedAt: LocalDateTime::formatWithOffsetMinutes($punchedAt, $punchedAt->utcOffset()),
-            source: 'web',
             note: null,
             actorUserId: $userId,
         ));

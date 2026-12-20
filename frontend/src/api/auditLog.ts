@@ -6,6 +6,8 @@ export interface AuditLogFilters {
   aggregate_id?: string
   event_type?: string
   user_id?: string
+  /** 操作経路(web / integration / device / system)。 */
+  operation_route?: string
   from?: string
   to?: string
   [key: string]: string | number | boolean | undefined

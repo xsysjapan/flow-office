@@ -51,6 +51,7 @@ import { AttendanceReferencePage } from "./pages/attendance/AttendanceReferenceP
 import { AuditLogPage } from "./pages/admin/AuditLogPage";
 import { AttendanceExportPage } from "./pages/attendance/AttendanceExportPage";
 import { SystemSettingsPage } from "./pages/admin/SystemSettingsPage";
+import { AiConnectSetupPage } from "./pages/admin/AiConnectSetupPage";
 import { AdminDashboardPage } from "./pages/admin/AdminDashboardPage";
 import { DeviceListPage } from "./pages/admin/DeviceListPage";
 import { ExternalIntegrationConnectionsPage } from "./pages/admin/ExternalIntegrationConnectionsPage";
@@ -264,6 +265,7 @@ function App() {
               element={<AttendanceExportPage />}
             />
             <Route path="system-settings" element={<SystemSettingsPage />} />
+            <Route path="ai-connect" element={<AiConnectSetupPage />} />
             <Route path="commands" element={<AdminCommandsPage />} />
             <Route
               path="external-integration-connections"

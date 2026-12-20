@@ -18,6 +18,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Tests\Support\ApprovesWorkflowRequests;
 use Tests\TestCase;
+use Tests\Support\GrantsApprovalPermission;
 
 /**
  * 振替休日を申請する / 承認する。特別休暇(SpecialLeaveRequestTest)と同じ申請・承認の
@@ -27,6 +28,7 @@ use Tests\TestCase;
  */
 class ShiftSwapRequestTest extends TestCase
 {
+    use GrantsApprovalPermission;
     use ApprovesWorkflowRequests;
     use RefreshDatabase;
 
@@ -92,7 +94,7 @@ class ShiftSwapRequestTest extends TestCase
     public function test_a_non_fixed_work_time_system_cannot_request_a_shift_swap(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $workStyle = $this->createWorkStyle(workTimeSystem: WorkStyle::WORK_TIME_SYSTEM_MONTHLY_VARIABLE);
         $this->createWeekdays($employee, $workStyle);
         $this->createLegalHolidayAssignment($employee, $workStyle, '2026-08-16');
@@ -110,7 +112,7 @@ class ShiftSwapRequestTest extends TestCase
     public function test_neither_date_being_a_holiday_is_rejected(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $workStyle = $this->createWorkStyle();
         $this->createWeekdays($employee, $workStyle);
         $this->createLegalHolidayAssignment($employee, $workStyle, '2026-08-16');
@@ -127,7 +129,7 @@ class ShiftSwapRequestTest extends TestCase
     public function test_both_dates_being_a_holiday_is_rejected(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $workStyle = $this->createWorkStyle();
         $this->createWeekdays($employee, $workStyle);
         $this->createLegalHolidayAssignment($employee, $workStyle, '2026-08-16');
@@ -149,7 +151,7 @@ class ShiftSwapRequestTest extends TestCase
     public function test_a_working_day_can_be_set_as_the_target_with_a_holiday_as_the_substitute(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $workStyle = $this->createWorkStyle();
         $this->createWeekdays($employee, $workStyle);
         $this->createLegalHolidayAssignment($employee, $workStyle, '2026-08-16');
@@ -175,7 +177,7 @@ class ShiftSwapRequestTest extends TestCase
     public function test_a_legal_holiday_under_the_weekly_rule_cannot_be_swapped_to_a_different_week(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $workStyle = $this->createWorkStyle(legalHolidayRule: WorkStyle::LEGAL_HOLIDAY_RULE_WEEKLY);
         $this->createWeekdays($employee, $workStyle);
         $this->createLegalHolidayAssignment($employee, $workStyle, '2026-08-16');
@@ -193,7 +195,7 @@ class ShiftSwapRequestTest extends TestCase
     public function test_a_legal_holiday_under_the_weekly_rule_can_be_swapped_within_the_same_week(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $workStyle = $this->createWorkStyle(legalHolidayRule: WorkStyle::LEGAL_HOLIDAY_RULE_WEEKLY);
         $this->createWeekdays($employee, $workStyle);
         $this->createLegalHolidayAssignment($employee, $workStyle, '2026-08-16');
@@ -211,7 +213,7 @@ class ShiftSwapRequestTest extends TestCase
     public function test_a_legal_holiday_under_the_four_weeks_four_days_rule_can_be_swapped_to_a_different_week(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $workStyle = $this->createWorkStyle(legalHolidayRule: WorkStyle::LEGAL_HOLIDAY_RULE_FOUR_WEEKS_FOUR_DAYS);
         $this->createWeekdays($employee, $workStyle);
         $this->createLegalHolidayAssignment($employee, $workStyle, '2026-08-16');
@@ -228,7 +230,7 @@ class ShiftSwapRequestTest extends TestCase
     public function test_a_request_is_rejected_when_the_target_weeks_planned_hours_already_reach_forty(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $workStyle = $this->createWorkStyle(legalHolidayRule: WorkStyle::LEGAL_HOLIDAY_RULE_WEEKLY);
         // 月〜金 480分 x 5日 = 2400分(週40時間ちょうど)
         $this->createWeekdays($employee, $workStyle, 480);
@@ -246,7 +248,7 @@ class ShiftSwapRequestTest extends TestCase
     public function test_the_workflow_link_is_created_on_draft_and_replay_rebuilds_the_same_row(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $workStyle = $this->createWorkStyle(legalHolidayRule: WorkStyle::LEGAL_HOLIDAY_RULE_FOUR_WEEKS_FOUR_DAYS);
         $this->createWeekdays($employee, $workStyle);
         $this->createLegalHolidayAssignment($employee, $workStyle, '2026-08-16');
@@ -280,7 +282,7 @@ class ShiftSwapRequestTest extends TestCase
     public function test_approving_swaps_the_target_and_substitute_shift_fields(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $workStyle = $this->createWorkStyle(legalHolidayRule: WorkStyle::LEGAL_HOLIDAY_RULE_FOUR_WEEKS_FOUR_DAYS);
         $this->createWeekdays($employee, $workStyle);
         $this->createLegalHolidayAssignment($employee, $workStyle, '2026-08-16');
@@ -315,7 +317,7 @@ class ShiftSwapRequestTest extends TestCase
     public function test_only_the_designated_approver_can_approve(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $other = User::factory()->create();
         $workStyle = $this->createWorkStyle(legalHolidayRule: WorkStyle::LEGAL_HOLIDAY_RULE_WEEKLY);
         $this->createWeekdays($employee, $workStyle);
@@ -334,7 +336,7 @@ class ShiftSwapRequestTest extends TestCase
     public function test_approver_can_return_a_request_with_a_comment(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $workStyle = $this->createWorkStyle(legalHolidayRule: WorkStyle::LEGAL_HOLIDAY_RULE_WEEKLY);
         $this->createWeekdays($employee, $workStyle);
         $this->createLegalHolidayAssignment($employee, $workStyle, '2026-08-16');
@@ -354,7 +356,7 @@ class ShiftSwapRequestTest extends TestCase
     public function test_employee_can_cancel_their_own_submitted_request(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $workStyle = $this->createWorkStyle(legalHolidayRule: WorkStyle::LEGAL_HOLIDAY_RULE_WEEKLY);
         $this->createWeekdays($employee, $workStyle);
         $this->createLegalHolidayAssignment($employee, $workStyle, '2026-08-16');
@@ -411,7 +413,7 @@ class ShiftSwapRequestTest extends TestCase
     public function test_a_company_holiday_can_be_swapped_to_a_different_week(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $workStyle = $this->createWorkStyle(legalHolidayRule: WorkStyle::LEGAL_HOLIDAY_RULE_WEEKLY);
         $this->createWeekdays($employee, $workStyle);
         $this->createCompanyHolidayAssignment($employee, $workStyle, '2026-08-15');
@@ -428,7 +430,7 @@ class ShiftSwapRequestTest extends TestCase
     public function test_my_requests_and_workflow_to_approve_list_the_correct_requests(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $workStyle = $this->createWorkStyle(legalHolidayRule: WorkStyle::LEGAL_HOLIDAY_RULE_WEEKLY);
         $this->createWeekdays($employee, $workStyle);
         $this->createLegalHolidayAssignment($employee, $workStyle, '2026-08-16');
@@ -447,7 +449,7 @@ class ShiftSwapRequestTest extends TestCase
     public function test_returned_request_is_final_and_resubmitting_creates_a_new_workflow(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $workStyle = $this->createWorkStyle(legalHolidayRule: WorkStyle::LEGAL_HOLIDAY_RULE_WEEKLY);
         $this->createWeekdays($employee, $workStyle);
         $this->createLegalHolidayAssignment($employee, $workStyle, '2026-08-16');
@@ -476,7 +478,7 @@ class ShiftSwapRequestTest extends TestCase
     public function test_workflow_show_returns_the_shift_swap_subject_for_resubmission(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $workStyle = $this->createWorkStyle(legalHolidayRule: WorkStyle::LEGAL_HOLIDAY_RULE_FOUR_WEEKS_FOUR_DAYS);
         $this->createWeekdays($employee, $workStyle);
         $this->createLegalHolidayAssignment($employee, $workStyle, '2026-08-16');

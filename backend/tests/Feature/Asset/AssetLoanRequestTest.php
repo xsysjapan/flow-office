@@ -27,6 +27,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Tests\Support\CreatesRequestTypes;
 use Tests\TestCase;
+use Tests\Support\GrantsApprovalPermission;
 
 /**
  * 備品貸出申請(request_types.code=asset_loan)の申請→承認→貸与フロー、および
@@ -34,6 +35,7 @@ use Tests\TestCase;
  */
 class AssetLoanRequestTest extends TestCase
 {
+    use GrantsApprovalPermission;
     use CreatesRequestTypes;
     use RefreshDatabase;
 
@@ -99,7 +101,7 @@ class AssetLoanRequestTest extends TestCase
 
         $backoffice = User::factory()->create();
         $applicant = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $asset = $this->registerApprovalAsset($backoffice);
 
         $draft = $this->bus()->dispatch(new DraftWorkflowRequest(
@@ -250,7 +252,7 @@ class AssetLoanRequestTest extends TestCase
 
         // 同一資産・同一借用者へのもう1件の承認済み申請(spec論点2-3が許容する重複申請)。
         $this->createRequestTypeIfMissing(['code' => 'asset_loan'] + ['name' => '備品貸出申請', 'form_schema' => [], 'requires_backoffice_task' => false, 'is_active' => true]);
-        $approver2 = User::factory()->create();
+        $approver2 = $this->createApprover();
         $draft2 = $this->bus()->dispatch(new DraftWorkflowRequest(
             requestTypeCode: 'asset_loan',
             applicantUserId: $applicant1->id,

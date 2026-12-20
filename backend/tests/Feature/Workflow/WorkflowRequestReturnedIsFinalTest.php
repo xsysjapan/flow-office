@@ -10,6 +10,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Tests\Support\CreatesRequestTypes;
 use Tests\TestCase;
+use Tests\Support\GrantsApprovalPermission;
 
 /**
  * 差戻しは申請(ワークフロー)の最終の結果。提出・取消はできず、再申請は「申請し直す」で新しいワークフローになる
@@ -17,6 +18,7 @@ use Tests\TestCase;
  */
 class WorkflowRequestReturnedIsFinalTest extends TestCase
 {
+    use GrantsApprovalPermission;
     use CreatesRequestTypes;
     use RefreshDatabase;
 
@@ -31,7 +33,7 @@ class WorkflowRequestReturnedIsFinalTest extends TestCase
         parent::setUp();
 
         $this->applicant = User::factory()->create();
-        $this->approver = User::factory()->create();
+        $this->approver = $this->createApprover();
         $this->requestType = $this->createRequestType([
             'code' => 'general_request',
             'name' => '一般申請',

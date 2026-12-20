@@ -9,12 +9,14 @@ use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\Support\ApprovesWorkflowRequests;
 use Tests\TestCase;
+use Tests\Support\GrantsApprovalPermission;
 
 /**
  * UC-X010/UC-X011: 提出時ロック・承認者への共有、差戻し時のロック解除。
  */
 class ExpenseClaimLockAndShareTest extends TestCase
 {
+    use GrantsApprovalPermission;
     use ApprovesWorkflowRequests;
     use RefreshDatabase;
 
@@ -40,7 +42,7 @@ class ExpenseClaimLockAndShareTest extends TestCase
     public function test_submitting_a_claim_locks_it(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $category = $this->category();
 
         $claimId = $this->draftWithItem($employee, $category);
@@ -62,7 +64,7 @@ class ExpenseClaimLockAndShareTest extends TestCase
     public function test_items_cannot_be_edited_added_or_removed_while_locked(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $category = $this->category();
 
         $claimId = $this->draftWithItem($employee, $category);
@@ -91,7 +93,7 @@ class ExpenseClaimLockAndShareTest extends TestCase
     public function test_returning_a_claim_unlocks_it_for_re_edit(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $category = $this->category();
 
         $claimId = $this->draftWithItem($employee, $category);
@@ -116,7 +118,7 @@ class ExpenseClaimLockAndShareTest extends TestCase
     public function test_submitting_a_claim_shares_it_with_the_approver(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $category = $this->category();
 
         $claimId = $this->draftWithItem($employee, $category);

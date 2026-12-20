@@ -27,6 +27,7 @@ use Illuminate\Support\Facades\DB;
 use Laravel\Sanctum\Sanctum;
 use Tests\Support\ApprovesWorkflowRequests;
 use Tests\TestCase;
+use Tests\Support\GrantsApprovalPermission;
 
 /**
  * 休暇(有給)の申請・承認・差戻し・取消が勤怠へ連鎖するシナリオテスト(UI非依存。API経由でSQLite上に通す)。
@@ -36,6 +37,7 @@ use Tests\TestCase;
  */
 class AttendanceLeaveScenarioTest extends TestCase
 {
+    use GrantsApprovalPermission;
     use ApprovesWorkflowRequests;
     use RefreshDatabase;
 
@@ -44,7 +46,7 @@ class AttendanceLeaveScenarioTest extends TestCase
     /** @return array{0: User, 1: User} 申請者と承認者 */
     private function people(): array
     {
-        return [User::factory()->create(), User::factory()->create()];
+        return [User::factory()->create(), $this->createApprover()];
     }
 
     /** 勤務予定日(所定480分)を作る。1つのテストの中では同じ働き方を使う。 */
@@ -319,7 +321,7 @@ class AttendanceLeaveScenarioTest extends TestCase
         $approvedId = $this->requestLeave($employee, $approver, '2026-08-10', 'full');
         $this->approveLeave($approver, $approvedId);
 
-        $monthApprover = User::factory()->create();
+        $monthApprover = $this->createApprover();
         $this->actingAs($employee)->postJson('/api/attendance/months/2026-08/submit', [
             'approver_user_id' => $monthApprover->id,
         ])->assertSuccessful();

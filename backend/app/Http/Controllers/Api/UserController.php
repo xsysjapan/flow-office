@@ -206,10 +206,11 @@ class UserController extends Controller
     #[OA\Get(
         path: '/users/search',
         operationId: 'users.search',
-        summary: '氏名・メールアドレスでユーザーを検索する(承認者選択等の軽量な用途向け)',
+        summary: '氏名・メールアドレス・部署・役職でユーザーを検索する(承認者選択等の軽量な用途向け)',
+        description: 'approver:search(承認者候補の検索)だけを持つ限定トークンは、permission=approval.execute・matches_any_scope=1に固定され(permission・matches_any_scope・idsは無視)、qは氏名・部署・役職にのみ一致し、応答にemailを含まない。フルアクセス(`*`)のトークン・セッションは従来どおりメールも検索・返却する。',
         tags: ['ユーザー'],
         parameters: [
-            new OA\Parameter(name: 'q', in: 'query', required: false, schema: new OA\Schema(type: 'string')),
+            new OA\Parameter(name: 'q', in: 'query', required: false, description: '氏名・部署・役職の部分一致(フルアクセスのトークンではメールアドレスにも一致する)', schema: new OA\Schema(type: 'string')),
             new OA\Parameter(name: 'external_unlinked', in: 'query', required: false, description: 'Microsoft未連携のユーザーに絞り込む(1=はい、0=いいえ)', schema: new OA\Schema(type: 'integer', enum: [0, 1])),
             new OA\Parameter(name: 'external_hr', in: 'query', required: false, description: '外部HR管理のユーザーに絞り込む(1=はい、0=いいえ)', schema: new OA\Schema(type: 'integer', enum: [0, 1])),
             new OA\Parameter(name: 'per_page', in: 'query', required: false, schema: new OA\Schema(type: 'integer', minimum: 1, maximum: 100)),
@@ -232,18 +233,29 @@ class UserController extends Controller
             'ids.*' => ['uuid'],
         ]);
 
-        $ids = $validated['ids'] ?? null;
+        // 承認者候補の検索(approver:search)だけを持つ限定トークンは、承認者候補の検索に固定する
+        // (リクエストの permission・matches_any_scope・ids は無視し、q はメールに一致させない)。
+        // 判定は UserSearchResource::isLimitedApproverSearch に1か所だけ置く。
+        $limited = UserSearchResource::isLimitedApproverSearch($request);
+        $permission = $limited ? 'approval.execute' : ($validated['permission'] ?? null);
+        $matchesAnyScope = $limited ? true : ($validated['matches_any_scope'] ?? false);
+        $ids = $limited ? null : ($validated['ids'] ?? null);
         // ids指定時は既定でその件数を1ページに収める(UserPickerが名前を取得するため)。
         $perPage = $validated['per_page'] ?? ($ids !== null ? max(1, count($ids)) : 50);
 
         $users = User::query()
-            ->when($request->string('q')->toString(), fn ($query, $q) => $query->where(function ($sub) use ($q) {
-                $sub->where('name', 'like', "%{$q}%")->orWhere('email', 'like', "%{$q}%");
+            ->when($request->string('q')->toString(), fn ($query, $q) => $query->where(function ($sub) use ($q, $limited) {
+                $sub->where('name', 'like', "%{$q}%")
+                    ->orWhere('department', 'like', "%{$q}%")
+                    ->orWhere('job_title', 'like', "%{$q}%");
+                if (! $limited) {
+                    $sub->orWhere('email', 'like', "%{$q}%");
+                }
             }))
             ->when($ids !== null, fn ($query) => $query->whereIn('id', $ids))
-            ->when($validated['permission'] ?? null, fn ($query, $permission) => $query->whereIn(
+            ->when($permission, fn ($query, $permission) => $query->whereIn(
                 'id',
-                ($validated['matches_any_scope'] ?? false)
+                $matchesAnyScope
                     ? $resolver->userIdsWithPermissionInAnyScope($permission)
                     : $resolver->userIdsWithGlobalPermission($permission),
             ))

@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Domain\AccessControl\Services\EffectiveAccessResolver;
+use App\Support\TokenAccess;
 use Illuminate\Http\Request;
 use OpenApi\Attributes as OA;
 
@@ -39,9 +40,7 @@ abstract class Controller
      */
     protected function currentTokenHasFullAccess(Request $request): bool
     {
-        $token = $request->user()?->currentAccessToken();
-
-        return $token === null || ! method_exists($token, 'can') || $token->can('*');
+        return TokenAccess::hasFullAccess($request);
     }
 
     /**

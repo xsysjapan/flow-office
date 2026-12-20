@@ -9,6 +9,8 @@ import { Card } from '../../components/Card/Card'
 import { ConfirmActionDialog } from '../../components/ConfirmActionDialog/ConfirmActionDialog'
 import { Duration } from '../../components/Duration/Duration'
 import { EmptyState } from '../../components/EmptyState/EmptyState'
+import { InputSourceBadge } from '../../components/InputSourceBadge/InputSourceBadge'
+import { labelForPunchSource } from '../../lib/inputSource'
 import { fieldErrors } from '../../utils/fieldErrors'
 import { ErrorMessage } from '../../components/ErrorMessage/ErrorMessage'
 import { notify } from '../../lib/notify'
@@ -438,6 +440,7 @@ function ReadOnlyPunchLogCard({ date, userId }: { date: string; userId: string }
                 <span className="font-medium text-foreground">{punchTypeLabel(punch.punch_type)}</span>
                 <span className="text-muted-foreground">{isoToLocalDatetimeLiteral(punch.punched_at).replace('T', ' ')}</span>
                 <Badge tone={tone}>{label}</Badge>
+                <InputSourceBadge label={labelForPunchSource(punch.source)} />
               </li>
             )
           })}

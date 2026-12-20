@@ -29,6 +29,7 @@ use Tests\Support\CreatesRequestTypes;
 use Tests\Support\CreatesSpecialLeaveTypes;
 use Tests\Support\DraftsLegacySiblingLeaveRequests;
 use Tests\TestCase;
+use Tests\Support\GrantsApprovalPermission;
 
 /**
  * workflow_requestsを月次勤怠申請・経費精算申請の申請本体としても使えるようにする
@@ -49,6 +50,7 @@ use Tests\TestCase;
  */
 class WorkflowRequestSubjectTest extends TestCase
 {
+    use GrantsApprovalPermission;
     use ApprovesWorkflowRequests;
     use CreatesRequestTypes;
     use CreatesSpecialLeaveTypes;
@@ -114,7 +116,7 @@ class WorkflowRequestSubjectTest extends TestCase
     public function test_submitting_a_monthly_attendance_creates_a_workflow_request_row(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $yearMonth = Carbon::today($employee->timezone)->format('Y-m');
 
         [$request, $monthId] = $this->submitAttendanceMonthRequest($employee, $approver, $yearMonth);
@@ -143,7 +145,7 @@ class WorkflowRequestSubjectTest extends TestCase
     public function test_returning_a_monthly_attendance_request_updates_the_workflow_request_row(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $yearMonth = Carbon::today($employee->timezone)->format('Y-m');
 
         [$request, $monthId] = $this->submitAttendanceMonthRequest($employee, $approver, $yearMonth);
@@ -162,7 +164,7 @@ class WorkflowRequestSubjectTest extends TestCase
     public function test_drafting_an_expense_claim_subject_creates_a_workflow_request_row(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
 
         [$request, $claimId] = $this->draftExpenseClaimRequest($employee, $approver);
 
@@ -189,7 +191,7 @@ class WorkflowRequestSubjectTest extends TestCase
     public function test_notifications_use_subject_specific_wording(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $yearMonth = Carbon::today($employee->timezone)->format('Y-m');
 
         $this->actingAs($employee)->postJson('/api/attendance/clock-in')->assertSuccessful();
@@ -237,7 +239,7 @@ class WorkflowRequestSubjectTest extends TestCase
     public function test_generic_requests_keep_their_original_notification_wording(): void
     {
         $applicant = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
 
         $requestType = $this->createRequestType([
             'code' => 'general_request',
@@ -373,7 +375,7 @@ class WorkflowRequestSubjectTest extends TestCase
     public function test_show_returns_paid_leave_request_summary_for_the_applicant(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
 
         [$workflowRequest] = $this->submitPaidLeaveRequest($employee, $approver, '2026-08-10');
 
@@ -400,7 +402,7 @@ class WorkflowRequestSubjectTest extends TestCase
     public function test_approving_one_request_in_a_group_approves_the_rest_of_the_period(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $groupId = (string) Str::uuid();
 
         [$firstWorkflowRequest, $firstRequestId] = $this->submitPaidLeaveRequest($employee, $approver, '2026-08-10', $groupId);
@@ -424,7 +426,7 @@ class WorkflowRequestSubjectTest extends TestCase
     public function test_returning_one_request_in_a_group_does_not_return_the_rest_of_the_period(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $groupId = (string) Str::uuid();
 
         [, $firstRequestId] = $this->submitPaidLeaveRequest($employee, $approver, '2026-08-10', $groupId);
@@ -443,7 +445,7 @@ class WorkflowRequestSubjectTest extends TestCase
     public function test_show_returns_request_group_dates_and_used_days_last_year_for_paid_leave(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $groupId = (string) Str::uuid();
 
         [$firstWorkflowRequest] = $this->submitPaidLeaveRequest($employee, $approver, '2026-08-10', $groupId);
@@ -462,7 +464,7 @@ class WorkflowRequestSubjectTest extends TestCase
     public function test_show_returns_null_request_group_dates_for_a_single_day_paid_leave_request(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
 
         [$workflowRequest] = $this->submitPaidLeaveRequest($employee, $approver, '2026-08-10');
 
@@ -475,7 +477,7 @@ class WorkflowRequestSubjectTest extends TestCase
     public function test_to_approve_list_includes_paid_leave_request_summary(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
 
         [$workflowRequest] = $this->submitPaidLeaveRequest($employee, $approver, '2026-08-11');
 
@@ -492,7 +494,7 @@ class WorkflowRequestSubjectTest extends TestCase
     public function test_show_returns_special_leave_request_summary_for_the_applicant(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
 
         [$workflowRequest] = $this->submitSpecialLeaveRequest($employee, $approver, '2026-08-12');
 
@@ -517,7 +519,7 @@ class WorkflowRequestSubjectTest extends TestCase
     public function test_approving_one_special_leave_request_in_a_group_approves_the_rest_of_the_period(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $type = $this->createSpecialLeaveType(['name' => '慶弔休暇', 'is_active' => true]);
         $groupId = (string) Str::uuid();
 
@@ -535,7 +537,7 @@ class WorkflowRequestSubjectTest extends TestCase
     public function test_show_returns_request_group_dates_and_used_days_last_year_for_special_leave(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $type = $this->createSpecialLeaveType(['name' => '慶弔休暇', 'is_active' => true]);
         $groupId = (string) Str::uuid();
 
@@ -551,7 +553,7 @@ class WorkflowRequestSubjectTest extends TestCase
     public function test_show_returns_attendance_month_days_and_breaks_for_the_applicant(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $yearMonth = Carbon::today($employee->timezone)->format('Y-m');
 
         [$workflowRequest] = $this->submitAttendanceMonthRequest($employee, $approver, $yearMonth);
@@ -570,7 +572,7 @@ class WorkflowRequestSubjectTest extends TestCase
     public function test_show_returns_expense_claim_items_for_the_applicant(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
 
         [$workflowRequest] = $this->draftExpenseClaimRequest($employee, $approver);
 
@@ -585,7 +587,7 @@ class WorkflowRequestSubjectTest extends TestCase
     public function test_a_third_party_without_a_share_gets_403(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $stranger = User::factory()->create();
         $yearMonth = Carbon::today($employee->timezone)->format('Y-m');
 
@@ -597,7 +599,7 @@ class WorkflowRequestSubjectTest extends TestCase
     public function test_a_user_shared_via_entity_share_can_view_the_subject_detail(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $auditor = User::factory()->create();
 
         [$workflowRequest, $claimId] = $this->draftExpenseClaimRequest($employee, $approver);

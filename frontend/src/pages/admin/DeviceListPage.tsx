@@ -25,22 +25,7 @@ import { notify } from '../../lib/notify'
 import { fieldErrors } from '../../utils/fieldErrors'
 import { isValidPageParam } from '../../utils/searchParamValidators'
 import { WORK_LOCATION_TYPE_OPTIONS } from '../../utils/statusLabels'
-
-const DEVICE_TYPE_LABELS: Record<DeviceType, string> = {
-  android: 'Android',
-  ios: 'iOS',
-  web_browser: 'Webブラウザ',
-  windows: 'Windows',
-  macos: 'macOS',
-  linux: 'Linux',
-  nfc_reader: 'NFCリーダー',
-  fingerprint_reader: '指紋リーダー',
-  face_recognition_device: '顔認証端末',
-  access_control_device: '入退室管理端末',
-  iot_device: 'IoT機器',
-  external_system: '外部システム',
-  other: 'その他',
-}
+import { DEVICE_TYPE_LABELS } from '../../utils/deviceTypeLabels'
 
 const DEVICE_ROLE_LABELS: Record<DeviceRoleType, string> = {
   attendance_reader: '打刻リーダー',

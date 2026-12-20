@@ -8,15 +8,17 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Str;
 use Spatie\EventSourcing\StoredEvents\Models\EloquentStoredEvent;
 use Tests\TestCase;
+use Tests\Support\GrantsApprovalPermission;
 
 class AttendanceMonthWorkflowLinkTest extends TestCase
 {
+    use GrantsApprovalPermission;
     use RefreshDatabase;
 
     public function test_month_lock_event_keeps_the_originating_workflow_request_id(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $monthId = (string) Str::uuid();
         $workflowRequestId = (string) Str::uuid();
 

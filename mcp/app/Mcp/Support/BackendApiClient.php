@@ -2,6 +2,7 @@
 
 namespace App\Mcp\Support;
 
+use App\UseCases\Ports\BackendPort;
 use Closure;
 use Illuminate\Support\Facades\Http;
 
@@ -18,12 +19,10 @@ use Illuminate\Support\Facades\Http;
  * backendが401/403を返したときは$onAuthFailureを呼ぶ(連携の停止・退職・無効化。呼び出し元が
  * PassportトークンをTx外で失効するための記録だけを行う)。
  */
-class BackendApiClient
+class BackendApiClient implements BackendPort
 {
     /** @param  (Closure(int): void)|null  $onAuthFailure */
-    public function __construct(private readonly string $token, private readonly ?Closure $onAuthFailure = null)
-    {
-    }
+    public function __construct(private readonly string $token, private readonly ?Closure $onAuthFailure = null) {}
 
     public function get(string $path, array $query = []): mixed
     {

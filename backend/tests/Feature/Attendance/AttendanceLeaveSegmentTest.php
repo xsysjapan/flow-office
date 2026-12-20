@@ -14,6 +14,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Artisan;
 use Tests\Support\ApprovesWorkflowRequests;
 use Tests\TestCase;
+use Tests\Support\GrantsApprovalPermission;
 
 /**
  * 遅刻・早退を欠勤時間として扱う区間の処理(docs/07-usecases-attendance.md「不就労時間の
@@ -22,6 +23,7 @@ use Tests\TestCase;
  */
 class AttendanceLeaveSegmentTest extends TestCase
 {
+    use GrantsApprovalPermission;
     use ApprovesWorkflowRequests;
     use RefreshDatabase;
 
@@ -232,7 +234,7 @@ class AttendanceLeaveSegmentTest extends TestCase
     public function test_hourly_and_full_day_paid_leave_are_reflected_in_the_daily_calculation(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $this->createWorkingDayShift($employee, '2026-08-10');
         $this->createWorkingDayShift($employee, '2026-08-11');
 
@@ -265,7 +267,7 @@ class AttendanceLeaveSegmentTest extends TestCase
     public function test_monthly_category_totals_include_absence_and_paid_leave_summaries(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $this->createWorkingDayShift($employee, '2026-08-10');
         $this->createWorkingDayShift($employee, '2026-08-11');
 

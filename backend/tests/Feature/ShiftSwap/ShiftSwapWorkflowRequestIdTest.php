@@ -13,6 +13,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Tests\Support\ApprovesWorkflowRequests;
 use Tests\TestCase;
+use Tests\Support\GrantsApprovalPermission;
 
 /**
  * 振替休日申請の応答の workflow_request_id(対応表 shift_swap_workflow_links の1行)。
@@ -21,6 +22,7 @@ use Tests\TestCase;
  */
 class ShiftSwapWorkflowRequestIdTest extends TestCase
 {
+    use GrantsApprovalPermission;
     use ApprovesWorkflowRequests;
     use RefreshDatabase;
 
@@ -73,7 +75,7 @@ class ShiftSwapWorkflowRequestIdTest extends TestCase
     public function test_each_new_request_has_its_own_workflow_request_id_one_to_one(): void
     {
         $workStyle = $this->workStyle();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $employeeA = $this->employeeWithWeek($workStyle);
         $employeeB = $this->employeeWithWeek($workStyle);
 
@@ -111,7 +113,7 @@ class ShiftSwapWorkflowRequestIdTest extends TestCase
     public function test_return_and_a_new_request_give_a_new_one_to_one_pair_and_approve_uses_the_helper(): void
     {
         $workStyle = $this->workStyle();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $employee = $this->employeeWithWeek($workStyle);
 
         $first = $this->request($employee, $approver);
@@ -134,7 +136,7 @@ class ShiftSwapWorkflowRequestIdTest extends TestCase
     public function test_the_list_includes_workflow_request_id_without_extra_queries_per_request(): void
     {
         $workStyle = $this->workStyle();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $employee = $this->employeeWithWeek($workStyle);
         $first = $this->request($employee, $approver);
         // 1件目を差し戻して別の週(対象日)で再度申請できる状態にはせず、同じ利用者の申請は1件にして件数の増加は別の対象で確かめる。

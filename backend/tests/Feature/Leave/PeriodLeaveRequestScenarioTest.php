@@ -34,6 +34,7 @@ use Tests\Support\DraftsLegacySiblingLeaveRequests;
 use Tests\Support\ApprovesWorkflowRequests;
 use Tests\TestCase;
 use Tests\Support\CreatesSpecialLeaveTypes;
+use Tests\Support\GrantsApprovalPermission;
 
 /**
  * 期間・複数日の休暇を1つの申請にする(段階③b)の業務シナリオテスト(domain-testスキル。UI非依存、SQLite+Eloquent)。
@@ -44,6 +45,7 @@ use Tests\Support\CreatesSpecialLeaveTypes;
  */
 class PeriodLeaveRequestScenarioTest extends TestCase
 {
+    use GrantsApprovalPermission;
     use ApprovesWorkflowRequests;
     use CreatesSpecialLeaveTypes;
 
@@ -64,7 +66,7 @@ class PeriodLeaveRequestScenarioTest extends TestCase
         parent::setUp();
 
         $this->employee = User::factory()->create();
-        $this->approver = User::factory()->create();
+        $this->approver = $this->createApprover();
         $workStyle = $this->makeCompensatoryWorkStyle();
         foreach (['2026-08-10', '2026-08-11', '2026-08-12', '2026-08-14'] as $date) {
             $this->makeCompensatoryWorkingDayShift($this->employee, $workStyle, $date);

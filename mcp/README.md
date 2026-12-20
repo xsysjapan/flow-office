@@ -100,6 +100,7 @@ DCRに対応しないAIクライアントや、個人がアプリを登録して
 | `MCP_LINK_REQUEST_KEY` | 承認ページへ渡す署名付きrequest(HS256)の鍵(フロントエンドの検証側と同じ値)。上と別の値にする |
 | `MCP_DCR_ENABLED` / `MCP_REDIRECT_DOMAINS` | DCRの有効化(既定無効)と許可するredirect URIのオリジン(カンマ区切り) |
 | `MCP_ALLOWED_ORIGINS` | MCPエンドポイントが許可するOrigin(カンマ区切り。APP_URL・localhostは常に許可) |
+| `MCP_CONFIRM_SUBMIT` | 月次勤怠の申請時の確認フロー。`direct`(既定: 未確認のAI推定値で申請を止めない)か`draft_confirm`(未確認の重要項目が残る間は申請を拒否)。docs/26参照 |
 | `MCP_OAUTH_ACCESS_TOKEN_TTL_MINUTES` / `MCP_OAUTH_REFRESH_TOKEN_TTL_DAYS` | 既定15分 / 30日 |
 | `MCP_PATH` | MCPエンドポイントの内部パス(既定`/`) |
 | `APP_URL` | 公開URL。サブパス配置ならそれを含める(issuer・resource・各エンドポイントがこれに固定される) |
@@ -179,16 +180,16 @@ Ctrl+Cで`docker compose`・ngrok・Caddyをまとめて終了する。
 
 ## ツール一覧と遅延ロード
 
-docs/25-usecases-integrations-mcp.md「MCPツール一覧」に対応する全31ツール。`tools/list`には
+docs/25-usecases-integrations-mcp.md「MCPツール一覧」に対応する全32ツール(承認者候補の検索`list_approver_candidates`を含む)。`tools/list`には
 頻用の読み取り・打刻と破壊的操作の8ツール+標準の`search_tools`・`execute_tools`の計10個だけを出し
-(全ツールを出した場合の33%以下。`tests/fixtures/tools-list-full.json`が基準)、残りの23ツールは
+(全ツールを出した場合の40%以下。絶対上限は5500バイト。`LazyLoadingTest`が実装から全ツール一覧を組み立てて比較する。フィクスチャは無い)、残りの24ツールは
 `search_tools`で検索して`execute_tools`(1回3件まで)で実行する(laravel/mcpのToolSearch)。
 
 - 直接公開(8): `get_my_attendance_day`, `get_my_attendance_month`, `clock_in`, `clock_out`,
   `submit_monthly_attendance`, `cancel_monthly_attendance_submission`,
   `delete_attendance_day_draft`, `apply_import_to_monthly_draft`
-- 遅延ロード(23): 読み取り系(`get_my_profile`, `get_my_attendance_events`, `get_my_work_schedule`,
-  `get_my_calendar`, `get_my_leave_requests`, `get_my_monthly_summary`, `get_my_monthly_attendance_status`)、
+- 遅延ロード(24): 読み取り系(`get_my_profile`, `get_my_attendance_events`, `get_my_work_schedule`,
+  `get_my_calendar`, `get_my_leave_requests`, `get_my_monthly_summary`, `get_my_monthly_attendance_status`)、承認者候補(`list_approver_candidates`)、
   休憩(`start_break`, `end_break`)、日次編集(`create_attendance_day_draft`, `update_attendance_day_draft`,
   `bulk_update_attendance_days`)、月次(`create_monthly_attendance_draft`, `list_my_monthly_attendance_drafts`,
   `get_monthly_attendance_draft`, `validate_monthly_attendance`, `list_attendance_draft_fields`,
@@ -206,9 +207,12 @@ docs/25-usecases-integrations-mcp.md「MCPツール一覧」に対応する全31
 1. `app/Mcp/Tools/<区分>/`に`FlowOfficeTool`を継承したクラスを1つ作る(`requiredScopes()`・`rules()`・`run()`。
    アノテーション属性を付ける)。backendへの呼び出しは`BackendApiClient`経由のみ。
 2. 遅延ロードなら`app/Mcp/Servers/FlowOfficeServer.php`の`ToolSearch::class`配列に、直接公開なら
-   通常のツール配列に追加する。直接公開を増やす・説明文を長くすると`tools/list`が基準の33%を超える
-   (現在ほぼ上限。`LazyLoadingTest`が検証する)。破壊的操作は直接公開にする。
+   通常のツール配列に追加する。直接公開を増やす・説明文を長くすると`tools/list`が肥大する
+   (`LazyLoadingTest`が検証する: 全ツール一覧の40%以下、絶対上限5500バイト以下)。破壊的操作は直接公開にする。
 3. `tests/Feature/Mcp/`にテストを追加する(`Http::fake`でbackendをモック)。
+4. 全ツール一覧の基準ファイル(フィクスチャ)は無い。`LazyLoadingTest`が`FlowOfficeServer`の登録リストと
+   `tools/list`・`search_tools`の出力を照合するので、ツールを追加・変更してもフィクスチャの更新は不要。
+   登録したのに直接公開にも検索にも出ないツール(未分類)はテストが落ちる。
 
 ### 既知の制約
 

@@ -1,21 +1,29 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
+import { Link } from 'react-router-dom'
+import { useAuth } from '../../auth/useAuth'
 import { Badge } from '../../components/Badge/Badge'
 import { Button } from '../../components/Button/Button'
 import { Card } from '../../components/Card/Card'
+import { CopyableValue } from '../../components/CopyableValue/CopyableValue'
 import { EmptyState } from '../../components/EmptyState/EmptyState'
 import { ErrorMessage } from '../../components/ErrorMessage/ErrorMessage'
 import { FormField } from '../../components/FormField/FormField'
 import { LoadingState } from '../../components/LoadingState/LoadingState'
+import { StepWizard, type WizardStep } from '../../components/StepWizard/StepWizard'
 import { ConfirmActionDialog } from '../../components/ConfirmActionDialog/ConfirmActionDialog'
 import { Checkbox } from '../../components/ui/checkbox'
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '../../components/ui/dialog'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '../../components/ui/dropdown-menu'
 import { Input } from '../../components/ui/input'
 import { NativeSelect } from '../../components/ui/native-select'
+import { RadioGroup, RadioGroupItem } from '../../components/ui/radio-group'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../components/ui/table'
 import type { ApplicationIntegration, IntegrationClientType, IntegrationScopeType } from '../../api/types'
 import { useMyIntegrations, useReissueIntegrationToken, useRegisterIntegration, useRevokeIntegration } from '../../hooks/useIntegrations'
+import { getMcpEndpointUrl } from '../../lib/mcpEndpoint'
 import { notify } from '../../lib/notify'
 import { fieldErrors } from '../../utils/fieldErrors'
+import { GUIDE_NOTICE, getEmployeeGuide, type GuideStep, type ServiceKey } from './aiConnectGuides'
 
 const CLIENT_TYPE_LABELS: Record<IntegrationClientType, string> = {
   api_client: 'APIクライアント',
@@ -34,6 +42,7 @@ const SELECTABLE_SCOPES: Array<{ value: IntegrationScopeType; label: string }> =
   { value: 'leave:self:read', label: '自分の有給・特別休暇を閲覧する' },
   { value: 'leave:self:create', label: '自分の有給・特別休暇を申請する' },
   { value: 'schedule:self:read', label: '自分の勤務予定を閲覧する' },
+  { value: 'approver:search', label: '承認者候補(氏名・所属)を検索する' },
   { value: 'report:self:import', label: '作業報告書を取り込む' },
 ]
 
@@ -48,56 +57,46 @@ const SCOPE_LABELS: Record<IntegrationScopeType, string> = {
   ...Object.fromEntries(SELECTABLE_SCOPES.map((s) => [s.value, s.label])),
 } as Record<IntegrationScopeType, string>
 
+/** 「連携を始める」の入口。個人トークン以外はAIサービスの手順(getEmployeeGuide)を開く。 */
+type EntryKey = ServiceKey | 'personal'
+
+const ENTRY_OPTIONS: Array<{ value: EntryKey; label: string; dialogTitle: string }> = [
+  { value: 'claude', label: 'Claude', dialogTitle: 'Claudeと連携する' },
+  { value: 'chatgpt', label: 'ChatGPT', dialogTitle: 'ChatGPTと連携する' },
+  { value: 'muse', label: 'Muse(実験的)', dialogTitle: 'Museと連携する' },
+  { value: 'personal', label: '自分で作ったアプリ・個人トークン', dialogTitle: '個人トークンを発行する' },
+]
+
+/** 複数行で表示するコピー値(依頼文)。aiConnectGuides.tsのcopyValuesのlabelで指定する。 */
+const MULTILINE_COPY_LABELS: readonly string[] = ['Museに送る依頼文']
+
+/** 管理者向け「AI連携の設定」を開ける権限。 */
+const ADMIN_SETTINGS_PERMISSION = 'system_settings.read'
+
+/** 一覧の接続日(created_at)を日付で表示する。値が無いときは「-」。 */
+function formatConnectedDate(value: string | null): string {
+  return value ? new Date(value).toLocaleDateString('ja-JP') : '-'
+}
+
 /**
- * UC-I001〜UC-I003: 本人が自分専用のAPI・MCP連携(Claude等のAIアプリからの操作用)を
- * 登録・再発行・停止する。連携の登録・再発行・停止自体は連携トークンではなく本人の通常
- * ログインセッションで行う(docs/25-usecases-integrations-mcp.md)。
- *
- * Pattern exception: ボタン文言に「登録する」「新規登録」を使う。
- * Reason: docs/25-usecases-integrations-mcp.mdでAPI/MCP連携の操作自体が「登録・再発行・停止」
- * と定義されている業務用語のため(ui-interaction-patterns SKILL.md §2.7の例外)。
+ * UC-I001〜UC-I003: 本人が自分専用のAPI・MCP連携(Claude等のAIアプリやAPIからの操作用)を
+ * 入口から選んで開通させ、連携中の一覧から停止する。個人トークンの発行・再発行・停止も含む。
+ * 連携の登録・再発行・停止自体は連携トークンではなく本人の通常ログインセッションで行う
+ * (docs/25-usecases-integrations-mcp.md)。
  */
 export function MyIntegrationsPage() {
+  const { user } = useAuth()
   const { data: integrations, isLoading, error } = useMyIntegrations()
-  const registerIntegration = useRegisterIntegration()
   const reissueToken = useReissueIntegrationToken()
-
-  const [isFormOpen, setIsFormOpen] = useState(false)
-  const [clientType, setClientType] = useState<IntegrationClientType>('api_client')
-  const [clientName, setClientName] = useState('')
-  const [purpose, setPurpose] = useState('')
-  const [scopes, setScopes] = useState<IntegrationScopeType[]>([])
-  const [issuedToken, setIssuedToken] = useState<{ integrationId: string; token: string } | null>(null)
   const revokeIntegration = useRevokeIntegration()
+
+  const [entry, setEntry] = useState<EntryKey | null>(null)
+  // 「次へ」で開いた入口。null のときは開通ウィザードを閉じている。
+  const [wizardEntry, setWizardEntry] = useState<EntryKey | null>(null)
+  const [issuedToken, setIssuedToken] = useState<{ integrationId: string; token: string } | null>(null)
   // 行内の「⋯」メニューから開く再発行・停止の確認ダイアログの対象
   const [reissueTarget, setReissueTarget] = useState<ApplicationIntegration | null>(null)
   const [revokeTarget, setRevokeTarget] = useState<ApplicationIntegration | null>(null)
-
-  const toggleScope = (scope: IntegrationScopeType) => {
-    setScopes((prev) => (prev.includes(scope) ? prev.filter((s) => s !== scope) : [...prev, scope]))
-  }
-
-  const resetForm = () => {
-    setClientType('api_client')
-    setClientName('')
-    setPurpose('')
-    setScopes([])
-  }
-
-  const handleRegister = () => {
-    const registeredName = clientName
-    registerIntegration.mutate(
-      { client_type: clientType, client_name: clientName, purpose: purpose || undefined, scopes },
-      {
-        onSuccess: (result) => {
-          notify.success(`${registeredName}を登録しました`)
-          setIssuedToken({ integrationId: result.integration.id, token: result.token })
-          resetForm()
-          setIsFormOpen(false)
-        },
-      },
-    )
-  }
 
   const closeReissueDialog = () => {
     reissueToken.reset()
@@ -132,30 +131,16 @@ export function MyIntegrationsPage() {
     })
   }
 
-  // 登録フォームの項目の下に出す422のキー(許可する操作の一覧は`scopes.*`を一覧の下へ)。
-  const registerErrors = fieldErrors(registerIntegration.error, [
-    'client_type',
-    'client_name',
-    'purpose',
-    'scopes',
-    'scopes.*',
-  ])
-
   if (isLoading) return <LoadingState />
   if (error) return <ErrorMessage error={error} fallback="連携一覧の取得に失敗しました。" />
 
   const list = integrations ?? []
+  const wizardOption = ENTRY_OPTIONS.find((option) => option.value === wizardEntry)
+
+  const closeWizard = () => setWizardEntry(null)
 
   return (
-    <Card
-      title="API・MCP連携"
-      actions={
-        <Button onClick={() => setIsFormOpen((v) => !v)} variant={isFormOpen ? 'secondary' : 'primary'}>
-          {isFormOpen ? '閉じる' : '新規登録'}
-        </Button>
-      }
-    >
-
+    <Card title="API・MCP連携">
       {issuedToken && (
         <div className="mb-4 rounded-md border border-warning/40 bg-warning/10 p-3 text-sm text-foreground">
           アクセストークン(一度のみ表示・必ずこの場でコピーしてください):
@@ -163,149 +148,116 @@ export function MyIntegrationsPage() {
         </div>
       )}
 
-      {isFormOpen && (
-        <div className="mb-6 rounded-md border border-border p-4">
-          <div className="grid gap-3 sm:grid-cols-2">
-            <FormField label="種別" htmlFor="integration-form-type" required error={registerErrors.of('client_type')}>
-              <NativeSelect
-                id="integration-form-type"
-                value={clientType}
-                onChange={(e) => setClientType(e.target.value as IntegrationClientType)}
-              >
-                {/* MCP連携はAIサービスからのSSO承認で作るため、手動登録の種別には出さない */}
-                {Object.entries(CLIENT_TYPE_LABELS)
-                  .filter(([value]) => value !== 'mcp_client')
-                  .map(([value, label]) => (
-                    <option key={value} value={value}>
-                      {label}
-                    </option>
-                  ))}
-              </NativeSelect>
-            </FormField>
-            <FormField label="名称" htmlFor="integration-form-name" required error={registerErrors.of('client_name')}>
-              <Input
-                id="integration-form-name"
-                value={clientName}
-                onChange={(e) => setClientName(e.target.value)}
-                placeholder="例: Claude Desktop"
-              />
-            </FormField>
-          </div>
-          <FormField label="用途(任意)" htmlFor="integration-form-purpose" error={registerErrors.of('purpose')}>
-            <Input
-              id="integration-form-purpose"
-              value={purpose}
-              onChange={(e) => setPurpose(e.target.value)}
-              placeholder="例: 月次勤怠の下書き作成をClaudeに依頼する"
-            />
-          </FormField>
-
-          <fieldset className="mb-4">
-            <div className="mb-1.5 flex items-center justify-between">
-              <legend className="text-sm font-medium text-foreground">許可する操作</legend>
-              <label className="flex items-center gap-2 text-sm text-foreground">
-                <Checkbox
-                  checked={scopes.length === SELECTABLE_SCOPES.length}
-                  onCheckedChange={() =>
-                    setScopes(scopes.length === SELECTABLE_SCOPES.length ? [] : SELECTABLE_SCOPES.map((s) => s.value))
-                  }
-                />
-                すべて選択
-              </label>
-            </div>
-            <p className="mb-2 text-xs text-muted-foreground">
-              自分のプロフィール参照は常に許可されます。他人の勤怠閲覧・承認・組織設定の変更はこの連携では行えません。
-            </p>
-            <div className="grid gap-2 sm:grid-cols-2">
-              {SELECTABLE_SCOPES.map((scope) => (
-                <label key={scope.value} className="flex items-center gap-2 text-sm text-foreground">
-                  <Checkbox checked={scopes.includes(scope.value)} onCheckedChange={() => toggleScope(scope.value)} />
-                  {scope.label}
-                </label>
-              ))}
-            </div>
-            {registerErrors.ofAny('scopes').map((message) => (
-              <p key={message} className="mt-1 text-xs text-destructive">
-                {message}
-              </p>
-            ))}
-          </fieldset>
-
-          <Button
-            isLoading={registerIntegration.isPending}
-            disabled={!clientName || scopes.length === 0}
-            onClick={handleRegister}
-          >
-            登録する
+      <section aria-labelledby="ai-connect-start-heading" className="mb-6 flex flex-col gap-3 border-b pb-6">
+        <h3 id="ai-connect-start-heading" className="text-sm font-semibold text-foreground">
+          連携を始める
+        </h3>
+        <p className="text-sm text-muted-foreground">どのアプリ・APIとつなぎますか?</p>
+        <RadioGroup
+          aria-label="連携するアプリ"
+          value={entry ?? ''}
+          onValueChange={(value) => setEntry(value as EntryKey)}
+          className="grid gap-2 sm:grid-cols-2"
+        >
+          {ENTRY_OPTIONS.map((option) => (
+            <label key={option.value} className="flex items-center gap-2 text-sm text-foreground">
+              <RadioGroupItem value={option.value} />
+              {option.label}
+            </label>
+          ))}
+        </RadioGroup>
+        <div>
+          <Button disabled={entry === null} onClick={() => setWizardEntry(entry)}>
+            次へ
           </Button>
-          {(!clientName || scopes.length === 0) && (
-            <p className="mt-1 text-xs text-muted-foreground">
-              名称を入力し、許可する操作を1つ以上選択してください。
-            </p>
-          )}
-          {registerErrors.rest != null && <ErrorMessage error={registerErrors.rest} />}
         </div>
-      )}
+      </section>
 
-      {list.length === 0 ? (
-        <EmptyState
-          title="連携はまだありません。"
-          description="「新規登録」から連携を登録できます。"
-          action={
-            !isFormOpen ? (
-              <Button onClick={() => setIsFormOpen(true)}>新規登録</Button>
-            ) : undefined
-          }
-        />
-      ) : (
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead className="whitespace-normal min-w-48">名称</TableHead>
-              <TableHead>種別</TableHead>
-              <TableHead>許可された操作</TableHead>
-              <TableHead>状態</TableHead>
-              <TableHead>最終利用</TableHead>
-              <TableHead>操作</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {list.map((integration) => (
-              <TableRow key={integration.id}>
-                <TableCell className="whitespace-normal min-w-48 font-medium text-foreground">{integration.client_name}</TableCell>
-                <TableCell className="text-muted-foreground">{LIST_CLIENT_TYPE_LABELS[integration.client_type]}</TableCell>
-                <TableCell className="text-muted-foreground">
-                  {(integration.scopes ?? []).map((scope) => SCOPE_LABELS[scope] ?? scope).join(' / ') || '-'}
-                </TableCell>
-                <TableCell>
-                  <Badge tone={integration.status === 'active' ? 'success' : 'neutral'}>
-                    {integration.status === 'active' ? '有効' : '停止済み'}
-                  </Badge>
-                </TableCell>
-                <TableCell className="text-muted-foreground">
-                  {integration.last_used_at ? new Date(integration.last_used_at).toLocaleString('ja-JP') : '未使用'}
-                </TableCell>
-                <TableCell>
-                  {integration.status === 'active' && (
-                    <IntegrationRowMenu
-                      integration={integration}
-                      canReissue={integration.client_type !== 'mcp_client'}
-                      onReissue={() => {
-                        reissueToken.reset()
-                        setReissueTarget(integration)
-                      }}
-                      onRevoke={() => {
-                        revokeIntegration.reset()
-                        setRevokeTarget(integration)
-                      }}
-                    />
-                  )}
-                </TableCell>
+      <section aria-labelledby="ai-connect-list-heading" className="flex flex-col gap-3">
+        <h3 id="ai-connect-list-heading" className="text-sm font-semibold text-foreground">
+          連携中のアプリ
+        </h3>
+        {list.length === 0 ? (
+          <EmptyState title="まだ連携していません。上の「連携を始める」から始めてください" />
+        ) : (
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead className="whitespace-normal min-w-48">名称</TableHead>
+                <TableHead>種別</TableHead>
+                <TableHead>許可された操作</TableHead>
+                <TableHead>状態</TableHead>
+                <TableHead>接続日</TableHead>
+                <TableHead>最終利用</TableHead>
+                <TableHead>操作</TableHead>
               </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-      )}
+            </TableHeader>
+            <TableBody>
+              {list.map((integration) => (
+                <TableRow key={integration.id}>
+                  <TableCell className="whitespace-normal min-w-48 font-medium text-foreground">{integration.client_name}</TableCell>
+                  <TableCell className="text-muted-foreground">{LIST_CLIENT_TYPE_LABELS[integration.client_type]}</TableCell>
+                  <TableCell className="text-muted-foreground">
+                    {(integration.scopes ?? []).map((scope) => SCOPE_LABELS[scope] ?? scope).join(' / ') || '-'}
+                  </TableCell>
+                  <TableCell>
+                    <Badge tone={integration.status === 'active' ? 'success' : 'neutral'}>
+                      {integration.status === 'active' ? '有効' : '停止済み'}
+                    </Badge>
+                  </TableCell>
+                  <TableCell className="text-muted-foreground">{formatConnectedDate(integration.created_at)}</TableCell>
+                  <TableCell className="text-muted-foreground">
+                    {integration.last_used_at ? new Date(integration.last_used_at).toLocaleString('ja-JP') : '未使用'}
+                  </TableCell>
+                  <TableCell>
+                    {integration.status === 'active' && (
+                      <IntegrationRowMenu
+                        integration={integration}
+                        canReissue={integration.client_type !== 'mcp_client'}
+                        onReissue={() => {
+                          reissueToken.reset()
+                          setReissueTarget(integration)
+                        }}
+                        onRevoke={() => {
+                          revokeIntegration.reset()
+                          setRevokeTarget(integration)
+                        }}
+                      />
+                    )}
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        )}
+      </section>
+
+      <Dialog
+        open={wizardEntry !== null}
+        onOpenChange={(open) => {
+          if (!open) closeWizard()
+        }}
+      >
+        <DialogContent>
+          {wizardOption && wizardEntry && (
+            <>
+              <DialogHeader>
+                <DialogTitle>{wizardOption.dialogTitle}</DialogTitle>
+                <DialogDescription>手順に沿って進めてください。</DialogDescription>
+              </DialogHeader>
+              {wizardEntry === 'personal' ? (
+                <PersonalTokenWizard onFinish={closeWizard} />
+              ) : (
+                <ServiceWizard
+                  service={wizardEntry}
+                  canOpenAdminSettings={user?.effective_permissions?.includes(ADMIN_SETTINGS_PERMISSION) ?? false}
+                  onFinish={closeWizard}
+                />
+              )}
+            </>
+          )}
+        </DialogContent>
+      </Dialog>
 
       <ConfirmActionDialog
         open={reissueTarget !== null}
@@ -337,6 +289,257 @@ export function MyIntegrationsPage() {
         onConfirm={handleRevoke}
       />
     </Card>
+  )
+}
+
+/** 手順1つ分の本文。段落・コピーできる値(接続用URL・redirect URI・依頼文)を並べる。 */
+function GuideStepContent({ step, extra }: { step: GuideStep; extra?: ReactNode }) {
+  return (
+    <div className="flex flex-col gap-3">
+      {step.body.map((paragraph, index) => (
+        <p key={index}>{paragraph}</p>
+      ))}
+      {extra}
+      {step.copyValues?.map((copy) => (
+        <CopyableValue
+          key={copy.label}
+          label={copy.label}
+          value={copy.value}
+          multiline={MULTILINE_COPY_LABELS.includes(copy.label)}
+        />
+      ))}
+    </div>
+  )
+}
+
+/** Claude・ChatGPT・Museの社員向け開通ウィザード。手順の文言はaiConnectGuides.tsから取る。 */
+function ServiceWizard({
+  service,
+  canOpenAdminSettings,
+  onFinish,
+}: {
+  service: ServiceKey
+  canOpenAdminSettings: boolean
+  onFinish: () => void
+}) {
+  const guide = getEmployeeGuide(service, { mcpUrl: getMcpEndpointUrl() })
+  // 管理者ページへの導線は、管理者が組織にコネクターを登録する前提のサービス(Claude・ChatGPT)の最初の手順だけに出す。
+  const steps: WizardStep[] = guide.map((step, index) => ({
+    title: step.title,
+    content: (
+      <GuideStepContent
+        step={step}
+        extra={
+          index === 0 && canOpenAdminSettings && service !== 'muse' ? (
+            <Link to="/admin/ai-connect" className="text-sm font-medium text-primary underline-offset-4 hover:underline">
+              AI連携の設定を開く
+            </Link>
+          ) : undefined
+        }
+      />
+    ),
+  }))
+
+  return (
+    <div className="flex flex-col gap-4">
+      <p className="text-xs text-muted-foreground">{GUIDE_NOTICE}</p>
+      <StepWizard steps={steps} onFinish={onFinish} />
+    </div>
+  )
+}
+
+/**
+ * 個人トークン(自分で作ったアプリ用)の発行ウィザード。
+ * 1 種別・名称・用途 / 2 許可する操作 / 3 確認して発行。発行成功でトークンを一度だけ表示し、閉じると二度と表示しない。
+ * ダイアログを閉じるとウィザードごと破棄されるため、トークンは画面に残らない。
+ */
+function PersonalTokenWizard({ onFinish }: { onFinish: () => void }) {
+  const registerIntegration = useRegisterIntegration()
+
+  const [clientType, setClientType] = useState<IntegrationClientType>('api_client')
+  const [clientName, setClientName] = useState('')
+  const [purpose, setPurpose] = useState('')
+  const [scopes, setScopes] = useState<IntegrationScopeType[]>([])
+  const [issued, setIssued] = useState<{ name: string; token: string } | null>(null)
+  // 発行後は入力内容と発行結果を食い違わせないため、項目を変えられないようにする
+  const locked = issued !== null
+
+  const toggleScope = (scope: IntegrationScopeType) => {
+    setScopes((prev) => (prev.includes(scope) ? prev.filter((s) => s !== scope) : [...prev, scope]))
+  }
+
+  const handleIssue = () => {
+    const registeredName = clientName
+    registerIntegration.mutate(
+      { client_type: clientType, client_name: clientName, purpose: purpose || undefined, scopes },
+      {
+        onSuccess: (result) => {
+          notify.success(`${registeredName}を登録しました`)
+          setIssued({ name: registeredName, token: result.token })
+        },
+      },
+    )
+  }
+
+  // 422の項目エラーは確認欄(手順3)に項目名つきで出す。キー付きで項目に対応しないものだけをErrorMessageに渡す。
+  const registerErrors = fieldErrors(registerIntegration.error, [
+    'client_type',
+    'client_name',
+    'purpose',
+    'scopes',
+    'scopes.*',
+  ])
+  const fieldMessages = [
+    { label: '種別', message: registerErrors.of('client_type') },
+    { label: '名称', message: registerErrors.of('client_name') },
+    { label: '用途', message: registerErrors.of('purpose') },
+    ...registerErrors.ofAny('scopes').map((message) => ({ label: '許可する操作', message })),
+  ].filter((item): item is { label: string; message: string } => item.message !== undefined)
+
+  const steps: WizardStep[] = [
+    {
+      title: '種別・名称・用途',
+      content: (
+        <div className="flex flex-col gap-3">
+          <FormField label="種別" htmlFor="integration-form-type" required>
+            <NativeSelect
+              id="integration-form-type"
+              value={clientType}
+              disabled={locked}
+              onChange={(e) => setClientType(e.target.value as IntegrationClientType)}
+            >
+              {/* MCP連携はAIサービスからのSSO承認で作るため、手動登録の種別には出さない */}
+              {Object.entries(CLIENT_TYPE_LABELS)
+                .filter(([value]) => value !== 'mcp_client')
+                .map(([value, label]) => (
+                  <option key={value} value={value}>
+                    {label}
+                  </option>
+                ))}
+            </NativeSelect>
+          </FormField>
+          <FormField label="名称" htmlFor="integration-form-name" required>
+            <Input
+              id="integration-form-name"
+              value={clientName}
+              disabled={locked}
+              onChange={(e) => setClientName(e.target.value)}
+              placeholder="例: Claude Desktop"
+            />
+          </FormField>
+          <FormField label="用途(任意)" htmlFor="integration-form-purpose">
+            <Input
+              id="integration-form-purpose"
+              value={purpose}
+              disabled={locked}
+              onChange={(e) => setPurpose(e.target.value)}
+              placeholder="例: 月次勤怠の下書き作成をClaudeに依頼する"
+            />
+          </FormField>
+        </div>
+      ),
+    },
+    {
+      title: '許可する操作',
+      content: (
+        <fieldset className="flex flex-col gap-3">
+          <div className="flex items-center justify-between">
+            <legend className="text-sm font-medium text-foreground">許可する操作</legend>
+            <label className="flex items-center gap-2 text-sm text-foreground">
+              <Checkbox
+                disabled={locked}
+                checked={scopes.length === SELECTABLE_SCOPES.length}
+                onCheckedChange={() =>
+                  setScopes(scopes.length === SELECTABLE_SCOPES.length ? [] : SELECTABLE_SCOPES.map((s) => s.value))
+                }
+              />
+              すべて選択
+            </label>
+          </div>
+          <p className="text-xs text-muted-foreground">
+            自分のプロフィール参照は常に許可されます。他人の勤怠閲覧・承認・組織設定の変更はこの連携では行えません。
+          </p>
+          <div className="grid gap-2 sm:grid-cols-2">
+            {SELECTABLE_SCOPES.map((scope) => (
+              <label key={scope.value} className="flex items-center gap-2 text-sm text-foreground">
+                <Checkbox
+                  disabled={locked}
+                  checked={scopes.includes(scope.value)}
+                  onCheckedChange={() => toggleScope(scope.value)}
+                />
+                {scope.label}
+              </label>
+            ))}
+          </div>
+        </fieldset>
+      ),
+    },
+    {
+      title: '確認して発行',
+      content: (
+        <div className="flex flex-col gap-4">
+          {issued ? (
+            <>
+              <p className="text-sm text-foreground">連携を発行しました。</p>
+              <CopyableValue label="アクセストークン" value={issued.token} />
+              <div className="rounded-md border border-warning/40 bg-warning/10 p-3 text-sm text-foreground">
+                一度のみ表示・必ずこの場でコピーしてください。閉じると二度と表示されません。
+              </div>
+            </>
+          ) : (
+            <>
+              <dl className="grid gap-2 text-sm sm:grid-cols-[8rem_1fr]">
+                <dt className="text-muted-foreground">種別</dt>
+                <dd className="text-foreground">{CLIENT_TYPE_LABELS[clientType]}</dd>
+                <dt className="text-muted-foreground">名称</dt>
+                <dd className="text-foreground">{clientName || '未入力'}</dd>
+                <dt className="text-muted-foreground">用途</dt>
+                <dd className="text-foreground">{purpose || '未入力'}</dd>
+                <dt className="text-muted-foreground">許可する操作</dt>
+                <dd className="text-foreground">
+                  {scopes.length > 0 ? scopes.map((scope) => SCOPE_LABELS[scope]).join(' / ') : '未選択'}
+                </dd>
+              </dl>
+              {fieldMessages.length > 0 && (
+                <div className="rounded-md border border-destructive/40 p-3 text-sm">
+                  <p className="mb-2 text-foreground">入力内容に誤りがあります。「戻る」で該当の項目を直してから発行してください。</p>
+                  <ul className="flex flex-col gap-1">
+                    {fieldMessages.map((item, index) => (
+                      <li key={index} className="text-destructive">
+                        <span>{item.label}: </span>
+                        <span>{item.message}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+              {registerErrors.rest != null && <ErrorMessage error={registerErrors.rest} />}
+              <div>
+                <Button
+                  isLoading={registerIntegration.isPending}
+                  disabled={registerIntegration.isPending || !clientName || scopes.length === 0}
+                  onClick={handleIssue}
+                >
+                  発行
+                </Button>
+              </div>
+            </>
+          )}
+        </div>
+      ),
+    },
+  ]
+
+  return (
+    <StepWizard
+      steps={steps}
+      onFinish={onFinish}
+      canProceed={(stepIndex) => {
+        if (stepIndex === 0) return clientName !== ''
+        if (stepIndex === 1) return scopes.length > 0
+        return issued !== null
+      }}
+    />
   )
 }
 

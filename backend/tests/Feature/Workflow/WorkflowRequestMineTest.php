@@ -6,6 +6,7 @@ use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\Support\CreatesRequestTypes;
 use Tests\TestCase;
+use Tests\Support\GrantsApprovalPermission;
 
 /**
  * 「申請センター」画面向け: GET /api/workflow-requests/mine (docs/10-usecases-workflow.md)。
@@ -15,6 +16,7 @@ use Tests\TestCase;
  */
 class WorkflowRequestMineTest extends TestCase
 {
+    use GrantsApprovalPermission;
     use CreatesRequestTypes;
     use RefreshDatabase;
 
@@ -22,7 +24,7 @@ class WorkflowRequestMineTest extends TestCase
     {
         $applicant = User::factory()->create();
         $otherUser = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
 
         $requestType = $this->createRequestType([
             'code' => 'business_card',
@@ -59,7 +61,7 @@ class WorkflowRequestMineTest extends TestCase
     public function test_filters_by_status_and_subject_type(): void
     {
         $applicant = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
 
         $requestType = $this->createRequestType([
             'code' => 'business_card',

@@ -14,6 +14,7 @@ use Tests\Feature\SpecialLeave\SpecialLeaveTestHelpers;
 use Tests\Support\ApprovesWorkflowRequests;
 use Tests\TestCase;
 use Tests\Support\CreatesSpecialLeaveTypes;
+use Tests\Support\GrantsApprovalPermission;
 
 /**
  * 月60時間超残業(労基法37条)判定。日次勤怠取得(AttendanceDayResource.monthly_overtime)の
@@ -22,6 +23,7 @@ use Tests\Support\CreatesSpecialLeaveTypes;
  */
 class MonthlyOvertimeCalculationTest extends TestCase
 {
+    use GrantsApprovalPermission;
     use ApprovesWorkflowRequests;
     use CreatesSpecialLeaveTypes;
 
@@ -234,7 +236,7 @@ class MonthlyOvertimeCalculationTest extends TestCase
         }
         $this->allocateAllWeeklyOvertime($user, '2026-06');
 
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $response = $this->actingAs($user)->postJson('/api/attendance/months/2026-06/submit', [
             'approver_user_id' => $approver->id,
         ])->assertSuccessful();
@@ -269,7 +271,7 @@ class MonthlyOvertimeCalculationTest extends TestCase
         $this->assertSame(480, $monthResponse->json('monthly_calculation_totals.weekly_statutory_excess_overtime_minutes'));
         $this->allocateAllWeeklyOvertime($user, '2026-06');
 
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $submitResponse = $this->actingAs($user)->postJson('/api/attendance/months/2026-06/submit', [
             'approver_user_id' => $approver->id,
         ])->assertSuccessful();
@@ -286,7 +288,7 @@ class MonthlyOvertimeCalculationTest extends TestCase
         $calendar = $this->makeCalendar();
         $workStyle = $this->makeWorkStyle($calendar);
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
 
         $birthdayType = $this->createSpecialLeaveType(['name' => '誕生日休暇', 'is_active' => true]);
         $refreshType = $this->createSpecialLeaveType(['name' => 'リフレッシュ休暇', 'is_active' => true]);
@@ -358,7 +360,7 @@ class MonthlyOvertimeCalculationTest extends TestCase
         $calendar = $this->makeCalendar();
         $workStyle = $this->makeWorkStyle($calendar);
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
 
         $summerType = $this->createSpecialLeaveType([
             'name' => '夏季休暇',

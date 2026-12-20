@@ -10,6 +10,7 @@ use App\Models\WorkStyle;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 use Tests\Support\ApprovesWorkflowRequests;
+use Tests\Support\GrantsApprovalPermission;
 
 /**
  * UC-C005: シフト制の勤務形態について、月次まとめ承認時に法定休日要件
@@ -17,6 +18,7 @@ use Tests\Support\ApprovesWorkflowRequests;
  */
 class LegalHolidayRequirementTest extends TestCase
 {
+    use GrantsApprovalPermission;
     use ApprovesWorkflowRequests;
     use RefreshDatabase;
 
@@ -38,7 +40,7 @@ class LegalHolidayRequirementTest extends TestCase
             'legal_holiday_rule' => WorkStyle::LEGAL_HOLIDAY_RULE_WEEKLY,
         ]);
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
 
         // 2026年6月: 1日が月曜のため、週(月〜日)が暦月と揃う。
         // 第4週(6/22〜6/28)だけ法定休日を与えない。
@@ -87,7 +89,7 @@ class LegalHolidayRequirementTest extends TestCase
             'four_week_period_start_date' => '2026-06-01',
         ]);
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
 
         // 起算日2026-06-01からの最初の4週間(6/1〜6/28)に法定休日を3日しか与えない。
         foreach (['2026-06-07', '2026-06-14', '2026-06-21'] as $date) {
@@ -131,7 +133,7 @@ class LegalHolidayRequirementTest extends TestCase
             'default_break_minutes' => 60, 'company_calendar_id' => $calendar->id, 'is_shift_based' => false,
         ]);
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
 
         foreach ($this->datesInRange('2026-06-01', '2026-06-30') as $date) {
             EmployeeCalendarEntry::query()->create([

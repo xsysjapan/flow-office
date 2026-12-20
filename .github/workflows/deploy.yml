@@ -132,20 +132,49 @@ jobs:
         run: |
           set -e
           BASE_URL="${{ secrets.APP_PUBLIC_URL }}"
-          curl -fsS -o /dev/null "$BASE_URL/"
-          curl -fsS "$BASE_URL/api/onboarding/status" > /dev/null
-          # OAuthメタデータ(RFC 9728のパス付き形式)はホストルート直下に置かれる
-          # (docs/27-release-runbook.md 7節のcurl例)。APP_PUBLIC_URLは/flow-officeを含むため、
-          # 末尾のパスを落としてオリジンを求める。
+          # OAuthメタデータのホストルート直下のパス付き形式(docs/27 7節)は、サーバー側の
+          # well-knownの転送が未設定だと404になる。転送の未設定は警告のみとし、デプロイは失敗させない。
+          # APP_PUBLIC_URLは/flow-officeを含むため、末尾のパスを落としてオリジンを求める。
           ORIGIN="${BASE_URL%/flow-office}"
-          curl -fsS "$ORIGIN/.well-known/oauth-protected-resource/flow-office/mcp" > /dev/null
-          curl -fsS "$ORIGIN/.well-known/oauth-authorization-server/flow-office/mcp" > /dev/null
-          # 末尾スラッシュなしの POST "$BASE_URL/mcp" は、Apache本体(mod_dir)が
+
+          # 期待するステータスを返さなければ、URLと期待値・実際の値を出して失敗する(必須確認)
+          check_status() {
+            local method="$1" url="$2" expected="$3" status
+            echo "[required] $method $url (expected $expected)"
+            status=$(curl -s -o /dev/null -w '%{http_code}' -X "$method" "$url") || true
+            if [ "$status" != "$expected" ]; then
+              echo "::error::$method $url returned $status, expected $expected" >&2
+              exit 1
+            fi
+          }
+
+          # 期待するステータスでなければ警告を出し、ジョブサマリーにも書く(失敗にしない)
+          warn_status() {
+            local url="$1" expected="$2" message="$3" status
+            echo "[warning-only] GET $url (expected $expected)"
+            status=$(curl -s -o /dev/null -w '%{http_code}' "$url") || true
+            if [ "$status" != "$expected" ]; then
+              echo "::warning::GET $url returned $status, expected $expected. $message"
+              echo "- 警告: GET $url が $status を返した(期待 $expected)。$message" >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
+            fi
+          }
+
+          # 必須: フロントエンド・backend
+          check_status GET "$BASE_URL/" 200
+          check_status GET "$BASE_URL/api/onboarding/status" 200
+
+          # 必須: mcpアプリ自体(サブパス側のwell-known。mcp/のルート /.well-known/* に対応)
+          check_status GET "$BASE_URL/mcp/.well-known/oauth-protected-resource" 200
+          check_status GET "$BASE_URL/mcp/.well-known/oauth-authorization-server" 200
+
+          # 必須: MCPエンドポイント。末尾スラッシュなしの POST "$BASE_URL/mcp" は、Apache本体(mod_dir)が
           # frontend/dist/.htaccessのRewriteRuleより先にディレクトリ判定を行ってしまい、
           # 301や403/404になることがある(docs/27-release-runbook.md参照)。実際に動作する
           # のは末尾スラッシュ付きの "$BASE_URL/mcp/" のため、ヘルスチェックもそちらを叩く。
-          status=$(curl -s -o /dev/null -w '%{http_code}' -X POST "$BASE_URL/mcp/")
-          if [ "$status" != "401" ]; then
-            echo "expected 401 from POST $BASE_URL/mcp/, got $status" >&2
-            exit 1
-          fi
+          check_status POST "$BASE_URL/mcp/" 401
+
+          # 警告のみ: AIクライアントの接続に必要なホストルート直下のパス付きwell-known
+          warn_status "$ORIGIN/.well-known/oauth-protected-resource/flow-office/mcp" 200 \
+            "サーバーのwell-known転送が未設定の可能性。AIクライアントの接続に必須。docs/27 4.・docs/28参照"
+          warn_status "$ORIGIN/.well-known/oauth-authorization-server/flow-office/mcp" 200 \
+            "サーバーのwell-known転送が未設定の可能性。AIクライアントの接続に必須。docs/27 4.・docs/28参照"

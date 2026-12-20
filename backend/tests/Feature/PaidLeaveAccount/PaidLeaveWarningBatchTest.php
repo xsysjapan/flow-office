@@ -19,6 +19,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use Tests\Support\ApprovesWorkflowRequests;
 use Tests\TestCase;
+use Tests\Support\GrantsApprovalPermission;
 
 /**
  * UC-P005: 有給消滅警告を出す(バッチ) / UC-P006: 年5日取得義務を警告する(バッチ)。
@@ -35,6 +36,7 @@ use Tests\TestCase;
  */
 class PaidLeaveWarningBatchTest extends TestCase
 {
+    use GrantsApprovalPermission;
     use ApprovesWorkflowRequests;
     use RefreshDatabase;
 
@@ -42,7 +44,7 @@ class PaidLeaveWarningBatchTest extends TestCase
     {
         $today = Carbon::parse('2026-08-10');
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
 
         $expiringSoonId = app(CommandBus::class)->dispatch(new GrantPaidLeave($employee->id, '2024-08-10', '2026-10-01', 10.0, null));
         $expiringLaterId = app(CommandBus::class)->dispatch(new GrantPaidLeave($employee->id, '2025-08-10', '2028-08-10', 10.0, null));
@@ -65,7 +67,7 @@ class PaidLeaveWarningBatchTest extends TestCase
         // 期限切れ判定できていることを確認する(同じexpires_onでも扱いが変わる)。
         $tokyoUser = User::factory()->create(['timezone' => 'Asia/Tokyo']);
         $laUser = User::factory()->create(['timezone' => 'America/Los_Angeles']);
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
 
         // Tokyoの「今日」(8/10)からはすでに過ぎているため対象外になるが、
         // LAの「今日」(8/9)からはちょうど当日(下限境界)のため対象になる。
@@ -88,7 +90,7 @@ class PaidLeaveWarningBatchTest extends TestCase
     {
         $today = Carbon::parse('2026-08-10');
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         app(CommandBus::class)->dispatch(new GrantPaidLeave($employee->id, '2024-08-10', '2026-10-01', 10.0, null));
         $this->approvedLeave($employee, $approver, '2026-07-06');
         $this->approvedLeave($employee, $approver, '2026-07-07');
@@ -105,7 +107,7 @@ class PaidLeaveWarningBatchTest extends TestCase
     {
         $today = Carbon::parse('2026-08-10');
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
 
         $grantId = app(CommandBus::class)->dispatch(new GrantPaidLeave($employee->id, '2025-09-01', '2027-08-31', 10.0, null));
         $this->approvedLeave($employee, $approver, '2026-06-01');
@@ -134,7 +136,7 @@ class PaidLeaveWarningBatchTest extends TestCase
     {
         $today = Carbon::parse('2026-08-10');
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
 
         app(CommandBus::class)->dispatch(new GrantPaidLeave($employee->id, '2025-09-01', '2027-08-31', 10.0, null));
         foreach (['2026-06-01', '2026-06-02', '2026-06-03', '2026-06-04', '2026-06-05'] as $date) {
@@ -196,7 +198,7 @@ class PaidLeaveWarningBatchTest extends TestCase
     public function test_five_day_obligation_counts_usage_spanning_two_grants_of_the_same_day(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
 
         // 2026-04-01に3日と10日(合計13日)。5日の消化は3日+2日と2つの付与にまたがるが、基準日の合計5日で警告なし。
         $first = app(CommandBus::class)->dispatch(new GrantPaidLeave($employee->id, '2026-04-01', '2028-03-31', 3.0, null));
@@ -213,7 +215,7 @@ class PaidLeaveWarningBatchTest extends TestCase
     public function test_five_day_obligation_counts_usage_allocated_to_the_carried_over_grant_of_the_previous_year(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
 
         // 消化は失効の近い前年の付与(2025-04-01)に充当されるが、2026-04-01の基準日の期間内なので数えられる。
         $previous = app(CommandBus::class)->dispatch(new GrantPaidLeave($employee->id, '2025-04-01', '2027-03-31', 10.0, null));
@@ -229,7 +231,7 @@ class PaidLeaveWarningBatchTest extends TestCase
     public function test_five_day_obligation_targets_a_pair_of_proportional_grants_totaling_ten_days(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
 
         $first = app(CommandBus::class)->dispatch(new GrantPaidLeave($employee->id, '2026-04-01', '2028-03-31', 7.0, null));
         $second = app(CommandBus::class)->dispatch(new GrantPaidLeave($employee->id, '2026-04-01', '2028-03-31', 8.0, null));

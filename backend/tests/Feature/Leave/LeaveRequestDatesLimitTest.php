@@ -15,6 +15,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use Tests\Support\CreatesSpecialLeaveTypes;
 use Tests\TestCase;
+use Tests\Support\GrantsApprovalPermission;
 
 /**
  * 1回の申請の日数の上限(LeaveRequestDates::MAX_DATES = 40、勤務日の件数)。休暇3種(有給・特別休暇・代休)の
@@ -23,6 +24,7 @@ use Tests\TestCase;
  */
 class LeaveRequestDatesLimitTest extends TestCase
 {
+    use GrantsApprovalPermission;
     use CreatesSpecialLeaveTypes;
     use RefreshDatabase;
 
@@ -88,7 +90,7 @@ class LeaveRequestDatesLimitTest extends TestCase
     public function test_paid_leave_rejects_41_days_through_the_workflow_draft(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
 
         $this->actingAs($employee)->postJson('/api/paid-leave/requests/workflow', [
             'dates' => $this->consecutiveDates(41), 'leave_type' => 'full', 'approver_user_id' => $approver->id,
@@ -100,7 +102,7 @@ class LeaveRequestDatesLimitTest extends TestCase
     public function test_paid_leave_accepts_40_days_through_the_workflow_draft(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $dates = $this->consecutiveDates(40);
         $this->prepareWorkingDays($employee, $dates);
 
@@ -129,7 +131,7 @@ class LeaveRequestDatesLimitTest extends TestCase
     public function test_special_leave_rejects_41_days_through_the_workflow_draft(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $type = $this->createSpecialLeaveType(['name' => '誕生日休暇', 'is_active' => true]);
 
         $this->actingAs($employee)->postJson('/api/special-leave/requests/workflow', [
@@ -157,7 +159,7 @@ class LeaveRequestDatesLimitTest extends TestCase
     public function test_compensatory_leave_rejects_41_days_through_the_workflow_draft(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
 
         $this->actingAs($employee)->postJson('/api/compensatory-leave/requests/workflow', [
             'dates' => $this->consecutiveDates(41), 'leave_type' => 'full', 'approver_user_id' => $approver->id,

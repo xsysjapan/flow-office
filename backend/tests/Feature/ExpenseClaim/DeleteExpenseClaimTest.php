@@ -6,12 +6,14 @@ use App\Models\ExpenseCategory;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
+use Tests\Support\GrantsApprovalPermission;
 
 /**
  * UC-X010: 不要な下書きの削除。
  */
 class DeleteExpenseClaimTest extends TestCase
 {
+    use GrantsApprovalPermission;
     use RefreshDatabase;
 
     public function test_employee_can_delete_their_own_draft(): void
@@ -57,7 +59,7 @@ class DeleteExpenseClaimTest extends TestCase
     public function test_a_submitted_claim_cannot_be_deleted(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $category = ExpenseCategory::query()->create([
             'code' => 'transportation', 'name' => '交通費',
             'evidence_type_default' => ExpenseCategory::EVIDENCE_FACT_REFERENCE_AVAILABLE,

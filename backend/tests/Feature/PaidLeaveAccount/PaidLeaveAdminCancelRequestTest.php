@@ -14,6 +14,7 @@ use App\Models\WorkStyle;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\Support\ApprovesWorkflowRequests;
 use Tests\TestCase;
+use Tests\Support\GrantsApprovalPermission;
 
 /**
  * 管理者による他社員の有給申請の取消(admin-cancel)、および有給消化明細の閲覧
@@ -21,6 +22,7 @@ use Tests\TestCase;
  */
 class PaidLeaveAdminCancelRequestTest extends TestCase
 {
+    use GrantsApprovalPermission;
     use ApprovesWorkflowRequests;
     use RefreshDatabase;
 
@@ -57,7 +59,7 @@ class PaidLeaveAdminCancelRequestTest extends TestCase
     {
         $hr = $this->hrUser();
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $this->createWorkingDayShift($employee, '2026-08-10');
 
         app(CommandBus::class)->dispatch(new GrantPaidLeave($employee->id, '2025-07-01', '2027-06-30', 10.0, null));
@@ -84,7 +86,7 @@ class PaidLeaveAdminCancelRequestTest extends TestCase
     public function test_non_admin_gets_forbidden_on_admin_cancel_route(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $other = User::factory()->create();
         $this->createWorkingDayShift($employee, '2026-08-10');
 
@@ -102,7 +104,7 @@ class PaidLeaveAdminCancelRequestTest extends TestCase
     public function test_self_service_cancel_route_still_works_for_owner_and_rejects_non_owner(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $other = User::factory()->create();
         $this->createWorkingDayShift($employee, '2026-08-11');
 
@@ -125,7 +127,7 @@ class PaidLeaveAdminCancelRequestTest extends TestCase
     {
         $hr = $this->hrUser();
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $this->createWorkingDayShift($employee, '2026-08-10');
         $this->createWorkingDayShift($employee, '2026-08-12');
 
@@ -155,7 +157,7 @@ class PaidLeaveAdminCancelRequestTest extends TestCase
     {
         $hr = $this->hrUser();
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         foreach (['2026-08-10', '2026-08-11', '2026-08-12'] as $date) {
             $this->createWorkingDayShift($employee, $date);
         }

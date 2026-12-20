@@ -14,6 +14,7 @@ use App\Models\WorkStyle;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 use Tests\Support\CreatesSpecialLeaveTypes;
+use Tests\Support\GrantsApprovalPermission;
 
 /**
  * 半休の日も保存する所定労働時間(prescribed_work_minutes)はPのまま減らさない。残業・5区分の判定基準のみ
@@ -23,6 +24,7 @@ use Tests\Support\CreatesSpecialLeaveTypes;
  */
 class HalfDayLeavePrescribedMinutesTest extends TestCase
 {
+    use GrantsApprovalPermission;
     use CreatesSpecialLeaveTypes;
 
     use RefreshDatabase;
@@ -42,7 +44,7 @@ class HalfDayLeavePrescribedMinutesTest extends TestCase
      */
     private function applyLeave(User $user, string $workDate, string $kind, string $unit, ?float $hours = null): void
     {
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
 
         if ($kind === 'paid') {
             app(CommandBus::class)->dispatch(new GrantPaidLeave($user->id, '2025-07-01', '2027-06-30', 10.0, null));

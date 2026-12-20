@@ -1,0 +1,22 @@
+{
+    "name": "months_submit__self_approval_without_permission",
+    "request": {
+        "body": {
+            "approver_user_id": "{uuid:1}"
+        },
+        "method": "POST",
+        "path": "/attendance/months/2026-11/submit",
+        "query": {}
+    },
+    "response": {
+        "body": {
+            "errors": {
+                "approver_user_id": [
+                    "自分自身を承認者にするには、承認を実行する権限が必要です。"
+                ]
+            },
+            "message": "自分自身を承認者にするには、承認を実行する権限が必要です。"
+        },
+        "status": 422
+    }
+}

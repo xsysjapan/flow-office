@@ -1,0 +1,15 @@
+{
+    "name": "clock_in__already_clocked_in",
+    "request": {
+        "body": {},
+        "method": "POST",
+        "path": "/attendance/clock-in",
+        "query": {}
+    },
+    "response": {
+        "body": {
+            "message": "本日は既に出勤処理済みです。"
+        },
+        "status": 422
+    }
+}

@@ -57,6 +57,13 @@ E2Eで初めて大きなシナリオを確かめる状態にしない。
   `backend/tests/Unit/PaidLeaveAccount/PaidLeaveAccountAggregateTest.php`、
   `backend/app/Domain/PaidLeaveAccount/Support/AllocationPlanner.php`。
 
+## MCP(mcp/)のユースケース層とテスト
+(根拠: ユーザーの指示(2026-12-20)「TDDと同じようにユースケースからテストできるコード分割やロジック」。`docs/changesets/20261220-mcp-scenario-tests-approver`)
+- ツール(`app/Mcp/Tools/*`)は薄いアダプタにし、業務の流れ(入力の組み立て、状態遷移、確認フローの分岐、エラー時の案内)は`app/UseCases/`のユースケースクラスに置く。ユースケースはMCP・HTTP・Eloquentに直接依存せず、ポート(`BackendPort`・`DraftRepository`・`Clock`等)だけに依存する。
+- テストは3層: ①ユースケース(フェイクのポートを差して直接呼ぶ。最速・網羅の主役)、②ツール(スキーマ・スコープ・エラー変換)、③MCPシナリオ(`tools/list`→`search_tools`→`execute_tools`の通し)。backendの応答は手書きせず、backend側の契約フィクスチャ(実応答のスナップショット。照合のみ・更新は`UPDATE_CONTRACTS=1`で明示)から作る。
+- 確認フロー(下書き・確認)はmcp/の方針として`ConfirmationPolicy`に分離し、方針ごとにユースケースのテストで網羅する(backendの仕様にしない)。
+- 新規・変更するツールは、先にユースケースのテスト(または台本)から書くか、少なくともユースケースを単体で呼べる構造にする(ツールの`run()`に業務の流れを書かない)。
+
 ## 変更時の基準
 - 業務ルールを追加・変更したら、そのルールのテストを追加・更新する。
 - 文脈をまたぐ処理(Reactorの追加・変更、イベントの追加)をしたら、その連鎖を通すシナリオテストを追加・更新する。

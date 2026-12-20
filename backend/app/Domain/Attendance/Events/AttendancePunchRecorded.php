@@ -24,5 +24,7 @@ class AttendancePunchRecorded extends ShouldBeStored
         public readonly ?string $actorUserId = null,
         public readonly ?string $idempotencyKey = null,
         public readonly ?string $requestId = null,
+        // 過去イベントには無いため末尾・nullable・既定nullにする(復元を壊さない)。
+        public readonly ?string $integrationId = null,
     ) {}
 }

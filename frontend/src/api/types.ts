@@ -1555,7 +1555,13 @@ export interface StoredEvent {
   event_type: string;
   payload: Record<string, unknown>;
   occurred_at: string;
+  /** 操作経路。過去イベント・経路を記録していない操作はnull(画面では「不明」)。 */
+  operation_route?: OperationRoute | null;
+  /** 連携経由(`operation_route`=integration)の連携種別(mcp_client等)。それ以外・不明はnull。 */
+  integration_client_type?: string | null;
 }
+
+export type OperationRoute = 'web' | 'integration' | 'device' | 'system';
 
 export interface WorkflowRequestHistoryEntry {
   id: number;
@@ -1679,6 +1685,7 @@ export type IntegrationScopeType =
   | "leave:self:read"
   | "leave:self:create"
   | "schedule:self:read"
+  | "approver:search"
   | "report:self:import";
 
 export interface ApplicationIntegration {

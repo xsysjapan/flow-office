@@ -74,8 +74,11 @@ IDから決まるuuid5で、作成済みなら何もしない)。権限は`group
 
 1. 管理者が監査ログ画面を開く
 2. ユーザー、期間、対象種別で検索する
-3. 操作履歴を確認する
-4. 必要に応じてCSV出力する
+3. 操作履歴を確認する(各操作の入力元=操作経路を`operation_route`(web・integration・device・system)、連携の種別を`integration_client_type`の列で見られ、
+   `operation_route`で絞り込める。メタの無い過去イベントは両列がnull=「不明」で、どの絞り込みにも該当しない。
+   打刻の入力元は打刻の画面で表示する。変更セット`20261220-input-source-display`)
+4. 必要に応じてCSV出力する(列は`occurred_at,aggregate_type,aggregate_id,event_type,operation_route,integration_client_type,payload`。
+   絞り込み条件は一覧と同じ。権限は一覧と同じ`audit_log.view`・`audit_log.export`)
 
 ## UC-M004: ReadModelをイベントから作り直す
 
@@ -101,6 +104,8 @@ IDから決まるuuid5で、作成済みなら何もしない)。権限は`group
 - 権限管理 (UC-M001) は [UC-002 MS365ユーザーを同期する](./06-usecases-auth.md#uc-002-ms365ユーザーを同期する)
   で上書きされない、アプリ独自のRole/Permissionとして管理する。氏名・社員番号・所属等は
   `FieldAuthority`に従い、外部HR管理の項目だけを同期対象とする。
+- 操作経路(`operation_route`・`integration_client_type`)は`stored_events.meta_data`から読む。絞り込みは`meta_data->operation_route`の
+  JSONパスによる完全一致で、LIKEは使わない。値は`OperationContext`の4値(web・integration・device・system)のみ許可し、それ以外は422。
 - 監査ログ (UC-M003) は専用のProjectionを持たず、`stored_events` を直接検索する
   (`AuditLogController`)。ユーザーでの絞り込みは、`payload`のJSON列に対する
   `LIKE '%"key":<id>%'`形式の近似一致で行う簡易実装であり、値の完全一致を保証しない。

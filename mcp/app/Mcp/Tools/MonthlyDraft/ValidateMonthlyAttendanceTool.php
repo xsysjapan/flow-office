@@ -8,6 +8,8 @@ use App\Models\FieldProvenance;
 use App\Models\McpUser;
 use App\Models\MonthlyAttendanceDraft;
 use App\Models\MonthlyDraftStatus;
+use App\UseCases\MonthlyDraft\SubmitMonthlyAttendance;
+use App\UseCases\Policy\ConfirmationPolicy;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Laravel\Mcp\Request;
 use Laravel\Mcp\Server\Tools\Annotations\IsDestructive;
@@ -45,7 +47,11 @@ class ValidateMonthlyAttendanceTool extends FlowOfficeTool
         $unconfirmed = FieldProvenance::latestForEntity(FieldProvenance::ENTITY_MONTHLY_ATTENDANCE_DRAFT, $draft->id)
             ->filter(fn (FieldProvenance $provenance) => $provenance->isImportantAndUnconfirmed());
 
-        $draft->status = $unconfirmed->isNotEmpty() ? MonthlyDraftStatus::NEEDS_REVIEW : MonthlyDraftStatus::READY_TO_SUBMIT;
+        // 未確認のAI推定値を「要確認」の理由にするかは申請時と同じ確認方針に従う(既定 direct では理由にしない)。
+        $blocksByUnconfirmed = app(ConfirmationPolicy::class)->requiresConfirmedAiFields(SubmitMonthlyAttendance::OPERATION);
+        $draft->status = $blocksByUnconfirmed && $unconfirmed->isNotEmpty()
+            ? MonthlyDraftStatus::NEEDS_REVIEW
+            : MonthlyDraftStatus::READY_TO_SUBMIT;
         $draft->save();
 
         return [

@@ -67,6 +67,15 @@ return [
     ],
 
     /*
+     * 確認フロー(AI推定値をユーザーが確認してから確定させるか)。mcp/の方針であり、backend/の仕様ではない
+     * (App\UseCases\Policy\ConfirmationPolicy)。値は direct(既定: 未確認チェックを行わない。AI推定値は即時反映)か
+     * draft_confirm(未確認の重要項目があれば拒否)。それ以外の値は例外になる。
+     */
+    'confirmation' => [
+        'submit_monthly_attendance' => env('MCP_CONFIRM_SUBMIT', 'direct'),
+    ],
+
+    /*
      * 監査ログ(mcp_audit_logs)・未使用のDCRクライアントの保持日数。
      */
     'audit_log_retention_days' => 90,
@@ -95,5 +104,6 @@ return [
         'leave:self:create' => '自分の有給申請の作成',
         'schedule:self:read' => '自分の勤務予定の閲覧',
         'report:self:import' => '作業報告書のインポート',
+        'approver:search' => '承認者候補の検索(氏名・所属)',
     ],
 ];

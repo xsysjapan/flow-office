@@ -20,6 +20,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Spatie\EventSourcing\StoredEvents\Models\EloquentStoredEvent;
 use Tests\TestCase;
+use Tests\Support\GrantsApprovalPermission;
 
 /**
  * 勤怠文脈の対応表(attendance_month_workflow_links・attendance_confirmation_revert_workflow_links)の検証。
@@ -30,6 +31,7 @@ use Tests\TestCase;
  */
 class AttendanceWorkflowLinkTest extends TestCase
 {
+    use GrantsApprovalPermission;
     use RefreshDatabase;
 
     protected function setUp(): void
@@ -149,7 +151,7 @@ class AttendanceWorkflowLinkTest extends TestCase
     public function test_submitting_a_month_and_drafting_a_revert_request_create_their_links_and_replay_rebuilds_the_same_rows(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $month = $this->submitMonth($employee, $approver);
         $monthWorkflowId = WorkflowRequest::query()->where('subject_id', $month->id)->value('id');
 

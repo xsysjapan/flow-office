@@ -218,7 +218,8 @@ export interface CreateAttendancePunchInput {
   work_date: string
   punch_type: AttendancePunch['punch_type']
   punched_at: string
-  source: string
+  /** 入力元はサーバーが認証情報から決めるため送らない(申告された値は無視される)。 */
+  source?: string
 }
 
 /** UC-A012: 打刻ログを記録する。 */

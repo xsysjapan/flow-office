@@ -10,6 +10,7 @@ use App\Models\WorkflowRequest;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use Tests\TestCase;
+use Tests\Support\GrantsApprovalPermission;
 
 /**
  * 月次勤怠・経費の「申請し直す」: 業務側は差戻しで編集できる状態に戻り、業務の画面から提出し直すと
@@ -18,12 +19,13 @@ use Tests\TestCase;
  */
 class WorkflowRequestResubmissionSubjectsTest extends TestCase
 {
+    use GrantsApprovalPermission;
     use RefreshDatabase;
 
     public function test_returned_monthly_attendance_is_resubmitted_as_a_new_workflow_and_the_old_one_cannot_be_cancelled(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $yearMonth = Carbon::today($employee->timezone)->format('Y-m');
 
         $this->actingAs($employee)->postJson('/api/attendance/clock-in')->assertSuccessful();
@@ -64,7 +66,7 @@ class WorkflowRequestResubmissionSubjectsTest extends TestCase
     public function test_returned_expense_claim_is_editable_and_resubmitted_as_a_new_workflow(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $category = ExpenseCategory::query()->create([
             'code' => 'transportation', 'name' => '交通費',
             'evidence_type_default' => ExpenseCategory::EVIDENCE_FACT_REFERENCE_AVAILABLE,
@@ -103,7 +105,7 @@ class WorkflowRequestResubmissionSubjectsTest extends TestCase
     public function test_resubmission_of_a_submitted_workflow_is_rejected(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $yearMonth = Carbon::today($employee->timezone)->format('Y-m');
         $this->actingAs($employee)->postJson('/api/attendance/clock-in')->assertSuccessful();
         $this->actingAs($employee)->postJson('/api/attendance/clock-out')->assertSuccessful();

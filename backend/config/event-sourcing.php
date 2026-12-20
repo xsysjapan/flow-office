@@ -248,7 +248,7 @@ use Spatie\EventSourcing\Snapshots\EloquentSnapshot;
 use Spatie\EventSourcing\Snapshots\EloquentSnapshotRepository;
 use Spatie\EventSourcing\StoredEvents\HandleStoredEventJob;
 use Spatie\EventSourcing\StoredEvents\Models\EloquentStoredEvent;
-use Spatie\EventSourcing\StoredEvents\Repositories\EloquentStoredEventRepository;
+use App\Domain\EventSourcing\Repositories\OperationContextStoredEventRepository;
 use Spatie\EventSourcing\Support\CarbonNormalizer;
 use Spatie\EventSourcing\Support\ModelIdentifierNormalizer;
 use Spatie\EventSourcing\Support\ObjectNormalizer;
@@ -314,7 +314,7 @@ return [
      * can change this to a class of your own. The only restriction is that
      * it should implement \Spatie\EventSourcing\StoredEvents\Repositories\EloquentStoredEventRepository.
      */
-    'stored_event_repository' => EloquentStoredEventRepository::class,
+    'stored_event_repository' => OperationContextStoredEventRepository::class,
 
     /*
      * This class is responsible for storing snapshots. To add extra behaviour you

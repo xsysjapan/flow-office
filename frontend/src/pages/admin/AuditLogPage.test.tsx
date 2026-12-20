@@ -29,9 +29,9 @@ function LocationProbe() {
   return <div data-testid="location-search">{location.search}</div>
 }
 
-function renderPage(initialEntry = '/admin/audit-log') {
+function renderPage(initialEntry = '/admin/audit-log', response: Paginated<StoredEvent> = paginated) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  vi.spyOn(auditLogApi, 'fetchAuditLog').mockResolvedValue(paginated)
+  vi.spyOn(auditLogApi, 'fetchAuditLog').mockResolvedValue(response)
 
   return render(
     <QueryClientProvider client={queryClient}>
@@ -167,6 +167,39 @@ describe('AuditLogPage', () => {
         expect.objectContaining({ aggregate_type: 'workflow_request', from: undefined, to: undefined, page: 1 }),
       ),
     )
+  })
+
+  it('shows the operation route of each event, and 不明 for past events without a route', async () => {
+    const routed: Paginated<StoredEvent> = {
+      data: [
+        { ...event, id: 'evt-2', event_id: 'evt-2', operation_route: 'integration', integration_client_type: 'mcp_client' },
+        { ...event, id: 'evt-3', event_id: 'evt-3', event_type: 'workflow_request.submitted', operation_route: null },
+      ],
+      meta: { current_page: 1, last_page: 1, total: 2 },
+      links: { next: null, prev: null },
+    }
+    renderPage('/admin/audit-log', routed)
+
+    expect(await screen.findByText('AI連携')).toBeInTheDocument()
+    expect(screen.getByText('不明')).toBeInTheDocument()
+  })
+
+  it('filters by operation route through the URL and sends it to the API', async () => {
+    renderPage('/admin/audit-log?page=2')
+    await screen.findByText('workflow_request.drafted')
+
+    await userEvent.selectOptions(screen.getByLabelText('操作経路'), '連携')
+
+    await waitFor(() => expect(screen.getByTestId('location-search')).toHaveTextContent(/^\?operation_route=integration$/))
+    expect(auditLogApi.fetchAuditLog).toHaveBeenLastCalledWith(expect.objectContaining({ operation_route: 'integration', page: 1 }))
+  })
+
+  it('treats an operation route outside the options as すべて', async () => {
+    renderPage('/admin/audit-log?operation_route=bogus')
+    await screen.findByText('workflow_request.drafted')
+
+    expect(screen.getByLabelText('操作経路')).toHaveValue('')
+    expect(auditLogApi.fetchAuditLog).toHaveBeenLastCalledWith(expect.objectContaining({ operation_route: undefined }))
   })
 
   it('keeps a valid from date in the URL', async () => {

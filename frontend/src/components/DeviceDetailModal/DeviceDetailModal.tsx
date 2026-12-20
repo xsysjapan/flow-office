@@ -18,29 +18,14 @@ import {
   useUpdateDeviceRoles,
   useUpdateDeviceSettings,
 } from '../../hooks/useDevices'
-import type { Device, DeviceRoleType, DeviceScopeType, DeviceStatus, DeviceType, WorkLocationType } from '../../api/types'
+import type { Device, DeviceRoleType, DeviceScopeType, DeviceStatus, WorkLocationType } from '../../api/types'
 import { notify } from '../../lib/notify'
 import { fieldErrors } from '../../utils/fieldErrors'
+import { DEVICE_TYPE_LABELS } from '../../utils/deviceTypeLabels'
 import { WORK_LOCATION_TYPE_OPTIONS } from '../../utils/statusLabels'
 
 const ROLES_ERROR_KEYS = ['role_types', 'role_types.*'] as const
 const SETTINGS_ERROR_KEYS = ['name', 'location_name', 'default_work_location_type', 'timezone'] as const
-
-const DEVICE_TYPE_LABELS: Record<DeviceType, string> = {
-  android: 'Android',
-  ios: 'iOS',
-  web_browser: 'Webブラウザ',
-  windows: 'Windows',
-  macos: 'macOS',
-  linux: 'Linux',
-  nfc_reader: 'NFCリーダー',
-  fingerprint_reader: '指紋リーダー',
-  face_recognition_device: '顔認証端末',
-  access_control_device: '入退室管理端末',
-  iot_device: 'IoT機器',
-  external_system: '外部システム',
-  other: 'その他',
-}
 
 const DEVICE_ROLE_LABELS: Record<DeviceRoleType, string> = {
   attendance_reader: '打刻リーダー',

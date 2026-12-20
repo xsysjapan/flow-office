@@ -13,6 +13,7 @@ use App\Models\WorkStyle;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
+use Tests\Support\GrantsApprovalPermission;
 
 /**
  * 申請一覧からワークフローを取り消したとき(単件・一括)、経費・振替休日の業務側も取り消される
@@ -20,6 +21,7 @@ use Tests\TestCase;
  */
 class WorkflowRequestCancelPropagationTest extends TestCase
 {
+    use GrantsApprovalPermission;
     use RefreshDatabase;
 
     private User $employee;
@@ -31,7 +33,7 @@ class WorkflowRequestCancelPropagationTest extends TestCase
         parent::setUp();
 
         $this->employee = User::factory()->create();
-        $this->approver = User::factory()->create();
+        $this->approver = $this->createApprover();
     }
 
     private function submitExpenseClaim(): string

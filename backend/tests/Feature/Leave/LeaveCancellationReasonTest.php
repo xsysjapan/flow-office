@@ -12,6 +12,7 @@ use Tests\Feature\SpecialLeave\SpecialLeaveTestHelpers;
 use Tests\Support\CreatesSpecialLeaveTypes;
 use Tests\Support\ApprovesWorkflowRequests;
 use Tests\TestCase;
+use Tests\Support\GrantsApprovalPermission;
 
 /**
  * 取消の申請のワークフローの subject(承認者向けの詳細)が、取消の理由(cancellation_reason)と
@@ -20,6 +21,7 @@ use Tests\TestCase;
  */
 class LeaveCancellationReasonTest extends TestCase
 {
+    use GrantsApprovalPermission;
     use ApprovesWorkflowRequests;
     use CompensatoryLeaveTestHelpers;
     use CreatesSpecialLeaveTypes;
@@ -37,7 +39,7 @@ class LeaveCancellationReasonTest extends TestCase
         parent::setUp();
 
         $this->employee = User::factory()->create();
-        $this->approver = User::factory()->create();
+        $this->approver = $this->createApprover();
         $workStyle = $this->makeCompensatoryWorkStyle();
         foreach (['2026-07-31', '2026-08-10', '2026-08-11', '2026-08-12', '2026-08-14'] as $date) {
             $this->makeCompensatoryWorkingDayShift($this->employee, $workStyle, $date);

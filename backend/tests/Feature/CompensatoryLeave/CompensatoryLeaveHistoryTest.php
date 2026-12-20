@@ -11,6 +11,7 @@ use App\Models\WorkStyle;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\Support\ApprovesWorkflowRequests;
 use Tests\TestCase;
+use Tests\Support\GrantsApprovalPermission;
 
 /**
  * 代休履歴(paid-leave/special-leaveと同様、EventStoreを正として付与・申請・承認の
@@ -18,6 +19,7 @@ use Tests\TestCase;
  */
 class CompensatoryLeaveHistoryTest extends TestCase
 {
+    use GrantsApprovalPermission;
     use ApprovesWorkflowRequests;
     use RefreshDatabase;
 
@@ -81,7 +83,7 @@ class CompensatoryLeaveHistoryTest extends TestCase
 
         $hr = $this->hrStaff();
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $workStyle = $this->makeWorkStyle();
         $this->makeHolidayShift($employee, $workStyle, '2026-08-08');
         $this->recordAttendance($employee, '2026-08-08', '09:00', '17:00');

@@ -33,6 +33,7 @@ use Tests\Feature\SpecialLeave\SpecialLeaveTestHelpers;
 use Tests\Support\ApprovesWorkflowRequests;
 use Tests\TestCase;
 use Tests\Support\CreatesSpecialLeaveTypes;
+use Tests\Support\GrantsApprovalPermission;
 
 /**
  * 休暇(有給・特別休暇・代休)を横断するシナリオテスト(UI非依存。API操作から始まる連鎖を通し、各文脈の状態を確認する。
@@ -47,6 +48,7 @@ use Tests\Support\CreatesSpecialLeaveTypes;
  */
 class LeaveCrossContextScenarioTest extends TestCase
 {
+    use GrantsApprovalPermission;
     use ApprovesWorkflowRequests;
     use CreatesSpecialLeaveTypes;
 
@@ -74,7 +76,7 @@ class LeaveCrossContextScenarioTest extends TestCase
     private function peopleWithBalances(): array
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
 
         $this->holidayWorkGrantedAndConfirmed($employee);
 
@@ -252,7 +254,7 @@ class LeaveCrossContextScenarioTest extends TestCase
     public function test_closed_month_rejects_every_paid_leave_transition_and_no_context_changes(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $this->makeCompensatoryWorkStyle();
         app(CommandBus::class)->dispatch(new GrantPaidLeave($employee->id, '2025-07-01', '2027-06-30', 10.0, null));
 
@@ -265,14 +267,14 @@ class LeaveCrossContextScenarioTest extends TestCase
         // 申請中(承認待ち)の有給があると月次提出できない(状態は変わらない)。
         $beforeSubmit = $this->state();
         $this->actingAs($employee)->postJson('/api/attendance/months/2026-08/submit', [
-            'approver_user_id' => User::factory()->create()->id,
+            'approver_user_id' => $this->createApprover()->id,
         ])->assertStatus(422);
         $this->assertSame($beforeSubmit, $this->state());
 
         // 申請中を取り消してから提出する(差し戻された有給は提出の妨げにならない)。
         $this->transition('paid', 'cancel', $employee, $pendingId);
         $this->actingAs($employee)->postJson('/api/attendance/months/2026-08/submit', [
-            'approver_user_id' => User::factory()->create()->id,
+            'approver_user_id' => $this->createApprover()->id,
         ])->assertSuccessful();
 
         $this->workDay($employee, '2026-08-13');
@@ -452,7 +454,7 @@ class LeaveCrossContextScenarioTest extends TestCase
     public function test_the_special_leave_shortage_view_is_built_from_the_account_events_and_rebuilds_the_same(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $this->makeCompensatoryWorkStyle();
         $type = $this->createSpecialLeaveType(['name' => '夏季休暇', 'is_active' => true, 'requires_grant' => true]);
         $this->specialType = $type;

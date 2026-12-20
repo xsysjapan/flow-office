@@ -13,6 +13,7 @@ use App\Models\WorkStyle;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 use Tests\Support\ApprovesWorkflowRequests;
+use Tests\Support\GrantsApprovalPermission;
 
 /**
  * 1か月単位変形労働時間制(work_time_system=monthly_variable)。
@@ -21,6 +22,7 @@ use Tests\Support\ApprovesWorkflowRequests;
  */
 class MonthlyVariableWorkTimeTest extends TestCase
 {
+    use GrantsApprovalPermission;
     use ApprovesWorkflowRequests;
     use RefreshDatabase;
 
@@ -135,7 +137,7 @@ class MonthlyVariableWorkTimeTest extends TestCase
         $admin = $this->makeAdmin();
         $workStyle = $this->makeMonthlyVariableWorkStyle($calendar);
         $user = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
 
         $shift = $this->makeCalendarEntry($user, $workStyle, '2026-06-01', '09:00', '18:00');
 
@@ -197,7 +199,7 @@ class MonthlyVariableWorkTimeTest extends TestCase
         $calendar = $this->makeCalendar();
         $workStyle = $this->makeMonthlyVariableWorkStyle($calendar);
         $user = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
 
         // 月〜金、あらかじめ1日8.8時間(528分)ずつ設定(週合計44時間)。労働時間も所定通り。
         foreach (['06-01', '06-02', '06-03', '06-04', '06-05'] as $day) {

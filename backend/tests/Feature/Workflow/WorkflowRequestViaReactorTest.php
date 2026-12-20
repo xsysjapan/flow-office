@@ -15,6 +15,7 @@ use App\Models\WorkflowRequestStatus;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\Support\CreatesRequestTypes;
 use Tests\TestCase;
+use Tests\Support\GrantsApprovalPermission;
 
 /**
  * 業務側(休暇申請等)のReactorから発行される `viaReactor=true` のCommandの振る舞いを確認する。
@@ -24,6 +25,7 @@ use Tests\TestCase;
  */
 class WorkflowRequestViaReactorTest extends TestCase
 {
+    use GrantsApprovalPermission;
     use CreatesRequestTypes;
     use RefreshDatabase;
 
@@ -38,7 +40,7 @@ class WorkflowRequestViaReactorTest extends TestCase
     private function makeSubmittedRequest(): array
     {
         $applicant = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
 
         $requestType = $this->createRequestType([
             'code' => 'general_request',
@@ -172,7 +174,7 @@ class WorkflowRequestViaReactorTest extends TestCase
     public function test_reactor_approve_succeeds_even_when_the_approver_is_someone_else(): void
     {
         ['workflowRequestId' => $id] = $this->makeSubmittedRequest();
-        $otherApprover = User::factory()->create();
+        $otherApprover = $this->createApprover();
 
         $result = $this->bus()->dispatch(new ApproveWorkflowRequest(
             workflowRequestId: $id,
@@ -238,7 +240,7 @@ class WorkflowRequestViaReactorTest extends TestCase
     private function makeDraftRequest(): array
     {
         $applicant = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
 
         $requestType = $this->createRequestType([
             'code' => 'general_request',

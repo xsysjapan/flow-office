@@ -21,6 +21,7 @@ use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Tests\TestCase;
+use Tests\Support\GrantsApprovalPermission;
 
 /**
  * 有給の出勤率の入力(leave_attendance_rate_days)のシナリオテスト(仕様確定事項F・論点9)。
@@ -29,6 +30,7 @@ use Tests\TestCase;
  */
 class LeaveAttendanceRateScenarioTest extends TestCase
 {
+    use GrantsApprovalPermission;
     use RefreshDatabase;
 
     private const PERIOD_START = '2026-08-10';
@@ -44,7 +46,7 @@ class LeaveAttendanceRateScenarioTest extends TestCase
         parent::setUp();
 
         $this->employee = User::factory()->create();
-        $this->approver = User::factory()->create();
+        $this->approver = $this->createApprover();
         $this->assignWorkingDays($this->employee, ['2026-08-10', '2026-08-11', '2026-08-12', '2026-08-13', '2026-08-14']);
         app(CommandBus::class)->dispatch(new GrantPaidLeave($this->employee->id, '2025-07-01', '2027-06-30', 10.0, null));
     }

@@ -6,6 +6,9 @@ use App\Http\Controllers\OAuth\AuthorizationController;
 use App\Http\Responses\ConsentNotAvailableResponse;
 use App\Mcp\Support\BackendSession;
 use App\Models\McpClient;
+use App\UseCases\Persistence\EloquentDraftRepository;
+use App\UseCases\Ports\BackendPort;
+use App\UseCases\Ports\DraftRepository;
 use Carbon\CarbonInterval;
 use Illuminate\Contracts\Auth\StatefulGuard;
 use Illuminate\Support\Facades\Auth;
@@ -20,6 +23,12 @@ class AppServiceProvider extends ServiceProvider
     {
         // 1回のMCPリクエストごとに、認証ユーザー×クライアントのbackend連携を解決するコンテキスト。
         $this->app->scoped(BackendSession::class);
+
+        // ユースケースのポート(App\UseCases)。BackendPortは呼び出し単位の連携トークンのクライアント(BackendSession)を返す。
+        // ツールはユースケースへ$clientを直接渡すため、この束縛はコンテナ経由で解決された場合の既定。
+        $this->app->bind(BackendPort::class, fn ($app) => $app->make(BackendSession::class)->client()
+            ?? throw new \RuntimeException('flow-officeとの連携が見つからないため、backend APIを呼び出せません。'));
+        $this->app->bind(DraftRepository::class, EloquentDraftRepository::class);
 
         // Passport標準の同意画面は使わない(承認はbackendのフロントエンドの承認ページ)。
         $this->app->bind(AuthorizationViewResponse::class, ConsentNotAvailableResponse::class);

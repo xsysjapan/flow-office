@@ -20,6 +20,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Str;
 use Tests\Support\ApprovesWorkflowRequests;
 use Tests\TestCase;
+use Tests\Support\GrantsApprovalPermission;
 
 /**
  * 代休のシナリオテスト(UI非依存。API操作から始まる連鎖を通し、各文脈の状態を確認する。domain-testスキル)。
@@ -27,6 +28,7 @@ use Tests\TestCase;
  */
 class CompensatoryLeaveScenarioTest extends TestCase
 {
+    use GrantsApprovalPermission;
     use ApprovesWorkflowRequests;
     use CompensatoryLeaveTestHelpers;
     use RefreshDatabase;
@@ -58,7 +60,7 @@ class CompensatoryLeaveScenarioTest extends TestCase
     {
         $employee = User::factory()->create();
         $grant = $this->holidayWorkGrantedAndConfirmed($employee);
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
 
         $requestId = $this->requestCompensatoryLeave($employee, $approver, '2026-09-10');
 
@@ -89,7 +91,7 @@ class CompensatoryLeaveScenarioTest extends TestCase
     {
         $employee = User::factory()->create();
         $grant = $this->holidayWorkGrantedAndConfirmed($employee);
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $requestId = $this->requestCompensatoryLeave($employee, $approver, '2026-09-10');
 
         $this->returnRequest('compensatory_leave', $requestId, $approver, '日付を見直してください')->assertOk()->assertJsonPath('status', 'returned');
@@ -135,7 +137,7 @@ class CompensatoryLeaveScenarioTest extends TestCase
     {
         $employee = User::factory()->create();
         $grant = $this->holidayWorkGrantedAndConfirmed($employee);
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $requestId = $this->requestCompensatoryLeave($employee, $approver, '2026-09-10');
 
         $this->actingAs($employee)->postJson("/api/compensatory-leave/requests/{$requestId}/cancel")
@@ -154,7 +156,7 @@ class CompensatoryLeaveScenarioTest extends TestCase
     {
         $employee = User::factory()->create();
         $grant = $this->holidayWorkGrantedAndConfirmed($employee);
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $requestId = $this->requestCompensatoryLeave($employee, $approver, '2026-09-10');
         $this->approveRequest('compensatory_leave', $requestId, $approver)->assertOk();
 
@@ -172,7 +174,7 @@ class CompensatoryLeaveScenarioTest extends TestCase
     {
         $employee = User::factory()->create();
         $this->holidayWorkGrantedAndConfirmed($employee, ['2026-08-08', '2026-08-09']);
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $groupId = (string) Str::uuid();
 
         $first = $this->requestCompensatoryLeave($employee, $approver, '2026-09-10', 'full', ['request_group_id' => $groupId]);
@@ -192,7 +194,7 @@ class CompensatoryLeaveScenarioTest extends TestCase
     {
         $employee = User::factory()->create();
         $grant = $this->holidayWorkGrantedAndConfirmed($employee);
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $first = $this->requestCompensatoryLeave($employee, $approver, '2026-09-10');
         $second = $this->requestCompensatoryLeave($employee, $approver, '2026-09-11');
 
@@ -213,7 +215,7 @@ class CompensatoryLeaveScenarioTest extends TestCase
     {
         $employee = User::factory()->create();
         $grant = $this->holidayWorkGrantedAndConfirmed($employee);
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $requestId = $this->requestCompensatoryLeave($employee, $approver, '2026-09-10');
         $this->approveRequest('compensatory_leave', $requestId, $approver)->assertOk();
 
@@ -235,7 +237,7 @@ class CompensatoryLeaveScenarioTest extends TestCase
     {
         $employee = User::factory()->create();
         $this->holidayWorkGrantedAndConfirmed($employee);
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $this->requestCompensatoryLeave($employee, $approver, '2026-09-10');
 
         $this->actingAs($employee)->postJson('/api/compensatory-leave/requests/workflow', [
@@ -278,7 +280,7 @@ class CompensatoryLeaveScenarioTest extends TestCase
     {
         $employee = User::factory()->create();
         $grant = $this->holidayWorkGrantedAndConfirmed($employee);
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $requestId = $this->requestCompensatoryLeave($employee, $approver, '2026-09-10');
         $this->assertSame(1, CompensatoryLeaveUsage::query()->where('compensatory_leave_request_id', $requestId)->count());
         $this->assertNotNull(AttendanceDay::query()->where('user_id', $employee->id)->whereDate('work_date', '2026-09-10')->first());
@@ -300,7 +302,7 @@ class CompensatoryLeaveScenarioTest extends TestCase
     {
         $employee = User::factory()->create();
         $grant = $this->holidayWorkGrantedAndConfirmed($employee);
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $requestId = $this->requestCompensatoryLeave($employee, $approver, '2026-09-10');
 
         $this->returnRequest('compensatory_leave', $requestId, $approver, '日付を見直してください')->assertOk();
@@ -323,7 +325,7 @@ class CompensatoryLeaveScenarioTest extends TestCase
     public function test_closed_month_rejects_every_transition_and_no_context_changes(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $grant = $this->holidayWorkGrantedAndConfirmed($employee);
 
         // 9月の申請: 申請中のもの(締め後に承認・差戻し・取消を試す)と、差戻し中のもの(締め後に再提出・取消を試す)。

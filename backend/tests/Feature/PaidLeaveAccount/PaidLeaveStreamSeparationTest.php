@@ -21,6 +21,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Spatie\EventSourcing\StoredEvents\Models\EloquentStoredEvent;
 use Tests\TestCase;
+use Tests\Support\GrantsApprovalPermission;
 
 /**
  * 有給口座・付与予定のAggregateIdを社員IDから分離したことのシナリオテスト
@@ -30,6 +31,7 @@ use Tests\TestCase;
  */
 class PaidLeaveStreamSeparationTest extends TestCase
 {
+    use GrantsApprovalPermission;
     use RefreshDatabase;
 
     protected function setUp(): void
@@ -79,7 +81,7 @@ class PaidLeaveStreamSeparationTest extends TestCase
 
     private function confirmedUsage(User $user, string $usedOn, float $days): string
     {
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $usageId = $this->bus()->dispatch(new DesignatePaidLeaveUsage(
             userId: $user->id, workflowRequestId: null, attendanceDayId: null, usedOn: $usedOn, usedDays: $days,
             usageType: 'full', paidLeaveRequestId: (string) Str::uuid(), approverUserId: $approver->id,

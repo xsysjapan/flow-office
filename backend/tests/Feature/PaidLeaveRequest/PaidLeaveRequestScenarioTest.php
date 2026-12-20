@@ -24,6 +24,7 @@ use Illuminate\Support\Str;
 use Tests\Support\DraftsLegacySiblingLeaveRequests;
 use Tests\Support\ApprovesWorkflowRequests;
 use Tests\TestCase;
+use Tests\Support\GrantsApprovalPermission;
 
 /**
  * 有給休暇の申請・承認の連鎖を、APIとCommand起点で通すシナリオテスト(domain-testスキル。UI非依存、SQLite+Eloquent)。
@@ -34,6 +35,7 @@ use Tests\TestCase;
  */
 class PaidLeaveRequestScenarioTest extends TestCase
 {
+    use GrantsApprovalPermission;
     use ApprovesWorkflowRequests;
     use DraftsLegacySiblingLeaveRequests;
     use RefreshDatabase;
@@ -49,7 +51,7 @@ class PaidLeaveRequestScenarioTest extends TestCase
         parent::setUp();
 
         $this->employee = User::factory()->create();
-        $this->approver = User::factory()->create();
+        $this->approver = $this->createApprover();
         $this->createWorkingDays($this->employee, [self::DATE, '2026-08-11', '2026-08-12']);
     }
 

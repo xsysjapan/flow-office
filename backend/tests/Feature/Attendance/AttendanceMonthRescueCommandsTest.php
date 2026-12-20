@@ -18,6 +18,7 @@ use Illuminate\Support\Str;
 use Spatie\EventSourcing\StoredEvents\Models\EloquentStoredEvent;
 use Tests\TestCase;
 use Tests\Support\ApprovesWorkflowRequests;
+use Tests\Support\GrantsApprovalPermission;
 
 /**
  * 締め済み・確定済み勤怠を修正するための救済コマンド。
@@ -26,6 +27,7 @@ use Tests\Support\ApprovesWorkflowRequests;
  */
 class AttendanceMonthRescueCommandsTest extends TestCase
 {
+    use GrantsApprovalPermission;
     use ApprovesWorkflowRequests;
     use RefreshDatabase;
 
@@ -52,7 +54,7 @@ class AttendanceMonthRescueCommandsTest extends TestCase
     public function test_admin_can_reopen_a_closed_month(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $admin = User::factory()->create();
         $this->assignRole($admin, Role::query()->create(['code' => Role::ADMIN, 'name' => '管理者']));
 
@@ -72,7 +74,7 @@ class AttendanceMonthRescueCommandsTest extends TestCase
     public function test_reopen_is_forbidden_for_non_admin(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $admin = User::factory()->create();
         $this->assignRole($admin, Role::query()->create(['code' => Role::ADMIN, 'name' => '管理者']));
 
@@ -88,7 +90,7 @@ class AttendanceMonthRescueCommandsTest extends TestCase
     public function test_reopen_fails_when_month_is_not_closed(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $admin = User::factory()->create();
         $this->assignRole($admin, Role::query()->create(['code' => Role::ADMIN, 'name' => '管理者']));
 
@@ -103,7 +105,7 @@ class AttendanceMonthRescueCommandsTest extends TestCase
     public function test_backoffice_staff_can_revert_an_approved_month_confirmation(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $backofficeStaff = User::factory()->create();
         $this->assignRole($backofficeStaff, Role::query()->create(['code' => Role::BACKOFFICE_STAFF, 'name' => 'バックオフィス担当']));
 
@@ -145,7 +147,7 @@ class AttendanceMonthRescueCommandsTest extends TestCase
     public function test_a_day_can_be_edited_again_after_the_month_confirmation_is_reverted(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $backofficeStaff = User::factory()->create();
         $this->assignRole($backofficeStaff, Role::query()->create(['code' => Role::BACKOFFICE_STAFF, 'name' => 'バックオフィス担当']));
 
@@ -187,7 +189,7 @@ class AttendanceMonthRescueCommandsTest extends TestCase
     public function test_revert_confirmation_is_forbidden_for_non_backoffice_staff(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
 
         $month = $this->submitAndApprove($employee, $approver);
 
@@ -219,7 +221,7 @@ class AttendanceMonthRescueCommandsTest extends TestCase
     public function test_revert_confirmation_fails_when_month_is_not_approved(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $backofficeStaff = User::factory()->create();
         $this->assignRole($backofficeStaff, Role::query()->create(['code' => Role::BACKOFFICE_STAFF, 'name' => 'バックオフィス担当']));
 
@@ -275,7 +277,7 @@ class AttendanceMonthRescueCommandsTest extends TestCase
     public function test_revert_without_a_workflow_request_resets_the_month_and_unlocks_days(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $staff = $this->backofficeStaff();
         $month = $this->submitAndApprove($employee, $approver);
         $dayId = AttendanceDay::query()->where('user_id', $employee->id)->firstOrFail()->id;
@@ -299,7 +301,7 @@ class AttendanceMonthRescueCommandsTest extends TestCase
     public function test_resubmitting_after_a_revert_clears_revert_comment(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $staff = $this->backofficeStaff();
         $month = $this->submitAndApprove($employee, $approver);
 
@@ -320,7 +322,7 @@ class AttendanceMonthRescueCommandsTest extends TestCase
     public function test_revert_notifies_the_month_owner_once_with_or_without_a_workflow_request(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $staff = $this->backofficeStaff();
         $month = $this->submitAndApprove($employee, $approver);
 
@@ -368,7 +370,7 @@ class AttendanceMonthRescueCommandsTest extends TestCase
     public function test_staff_can_revert_their_own_month(): void
     {
         $staff = $this->backofficeStaff();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $month = $this->submitAndApprove($staff, $approver);
 
         $this->actingAs($staff)->postJson("/api/attendance-months/{$month->id}/revert-confirmation", [
@@ -379,7 +381,7 @@ class AttendanceMonthRescueCommandsTest extends TestCase
     public function test_revert_validates_workflow_request_id_and_reason(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $staff = $this->backofficeStaff();
         $month = $this->submitAndApprove($employee, $approver);
 
@@ -397,7 +399,7 @@ class AttendanceMonthRescueCommandsTest extends TestCase
     public function test_revert_comment_is_reproduced_by_replaying_the_projector(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $staff = $this->backofficeStaff();
         $month = $this->submitAndApprove($employee, $approver);
 

@@ -168,12 +168,13 @@ Projectorと集約が今までどおり読む(作り直しで同じ状態にな�
   新しい申請種別を追加する際にコード変更を必要最小限にする
   (スキル [add-workflow-request-type](../.claude/skills/add-workflow-request-type/SKILL.md) 参照)。
 - 承認者は固定ルートではなく、申請ごとに任意の社員を `approver_user_id` として指定する。
+  MCP(AIアプリ)からの提出では、承認者を`list_approver_candidates`で調べて指定する(docs/25)。
   承認操作は、対象申請の承認タスクに割り当てられ、かつ`approval.execute` Permissionを持つ場合
   に許可する。承認者候補にはこのPermissionを持つUser(承認ルートと同じ範囲: globalまたはapproval_taskスコープ。
   `GET /api/users/search?permission=approval.execute&matches_any_scope=1`)だけを表示する。
   自己承認(承認者に申請者本人を指定)は、申請者がこの権限を持つときだけ提出と同時に承認される。権限が無ければ
   `SubmitWorkflowRequestHandler`が提出の前に`approver_user_id`の422(「自分自身を承認者にするには、承認を実行する権限が必要です。」)で拒否し、
-  Reactor経由の提出でも連鎖全体が巻き戻る。承認不要設定(月次勤怠・経費精算の`*_requires_approval=false`、経費の`approval_skip_threshold`以下)による自動承認は、承認者に申請者本人を指定していても権限を問わず提出と同時に承認される(提出イベントの`autoApproved`を`SubmitWorkflowRequest`の`autoApproval`として渡し、`viaReactor`のときだけ権限の判定を省く。変更セット `20261205-approval-not-required-submit-fix`)。承認要の設定で自分自身を承認者にする場合は従来どおり権限が必要。
+  Reactor経由の提出でも連鎖全体が巻き戻る。承認不要設定(月次勤怠・経費精算の`*_requires_approval=false`、経費の`approval_skip_threshold`以下)による自動承認は、承認者に申請者本人を指定していても権限を問わず提出と同時に承認される(提出イベントの`autoApproved`を`SubmitWorkflowRequest`の`autoApproval`として渡し、`viaReactor`のときだけ権限の判定を省く。変更セット `20261205-approval-not-required-submit-fix`)。承認要の設定で自分自身を承認者にする場合は従来どおり権限が必要。他者を承認者に指定した提出も、提出時に承認者が承認の権限(global・approval_task)を持つかを検査し、持たなければ`approver_user_id`の422(「指定した承認者には承認を実行する権限がありません。承認者を選び直してください。」)で拒否する(何も記録しない。変更セット `20261220-approver-permission-check`)。承認不要の自動承認(`viaReactor`かつ`autoApproval`)は承認者を持たないため、この検査を行わない。
   承認要否の判定は Controller ではなく各ドメインの提出 Handler(`SubmitAttendanceMonthHandler`・`SubmitExpenseClaimHandler`)が行う(変更セット `20261205-approval-requirement-in-handlers`)。承認要で承認者なしは `approver_user_id` の422(「承認者を指定してください。」)、承認不要(設定・しきい値以下)は承認者なし(null)で提出でき、指定されても記録しない(プレースホルダの承認者=申請者本人は廃止)。承認不要の提出は承認の記録者(`approvedByUserId`)が申請者ではなく null(システム自動承認)になり、承認依頼の通知は送らない(従来の自己承認も送らない)。
 - `requires_backoffice_task` が true の申請種別は、最終承認時に
   [11章 バックオフィス処理](./11-usecases-backoffice.md) の UC-B001 でタスクを自動生成する。

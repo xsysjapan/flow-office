@@ -247,7 +247,7 @@ Cancelled(既に取消済み)エントリは再度取消の対象外とするた
 1. 社員が有給申請を作成する
 2. 対象日を選択する
 3. 全休、午前半休、午後半休、時間休を選択する
-4. `approval.execute` Permissionを持つ任意の社員から承認者を選択する
+4. `approval.execute` Permissionを持つ任意の社員から承認者を選択する(提出時にも承認者の権限を検査し、無ければ`approver_user_id`の422。変更セット `20261220-approver-permission-check`)
 5. 有給残数を確認する
 6. 勤務予定日であることを確認する
 7. 申請する

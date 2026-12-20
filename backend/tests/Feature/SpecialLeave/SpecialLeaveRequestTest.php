@@ -20,6 +20,7 @@ use Illuminate\Support\Facades\Artisan;
 use Tests\Support\ApprovesWorkflowRequests;
 use Tests\TestCase;
 use Tests\Support\CreatesSpecialLeaveTypes;
+use Tests\Support\GrantsApprovalPermission;
 
 /**
  * 特別休暇を申請する / 承認する。有給休暇(PaidLeaveRequestTest)と同じ申請・承認・消化の
@@ -27,6 +28,7 @@ use Tests\Support\CreatesSpecialLeaveTypes;
  */
 class SpecialLeaveRequestTest extends TestCase
 {
+    use GrantsApprovalPermission;
     use ApprovesWorkflowRequests;
     use CreatesSpecialLeaveTypes;
 
@@ -60,7 +62,7 @@ class SpecialLeaveRequestTest extends TestCase
     public function test_a_full_day_request_is_approved_and_consumes_the_grant(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $type = $this->createType();
         $this->createWorkingDayShift($employee, '2026-08-10');
 
@@ -114,7 +116,7 @@ class SpecialLeaveRequestTest extends TestCase
     public function test_a_type_without_requires_grant_can_be_requested_and_approved_without_any_grant(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $type = $this->createSpecialLeaveType(['name' => '代休', 'is_active' => true, 'requires_grant' => false]);
         $this->createWorkingDayShift($employee, '2026-08-10');
 
@@ -141,7 +143,7 @@ class SpecialLeaveRequestTest extends TestCase
     public function test_hourly_special_leave_is_reflected_in_the_daily_calculation_minutes(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $type = $this->createType();
         $this->createWorkingDayShift($employee, '2026-08-10');
 
@@ -175,7 +177,7 @@ class SpecialLeaveRequestTest extends TestCase
     public function test_leave_request_succeeds_and_reflects_on_attendance_even_when_remaining_balance_is_insufficient(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $type = $this->createType();
         $this->createWorkingDayShift($employee, '2026-08-10');
 
@@ -205,7 +207,7 @@ class SpecialLeaveRequestTest extends TestCase
     public function test_request_consumes_across_multiple_grants_preferring_the_one_expiring_soonest_and_using_the_non_expiring_one_last(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $type = $this->createType();
         $this->createWorkingDayShift($employee, '2026-08-10');
 
@@ -236,7 +238,7 @@ class SpecialLeaveRequestTest extends TestCase
     public function test_a_special_leave_request_is_rejected_when_a_paid_leave_request_already_exists_on_the_same_day(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $type = $this->createType();
         $this->createWorkingDayShift($employee, '2026-08-10');
 
@@ -267,7 +269,7 @@ class SpecialLeaveRequestTest extends TestCase
     public function test_a_paid_leave_request_is_rejected_when_a_special_leave_request_already_exists_on_the_same_day(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $type = $this->createType();
         $this->createWorkingDayShift($employee, '2026-08-10');
 
@@ -303,7 +305,7 @@ class SpecialLeaveRequestTest extends TestCase
     public function test_balances_are_scoped_per_special_leave_type(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $birthday = $this->createType('誕生日休暇');
         $refresh = $this->createType('リフレッシュ休暇');
         $this->createWorkingDayShift($employee, '2026-08-10');
@@ -341,7 +343,7 @@ class SpecialLeaveRequestTest extends TestCase
     public function test_a_request_without_a_calendar_entry_succeeds_on_a_weekday_when_the_default_work_style_has_no_calendar(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $type = $this->createType();
         $defaultWorkStyle = WorkStyle::query()->create([
             'code' => 'default-'.$employee->id, 'name' => '通常勤務', 'work_time_system' => 'fixed',
@@ -368,7 +370,7 @@ class SpecialLeaveRequestTest extends TestCase
     public function test_a_request_without_a_calendar_entry_is_rejected_on_a_weekend_when_the_default_work_style_has_no_calendar(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $type = $this->createType();
         $defaultWorkStyle = WorkStyle::query()->create([
             'code' => 'default-'.$employee->id, 'name' => '通常勤務', 'work_time_system' => 'fixed',
@@ -395,7 +397,7 @@ class SpecialLeaveRequestTest extends TestCase
     public function test_only_the_designated_approver_can_approve(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $other = User::factory()->create();
         $type = $this->createType();
         $this->createWorkingDayShift($employee, '2026-08-10');
@@ -418,7 +420,7 @@ class SpecialLeaveRequestTest extends TestCase
     public function test_approver_can_return_a_request_with_a_comment(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $type = $this->createType();
         $this->createWorkingDayShift($employee, '2026-08-10');
         $this->grantSpecialLeave([
@@ -515,7 +517,7 @@ class SpecialLeaveRequestTest extends TestCase
     public function test_employee_can_cancel_their_own_submitted_request(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $type = $this->createType();
         $this->createWorkingDayShift($employee, '2026-08-10');
         $this->grantSpecialLeave([
@@ -556,7 +558,7 @@ class SpecialLeaveRequestTest extends TestCase
     public function test_a_usage_row_is_designated_at_request_time_and_confirmed_at_approval(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $type = $this->createType();
         $this->createWorkingDayShift($employee, '2026-08-10');
         $this->grantSpecialLeave([
@@ -589,7 +591,7 @@ class SpecialLeaveRequestTest extends TestCase
     public function test_cancelling_an_approved_full_day_request_restores_the_grant_and_clears_the_attendance_day(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $type = $this->createType();
         $this->createWorkingDayShift($employee, '2026-08-10');
         $grant = $this->grantSpecialLeave([
@@ -630,7 +632,7 @@ class SpecialLeaveRequestTest extends TestCase
     public function test_cancelling_an_approved_half_day_request_keeps_the_actual_punch_derived_status(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $type = $this->createType();
         $this->createWorkingDayShift($employee, '2026-08-10');
         $grant = $this->grantSpecialLeave([
@@ -663,7 +665,7 @@ class SpecialLeaveRequestTest extends TestCase
     public function test_cannot_cancel_an_approved_request_once_the_month_is_submitted(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $type = $this->createType();
         $this->createWorkingDayShift($employee, '2026-08-10');
         $this->grantSpecialLeave([
@@ -680,7 +682,7 @@ class SpecialLeaveRequestTest extends TestCase
         ])->assertCreated()->json('id');
         $this->approveRequest('special_leave', $requestId, $approver)->assertOk();
 
-        $monthApprover = User::factory()->create();
+        $monthApprover = $this->createApprover();
         $this->actingAs($employee)->postJson('/api/attendance/months/2026-08/submit', [
             'approver_user_id' => $monthApprover->id,
         ])->assertSuccessful();
@@ -693,7 +695,7 @@ class SpecialLeaveRequestTest extends TestCase
     public function test_my_requests_and_requests_to_approve_list_the_correct_requests(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $type = $this->createType();
         $this->createWorkingDayShift($employee, '2026-08-10');
         $this->grantSpecialLeave([
@@ -716,7 +718,7 @@ class SpecialLeaveRequestTest extends TestCase
     public function test_responses_include_the_workflow_request_id_of_the_request(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $type = $this->createType();
         $this->createWorkingDayShift($employee, '2026-08-10');
         $this->grantSpecialLeave([
@@ -750,7 +752,7 @@ class SpecialLeaveRequestTest extends TestCase
     public function test_replaying_the_event_store_keeps_the_workflow_request_link_and_the_submitted_status(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $type = $this->createType();
         $this->createWorkingDayShift($employee, '2026-08-10');
 
@@ -782,7 +784,7 @@ class SpecialLeaveRequestTest extends TestCase
     public function test_store_request_returns_the_created_request_that_the_workflow_request_points_at(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $type = $this->createType();
         $this->createWorkingDayShift($employee, '2026-08-10');
 
@@ -812,7 +814,7 @@ class SpecialLeaveRequestTest extends TestCase
     public function test_approval_and_return_of_an_unknown_workflow_request_do_not_change_the_request(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $type = $this->createType();
         $this->createWorkingDayShift($employee, '2026-08-10');
 
@@ -839,7 +841,7 @@ class SpecialLeaveRequestTest extends TestCase
     public function test_cancelling_a_request_also_cancels_the_workflow_request(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $type = $this->createType();
         $this->createWorkingDayShift($employee, '2026-08-10');
 

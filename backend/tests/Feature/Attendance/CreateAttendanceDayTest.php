@@ -8,6 +8,7 @@ use App\Models\Role;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
+use Tests\Support\GrantsApprovalPermission;
 
 /**
  * 出勤日(attendance_days)の新規作成。打刻(attendance_punches)とは勤務日が同じという
@@ -16,6 +17,7 @@ use Tests\TestCase;
  */
 class CreateAttendanceDayTest extends TestCase
 {
+    use GrantsApprovalPermission;
     use RefreshDatabase;
 
     public function test_a_day_can_be_created_for_an_arbitrary_past_date_with_actual_times(): void
@@ -154,7 +156,7 @@ class CreateAttendanceDayTest extends TestCase
     public function test_creating_a_day_once_the_month_is_approved_is_rejected(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
 
         AttendanceMonth::query()->create([
             'user_id' => $employee->id, 'year_month' => '2026-06', 'status' => 'approved',
@@ -171,7 +173,7 @@ class CreateAttendanceDayTest extends TestCase
     public function test_creating_a_day_once_the_month_is_submitted_is_rejected(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
 
         AttendanceMonth::query()->create([
             'user_id' => $employee->id, 'year_month' => '2026-06', 'status' => 'submitted',
@@ -188,7 +190,7 @@ class CreateAttendanceDayTest extends TestCase
     public function test_creating_a_day_for_a_returned_month_is_allowed(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
 
         AttendanceMonth::query()->create([
             'user_id' => $employee->id, 'year_month' => '2026-06', 'status' => 'returned',

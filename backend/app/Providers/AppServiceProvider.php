@@ -13,6 +13,7 @@ use App\Models\AttendanceMonth;
 use App\Models\ExpenseClaim;
 use App\Models\ExpenseItem;
 use App\Models\WorkflowRequest;
+use App\Support\OperationContextHolder;
 use Illuminate\Database\Eloquent\Relations\Relation;
 use Illuminate\Http\Resources\Json\JsonResource;
 use Illuminate\Pagination\Paginator;
@@ -29,6 +30,7 @@ class AppServiceProvider extends ServiceProvider
     public function register(): void
     {
         $this->app->singleton(CommandBus::class);
+        $this->app->singleton(OperationContextHolder::class);
         $this->app->bind(MicrosoftGraphClient::class, HttpMicrosoftGraphClient::class);
         $this->app->bind(Notifier::class, GraphMailNotifier::class);
     }
