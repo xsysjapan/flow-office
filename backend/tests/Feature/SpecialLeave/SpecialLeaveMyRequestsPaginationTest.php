@@ -8,12 +8,14 @@ use App\Models\SpecialLeaveType;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 use Tests\Support\CreatesSpecialLeaveTypes;
+use Tests\Support\GrantsApprovalPermission;
 
 /**
  * 自分の特別休暇申請一覧(GET /special-leave/requests/mine)のページング(対象日の降順・20件ずつ・target_dateで絞り込み)。
  */
 class SpecialLeaveMyRequestsPaginationTest extends TestCase
 {
+    use GrantsApprovalPermission;
     use CreatesSpecialLeaveTypes;
 
     use RefreshDatabase;
@@ -47,7 +49,7 @@ class SpecialLeaveMyRequestsPaginationTest extends TestCase
     public function test_requests_are_ordered_by_target_date_desc_then_id_desc(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $a = $this->makeRequest($employee, $approver, '2026-08-10');
         $b = $this->makeRequest($employee, $approver, '2026-08-12');
         $c = $this->makeRequest($employee, $approver, '2026-08-10');
@@ -61,7 +63,7 @@ class SpecialLeaveMyRequestsPaginationTest extends TestCase
     public function test_the_21st_request_goes_to_the_second_page(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         foreach (range(1, 21) as $day) {
             $this->makeRequest($employee, $approver, sprintf('2026-09-%02d', $day));
         }
@@ -78,7 +80,7 @@ class SpecialLeaveMyRequestsPaginationTest extends TestCase
     public function test_target_date_filters_to_that_day_only(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $this->makeRequest($employee, $approver, '2026-08-10');
         $target = $this->makeRequest($employee, $approver, '2026-08-11');
 
@@ -100,7 +102,7 @@ class SpecialLeaveMyRequestsPaginationTest extends TestCase
     {
         $employee = User::factory()->create();
         $other = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $mine = $this->makeRequest($employee, $approver, '2026-08-10');
         $this->makeRequest($other, $approver, '2026-08-10');
 

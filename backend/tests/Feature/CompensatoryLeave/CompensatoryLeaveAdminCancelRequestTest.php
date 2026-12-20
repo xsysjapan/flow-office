@@ -13,6 +13,7 @@ use App\Models\WorkStyle;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\Support\ApprovesWorkflowRequests;
 use Tests\TestCase;
+use Tests\Support\GrantsApprovalPermission;
 
 /**
  * 管理者による他社員の代休申請の取消(admin-cancel)、および代休消化明細の閲覧
@@ -20,6 +21,7 @@ use Tests\TestCase;
  */
 class CompensatoryLeaveAdminCancelRequestTest extends TestCase
 {
+    use GrantsApprovalPermission;
     use ApprovesWorkflowRequests;
     use RefreshDatabase;
 
@@ -77,7 +79,7 @@ class CompensatoryLeaveAdminCancelRequestTest extends TestCase
         $this->makeHolidayShift($employee, $workStyle, $workDate);
         $this->recordAttendance($employee, $workDate, '09:00', '17:00', [['start' => "{$workDate}T12:00:00+09:00", 'end' => "{$workDate}T13:00:00+09:00"]]);
 
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $month = substr($workDate, 0, 7);
         $this->actingAs($employee)->postJson("/api/attendance/months/{$month}/submit", [
             'approver_user_id' => $approver->id,
@@ -100,7 +102,7 @@ class CompensatoryLeaveAdminCancelRequestTest extends TestCase
         $employee = User::factory()->create();
         $this->confirmedGrant($employee, '2026-08-08');
 
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $workStyle = $this->makeWorkStyle();
         $this->makeWorkingDayShift($employee, $workStyle, '2026-09-10');
 
@@ -129,7 +131,7 @@ class CompensatoryLeaveAdminCancelRequestTest extends TestCase
         $other = User::factory()->create();
         $this->confirmedGrant($employee, '2026-08-08');
 
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $workStyle = $this->makeWorkStyle();
         $this->makeWorkingDayShift($employee, $workStyle, '2026-09-10');
 
@@ -150,7 +152,7 @@ class CompensatoryLeaveAdminCancelRequestTest extends TestCase
         $other = User::factory()->create();
         $this->confirmedGrant($employee, '2026-08-08');
 
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $workStyle = $this->makeWorkStyle();
         $this->makeWorkingDayShift($employee, $workStyle, '2026-09-11');
 
@@ -174,7 +176,7 @@ class CompensatoryLeaveAdminCancelRequestTest extends TestCase
         $this->confirmedGrant($employee, '2026-07-08');
         $this->confirmedGrant($employee, '2026-08-08');
 
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $workStyle = $this->makeWorkStyle();
         $this->makeWorkingDayShift($employee, $workStyle, '2026-09-10');
         $this->makeWorkingDayShift($employee, $workStyle, '2026-09-12');

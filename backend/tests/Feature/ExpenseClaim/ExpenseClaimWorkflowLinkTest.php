@@ -20,6 +20,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Spatie\EventSourcing\StoredEvents\Models\EloquentStoredEvent;
 use Tests\TestCase;
+use Tests\Support\GrantsApprovalPermission;
 
 /**
  * 経費精算文脈の対応表(expense_claim_workflow_links)の検証。
@@ -30,6 +31,7 @@ use Tests\TestCase;
  */
 class ExpenseClaimWorkflowLinkTest extends TestCase
 {
+    use GrantsApprovalPermission;
     use RefreshDatabase;
 
     private function drafted(string $workflowRequestId, ?string $subjectType, ?string $subjectId): WorkflowRequestDrafted
@@ -69,7 +71,7 @@ class ExpenseClaimWorkflowLinkTest extends TestCase
     public function test_submitting_a_claim_creates_its_link_and_replay_rebuilds_the_same_rows(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $category = ExpenseCategory::query()->create([
             'code' => 'transportation', 'name' => '交通費',
             'evidence_type_default' => ExpenseCategory::EVIDENCE_FACT_REFERENCE_AVAILABLE,

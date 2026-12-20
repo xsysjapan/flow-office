@@ -16,6 +16,7 @@ use App\Models\WorkStyle;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\Support\ApprovesWorkflowRequests;
 use Tests\TestCase;
+use Tests\Support\GrantsApprovalPermission;
 
 /**
  * 代休(App\Domain\CompensatoryLeave)。休日出勤の勤怠実績から自動導出されるGrantの生成・
@@ -23,6 +24,7 @@ use Tests\TestCase;
  */
 class CompensatoryLeaveTest extends TestCase
 {
+    use GrantsApprovalPermission;
     use ApprovesWorkflowRequests;
     use RefreshDatabase;
 
@@ -172,7 +174,7 @@ class CompensatoryLeaveTest extends TestCase
         ]);
 
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $workStyle = $this->makeWorkStyle();
         $this->makeHolidayShift($employee, $workStyle, '2026-08-08');
         $this->recordAttendance($employee, '2026-08-08', '09:00', '17:00');
@@ -200,7 +202,7 @@ class CompensatoryLeaveTest extends TestCase
         ]);
 
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $workStyle = $this->makeWorkStyle();
         $this->makeHolidayShift($employee, $workStyle, '2026-08-08');
         $this->recordAttendance($employee, '2026-08-08', '09:00', '17:00');
@@ -230,7 +232,7 @@ class CompensatoryLeaveTest extends TestCase
         $this->makeHolidayShift($employee, $workStyle, $workDate);
         $this->recordAttendance($employee, $workDate, '09:00', '17:00', [['start' => "{$workDate}T12:00:00+09:00", 'end' => "{$workDate}T13:00:00+09:00"]]);
 
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $this->actingAs($employee)->postJson('/api/attendance/months/2026-08/submit', [
             'approver_user_id' => $approver->id,
         ])->assertSuccessful();
@@ -257,7 +259,7 @@ class CompensatoryLeaveTest extends TestCase
             $this->recordAttendance($employee, $workDate, '09:00', '17:00', [['start' => "{$workDate}T12:00:00+09:00", 'end' => "{$workDate}T13:00:00+09:00"]]);
         }
         $this->actingAs($employee)->postJson('/api/attendance/months/2026-08/submit', [
-            'approver_user_id' => User::factory()->create()->id,
+            'approver_user_id' => $this->createApprover()->id,
         ])->assertSuccessful();
 
         [$cancelledGrant, $confirmedGrant] = CompensatoryLeaveGrant::query()
@@ -305,7 +307,7 @@ class CompensatoryLeaveTest extends TestCase
         // する。提出済み月に属する日次勤怠はAttendanceEditGuardにより編集(承認時の
         // 休暇の反映)が禁止されるため(通常の運用でも、稼いだ代休を後日の別月に
         // 消化するのが自然な流れ)。
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $workStyle = $this->makeWorkStyle();
         $this->makeWorkingDayShift($employee, $workStyle, '2026-09-10');
 
@@ -342,7 +344,7 @@ class CompensatoryLeaveTest extends TestCase
     public function test_leave_request_succeeds_and_reflects_on_attendance_even_when_remaining_balance_is_insufficient(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         // 付与0.5日は残数を直接書き換えず、半日単位の休日出勤(閾値以下の実労働)から勤怠のイベントで作る。
         $this->halfDayGrantOfHalfDay($employee);
         $grant = CompensatoryLeaveGrant::query()->where('user_id', $employee->id)->firstOrFail();
@@ -399,7 +401,7 @@ class CompensatoryLeaveTest extends TestCase
         $employee = User::factory()->create();
         $this->confirmedGrant($employee, '2026-08-08', 'daily');
 
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $workStyle = $this->makeWorkStyle();
         $this->makeWorkingDayShift($employee, $workStyle, '2026-08-20');
 
@@ -491,7 +493,7 @@ class CompensatoryLeaveTest extends TestCase
         $employee = User::factory()->create();
         $this->confirmedGrant($employee);
 
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $workStyle = $this->makeWorkStyle();
         $this->makeWorkingDayShift($employee, $workStyle, '2026-09-10');
 
@@ -517,7 +519,7 @@ class CompensatoryLeaveTest extends TestCase
         $employee = User::factory()->create();
         $this->confirmedGrant($employee);
 
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $workStyle = $this->makeWorkStyle();
         $this->makeWorkingDayShift($employee, $workStyle, '2026-09-10');
 
@@ -550,7 +552,7 @@ class CompensatoryLeaveTest extends TestCase
         $employee = User::factory()->create();
         $grant = $this->confirmedGrant($employee);
 
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $workStyle = $this->makeWorkStyle();
         $this->makeWorkingDayShift($employee, $workStyle, '2026-09-10');
 
@@ -594,7 +596,7 @@ class CompensatoryLeaveTest extends TestCase
         $employee = User::factory()->create();
         $grant = $this->confirmedGrant($employee, '2026-08-08', 'half_day');
 
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $workStyle = $this->makeWorkStyle();
         $this->makeWorkingDayShift($employee, $workStyle, '2026-09-10');
 
@@ -624,7 +626,7 @@ class CompensatoryLeaveTest extends TestCase
         $employee = User::factory()->create();
         $this->confirmedGrant($employee);
 
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $workStyle = $this->makeWorkStyle();
         $this->makeWorkingDayShift($employee, $workStyle, '2026-09-10');
 
@@ -636,7 +638,7 @@ class CompensatoryLeaveTest extends TestCase
         ])->assertCreated()->json('id');
         $this->approveRequest('compensatory_leave', $requestId, $approver)->assertOk();
 
-        $monthApprover = User::factory()->create();
+        $monthApprover = $this->createApprover();
         $this->actingAs($employee)->postJson('/api/attendance/months/2026-09/submit', [
             'approver_user_id' => $monthApprover->id,
         ])->assertSuccessful();
@@ -651,7 +653,7 @@ class CompensatoryLeaveTest extends TestCase
         $employee = User::factory()->create();
         $this->confirmedGrant($employee);
 
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $workStyle = $this->makeWorkStyle();
         $this->makeWorkingDayShift($employee, $workStyle, '2026-09-10');
 
@@ -694,7 +696,7 @@ class CompensatoryLeaveTest extends TestCase
         $employee = User::factory()->create();
         $this->confirmedGrant($employee);
 
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $workStyle = $this->makeWorkStyle();
         $this->makeWorkingDayShift($employee, $workStyle, '2026-09-10');
 

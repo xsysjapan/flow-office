@@ -11,6 +11,7 @@ use Tests\Feature\CompensatoryLeave\CompensatoryLeaveTestHelpers;
 use Tests\Feature\EventSourcing\Concerns\BuildsReadModelRebuildFixtures;
 use Tests\Support\ApprovesWorkflowRequests;
 use Tests\TestCase;
+use Tests\Support\GrantsApprovalPermission;
 
 /**
  * 承認済みの休暇の取消の申請(段階③c)を含むReadModelを、空にして再生(作り直し)しても同じ状態になること。
@@ -20,6 +21,7 @@ use Tests\TestCase;
  */
 class LeaveCancellationRebuildTest extends TestCase
 {
+    use GrantsApprovalPermission;
     use ApprovesWorkflowRequests;
     use BuildsReadModelRebuildFixtures;
     use CompensatoryLeaveTestHelpers;

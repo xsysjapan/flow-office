@@ -12,6 +12,7 @@ use App\Models\WorkStyle;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\Support\ApprovesWorkflowRequests;
 use Tests\TestCase;
+use Tests\Support\GrantsApprovalPermission;
 
 /**
  * UC-P007: 有給履歴を確認する。stored_events(EventStore)を正として、
@@ -19,6 +20,7 @@ use Tests\TestCase;
  */
 class PaidLeaveHistoryTest extends TestCase
 {
+    use GrantsApprovalPermission;
     use ApprovesWorkflowRequests;
     use RefreshDatabase;
 
@@ -43,7 +45,7 @@ class PaidLeaveHistoryTest extends TestCase
     public function test_an_employee_can_see_their_own_history_in_chronological_order(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $hr = User::factory()->create();
         $this->assignRole($hr, Role::query()->create(['code' => Role::HR_STAFF, 'name' => '人事担当者']));
         $this->createWorkingDayShift($employee, '2026-08-10');

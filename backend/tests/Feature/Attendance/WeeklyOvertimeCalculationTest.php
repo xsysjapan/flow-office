@@ -15,6 +15,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Testing\TestResponse;
 use Tests\Support\AssertsSingleTopLevelCommand;
 use Tests\TestCase;
+use Tests\Support\GrantsApprovalPermission;
 
 /**
  * 週40時間判定(1週の法定労働時間)。日8時間超の判定(AttendanceCalculator)との二重計上を
@@ -26,6 +27,7 @@ use Tests\TestCase;
  */
 class WeeklyOvertimeCalculationTest extends TestCase
 {
+    use GrantsApprovalPermission;
     use AssertsSingleTopLevelCommand;
     use RefreshDatabase;
 
@@ -115,7 +117,7 @@ class WeeklyOvertimeCalculationTest extends TestCase
                 ]],
             ])->assertOk();
         }
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
 
         return $this->actingAs($user)->postJson("/api/attendance/months/{$yearMonth}/submit", [
             'approver_user_id' => $approver->id,
@@ -323,7 +325,7 @@ class WeeklyOvertimeCalculationTest extends TestCase
             $this->recordDay($user, $workStyle, $date, '09:00', '17:00');
         }
 
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $this->actingAs($user)->postJson('/api/attendance/months/2026-07/submit', [
             'approver_user_id' => $approver->id,
         ])->assertUnprocessable()

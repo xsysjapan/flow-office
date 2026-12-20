@@ -436,6 +436,23 @@ class McpLinkTest extends TestCase
         $this->assertNull(ApplicationIntegration::query()->findOrFail($authorized['integration_id'])->last_used_at);
     }
 
+    /**
+     * 承認者候補の検索(approver:search)は、同意画面で参照系の項目として表示される(更新系にならない)。
+     */
+    public function test_approver_search_scope_is_shown_on_the_consent_page_as_a_read_scope(): void
+    {
+        $user = User::factory()->create();
+
+        $data = $this->actingAs($user)->getJson('/api/users/me/integrations/mcp-link-requests?request='.urlencode($this->mcpLinkRequest([
+            'scopes' => ['profile:self:read', IntegrationScopeType::APPROVER_SEARCH],
+        ])))->assertOk()->json('data');
+
+        $item = collect($data['scopes'])->firstWhere('key', IntegrationScopeType::APPROVER_SEARCH);
+        $this->assertSame('承認者候補の検索', $item['label']);
+        $this->assertFalse($item['required']);
+        $this->assertFalse($item['write']);
+    }
+
     private function noneRequest(): string
     {
         $encode = fn (array $data) => rtrim(strtr(base64_encode((string) json_encode($data)), '+/', '-_'), '=');

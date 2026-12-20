@@ -19,12 +19,14 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Artisan;
 use Tests\Support\ApprovesWorkflowRequests;
 use Tests\TestCase;
+use Tests\Support\GrantsApprovalPermission;
 
 /**
  * UC-P003: 有給を申請する / UC-P004: 有給を承認する。
  */
 class PaidLeaveRequestTest extends TestCase
 {
+    use GrantsApprovalPermission;
     use ApprovesWorkflowRequests;
     use RefreshDatabase;
 
@@ -50,7 +52,7 @@ class PaidLeaveRequestTest extends TestCase
     public function test_a_full_day_leave_request_is_approved_and_consumes_the_nearest_expiring_grant(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $this->createWorkingDayShift($employee, '2026-08-10');
 
         app(CommandBus::class)->dispatch(new GrantPaidLeave($employee->id, '2025-07-01', '2027-06-30', 10.0, null));
@@ -91,7 +93,7 @@ class PaidLeaveRequestTest extends TestCase
     public function test_a_half_day_leave_request_uses_half_a_day(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $this->createWorkingDayShift($employee, '2026-08-10');
 
         app(CommandBus::class)->dispatch(new GrantPaidLeave($employee->id, '2025-07-01', '2027-06-30', 10.0, null));
@@ -113,7 +115,7 @@ class PaidLeaveRequestTest extends TestCase
     public function test_hourly_leave_requested_days_is_computed_from_prescribed_daily_minutes(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $this->createWorkingDayShift($employee, '2026-08-10', prescribedDailyMinutes: 480);
 
         app(CommandBus::class)->dispatch(new GrantPaidLeave($employee->id, '2025-07-01', '2027-06-30', 10.0, null));
@@ -132,7 +134,7 @@ class PaidLeaveRequestTest extends TestCase
     public function test_leave_request_is_rejected_when_the_target_date_is_not_a_working_day(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
 
         $this->actingAs($employee)->postJson('/api/paid-leave/requests/workflow', [
             'target_date' => '2026-08-10',
@@ -149,7 +151,7 @@ class PaidLeaveRequestTest extends TestCase
     public function test_a_leave_request_without_a_calendar_entry_succeeds_on_a_weekday_when_the_default_work_style_has_no_calendar(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $defaultWorkStyle = WorkStyle::query()->create([
             'code' => 'default-'.$employee->id, 'name' => '通常勤務', 'work_time_system' => 'fixed',
             'prescribed_daily_minutes' => 480, 'prescribed_weekly_minutes' => 2400,
@@ -170,7 +172,7 @@ class PaidLeaveRequestTest extends TestCase
     public function test_a_leave_request_without_a_calendar_entry_is_rejected_on_a_weekend_when_the_default_work_style_has_no_calendar(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $defaultWorkStyle = WorkStyle::query()->create([
             'code' => 'default-'.$employee->id, 'name' => '通常勤務', 'work_time_system' => 'fixed',
             'prescribed_daily_minutes' => 480, 'prescribed_weekly_minutes' => 2400,
@@ -196,7 +198,7 @@ class PaidLeaveRequestTest extends TestCase
     public function test_leave_request_succeeds_and_reflects_on_attendance_even_when_remaining_balance_is_insufficient(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $this->createWorkingDayShift($employee, '2026-08-10');
 
         $grantId = app(CommandBus::class)->dispatch(new GrantPaidLeave($employee->id, '2025-07-01', '2027-06-30', 0.5, null));
@@ -218,7 +220,7 @@ class PaidLeaveRequestTest extends TestCase
     public function test_approval_consumes_across_multiple_grants_when_the_nearest_expiring_one_is_insufficient(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $this->createWorkingDayShift($employee, '2026-08-10');
 
         $soonExpiringId = app(CommandBus::class)->dispatch(new GrantPaidLeave($employee->id, '2024-07-01', '2026-12-31', 0.3, null));
@@ -247,7 +249,7 @@ class PaidLeaveRequestTest extends TestCase
     public function test_only_the_designated_approver_can_approve(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $other = User::factory()->create();
         $this->createWorkingDayShift($employee, '2026-08-10');
         app(CommandBus::class)->dispatch(new GrantPaidLeave($employee->id, '2025-07-01', '2027-06-30', 10.0, null));
@@ -264,7 +266,7 @@ class PaidLeaveRequestTest extends TestCase
     public function test_approver_can_return_a_request_with_a_comment(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $this->createWorkingDayShift($employee, '2026-08-10');
         app(CommandBus::class)->dispatch(new GrantPaidLeave($employee->id, '2025-07-01', '2027-06-30', 10.0, null));
 
@@ -286,7 +288,7 @@ class PaidLeaveRequestTest extends TestCase
     public function test_employee_can_cancel_their_own_submitted_request(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $this->createWorkingDayShift($employee, '2026-08-10');
         app(CommandBus::class)->dispatch(new GrantPaidLeave($employee->id, '2025-07-01', '2027-06-30', 10.0, null));
 
@@ -322,7 +324,7 @@ class PaidLeaveRequestTest extends TestCase
     public function test_a_usage_row_is_designated_at_request_time_and_confirmed_at_approval(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $this->createWorkingDayShift($employee, '2026-08-10');
         app(CommandBus::class)->dispatch(new GrantPaidLeave($employee->id, '2025-07-01', '2027-06-30', 10.0, null));
 
@@ -349,7 +351,7 @@ class PaidLeaveRequestTest extends TestCase
     public function test_cancelling_an_approved_full_day_request_restores_the_grant_and_cancels_the_request(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $this->createWorkingDayShift($employee, '2026-08-10');
         $grantId = app(CommandBus::class)->dispatch(new GrantPaidLeave($employee->id, '2025-07-01', '2027-06-30', 10.0, null));
         $grant = PaidLeaveGrant::query()->findOrFail($grantId);
@@ -377,7 +379,7 @@ class PaidLeaveRequestTest extends TestCase
     public function test_cancelling_an_approved_half_day_request_restores_the_grant(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $this->createWorkingDayShift($employee, '2026-08-10');
         $grantId = app(CommandBus::class)->dispatch(new GrantPaidLeave($employee->id, '2025-07-01', '2027-06-30', 10.0, null));
         $grant = PaidLeaveGrant::query()->findOrFail($grantId);
@@ -400,7 +402,7 @@ class PaidLeaveRequestTest extends TestCase
     public function test_cannot_cancel_an_approved_request_once_the_month_is_submitted(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $this->createWorkingDayShift($employee, '2026-08-10');
         app(CommandBus::class)->dispatch(new GrantPaidLeave($employee->id, '2025-07-01', '2027-06-30', 10.0, null));
 
@@ -411,7 +413,7 @@ class PaidLeaveRequestTest extends TestCase
         ])->assertCreated()->json('id');
         $this->approveRequest('paid_leave', $requestId, $approver)->assertOk();
 
-        $monthApprover = User::factory()->create();
+        $monthApprover = $this->createApprover();
         $this->actingAs($employee)->postJson('/api/attendance/months/2026-08/submit', [
             'approver_user_id' => $monthApprover->id,
         ])->assertSuccessful();
@@ -424,7 +426,7 @@ class PaidLeaveRequestTest extends TestCase
     public function test_my_requests_and_requests_to_approve_list_the_correct_requests(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $this->createWorkingDayShift($employee, '2026-08-10');
         app(CommandBus::class)->dispatch(new GrantPaidLeave($employee->id, '2025-07-01', '2027-06-30', 10.0, null));
 
@@ -441,7 +443,7 @@ class PaidLeaveRequestTest extends TestCase
     public function test_responses_include_the_workflow_request_id_of_the_request(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $this->createWorkingDayShift($employee, '2026-08-10');
         app(CommandBus::class)->dispatch(new GrantPaidLeave($employee->id, '2025-07-01', '2027-06-30', 10.0, null));
 
@@ -485,7 +487,7 @@ class PaidLeaveRequestTest extends TestCase
     public function test_replaying_the_event_store_keeps_the_workflow_request_link_and_the_submitted_status(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $this->createWorkingDayShift($employee, '2026-08-10');
         app(CommandBus::class)->dispatch(new GrantPaidLeave($employee->id, '2025-07-01', '2027-06-30', 10.0, null));
 
@@ -510,7 +512,7 @@ class PaidLeaveRequestTest extends TestCase
     public function test_store_request_returns_the_created_request_that_the_workflow_request_points_at(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $this->createWorkingDayShift($employee, '2026-08-10');
         app(CommandBus::class)->dispatch(new GrantPaidLeave($employee->id, '2025-07-01', '2027-06-30', 10.0, null));
 
@@ -537,7 +539,7 @@ class PaidLeaveRequestTest extends TestCase
     public function test_approval_and_return_of_an_unknown_workflow_request_do_not_change_the_request(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $this->createWorkingDayShift($employee, '2026-08-10');
         app(CommandBus::class)->dispatch(new GrantPaidLeave($employee->id, '2025-07-01', '2027-06-30', 10.0, null));
 
@@ -613,7 +615,7 @@ class PaidLeaveRequestTest extends TestCase
     public function test_cancelling_a_request_also_cancels_the_workflow_request(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $this->createWorkingDayShift($employee, '2026-08-10');
         app(CommandBus::class)->dispatch(new GrantPaidLeave($employee->id, '2025-07-01', '2027-06-30', 10.0, null));
 
@@ -636,7 +638,7 @@ class PaidLeaveRequestTest extends TestCase
     public function test_a_second_request_for_the_same_date_is_rejected_while_the_first_is_still_pending(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $this->createWorkingDayShift($employee, '2026-08-10');
         app(CommandBus::class)->dispatch(new GrantPaidLeave($employee->id, '2025-07-01', '2027-06-30', 10.0, null));
 
@@ -664,7 +666,7 @@ class PaidLeaveRequestTest extends TestCase
     public function test_approving_the_same_request_twice_does_not_double_consume_the_grant(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $this->createWorkingDayShift($employee, '2026-08-10');
         app(CommandBus::class)->dispatch(new GrantPaidLeave($employee->id, '2025-07-01', '2027-06-30', 10.0, null));
 

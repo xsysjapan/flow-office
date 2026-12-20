@@ -1,0 +1,63 @@
+{
+    "name": "users_search__approver_found",
+    "request": {
+        "body": {},
+        "method": "GET",
+        "path": "/users/search",
+        "query": {
+            "matches_any_scope": "1",
+            "per_page": "20",
+            "permission": "approval.execute",
+            "q": "太郎"
+        }
+    },
+    "response": {
+        "body": {
+            "data": [
+                {
+                    "department": "経理部",
+                    "email": "taro.approver@example.test",
+                    "id": "{uuid:1}",
+                    "job_title": "課長",
+                    "name": "承認 太郎"
+                }
+            ],
+            "links": {
+                "first": "http://localhost/api/users/search?page=1",
+                "last": "http://localhost/api/users/search?page=1",
+                "next": null,
+                "prev": null
+            },
+            "meta": {
+                "current_page": 1,
+                "from": 1,
+                "last_page": 1,
+                "links": [
+                    {
+                        "active": false,
+                        "label": "&laquo; Previous",
+                        "page": null,
+                        "url": null
+                    },
+                    {
+                        "active": true,
+                        "label": "1",
+                        "page": 1,
+                        "url": "http://localhost/api/users/search?page=1"
+                    },
+                    {
+                        "active": false,
+                        "label": "Next &raquo;",
+                        "page": null,
+                        "url": null
+                    }
+                ],
+                "path": "http://localhost/api/users/search",
+                "per_page": 20,
+                "to": 1,
+                "total": 1
+            }
+        },
+        "status": 200
+    }
+}

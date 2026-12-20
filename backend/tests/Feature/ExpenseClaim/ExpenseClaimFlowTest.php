@@ -15,12 +15,14 @@ use Spatie\EventSourcing\StoredEvents\Models\EloquentStoredEvent;
 use Tests\Support\ApprovesWorkflowRequests;
 use Tests\Support\AssertsSingleTopLevelCommand;
 use Tests\TestCase;
+use Tests\Support\GrantsApprovalPermission;
 
 /**
  * UC-X004/UC-X010〜UC-X012: 申請作成→明細追加→提出→承認→バックオフィスタスク自動生成。
  */
 class ExpenseClaimFlowTest extends TestCase
 {
+    use GrantsApprovalPermission;
     use ApprovesWorkflowRequests;
     use AssertsSingleTopLevelCommand;
     use RefreshDatabase;
@@ -37,7 +39,7 @@ class ExpenseClaimFlowTest extends TestCase
     public function test_draft_add_item_submit_approve_creates_backoffice_task(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $category = $this->makeCategory();
 
         $draft = $this->actingAs($employee)->postJson('/api/expense-claims');
@@ -76,7 +78,7 @@ class ExpenseClaimFlowTest extends TestCase
     public function test_expense_claim_sourced_task_status_can_be_changed_without_request_type_error(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $accountingStaff = User::factory()->create();
         $this->assignRole($accountingStaff, Role::query()->firstOrCreate(['code' => Role::ACCOUNTING_STAFF], ['name' => '経理担当者']));
         $category = $this->makeCategory();
@@ -210,7 +212,7 @@ class ExpenseClaimFlowTest extends TestCase
     public function test_auto_approves_when_all_items_are_within_the_categorys_approval_skip_threshold(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $category = $this->makeCategory(approvalSkipThreshold: 1000);
 
         $claimId = $this->actingAs($employee)->postJson('/api/expense-claims')->json('id');
@@ -285,7 +287,7 @@ class ExpenseClaimFlowTest extends TestCase
     public function test_only_the_designated_approver_can_approve(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $stranger = User::factory()->create();
         $category = $this->makeCategory();
 
@@ -303,7 +305,7 @@ class ExpenseClaimFlowTest extends TestCase
     public function test_submitting_without_any_item_fails(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
 
         $claimId = $this->actingAs($employee)->postJson('/api/expense-claims')->json('id');
 
@@ -315,7 +317,7 @@ class ExpenseClaimFlowTest extends TestCase
     public function test_submitting_a_receipt_required_item_without_an_attachment_fails(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $category = ExpenseCategory::query()->create([
             'code' => 'lodging', 'name' => '宿泊費',
             'evidence_type_default' => ExpenseCategory::EVIDENCE_RECEIPT_REQUIRED,

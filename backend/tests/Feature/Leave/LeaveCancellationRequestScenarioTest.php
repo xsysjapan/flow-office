@@ -60,7 +60,7 @@ class LeaveCancellationRequestScenarioTest extends TestCase
         parent::setUp();
 
         $this->employee = User::factory()->create();
-        $this->approver = User::factory()->create();
+        $this->approver = $this->createApprover();
         $workStyle = $this->makeCompensatoryWorkStyle();
         foreach (['2026-07-31', '2026-08-10', '2026-08-11', '2026-08-12', '2026-08-14'] as $date) {
             $this->makeCompensatoryWorkingDayShift($this->employee, $workStyle, $date);

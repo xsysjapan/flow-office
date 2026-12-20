@@ -257,7 +257,7 @@ class AttendanceFlowTest extends TestCase
     public function test_month_submit_approve_close_locks_days(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $admin = User::factory()->create();
         $today = Carbon::today($employee->timezone);
 
@@ -337,7 +337,7 @@ class AttendanceFlowTest extends TestCase
     public function test_return_comment_is_shown_on_the_month_and_cleared_on_resubmission(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $today = Carbon::today($employee->timezone);
         $yearMonth = $today->format('Y-m');
 
@@ -371,7 +371,7 @@ class AttendanceFlowTest extends TestCase
     public function test_cancelling_a_submitted_request_returns_the_month_to_not_submitted(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $today = Carbon::today($employee->timezone);
         $yearMonth = $today->format('Y-m');
 
@@ -444,7 +444,7 @@ class AttendanceFlowTest extends TestCase
     public function test_submitting_a_month_with_an_unfinished_day_is_rejected(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $today = Carbon::today($employee->timezone);
 
         $this->actingAs($employee)->postJson('/api/attendance/clock-in');
@@ -466,7 +466,7 @@ class AttendanceFlowTest extends TestCase
     public function test_months_to_approve_lists_own_submitted_and_all_approved_months_for_admin(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $admin = User::factory()->create();
         $this->assignRole($admin, Role::query()->create(['code' => Role::ADMIN, 'name' => '管理者']));
         $today = Carbon::today($employee->timezone);
@@ -533,7 +533,7 @@ class AttendanceFlowTest extends TestCase
     public function test_approver_can_view_but_not_edit_the_assigned_months_attendance(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $unrelated = User::factory()->create();
         $today = Carbon::today($employee->timezone);
         $yearMonth = $today->format('Y-m');
@@ -580,7 +580,7 @@ class AttendanceFlowTest extends TestCase
     public function test_admin_can_list_months_for_another_employee(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $admin = User::factory()->create();
         $this->assignRole($admin, Role::query()->create(['code' => Role::ADMIN, 'name' => '管理者']));
         $today = Carbon::today($employee->timezone);

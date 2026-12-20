@@ -16,6 +16,7 @@ use Tests\Feature\EventSourcing\Concerns\BuildsReadModelRebuildFixtures;
 use Tests\Support\DraftsLegacySiblingLeaveRequests;
 use Tests\Support\ApprovesWorkflowRequests;
 use Tests\TestCase;
+use Tests\Support\GrantsApprovalPermission;
 
 /**
  * 期間・複数日の休暇申請(段階③b)を含むReadModelを、空にして再生(作り直し)しても同じ状態になること。
@@ -24,6 +25,7 @@ use Tests\TestCase;
  */
 class PeriodLeaveRebuildTest extends TestCase
 {
+    use GrantsApprovalPermission;
     use ApprovesWorkflowRequests;
     use BuildsReadModelRebuildFixtures;
     use CompensatoryLeaveTestHelpers;

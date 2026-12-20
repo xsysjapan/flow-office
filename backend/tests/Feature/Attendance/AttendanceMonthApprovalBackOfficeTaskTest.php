@@ -11,6 +11,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use Tests\TestCase;
 use Tests\Support\ApprovesWorkflowRequests;
+use Tests\Support\GrantsApprovalPermission;
 
 /**
  * UC-A011の変更: 月次勤怠が承認されたら、管理部の一括締め処理を待たずに人事部の
@@ -19,13 +20,14 @@ use Tests\Support\ApprovesWorkflowRequests;
  */
 class AttendanceMonthApprovalBackOfficeTaskTest extends TestCase
 {
+    use GrantsApprovalPermission;
     use ApprovesWorkflowRequests;
     use RefreshDatabase;
 
     public function test_approving_a_month_creates_a_backoffice_task_for_hr(): void
     {
         $employee = User::factory()->create(['name' => '山田太郎']);
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $today = Carbon::today($employee->timezone);
         $yearMonth = $today->format('Y-m');
 
@@ -58,7 +60,7 @@ class AttendanceMonthApprovalBackOfficeTaskTest extends TestCase
     public function test_creating_the_task_twice_for_the_same_month_does_not_duplicate_it(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $today = Carbon::today($employee->timezone);
         $yearMonth = $today->format('Y-m');
 
@@ -87,7 +89,7 @@ class AttendanceMonthApprovalBackOfficeTaskTest extends TestCase
     public function test_can_fetch_a_single_attendance_month_by_id(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $today = Carbon::today($employee->timezone);
         $yearMonth = $today->format('Y-m');
 
@@ -115,7 +117,7 @@ class AttendanceMonthApprovalBackOfficeTaskTest extends TestCase
     public function test_cannot_fetch_another_users_attendance_month_without_permission(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $unrelatedEmployee = User::factory()->create();
         $today = Carbon::today($employee->timezone);
         $yearMonth = $today->format('Y-m');

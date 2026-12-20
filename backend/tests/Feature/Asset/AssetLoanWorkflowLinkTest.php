@@ -15,6 +15,7 @@ use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\Support\CreatesRequestTypes;
 use Tests\TestCase;
+use Tests\Support\GrantsApprovalPermission;
 
 /**
  * 備品の貸出申請の対応表(asset_loan_workflow_links)と、提出のReactorの読み替え(spec 論点1・論点2)。
@@ -22,6 +23,7 @@ use Tests\TestCase;
  */
 class AssetLoanWorkflowLinkTest extends TestCase
 {
+    use GrantsApprovalPermission;
     use CreatesRequestTypes;
     use RefreshDatabase;
 
@@ -78,7 +80,7 @@ class AssetLoanWorkflowLinkTest extends TestCase
     {
         $this->ensureAssetLoanType();
         $applicant = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
 
         $draft = $this->bus()->dispatch(new DraftWorkflowRequest(
             requestTypeCode: 'asset_loan',
@@ -119,7 +121,7 @@ class AssetLoanWorkflowLinkTest extends TestCase
     {
         $this->ensureAssetLoanType();
         $applicant = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $asset = $this->registerApprovalAsset(User::factory()->create());
 
         $draft = $this->bus()->dispatch(new DraftWorkflowRequest(

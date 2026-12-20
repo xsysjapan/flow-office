@@ -14,6 +14,7 @@ use App\Models\AssetManagementType;
 use Illuminate\Foundation\Testing\DatabaseMigrations;
 use Tests\Feature\EventSourcing\Concerns\BuildsReadModelRebuildFixtures;
 use Tests\Support\CreatesRequestTypes;
+use Tests\Support\GrantsApprovalPermission;
 use Tests\TestCase;
 
 /**
@@ -23,6 +24,7 @@ use Tests\TestCase;
 class AssetLoanWorkflowLinkRebuildTest extends TestCase
 {
     use CreatesRequestTypes;
+    use GrantsApprovalPermission;
     use BuildsReadModelRebuildFixtures;
     use DatabaseMigrations;
 
@@ -53,6 +55,7 @@ class AssetLoanWorkflowLinkRebuildTest extends TestCase
         $backoffice = $this->createEventUser('Asset Backoffice');
         $applicant = $this->createEventUser('Asset Applicant');
         $approver = $this->createEventUser('Asset Approver');
+        $this->grantApprovalPermission($approver, 'approval_task');
 
         $bus = app(CommandBus::class);
         $asset = $bus->dispatch(new RegisterAsset(

@@ -2,6 +2,7 @@
 
 namespace App\Mcp\Servers;
 
+use App\Mcp\Tools\Approval\ListApproverCandidatesTool;
 use App\Mcp\Tools\Attendance\GetMyAttendanceDayTool;
 use App\Mcp\Tools\Attendance\GetMyAttendanceEventsTool;
 use App\Mcp\Tools\Attendance\GetMyAttendanceMonthTool;
@@ -37,7 +38,7 @@ use Laravel\Mcp\Server;
 use Laravel\Mcp\Server\Tools\ToolSearch;
 
 /**
- * flow-office勤怠MCPサーバー(laravel/mcp)。tools/list に載せるのは次の10個だけで、残りの23個は
+ * flow-office勤怠MCPサーバー(laravel/mcp)。tools/list に載せるのは次の10個だけで、残りの24個は
  * 標準のToolSearch(search_tools・execute_tools)配下の遅延ロード対象にする。
  *
  * - 頻用ツール(従来の定義のまま): get_my_attendance_day・get_my_attendance_month・clock_in・clock_out
@@ -92,6 +93,7 @@ class FlowOfficeServer extends Server
             PreviewAttendanceImportTool::class,
             CompareImportWithExistingAttendanceTool::class,
             GetAttendanceImportStatusTool::class,
+            ListApproverCandidatesTool::class,
         ],
     ];
 }

@@ -14,6 +14,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\Support\ApprovesWorkflowRequests;
 use Tests\TestCase;
 use Tests\Support\CreatesSpecialLeaveTypes;
+use Tests\Support\GrantsApprovalPermission;
 
 /**
  * 管理者による他社員の特別休暇申請の取消(admin-cancel)、および特別休暇消化明細の閲覧
@@ -21,6 +22,7 @@ use Tests\Support\CreatesSpecialLeaveTypes;
  */
 class SpecialLeaveAdminCancelRequestTest extends TestCase
 {
+    use GrantsApprovalPermission;
     use ApprovesWorkflowRequests;
     use CreatesSpecialLeaveTypes;
 
@@ -65,7 +67,7 @@ class SpecialLeaveAdminCancelRequestTest extends TestCase
     {
         $hr = $this->hrUser();
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $type = $this->createType();
         $this->createWorkingDayShift($employee, '2026-08-10');
 
@@ -98,7 +100,7 @@ class SpecialLeaveAdminCancelRequestTest extends TestCase
     public function test_non_admin_gets_forbidden_on_admin_cancel_route(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $other = User::factory()->create();
         $type = $this->createType();
         $this->createWorkingDayShift($employee, '2026-08-10');
@@ -122,7 +124,7 @@ class SpecialLeaveAdminCancelRequestTest extends TestCase
     public function test_self_service_cancel_route_still_works_for_owner_and_rejects_non_owner(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $other = User::factory()->create();
         $type = $this->createType();
         $this->createWorkingDayShift($employee, '2026-08-11');
@@ -151,7 +153,7 @@ class SpecialLeaveAdminCancelRequestTest extends TestCase
     {
         $hr = $this->hrUser();
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $type = $this->createType();
         $this->createWorkingDayShift($employee, '2026-08-10');
         $this->createWorkingDayShift($employee, '2026-08-12');

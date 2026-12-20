@@ -31,7 +31,7 @@ php artisan test
 
 ```
 app/
-├── Mcp/Servers/         FlowOfficeServer(直接公開8ツール+ToolSearchで遅延ロード23ツール)
+├── Mcp/Servers/         FlowOfficeServer(直接公開8ツール+ToolSearchで遅延ロード24ツール)
 ├── Mcp/Tools/           MCPツール本体(1ツール1クラス、FlowOfficeToolを継承)。中身はbackend/ APIへのHTTP呼び出し
 ├── Mcp/Support/         BackendSession(backendトークン解決・スコープ/Feature確認・監査・失効)、
 │                        BackendApiClient、LinkRequestSigner(署名付きrequest)、BackendLinkExchange 等

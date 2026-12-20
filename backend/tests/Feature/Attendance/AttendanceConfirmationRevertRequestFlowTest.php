@@ -116,7 +116,7 @@ class AttendanceConfirmationRevertRequestFlowTest extends TestCase
     public function test_approving_the_request_reverts_the_month_immediately(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $month = $this->submitAndApproveMonth($employee, $approver);
         $dayId = AttendanceDay::query()->where('user_id', $employee->id)->firstOrFail()->id;
         $this->actingAs($employee)->getJson("/api/attendance/days/{$dayId}")->assertJsonPath('is_locked', true);
@@ -145,7 +145,7 @@ class AttendanceConfirmationRevertRequestFlowTest extends TestCase
     public function test_approval_fails_and_changes_nothing_when_the_month_is_submitted(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $month = $this->submitMonth($employee, $approver);
 
         $requestId = $this->createSubmittedRevertRequest($employee, $approver, $month->year_month);
@@ -162,7 +162,7 @@ class AttendanceConfirmationRevertRequestFlowTest extends TestCase
     public function test_approval_fails_and_changes_nothing_when_the_month_is_closed(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $month = $this->submitAndApproveMonth($employee, $approver);
         $this->actingAs($this->admin())->postJson("/api/attendance-months/{$month->id}/close")->assertOk();
 
@@ -180,7 +180,7 @@ class AttendanceConfirmationRevertRequestFlowTest extends TestCase
     public function test_approval_fails_and_changes_nothing_when_the_month_does_not_exist(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
 
         $requestId = $this->createSubmittedRevertRequest($employee, $approver, '2020-01');
         $before = $this->counts();
@@ -196,7 +196,7 @@ class AttendanceConfirmationRevertRequestFlowTest extends TestCase
     public function test_approval_fails_and_changes_nothing_when_the_target_month_format_is_invalid(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $this->submitAndApproveMonth($employee, $approver);
 
         $requestId = $this->createSubmittedRevertRequest($employee, $approver, '2026/09');
@@ -223,7 +223,7 @@ class AttendanceConfirmationRevertRequestFlowTest extends TestCase
     public function test_approval_succeeds_without_a_new_event_when_the_month_is_already_not_submitted(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $staff = User::factory()->create();
         $this->assignRole($staff, Role::query()->create(['code' => Role::BACKOFFICE_STAFF, 'name' => 'バックオフィス担当']));
         $month = $this->submitAndApproveMonth($employee, $approver);
@@ -248,7 +248,7 @@ class AttendanceConfirmationRevertRequestFlowTest extends TestCase
     public function test_self_approved_request_reverts_the_month_at_submission(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $month = $this->submitAndApproveMonth($employee, $approver);
         // 自己承認は承認の権限(approval.execute)があるときだけ。
         $this->grantApprovalPermission($employee, 'global');
@@ -266,7 +266,7 @@ class AttendanceConfirmationRevertRequestFlowTest extends TestCase
     public function test_self_approved_request_without_the_permission_is_rejected_and_the_month_stays_approved(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $month = $this->submitAndApproveMonth($employee, $approver);
         $id = $this->draftRequest($employee, $employee, ['target_year_month' => $month->year_month, 'reason' => self::REASON]);
         $this->revokeApprovalBaseline($employee);
@@ -283,7 +283,7 @@ class AttendanceConfirmationRevertRequestFlowTest extends TestCase
     public function test_self_approved_request_fails_at_submission_when_the_month_is_closed(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $month = $this->submitAndApproveMonth($employee, $approver);
         $this->grantApprovalPermission($employee, 'global');
         $this->actingAs($this->admin())->postJson("/api/attendance-months/{$month->id}/close")->assertOk();
@@ -301,7 +301,7 @@ class AttendanceConfirmationRevertRequestFlowTest extends TestCase
     public function test_approving_another_request_type_does_not_touch_attendance(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $month = $this->submitAndApproveMonth($employee, $approver);
 
         $id = $this->draftRequest($employee, $approver, ['detail' => 'その他'], 'general_request');

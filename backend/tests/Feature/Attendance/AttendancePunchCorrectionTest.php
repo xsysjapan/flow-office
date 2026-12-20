@@ -11,6 +11,7 @@ use App\Support\LocalDateTime;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 use Tests\Support\ApprovesWorkflowRequests;
+use Tests\Support\GrantsApprovalPermission;
 
 /**
  * UC-A013: 打刻ログを訂正する / UC-A014: 打刻ログを削除する。
@@ -20,6 +21,7 @@ use Tests\Support\ApprovesWorkflowRequests;
  */
 class AttendancePunchCorrectionTest extends TestCase
 {
+    use GrantsApprovalPermission;
     use ApprovesWorkflowRequests;
     use RefreshDatabase;
 
@@ -200,7 +202,7 @@ class AttendancePunchCorrectionTest extends TestCase
     public function test_punch_correction_and_deletion_are_blocked_once_the_months_month_is_approved(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $workDate = '2026-07-09';
 
         $this->recordPunch($employee, $workDate, 'clock_in', '2026-07-09T09:00:00+09:00')->assertSuccessful();

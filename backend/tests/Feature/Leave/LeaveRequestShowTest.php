@@ -11,6 +11,7 @@ use Tests\Feature\CompensatoryLeave\CompensatoryLeaveTestHelpers;
 use Tests\Feature\SpecialLeave\SpecialLeaveTestHelpers;
 use Tests\Support\CreatesSpecialLeaveTypes;
 use Tests\TestCase;
+use Tests\Support\GrantsApprovalPermission;
 
 /**
  * 休暇3種の申請の個別取得(GET /{prefix}/requests/{id})のFeatureテスト。
@@ -18,6 +19,7 @@ use Tests\TestCase;
  */
 class LeaveRequestShowTest extends TestCase
 {
+    use GrantsApprovalPermission;
     use CompensatoryLeaveTestHelpers;
     use CreatesSpecialLeaveTypes;
     use RefreshDatabase;
@@ -43,7 +45,7 @@ class LeaveRequestShowTest extends TestCase
 
         $this->employee = User::factory()->create();
         $this->other = User::factory()->create();
-        $this->approver = User::factory()->create();
+        $this->approver = $this->createApprover();
         $workStyle = $this->makeCompensatoryWorkStyle();
         foreach (['2026-07-31', '2026-08-10', '2026-08-11', '2026-08-12', '2026-08-14'] as $date) {
             $this->makeCompensatoryWorkingDayShift($this->employee, $workStyle, $date);

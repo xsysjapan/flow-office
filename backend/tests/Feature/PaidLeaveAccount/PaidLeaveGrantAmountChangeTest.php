@@ -12,6 +12,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Tests\Support\ApprovesWorkflowRequests;
 use Tests\TestCase;
+use Tests\Support\GrantsApprovalPermission;
 
 /**
  * 管理者による有給付与の付与日数の変更(PUT /paid-leave/grants/{grant}/granted-days)と、
@@ -19,6 +20,7 @@ use Tests\TestCase;
  */
 class PaidLeaveGrantAmountChangeTest extends TestCase
 {
+    use GrantsApprovalPermission;
     use ApprovesWorkflowRequests;
     use RefreshDatabase;
 
@@ -129,7 +131,7 @@ class PaidLeaveGrantAmountChangeTest extends TestCase
     {
         $hr = $this->hr();
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $this->prepareWorkingDays($employee, ['2026-08-10']);
         $grantId = $this->grantOn($hr, $employee, '2026-07-01', '2028-06-30');
         $this->approveFullDayLeave($employee, $approver, '2026-08-10');
@@ -145,7 +147,7 @@ class PaidLeaveGrantAmountChangeTest extends TestCase
     {
         $hr = $this->hr();
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $this->prepareWorkingDays($employee, ['2026-08-10', '2026-08-11']);
         $grantId = $this->grantOn($hr, $employee, '2026-07-01', '2028-06-30', 1);
         $this->approveFullDayLeave($employee, $approver, '2026-08-10');

@@ -15,6 +15,7 @@ use Tests\Feature\ShiftSwap\ShiftSwapScheduleHelpers;
 use Tests\Support\CreatesSpecialLeaveTypes;
 use Tests\Support\ApprovesWorkflowRequests;
 use Tests\TestCase;
+use Tests\Support\GrantsApprovalPermission;
 
 /**
  * 月次勤怠の提出ガード(LeaveApprovalGuard)のシナリオテスト(変更セット20261205-month-submit-guard-and-shiftswap-reactor)。
@@ -23,6 +24,7 @@ use Tests\TestCase;
  */
 class MonthSubmitGuardScenarioTest extends TestCase
 {
+    use GrantsApprovalPermission;
     use ApprovesWorkflowRequests;
     use CompensatoryLeaveTestHelpers;
     use CreatesSpecialLeaveTypes;
@@ -36,7 +38,7 @@ class MonthSubmitGuardScenarioTest extends TestCase
     /** @return array{0: User, 1: User} */
     private function people(): array
     {
-        return [User::factory()->create(), User::factory()->create()];
+        return [User::factory()->create(), $this->createApprover()];
     }
 
     private function submit(User $employee, User $approver, string $month = '2026-08')

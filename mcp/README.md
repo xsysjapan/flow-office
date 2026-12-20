@@ -179,16 +179,16 @@ Ctrl+Cで`docker compose`・ngrok・Caddyをまとめて終了する。
 
 ## ツール一覧と遅延ロード
 
-docs/25-usecases-integrations-mcp.md「MCPツール一覧」に対応する全31ツール。`tools/list`には
+docs/25-usecases-integrations-mcp.md「MCPツール一覧」に対応する全32ツール(承認者候補の検索`list_approver_candidates`を含む)。`tools/list`には
 頻用の読み取り・打刻と破壊的操作の8ツール+標準の`search_tools`・`execute_tools`の計10個だけを出し
-(全ツールを出した場合の33%以下。`tests/fixtures/tools-list-full.json`が基準)、残りの23ツールは
+(全ツールを出した場合の33%以下。`tests/fixtures/tools-list-full.json`が基準)、残りの24ツールは
 `search_tools`で検索して`execute_tools`(1回3件まで)で実行する(laravel/mcpのToolSearch)。
 
 - 直接公開(8): `get_my_attendance_day`, `get_my_attendance_month`, `clock_in`, `clock_out`,
   `submit_monthly_attendance`, `cancel_monthly_attendance_submission`,
   `delete_attendance_day_draft`, `apply_import_to_monthly_draft`
-- 遅延ロード(23): 読み取り系(`get_my_profile`, `get_my_attendance_events`, `get_my_work_schedule`,
-  `get_my_calendar`, `get_my_leave_requests`, `get_my_monthly_summary`, `get_my_monthly_attendance_status`)、
+- 遅延ロード(24): 読み取り系(`get_my_profile`, `get_my_attendance_events`, `get_my_work_schedule`,
+  `get_my_calendar`, `get_my_leave_requests`, `get_my_monthly_summary`, `get_my_monthly_attendance_status`)、承認者候補(`list_approver_candidates`)、
   休憩(`start_break`, `end_break`)、日次編集(`create_attendance_day_draft`, `update_attendance_day_draft`,
   `bulk_update_attendance_days`)、月次(`create_monthly_attendance_draft`, `list_my_monthly_attendance_drafts`,
   `get_monthly_attendance_draft`, `validate_monthly_attendance`, `list_attendance_draft_fields`,

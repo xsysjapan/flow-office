@@ -13,6 +13,7 @@ use App\Models\SystemSetting;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\Support\ApprovesWorkflowRequests;
 use Tests\TestCase;
+use Tests\Support\GrantsApprovalPermission;
 
 /**
  * 時間単位有給の取消後、日次集計(paid_leave_minutes)が取消済みのUsageを含めて
@@ -24,6 +25,7 @@ use Tests\TestCase;
  */
 class PaidLeaveUsageCancellationRecalculationTest extends TestCase
 {
+    use GrantsApprovalPermission;
     use ApprovesWorkflowRequests;
     use RefreshDatabase;
 
@@ -63,7 +65,7 @@ class PaidLeaveUsageCancellationRecalculationTest extends TestCase
     public function test_cancelling_hourly_usage_removes_it_from_active_usages_and_a_new_request_is_not_inflated_by_the_stale_row(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $date = '2026-08-10';
         $this->createWorkingDayShift($employee, $date);
 

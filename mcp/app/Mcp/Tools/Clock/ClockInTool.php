@@ -5,7 +5,7 @@ namespace App\Mcp\Tools\Clock;
 use App\Mcp\Support\BackendApiClient;
 use App\Mcp\Tools\FlowOfficeTool;
 use App\Models\McpUser;
-use Illuminate\Contracts\JsonSchema\JsonSchema;
+use App\UseCases\Attendance\ClockIn;
 use Laravel\Mcp\Request;
 use Laravel\Mcp\Server\Tools\Annotations\IsDestructive;
 
@@ -23,6 +23,6 @@ class ClockInTool extends FlowOfficeTool
 
     protected function run(Request $request, BackendApiClient $client, McpUser $user): mixed
     {
-        return $client->post('/attendance/clock-in');
+        return (new ClockIn($client))->handle();
     }
 }

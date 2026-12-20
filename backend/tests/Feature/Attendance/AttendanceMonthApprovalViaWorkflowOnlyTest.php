@@ -11,6 +11,7 @@ use Illuminate\Support\Carbon;
 use Tests\Support\AssertsSingleTopLevelCommand;
 use Tests\TestCase;
 use Tests\Support\ApprovesWorkflowRequests;
+use Tests\Support\GrantsApprovalPermission;
 
 /**
  * 月次勤怠の承認・差戻しはワークフローの申請に対してだけ行う
@@ -18,6 +19,7 @@ use Tests\Support\ApprovesWorkflowRequests;
  */
 class AttendanceMonthApprovalViaWorkflowOnlyTest extends TestCase
 {
+    use GrantsApprovalPermission;
     use ApprovesWorkflowRequests;
     use AssertsSingleTopLevelCommand;
     use RefreshDatabase;
@@ -35,7 +37,7 @@ class AttendanceMonthApprovalViaWorkflowOnlyTest extends TestCase
     public function test_approve_dispatches_only_the_workflow_command_and_approves_the_month(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $month = $this->submittedMonth($employee, $approver);
         $bus = $this->recordCommands();
 
@@ -48,7 +50,7 @@ class AttendanceMonthApprovalViaWorkflowOnlyTest extends TestCase
     public function test_return_dispatches_only_the_workflow_command_and_returns_the_month(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $month = $this->submittedMonth($employee, $approver);
         $bus = $this->recordCommands();
 

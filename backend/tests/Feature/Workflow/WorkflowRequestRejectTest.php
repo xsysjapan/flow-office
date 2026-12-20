@@ -16,12 +16,14 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Str;
 use Tests\Support\CreatesRequestTypes;
 use Tests\TestCase;
+use Tests\Support\GrantsApprovalPermission;
 
 /**
  * spec 論点2-2: 汎用「却下」機能。編集・再提出不可の終端状態であること。
  */
 class WorkflowRequestRejectTest extends TestCase
 {
+    use GrantsApprovalPermission;
     use CreatesRequestTypes;
     use RefreshDatabase;
 
@@ -33,7 +35,7 @@ class WorkflowRequestRejectTest extends TestCase
     private function makeSubmittedRequest(): array
     {
         $applicant = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
 
         $requestType = $this->createRequestType([
             'code' => 'general_request',
@@ -87,7 +89,7 @@ class WorkflowRequestRejectTest extends TestCase
     public function test_a_draft_request_cannot_be_rejected(): void
     {
         $applicant = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $requestType = $this->createRequestType([
             'code' => 'general_request',
             'name' => '一般申請',
@@ -142,7 +144,7 @@ class WorkflowRequestRejectTest extends TestCase
     public function test_a_request_linked_to_a_business_subject_cannot_be_rejected(): void
     {
         $applicant = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
 
         // 業務側(subject_type)を持つ申請。このテストでは業務側のReactorが連鎖しない種別名を使う。
         $draft = $this->bus()->dispatch(new DraftWorkflowRequest(

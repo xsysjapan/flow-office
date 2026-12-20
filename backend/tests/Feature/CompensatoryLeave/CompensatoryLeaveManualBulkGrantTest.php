@@ -12,6 +12,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Tests\Support\AssertsSingleTopLevelCommand;
 use Tests\TestCase;
+use Tests\Support\GrantsApprovalPermission;
 
 /**
  * 代休の手動付与の一括(POST /compensatory-leave/grants/bulk)。個人の指定だけ(グループの指定は無い)。
@@ -19,6 +20,7 @@ use Tests\TestCase;
  */
 class CompensatoryLeaveManualBulkGrantTest extends TestCase
 {
+    use GrantsApprovalPermission;
     use AssertsSingleTopLevelCommand;
     use CompensatoryLeaveTestHelpers;
     use RefreshDatabase;

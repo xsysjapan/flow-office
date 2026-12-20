@@ -843,7 +843,8 @@ UC-D006の管理者モード(社員証NFCの現地登録)専用のスコープ�
 - integration_id
 - scope (例: `attendance:self:read` / `attendance:self:clock` / `attendance:self:draft` /
   `attendance:self:update` / `attendance:self:validate` / `attendance:self:submit` /
-  `leave:self:read` / `leave:self:create` / `schedule:self:read` / `report:self:import`)
+  `leave:self:read` / `leave:self:create` / `schedule:self:read` / `report:self:import` /
+  `approver:search`(承認者候補の検索。`GET /users/search`のみ。参照系))
 - created_at / updated_at
 
 ### mcp_link_codes (MCP連携のワンタイムコード。認証手続きの保持領域)

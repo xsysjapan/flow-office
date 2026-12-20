@@ -13,12 +13,14 @@ use Illuminate\Support\Facades\Storage;
 use Spatie\EventSourcing\StoredEvents\Models\EloquentStoredEvent;
 use Tests\Support\CreatesRequestTypes;
 use Tests\TestCase;
+use Tests\Support\GrantsApprovalPermission;
 
 /**
  * UC-F001/UC-F002: 添付ファイルのアップロード・閲覧。
  */
 class AttachmentTest extends TestCase
 {
+    use GrantsApprovalPermission;
     use CreatesRequestTypes;
     use RefreshDatabase;
 
@@ -43,7 +45,7 @@ class AttachmentTest extends TestCase
     public function test_applicant_can_upload_an_attachment_to_their_own_workflow_request(): void
     {
         $applicant = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $workflowRequest = $this->makeWorkflowRequest($applicant, $approver);
 
         $response = $this->actingAs($applicant)->postJson('/api/attachments', [
@@ -63,7 +65,7 @@ class AttachmentTest extends TestCase
     public function test_upload_is_rejected_when_it_exceeds_the_request_types_max_size(): void
     {
         $applicant = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $requestType = $this->createRequestType([
             'code' => 'business_card', 'name' => '名刺申請', 'form_schema' => [], 'is_active' => true,
             'attachment_max_size_kb' => 50,
@@ -80,7 +82,7 @@ class AttachmentTest extends TestCase
     public function test_upload_is_rejected_when_the_extension_is_not_allowed(): void
     {
         $applicant = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $requestType = $this->createRequestType([
             'code' => 'business_card', 'name' => '名刺申請', 'form_schema' => [], 'is_active' => true,
             'attachment_allowed_extensions' => ['pdf'],
@@ -97,7 +99,7 @@ class AttachmentTest extends TestCase
     public function test_download_records_an_audit_event_and_a_stranger_is_forbidden(): void
     {
         $applicant = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $stranger = User::factory()->create();
         $workflowRequest = $this->makeWorkflowRequest($applicant, $approver);
 
@@ -122,7 +124,7 @@ class AttachmentTest extends TestCase
     public function test_assigned_backoffice_staff_can_download_an_attachment_on_their_task(): void
     {
         $applicant = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $staff = User::factory()->create();
         $workflowRequest = $this->makeWorkflowRequest($applicant, $approver);
         BackOfficeTask::query()->create([

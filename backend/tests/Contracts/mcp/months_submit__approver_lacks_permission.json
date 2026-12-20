@@ -1,0 +1,22 @@
+{
+    "name": "months_submit__approver_lacks_permission",
+    "request": {
+        "body": {
+            "approver_user_id": "{uuid:1}"
+        },
+        "method": "POST",
+        "path": "/attendance/months/2026-11/submit",
+        "query": {}
+    },
+    "response": {
+        "body": {
+            "errors": {
+                "approver_user_id": [
+                    "指定した承認者には承認を実行する権限がありません。承認者を選び直してください。"
+                ]
+            },
+            "message": "指定した承認者には承認を実行する権限がありません。承認者を選び直してください。"
+        },
+        "status": 422
+    }
+}

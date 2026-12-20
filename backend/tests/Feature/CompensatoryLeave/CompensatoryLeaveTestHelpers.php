@@ -93,7 +93,7 @@ trait CompensatoryLeaveTestHelpers
         }
 
         $this->actingAs($employee)->postJson('/api/attendance/months/2026-08/submit', [
-            'approver_user_id' => User::factory()->create()->id,
+            'approver_user_id' => $this->createApprover()->id,
         ])->assertSuccessful();
 
         return CompensatoryLeaveGrant::query()->where('user_id', $employee->id)->orderBy('work_date')->firstOrFail();

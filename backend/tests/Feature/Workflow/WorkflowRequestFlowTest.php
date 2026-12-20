@@ -27,7 +27,7 @@ class WorkflowRequestFlowTest extends TestCase
     public function test_draft_submit_approve_creates_backoffice_task(): void
     {
         $applicant = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
 
         $requestType = $this->createRequestType([
             'code' => 'business_card',
@@ -74,7 +74,7 @@ class WorkflowRequestFlowTest extends TestCase
     public function test_only_designated_approver_can_approve(): void
     {
         $applicant = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $stranger = User::factory()->create();
 
         $requestType = $this->createRequestType([
@@ -192,7 +192,7 @@ class WorkflowRequestFlowTest extends TestCase
     public function test_history_is_visible_to_applicant_and_approver_but_not_a_stranger(): void
     {
         $applicant = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $stranger = User::factory()->create();
 
         $requestType = $this->createRequestType([
@@ -235,7 +235,7 @@ class WorkflowRequestFlowTest extends TestCase
     private function makeApprovableRequestType(): array
     {
         $applicant = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
 
         $requestType = $this->createRequestType([
             'code' => 'general_request',
@@ -425,7 +425,7 @@ class WorkflowRequestFlowTest extends TestCase
     public function test_index_to_approve_status_counts_do_not_include_other_approvers_requests(): void
     {
         ['applicant' => $applicant, 'approver' => $approver, 'requestType' => $requestType] = $this->makeApprovableRequestType();
-        $otherApprover = User::factory()->create();
+        $otherApprover = $this->createApprover();
 
         $this->createSubmittedRequest($applicant, $otherApprover, $requestType, '他人が承認者の申請');
 

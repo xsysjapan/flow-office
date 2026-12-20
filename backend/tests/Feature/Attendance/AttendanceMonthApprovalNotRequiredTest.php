@@ -10,6 +10,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use Tests\TestCase;
 use Tests\Support\ApprovesWorkflowRequests;
+use Tests\Support\GrantsApprovalPermission;
 
 /**
  * system_settings.attendance_requires_approval のトグル。UC-A008/UC-A009。
@@ -19,6 +20,7 @@ use Tests\Support\ApprovesWorkflowRequests;
  */
 class AttendanceMonthApprovalNotRequiredTest extends TestCase
 {
+    use GrantsApprovalPermission;
     use ApprovesWorkflowRequests;
     use RefreshDatabase;
 
@@ -63,7 +65,7 @@ class AttendanceMonthApprovalNotRequiredTest extends TestCase
     public function test_when_approval_is_required_the_normal_approver_driven_flow_still_works(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $today = Carbon::today($employee->timezone);
         $yearMonth = $today->format('Y-m');
 

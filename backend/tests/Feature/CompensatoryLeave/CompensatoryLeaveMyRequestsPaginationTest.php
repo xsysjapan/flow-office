@@ -6,12 +6,14 @@ use App\Models\CompensatoryLeaveRequest;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
+use Tests\Support\GrantsApprovalPermission;
 
 /**
  * 自分の代休申請一覧(GET /compensatory-leave/requests/mine)のページング(対象日の降順・20件ずつ・target_dateで絞り込み)。
  */
 class CompensatoryLeaveMyRequestsPaginationTest extends TestCase
 {
+    use GrantsApprovalPermission;
     use RefreshDatabase;
 
     private function makeRequest(User $user, User $approver, string $targetDate): CompensatoryLeaveRequest
@@ -34,7 +36,7 @@ class CompensatoryLeaveMyRequestsPaginationTest extends TestCase
     public function test_requests_are_ordered_by_target_date_desc_then_id_desc(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $a = $this->makeRequest($employee, $approver, '2026-08-10');
         $b = $this->makeRequest($employee, $approver, '2026-08-12');
         $c = $this->makeRequest($employee, $approver, '2026-08-10');
@@ -48,7 +50,7 @@ class CompensatoryLeaveMyRequestsPaginationTest extends TestCase
     public function test_the_21st_request_goes_to_the_second_page(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         foreach (range(1, 21) as $day) {
             $this->makeRequest($employee, $approver, sprintf('2026-09-%02d', $day));
         }
@@ -65,7 +67,7 @@ class CompensatoryLeaveMyRequestsPaginationTest extends TestCase
     public function test_target_date_filters_to_that_day_only(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $this->makeRequest($employee, $approver, '2026-08-10');
         $target = $this->makeRequest($employee, $approver, '2026-08-11');
 
@@ -87,7 +89,7 @@ class CompensatoryLeaveMyRequestsPaginationTest extends TestCase
     {
         $employee = User::factory()->create();
         $other = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $mine = $this->makeRequest($employee, $approver, '2026-08-10');
         $this->makeRequest($other, $approver, '2026-08-10');
 

@@ -3,12 +3,14 @@
 namespace Tests\Feature\UserManagement;
 
 use App\Models\ExternalIdentity;
+use App\Models\IntegrationScopeType;
 use App\Models\Role;
 use App\Models\RoleAssignment;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Laravel\Sanctum\Sanctum;
 use Tests\Support\GrantsApprovalPermission;
 use Tests\TestCase;
 
@@ -273,5 +275,47 @@ class UserSearchAndAccessTest extends TestCase
         foreach (['external_unlinked', 'external_hr'] as $param) {
             $this->actingAs($admin)->getJson("/api/users?{$param}=true")->assertStatus(422)->assertJsonValidationErrors($param);
         }
+    }
+
+    /**
+     * `ability:approver:search`を付けても、フルアクセス(`*`)のトークンは従来どおり検索できる(SPAへの影響なし)。
+     */
+    public function test_full_access_token_can_still_search_users_after_adding_the_approver_search_ability(): void
+    {
+        $employee = User::factory()->create();
+        $other = User::factory()->create(['name' => 'フルアクセス検索対象']);
+        Sanctum::actingAs($employee, ['*']);
+
+        $this->getJson('/api/users/search?q=フルアクセス検索対象')
+            ->assertOk()
+            ->assertJsonPath('data.0.id', $other->id);
+    }
+
+    /**
+     * 承認者候補の検索スコープ(approver:search)だけを持つ限定トークン(AI連携)は検索できる。
+     */
+    public function test_limited_token_with_approver_search_scope_can_search_users(): void
+    {
+        $employee = User::factory()->create();
+        $other = User::factory()->create(['name' => '限定トークン検索対象']);
+        Sanctum::actingAs($employee, [IntegrationScopeType::APPROVER_SEARCH]);
+
+        $this->getJson('/api/users/search?q=限定トークン検索対象')
+            ->assertOk()
+            ->assertJsonPath('data.0.id', $other->id);
+    }
+
+    /**
+     * approver:searchを持たない限定トークン(他の連携スコープだけ)は403。
+     */
+    public function test_limited_token_without_approver_search_scope_is_forbidden_from_user_search(): void
+    {
+        $employee = User::factory()->create();
+        Sanctum::actingAs($employee, [
+            IntegrationScopeType::PROFILE_SELF_READ,
+            IntegrationScopeType::ATTENDANCE_SELF_READ,
+        ]);
+
+        $this->getJson('/api/users/search?q=誰か')->assertForbidden();
     }
 }

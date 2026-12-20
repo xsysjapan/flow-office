@@ -105,7 +105,7 @@ class SelfApprovalPermissionTest extends TestCase
     public function test_naming_another_user_as_approver_stays_pending_even_without_the_permission(): void
     {
         $applicant = User::factory()->create();
-        $other = User::factory()->create();
+        $other = $this->createApprover();
         $id = $this->draft($applicant, $other);
 
         $this->assertSame('submitted', $this->submit($id, $applicant)->status);

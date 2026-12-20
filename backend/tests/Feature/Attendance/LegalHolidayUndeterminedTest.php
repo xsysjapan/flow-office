@@ -12,6 +12,7 @@ use App\Models\User;
 use App\Models\WorkStyle;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
+use Tests\Support\GrantsApprovalPermission;
 
 /**
  * 法定休日「決めない方式」(work_styles.legal_holiday_rule=undetermined)。
@@ -19,6 +20,7 @@ use Tests\TestCase;
  */
 class LegalHolidayUndeterminedTest extends TestCase
 {
+    use GrantsApprovalPermission;
     use RefreshDatabase;
 
     private function makeAdmin(): User
@@ -159,7 +161,7 @@ class LegalHolidayUndeterminedTest extends TestCase
         $calendar = $this->makeCalendar();
         $workStyle = $this->makeUndeterminedWorkStyle($calendar);
         $user = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
 
         // 7日間全て稼働日(休みなし)。
         $this->makeWeekAssignments($user, $workStyle, restDates: []);
@@ -238,7 +240,7 @@ class LegalHolidayUndeterminedTest extends TestCase
         $calendar = $this->makeCalendar();
         $workStyle = $this->makeUndeterminedWorkStyle($calendar);
         $user = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
 
         $this->makeWeekAssignments($user, $workStyle, restDates: ['2026-06-07']);
 

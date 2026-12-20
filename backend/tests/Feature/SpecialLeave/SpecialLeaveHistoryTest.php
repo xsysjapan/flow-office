@@ -11,6 +11,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\Support\ApprovesWorkflowRequests;
 use Tests\TestCase;
 use Tests\Support\CreatesSpecialLeaveTypes;
+use Tests\Support\GrantsApprovalPermission;
 
 /**
  * 特別休暇履歴を確認する。stored_events(EventStore)を正として、付与・申請・承認・消化の
@@ -18,6 +19,7 @@ use Tests\Support\CreatesSpecialLeaveTypes;
  */
 class SpecialLeaveHistoryTest extends TestCase
 {
+    use GrantsApprovalPermission;
     use ApprovesWorkflowRequests;
     use CreatesSpecialLeaveTypes;
 
@@ -44,7 +46,7 @@ class SpecialLeaveHistoryTest extends TestCase
     public function test_an_employee_can_see_their_own_history_in_chronological_order(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $hr = User::factory()->create();
         $this->assignRole($hr, Role::query()->create(['code' => Role::HR_STAFF, 'name' => '人事担当者']));
         $this->createWorkingDayShift($employee, '2026-08-10');

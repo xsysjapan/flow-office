@@ -14,6 +14,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Str;
 use Spatie\EventSourcing\StoredEvents\Models\EloquentStoredEvent;
 use Tests\TestCase;
+use Tests\Support\GrantsApprovalPermission;
 
 /**
  * 有給の消化記録のCommand(Designate/Confirm/Cancel)のHandler単位の冪等性と、
@@ -23,6 +24,7 @@ use Tests\TestCase;
  */
 class PaidLeaveUsageIdempotencyTest extends TestCase
 {
+    use GrantsApprovalPermission;
     use RefreshDatabase;
 
     private function bus(): CommandBus
@@ -38,7 +40,7 @@ class PaidLeaveUsageIdempotencyTest extends TestCase
     private function designate(User $user, string $paidLeaveRequestId, bool $viaReactor = false, float $usedDays = 1.0, string $usedOn = '2026-08-10'): string
     {
         // 現行のProjectorは paid_leave_requests 行を作るため、承認者(NOT NULL・users外部キー)に実在する利用者を渡す。
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
 
         return $this->bus()->dispatch(new DesignatePaidLeaveUsage(
             userId: $user->id,

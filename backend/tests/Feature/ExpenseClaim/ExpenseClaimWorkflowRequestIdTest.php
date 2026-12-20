@@ -12,6 +12,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Tests\Support\ApprovesWorkflowRequests;
 use Tests\TestCase;
+use Tests\Support\GrantsApprovalPermission;
 
 /**
  * 経費精算の応答の workflow_request_id(対応表 expense_claim_workflow_links で stored_event_id が最大の行)。
@@ -19,6 +20,7 @@ use Tests\TestCase;
  */
 class ExpenseClaimWorkflowRequestIdTest extends TestCase
 {
+    use GrantsApprovalPermission;
     use ApprovesWorkflowRequests;
     use RefreshDatabase;
 
@@ -57,7 +59,7 @@ class ExpenseClaimWorkflowRequestIdTest extends TestCase
     {
         Carbon::setTestNow(Carbon::parse('2026-08-10 10:00:00'));
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $claimId = $this->draftWithItem($employee);
 
         $first = $this->submit($employee, $claimId, $approver)->json('workflow_request_id');
@@ -85,7 +87,7 @@ class ExpenseClaimWorkflowRequestIdTest extends TestCase
     public function test_after_return_resubmit_and_approve_the_latest_request_is_the_submitted_one(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $claimId = $this->draftWithItem($employee);
 
         $first = $this->submit($employee, $claimId, $approver)->json('workflow_request_id');
@@ -109,7 +111,7 @@ class ExpenseClaimWorkflowRequestIdTest extends TestCase
     public function test_a_null_stored_event_id_row_is_treated_as_the_oldest_and_a_missing_row_gives_null(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $claimId = $this->draftWithItem($employee);
 
         $this->actingAs($employee)->getJson("/api/expense-claims/{$claimId}")->assertJsonPath('workflow_request_id', null);
@@ -126,7 +128,7 @@ class ExpenseClaimWorkflowRequestIdTest extends TestCase
     public function test_the_list_includes_workflow_request_id_without_extra_queries_per_claim(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $first = $this->draftWithItem($employee);
         $firstRequestId = $this->submit($employee, $first, $approver)->json('workflow_request_id');
 

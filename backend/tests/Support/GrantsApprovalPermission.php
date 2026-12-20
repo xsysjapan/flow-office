@@ -50,6 +50,20 @@ trait GrantsApprovalPermission
     }
 
     /**
+     * 承認者として指定する社員を作る。承認権限(承認タスクスコープ)を付けるため、提出時に承認者の権限検査
+     * (SubmitWorkflowRequestHandler)を通る。権限の無い承認者が必要なテストは User::factory() で直接作る。
+     *
+     * @param array<string, mixed> $attributes
+     */
+    protected function createApprover(array $attributes = []): User
+    {
+        $approver = User::factory()->create($attributes);
+        $this->grantApprovalPermission($approver, 'approval_task');
+
+        return $approver;
+    }
+
+    /**
      * actingAs() が付ける承認タスクスコープの基準割当を外す。外した後は、そのユーザーで actingAs() を
      * 呼び直さない(呼ぶと基準割当が再び付く)。認証状態は残るので postJson() 等を直接呼ぶ。
      */

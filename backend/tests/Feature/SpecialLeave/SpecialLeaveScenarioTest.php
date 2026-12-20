@@ -27,6 +27,7 @@ use Tests\Support\DraftsLegacySiblingLeaveRequests;
 use Tests\Support\ApprovesWorkflowRequests;
 use Tests\TestCase;
 use Tests\Support\CreatesSpecialLeaveTypes;
+use Tests\Support\GrantsApprovalPermission;
 
 /**
  * 特別休暇のユースケース(申請・承認・差戻し・再提出・取消・管理者取消・まとめ申請・衝突・締め・残数不足・冪等)を
@@ -35,6 +36,7 @@ use Tests\Support\CreatesSpecialLeaveTypes;
  */
 class SpecialLeaveScenarioTest extends TestCase
 {
+    use GrantsApprovalPermission;
     use ApprovesWorkflowRequests;
     use CreatesSpecialLeaveTypes;
 
@@ -131,7 +133,7 @@ class SpecialLeaveScenarioTest extends TestCase
     public function test_request_then_approve_consumes_the_grant_and_reflects_on_attendance(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $type = $this->createType();
         $this->workingDays($employee, [self::DATE]);
         $grant = $this->grantSpecialLeave([
@@ -173,7 +175,7 @@ class SpecialLeaveScenarioTest extends TestCase
     public function test_returned_request_is_final_and_resubmitting_creates_a_new_workflow(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $type = $this->createType();
         $this->workingDays($employee, [self::DATE]);
         $grant = $this->grantSpecialLeave([
@@ -219,7 +221,7 @@ class SpecialLeaveScenarioTest extends TestCase
     public function test_applicant_cancels_a_submitted_request_and_the_workflow_follows(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $type = $this->createType();
         $this->workingDays($employee, [self::DATE]);
         $grant = $this->grantSpecialLeave([
@@ -244,7 +246,7 @@ class SpecialLeaveScenarioTest extends TestCase
     public function test_applicant_cancels_an_approved_request_restores_the_balance_and_keeps_the_workflow_approved(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $type = $this->createType();
         $this->workingDays($employee, [self::DATE]);
         $grant = $this->grantSpecialLeave([
@@ -274,7 +276,7 @@ class SpecialLeaveScenarioTest extends TestCase
     public function test_cancelling_the_workflow_cancels_the_special_leave_request(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $type = $this->createType();
         $this->workingDays($employee, [self::DATE]);
         $grant = $this->grantSpecialLeave([
@@ -296,7 +298,7 @@ class SpecialLeaveScenarioTest extends TestCase
     public function test_admin_cancel_of_an_approved_request_restores_the_balance(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $hr = $this->hrUser();
         $type = $this->createType();
         $this->workingDays($employee, [self::DATE]);
@@ -319,7 +321,7 @@ class SpecialLeaveScenarioTest extends TestCase
     public function test_approving_one_day_of_a_group_request_approves_the_pending_siblings(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $type = $this->createType();
         $this->workingDays($employee, [self::DATE, '2026-08-11']);
         $grant = $this->grantSpecialLeave([
@@ -342,7 +344,7 @@ class SpecialLeaveScenarioTest extends TestCase
     public function test_special_leave_on_a_day_with_paid_leave_is_rejected_and_nothing_changes(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $type = $this->createType();
         $this->workingDays($employee, [self::DATE]);
         $grant = $this->grantSpecialLeave([
@@ -374,7 +376,7 @@ class SpecialLeaveScenarioTest extends TestCase
     public function test_closed_month_rejects_a_new_request_and_a_cancellation(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $type = $this->createType();
         $this->workingDays($employee, [self::DATE, '2026-08-12']);
         $grant = $this->grantSpecialLeave([
@@ -384,7 +386,7 @@ class SpecialLeaveScenarioTest extends TestCase
         $requestId = $this->requestSpecialLeave($employee, $approver, $type, self::DATE);
         $this->approve($approver, $requestId);
 
-        $monthApprover = User::factory()->create();
+        $monthApprover = $this->createApprover();
         $this->actingAs($employee)->postJson('/api/attendance/months/2026-08/submit', [
             'approver_user_id' => $monthApprover->id,
         ])->assertSuccessful();
@@ -406,7 +408,7 @@ class SpecialLeaveScenarioTest extends TestCase
     public function test_approval_succeeds_with_insufficient_balance_and_records_the_unallocated_days(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $type = $this->createType();
         $this->workingDays($employee, [self::DATE]);
         $grant = $this->grantSpecialLeave([
@@ -428,7 +430,7 @@ class SpecialLeaveScenarioTest extends TestCase
     public function test_replaying_the_reactor_commands_changes_nothing(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $type = $this->createType();
         $this->workingDays($employee, [self::DATE]);
         $grant = $this->grantSpecialLeave([

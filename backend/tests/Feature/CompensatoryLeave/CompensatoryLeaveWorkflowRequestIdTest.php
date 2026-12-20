@@ -11,6 +11,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Str;
 use Tests\Support\ApprovesWorkflowRequests;
 use Tests\TestCase;
+use Tests\Support\GrantsApprovalPermission;
 
 /**
  * 代休申請の応答に、対応するワークフローID(workflow_request_id)が含まれることを確認する。
@@ -18,6 +19,7 @@ use Tests\TestCase;
  */
 class CompensatoryLeaveWorkflowRequestIdTest extends TestCase
 {
+    use GrantsApprovalPermission;
     use ApprovesWorkflowRequests;
     use CompensatoryLeaveTestHelpers;
     use RefreshDatabase;
@@ -27,7 +29,7 @@ class CompensatoryLeaveWorkflowRequestIdTest extends TestCase
         $this->enableCompensatoryLeave();
         $this->makeCompensatoryWorkStyle();
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
 
         $requestId = $this->requestCompensatoryLeave($employee, $approver, '2026-09-10');
         $workflowRequestId = LeaveRequestWorkflowLink::query()->where('leave_request_id', $requestId)->value('workflow_request_id');
@@ -50,7 +52,7 @@ class CompensatoryLeaveWorkflowRequestIdTest extends TestCase
         $this->enableCompensatoryLeave();
         $this->makeCompensatoryWorkStyle();
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
 
         $requestId = $this->requestCompensatoryLeave($employee, $approver, '2026-09-10');
         $unknownId = (string) Str::uuid();

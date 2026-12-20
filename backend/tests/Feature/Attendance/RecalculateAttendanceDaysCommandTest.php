@@ -18,6 +18,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Tests\Support\ApprovesWorkflowRequests;
 use Tests\TestCase;
+use Tests\Support\GrantsApprovalPermission;
 
 /**
  * attendance:recalculate-days(日次計算の一括再計算、AdminExecutable)のテスト。
@@ -27,6 +28,7 @@ use Tests\TestCase;
  */
 class RecalculateAttendanceDaysCommandTest extends TestCase
 {
+    use GrantsApprovalPermission;
     use ApprovesWorkflowRequests;
     use RefreshDatabase;
 
@@ -107,7 +109,7 @@ class RecalculateAttendanceDaysCommandTest extends TestCase
     public function test_a_dry_run_lists_the_changed_values_and_records_nothing(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $dayId = $this->fullDayLeaveFor($employee, $approver, '2026-08-10');
         $this->recordStaleCalculation($dayId);
         $events = $this->calculatedEventCount();
@@ -124,7 +126,7 @@ class RecalculateAttendanceDaysCommandTest extends TestCase
     public function test_apply_records_the_changed_days_and_a_second_run_finds_no_change(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $dayId = $this->fullDayLeaveFor($employee, $approver, '2026-08-10');
         $this->recordStaleCalculation($dayId);
 
@@ -142,7 +144,7 @@ class RecalculateAttendanceDaysCommandTest extends TestCase
     public function test_manually_adjusted_days_are_excluded_and_listed(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $dayId = $this->fullDayLeaveFor($employee, $approver, '2026-08-10');
         $this->recordStaleCalculation($dayId);
         AttendanceDayAggregate::retrieve($dayId)->adjustCalculation(
@@ -233,7 +235,7 @@ class RecalculateAttendanceDaysCommandTest extends TestCase
 
     public function test_the_user_option_limits_the_target_to_the_given_users(): void
     {
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $target = User::factory()->create();
         $other = User::factory()->create();
         $this->recordStaleCalculation($this->fullDayLeaveFor($target, $approver, '2026-08-10'));
@@ -249,7 +251,7 @@ class RecalculateAttendanceDaysCommandTest extends TestCase
     public function test_the_recalculation_command_rejects_a_manually_adjusted_day(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $dayId = $this->fullDayLeaveFor($employee, $approver, '2026-08-10');
         AttendanceDayAggregate::retrieve($dayId)->adjustCalculation(
             prescribedWorkMinutes: 0,

@@ -28,6 +28,7 @@ use Tests\Feature\SpecialLeave\SpecialLeaveTestHelpers;
 use Tests\Support\AssertsSingleTopLevelCommand;
 use Tests\TestCase;
 use Tests\Support\CreatesSpecialLeaveTypes;
+use Tests\Support\GrantsApprovalPermission;
 
 /**
  * 休暇・振替休日(有給・特別休暇・代休・振替休日)の申請の入口(原則17、変更セット20261128-single-command-entrypoints 論点5)。
@@ -42,6 +43,7 @@ use Tests\Support\CreatesSpecialLeaveTypes;
  */
 class LeaveRequestEntrypointsTest extends TestCase
 {
+    use GrantsApprovalPermission;
     use CreatesSpecialLeaveTypes;
 
     use AssertsSingleTopLevelCommand;
@@ -320,7 +322,7 @@ class LeaveRequestEntrypointsTest extends TestCase
     {
         [$employee, $payload] = $this->prepare($kind);
         $this->setApprovalRequired($kind, true);
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $bus = $this->recordCommands();
 
         $response = $this->actingAs($employee)->postJson('/api/'.self::KINDS[$kind]['path'].'/requests/workflow', $payload + ['approver_user_id' => $approver->id]);
@@ -353,7 +355,7 @@ class LeaveRequestEntrypointsTest extends TestCase
     {
         [$employee, $payload] = $this->prepare($kind);
         $this->setApprovalRequired($kind, false);
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $before = $this->lastStoredEventId();
         $workflowCount = WorkflowRequest::query()->count();
         $bus = $this->recordCommands();
@@ -375,7 +377,7 @@ class LeaveRequestEntrypointsTest extends TestCase
     {
         [$employee, $payload] = $this->prepare($kind);
         $this->setApprovalRequired($kind, false);
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $requestId = (string) Str::uuid();
 
         $command = match ($kind) {

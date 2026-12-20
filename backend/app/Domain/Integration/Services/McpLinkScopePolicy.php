@@ -60,6 +60,7 @@ class McpLinkScopePolicy
         IntegrationScopeType::LEAVE_SELF_CREATE => '休暇・有給の申請',
         IntegrationScopeType::SCHEDULE_SELF_READ => '自分の勤務予定の参照',
         IntegrationScopeType::REPORT_SELF_IMPORT => '作業報告書の取り込み',
+        IntegrationScopeType::APPROVER_SEARCH => '承認者候補の検索',
     ];
 
     public function __construct(private readonly EffectiveAccessResolver $resolver) {}

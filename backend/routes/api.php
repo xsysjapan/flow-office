@@ -163,7 +163,7 @@ Route::middleware(['auth:sanctum', 'account.active', 'feature.route'])->group(fu
     // (/users/search)を使う。
     Route::get('/users', [UserController::class, 'index'])->middleware('permission:user.view,any');
     Route::post('/users', [UserController::class, 'store'])->middleware('permission:user.create,any');
-    Route::get('/users/search', [UserController::class, 'search']);
+    Route::get('/users/search', [UserController::class, 'search'])->middleware('ability:approver:search');
     Route::get('/users/{user}', [UserController::class, 'show'])->middleware('permission:user.view');
     Route::patch('/users/{user}', [UserController::class, 'update'])->middleware(['feature:administration.users', 'permission:user.update']);
     Route::put('/users/{user}/details', [UserController::class, 'updateDetails'])->middleware(['feature:administration.users', 'permission:user.update']);

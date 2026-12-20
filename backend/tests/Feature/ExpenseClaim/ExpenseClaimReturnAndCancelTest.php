@@ -8,12 +8,14 @@ use App\Models\WorkflowRequest;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\Support\ApprovesWorkflowRequests;
 use Tests\TestCase;
+use Tests\Support\GrantsApprovalPermission;
 
 /**
  * UC-X011 手順3 / 取消: 差戻し→再編集→再提出、取消。
  */
 class ExpenseClaimReturnAndCancelTest extends TestCase
 {
+    use GrantsApprovalPermission;
     use ApprovesWorkflowRequests;
     use RefreshDatabase;
 
@@ -31,7 +33,7 @@ class ExpenseClaimReturnAndCancelTest extends TestCase
     public function test_returned_claim_can_be_edited_and_resubmitted(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $category = ExpenseCategory::query()->create([
             'code' => 'transportation', 'name' => '交通費',
             'evidence_type_default' => ExpenseCategory::EVIDENCE_FACT_REFERENCE_AVAILABLE,
@@ -84,7 +86,7 @@ class ExpenseClaimReturnAndCancelTest extends TestCase
     public function test_cancelling_a_submitted_claim_also_cancels_the_workflow_request(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $category = ExpenseCategory::query()->create([
             'code' => 'transportation', 'name' => '交通費',
             'evidence_type_default' => ExpenseCategory::EVIDENCE_FACT_REFERENCE_AVAILABLE,
@@ -106,7 +108,7 @@ class ExpenseClaimReturnAndCancelTest extends TestCase
     public function test_approved_claim_cannot_be_cancelled(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $category = ExpenseCategory::query()->create([
             'code' => 'transportation', 'name' => '交通費',
             'evidence_type_default' => ExpenseCategory::EVIDENCE_FACT_REFERENCE_AVAILABLE,

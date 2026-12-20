@@ -10,19 +10,21 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use Tests\TestCase;
 use Tests\Support\ApprovesWorkflowRequests;
+use Tests\Support\GrantsApprovalPermission;
 
 /**
  * UC-A008/UC-A010: 月次勤怠の提出時ロック・承認者への共有、差戻し時の解除。
  */
 class AttendanceMonthLockAndShareTest extends TestCase
 {
+    use GrantsApprovalPermission;
     use ApprovesWorkflowRequests;
     use RefreshDatabase;
 
     public function test_submitting_a_month_locks_the_period_and_shares_it_with_the_approver(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $today = Carbon::today($employee->timezone);
         $yearMonth = $today->format('Y-m');
 
@@ -54,7 +56,7 @@ class AttendanceMonthLockAndShareTest extends TestCase
     public function test_editing_a_day_covered_by_an_active_lock_is_rejected(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $today = Carbon::today($employee->timezone);
         $yearMonth = $today->format('Y-m');
 
@@ -74,7 +76,7 @@ class AttendanceMonthLockAndShareTest extends TestCase
     public function test_returning_a_month_unlocks_the_period_so_editing_is_allowed_again(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $today = Carbon::today($employee->timezone);
         $yearMonth = $today->format('Y-m');
 

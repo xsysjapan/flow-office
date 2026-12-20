@@ -22,6 +22,7 @@ use Tests\Support\AssertsSingleTopLevelCommand;
 use Tests\Support\CreatesRequestTypes;
 use Tests\Support\DraftsLegacySiblingLeaveRequests;
 use Tests\TestCase;
+use Tests\Support\GrantsApprovalPermission;
 
 /**
  * 申請の一括取消・承認の一括(`POST /workflow-requests/bulk-cancel`・`bulk-approve`)。
@@ -30,6 +31,7 @@ use Tests\TestCase;
  */
 class WorkflowRequestBulkOperationsTest extends TestCase
 {
+    use GrantsApprovalPermission;
     use CreatesRequestTypes;
     use AssertsSingleTopLevelCommand;
     use DraftsLegacySiblingLeaveRequests;
@@ -44,7 +46,7 @@ class WorkflowRequestBulkOperationsTest extends TestCase
         parent::setUp();
 
         $this->applicant = User::factory()->create();
-        $this->approver = User::factory()->create();
+        $this->approver = $this->createApprover();
     }
 
     /** 汎用申請(提出済み)を作り、ワークフローIDを返す。 */
@@ -149,7 +151,7 @@ class WorkflowRequestBulkOperationsTest extends TestCase
     public function test_bulk_approve_records_nothing_when_some_fail_and_returns_every_failure(): void
     {
         $ok = $this->submitGeneric(title: '指定どおり');
-        $otherApprover = User::factory()->create();
+        $otherApprover = $this->createApprover();
         $wrongA = $this->submitGeneric(approver: $otherApprover, title: '別の承認者A');
         $wrongB = $this->submitGeneric(approver: $otherApprover, title: '別の承認者B');
 

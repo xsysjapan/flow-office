@@ -13,6 +13,7 @@ use App\Models\UserWorkStyleMonthlyAssignment;
 use App\Models\WorkStyle;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
+use Tests\Support\GrantsApprovalPermission;
 
 /**
  * 勤務予定ベースの所定労働日数・所定労働時間(PrescribedScheduleTotalsCalculator)。
@@ -22,6 +23,7 @@ use Tests\TestCase;
  */
 class PrescribedScheduleTotalsCalculatorTest extends TestCase
 {
+    use GrantsApprovalPermission;
     use RefreshDatabase;
 
     private function makeUser(): User
@@ -70,7 +72,7 @@ class PrescribedScheduleTotalsCalculatorTest extends TestCase
 
     private function requestLeave(User $user, string $date, string $unit): void
     {
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $this->actingAs($user)->postJson('/api/paid-leave/requests/workflow', [
             'target_date' => $date, 'leave_type' => $unit, 'hours' => null, 'approver_user_id' => $approver->id,
         ])->assertCreated();

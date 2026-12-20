@@ -12,6 +12,7 @@ use App\Models\User;
 use App\Models\WorkStyle;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
+use Tests\Support\GrantsApprovalPermission;
 
 /**
  * 管理者による代休の手動付与(休日出勤の対象日を指定)・直接取消(承認不要)。
@@ -19,6 +20,7 @@ use Tests\TestCase;
  */
 class CompensatoryLeaveAdminGrantTest extends TestCase
 {
+    use GrantsApprovalPermission;
     use RefreshDatabase;
 
     private function makeWorkStyle(): WorkStyle
@@ -156,7 +158,7 @@ class CompensatoryLeaveAdminGrantTest extends TestCase
         $this->makeHolidayShift($employee, $workStyle, '2026-08-08');
         $this->recordAttendance($employee, '2026-08-08', '09:00', '17:00');
 
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $this->actingAs($employee)->postJson('/api/attendance/months/2026-08/submit', [
             'approver_user_id' => $approver->id,
         ])->assertSuccessful();
@@ -185,7 +187,7 @@ class CompensatoryLeaveAdminGrantTest extends TestCase
         $this->makeHolidayShift($employee, $workStyle, '2026-08-08');
         $this->recordAttendance($employee, '2026-08-08', '09:00', '17:00');
 
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $this->actingAs($employee)->postJson('/api/attendance/months/2026-08/submit', [
             'approver_user_id' => $approver->id,
         ])->assertSuccessful();

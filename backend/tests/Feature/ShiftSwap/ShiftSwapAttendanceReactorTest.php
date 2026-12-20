@@ -17,6 +17,7 @@ use Illuminate\Support\Str;
 use Spatie\EventSourcing\EventSerializers\EventSerializer;
 use Tests\Support\ApprovesWorkflowRequests;
 use Tests\TestCase;
+use Tests\Support\GrantsApprovalPermission;
 
 /**
  * 振替休日の承認を勤怠文脈のReactor(EmployeeScheduleOnShiftSwapRequestApprovedReactor)が受けて
@@ -26,6 +27,7 @@ use Tests\TestCase;
  */
 class ShiftSwapAttendanceReactorTest extends TestCase
 {
+    use GrantsApprovalPermission;
     use ApprovesWorkflowRequests;
     use RefreshDatabase;
     use ShiftSwapScheduleHelpers;
@@ -36,7 +38,7 @@ class ShiftSwapAttendanceReactorTest extends TestCase
         $employee = User::factory()->create();
         $this->swapWeek($employee, $this->swapWorkStyle());
 
-        return [$employee, User::factory()->create()];
+        return [$employee, $this->createApprover()];
     }
 
     private function viewStatus(string $requestId): ?string

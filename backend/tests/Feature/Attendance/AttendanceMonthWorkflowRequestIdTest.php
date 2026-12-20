@@ -11,6 +11,7 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Tests\Support\ApprovesWorkflowRequests;
 use Tests\TestCase;
+use Tests\Support\GrantsApprovalPermission;
 
 /**
  * 月次勤怠の応答の workflow_request_id(対応表 attendance_month_workflow_links で stored_event_id が最大の行)。
@@ -18,6 +19,7 @@ use Tests\TestCase;
  */
 class AttendanceMonthWorkflowRequestIdTest extends TestCase
 {
+    use GrantsApprovalPermission;
     use ApprovesWorkflowRequests;
     use RefreshDatabase;
 
@@ -46,7 +48,7 @@ class AttendanceMonthWorkflowRequestIdTest extends TestCase
     {
         Carbon::setTestNow(Carbon::parse('2026-08-10 10:00:00', 'UTC'));
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $yearMonth = $this->monthWithAttendance($employee);
 
         $first = $this->submitMonth($employee, $approver, $yearMonth)->json('workflow_request_id');
@@ -72,7 +74,7 @@ class AttendanceMonthWorkflowRequestIdTest extends TestCase
     public function test_after_return_resubmit_and_approve_the_latest_request_is_the_submitted_one(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $yearMonth = $this->monthWithAttendance($employee);
 
         $first = $this->submitMonth($employee, $approver, $yearMonth)->json('workflow_request_id');
@@ -94,7 +96,7 @@ class AttendanceMonthWorkflowRequestIdTest extends TestCase
     public function test_the_list_includes_workflow_request_id_and_a_month_without_a_link_gives_null(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $yearMonth = $this->monthWithAttendance($employee);
         $workflowRequestId = $this->submitMonth($employee, $approver, $yearMonth)->json('workflow_request_id');
 

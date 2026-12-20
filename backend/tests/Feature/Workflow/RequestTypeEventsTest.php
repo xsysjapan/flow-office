@@ -19,6 +19,7 @@ use Illuminate\Support\Str;
 use Tests\Support\AssertsSingleTopLevelCommand;
 use Tests\Support\CreatesRequestTypes;
 use Tests\TestCase;
+use Tests\Support\GrantsApprovalPermission;
 
 /**
  * 申請種別はイベント(request_type.created・updated)で記録し、request_types はProjectorだけが書く(原則1・2)。
@@ -27,6 +28,7 @@ use Tests\TestCase;
  */
 class RequestTypeEventsTest extends TestCase
 {
+    use GrantsApprovalPermission;
     use AssertsSingleTopLevelCommand;
     use CreatesRequestTypes;
     use RefreshDatabase;
@@ -267,7 +269,7 @@ class RequestTypeEventsTest extends TestCase
     {
         $type = $this->createRequestType($this->payload());
         $applicant = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
 
         $drafted = $this->actingAs($applicant)->postJson('/api/workflow-requests', [
             'request_type_code' => 'business_card', 'title' => '名刺', 'form_data' => ['quantity' => 100], 'approver_user_id' => $approver->id,

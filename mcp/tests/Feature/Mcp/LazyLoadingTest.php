@@ -11,7 +11,7 @@ use Tests\TestCase;
 
 /**
  * ツールの遅延ロード(laravel/mcp 標準の ToolSearch)。tools/list は10個(頻用4+破壊的4+search_tools・execute_tools)、
- * 残りの23個は search_tools で検索し execute_tools で実行する。認可は直接呼び出しと同じ。
+ * 残りの24個は search_tools で検索し execute_tools で実行する。認可は直接呼び出しと同じ。
  */
 class LazyLoadingTest extends TestCase
 {
@@ -79,9 +79,9 @@ class LazyLoadingTest extends TestCase
         $flags = JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES;
         $actual = strlen(json_encode(['tools' => $tools], $flags));
 
-        // 基準: 遅延ロード前(31ツール全部)の tools/list の出力(compact・非エスケープ)。上書きしない。
+        // 基準: 遅延ロード前(32ツール全部)の tools/list の出力(compact・非エスケープ)。上書きしない。
         $baseline = file_get_contents(base_path('tests/fixtures/tools-list-full.json'));
-        $this->assertCount(31, json_decode($baseline, true)['tools']);
+        $this->assertCount(32, json_decode($baseline, true)['tools']);
         // 上限は40%。33%だと余裕が1バイト未満で、説明文を直しただけで落ちる脆い状態だったため緩めた
         // (それでも遅延ロード前の半分未満で、トークン削減の目的は保たれる)。
         $this->assertLessThanOrEqual(0.40 * strlen($baseline), $actual, "tools/list is {$actual} bytes vs full ".strlen($baseline));
@@ -109,8 +109,8 @@ class LazyLoadingTest extends TestCase
             $this->assertNotContains($name, $deferred);
             $this->assertContains($name, array_column($this->rpc('tools/list')->json('result.tools'), 'name'));
         }
-        // 遅延ロード対象の23個+直接公開の8個で、従来の31ツール全部。
-        $this->assertCount(23, $deferred);
+        // 遅延ロード対象の24個+直接公開の8個で、全32ツール。
+        $this->assertCount(24, $deferred);
         $fixture = array_column(json_decode(file_get_contents(base_path('tests/fixtures/tools-list-full.json')), true)['tools'], 'name');
         $this->assertEqualsCanonicalizing($fixture, [...$deferred, ...array_diff(self::DIRECT, ['search_tools', 'execute_tools'])]);
     }
@@ -243,7 +243,7 @@ class LazyLoadingTest extends TestCase
     public function test_every_tool_has_annotations_and_the_destructive_ones_are_marked(): void
     {
         $classes = $this->allToolClasses();
-        $this->assertCount(31, $classes);
+        $this->assertCount(32, $classes);
 
         $readOnly = [];
         foreach ($classes as $class) {
@@ -275,6 +275,7 @@ class LazyLoadingTest extends TestCase
             'get_my_work_schedule', 'get_my_calendar', 'get_my_leave_requests', 'get_my_monthly_summary',
             'get_my_monthly_attendance_status', 'list_my_monthly_attendance_drafts', 'get_monthly_attendance_draft',
             'list_attendance_draft_fields', 'get_attendance_import_status', 'compare_import_with_existing_attendance',
+            'list_approver_candidates',
         ], $readOnly);
     }
 }

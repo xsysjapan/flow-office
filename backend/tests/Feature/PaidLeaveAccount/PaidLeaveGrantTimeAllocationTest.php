@@ -14,6 +14,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Spatie\EventSourcing\StoredEvents\Models\EloquentStoredEvent;
 use Tests\TestCase;
+use Tests\Support\GrantsApprovalPermission;
 
 /**
  * 付与時の未充当の充当のシナリオ(論点19 決定10-1)。
@@ -21,6 +22,7 @@ use Tests\TestCase;
  */
 class PaidLeaveGrantTimeAllocationTest extends TestCase
 {
+    use GrantsApprovalPermission;
     use RefreshDatabase;
 
     private function bus(): CommandBus
@@ -30,7 +32,7 @@ class PaidLeaveGrantTimeAllocationTest extends TestCase
 
     private function usage(User $user, string $usedOn, float $days): string
     {
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $usageId = $this->bus()->dispatch(new DesignatePaidLeaveUsage(
             userId: $user->id, workflowRequestId: null, attendanceDayId: null, usedOn: $usedOn, usedDays: $days,
             usageType: 'full', paidLeaveRequestId: (string) Str::uuid(), approverUserId: $approver->id,

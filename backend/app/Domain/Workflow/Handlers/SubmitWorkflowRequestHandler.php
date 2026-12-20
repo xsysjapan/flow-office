@@ -89,6 +89,17 @@ class SubmitWorkflowRequestHandler implements CommandHandler
             }
         }
 
+        // 他者を承認者に指定した場合も、承認者が承認を実行できる権限(承認ルートが通す範囲)を持つことを
+        // 提出の前に確かめる。承認できない人が承認者のまま残ると誰も承認できず止まるため。
+        // 提出共通のHandlerで判定し、Controllerや経路ごとには判定を作らない(原則9・17)。
+        // 業務側が承認不要と判定した提出(viaReactor かつ autoApproval)は承認者を持たないため対象外。
+        if ($approverUserId !== null && ! $isSelfApproval && ! $skipsApprovalPermission) {
+            $approver = User::find($approverUserId);
+            if ($approver === null || ! $this->access->hasPermissionInAnyScope($approver, 'approval.execute')) {
+                throw ValidationException::withMessages(['approver_user_id' => ['指定した承認者には承認を実行する権限がありません。承認者を選び直してください。']]);
+            }
+        }
+
         $aggregate = WorkflowRequestAggregate::retrieve($workflowRequest->id)
             ->submit(approverUserId: $approverUserId, submittedByUserId: $submittedByUserId);
 

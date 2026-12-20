@@ -34,6 +34,7 @@ const SELECTABLE_SCOPES: Array<{ value: IntegrationScopeType; label: string }> =
   { value: 'leave:self:read', label: '自分の有給・特別休暇を閲覧する' },
   { value: 'leave:self:create', label: '自分の有給・特別休暇を申請する' },
   { value: 'schedule:self:read', label: '自分の勤務予定を閲覧する' },
+  { value: 'approver:search', label: '承認者候補(氏名・所属)を検索する' },
   { value: 'report:self:import', label: '作業報告書を取り込む' },
 ]
 

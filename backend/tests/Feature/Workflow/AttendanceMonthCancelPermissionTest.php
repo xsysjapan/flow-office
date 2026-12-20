@@ -9,6 +9,7 @@ use App\Models\WorkflowRequest;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use Tests\TestCase;
+use Tests\Support\GrantsApprovalPermission;
 
 /**
  * changeset 20260829-backoffice-task-detail-cleanup 論点6:
@@ -18,6 +19,7 @@ use Tests\TestCase;
  */
 class AttendanceMonthCancelPermissionTest extends TestCase
 {
+    use GrantsApprovalPermission;
     use RefreshDatabase;
 
     /** @return array{0: WorkflowRequest, 1: string} */
@@ -42,7 +44,7 @@ class AttendanceMonthCancelPermissionTest extends TestCase
     public function test_applicant_with_permission_can_cancel_an_attendance_month_request(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $yearMonth = Carbon::today($employee->timezone)->format('Y-m');
 
         $this->grantSelfPermission($employee, 'attendance.submission_revoke');
@@ -59,7 +61,7 @@ class AttendanceMonthCancelPermissionTest extends TestCase
     public function test_applicant_without_permission_cannot_cancel_an_attendance_month_request(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
         $yearMonth = Carbon::today($employee->timezone)->format('Y-m');
 
         [$workflowRequest, $monthId] = $this->submitAttendanceMonthRequest($employee, $approver, $yearMonth);
@@ -80,7 +82,7 @@ class AttendanceMonthCancelPermissionTest extends TestCase
     public function test_expense_claim_requests_remain_cancellable_by_the_applicant_without_the_new_permission(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
 
         $category = ExpenseCategory::query()->create([
             'code' => 'transportation', 'name' => '交通費',

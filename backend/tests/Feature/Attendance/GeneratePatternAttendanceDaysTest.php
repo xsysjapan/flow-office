@@ -10,6 +10,7 @@ use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
+use Tests\Support\GrantsApprovalPermission;
 
 /**
  * 実績(attendance_days)の週次・月次一括入力。曜日ごとの実際の出退勤・休憩時刻を
@@ -19,6 +20,7 @@ use Tests\TestCase;
  */
 class GeneratePatternAttendanceDaysTest extends TestCase
 {
+    use GrantsApprovalPermission;
     use RefreshDatabase;
 
     /**
@@ -148,7 +150,7 @@ class GeneratePatternAttendanceDaysTest extends TestCase
     public function test_a_locked_month_rejects_only_that_month_and_continues_the_batch(): void
     {
         $employee = User::factory()->create();
-        $approver = User::factory()->create();
+        $approver = $this->createApprover();
 
         AttendanceMonth::query()->create([
             'user_id' => $employee->id, 'year_month' => '2026-08', 'status' => 'approved',

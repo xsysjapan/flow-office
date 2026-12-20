@@ -1,6 +1,6 @@
 # MCPの業務シナリオテストと、承認者が分かるMCPツールの設計(TDD)
 
-ステータス: 実装中
+ステータス: 完了
 
 ## 変更要望(原文)
 - 「管理系機能はまだ実装しなくて良いです。運用・品質まわりも対応不要です。」(2026-12-20。直前の機能提案のうち、管理者向けの連携管理・通知・接続診断・本番の自動確認・実クライアント検証・操作ログ閲覧などは本件の対象外。候補として`candidates-20261220-ai-connect.md`に残す)
@@ -90,3 +90,17 @@ docs/25(ツール一覧・承認者の決め方・新スコープ)、docs/16(int
 8. **台本テスト**(層B。`mcp/tests/Scenario/`): S1 日常の打刻(出勤→重複出勤の失敗)、S2 月末の提出(`list_approver_candidates`→候補のIDで`submit_monthly_attendance`。提出のbodyの`approver_user_id`が直前の候補のIDと一致)、S3 承認者の難所(同姓の候補が複数返る/承認権限なしの指定→422→選び直して成功/承認不要の月は承認者なしで提出/限定スコープ`approver:search`なしで候補検索が拒否される)、S4 提出の取消と再提出(`cancel_monthly_attendance_submission`。このフィクスチャは対象外のため、既存テストのHttp::fakeのまま、承認者IDのみUUIDに修正)。各台本は`tools/list`→`search_tools`(遅延側のツール)→`execute_tools`/直接ツール呼び出しの経路を含める。
 9. **テストの置き場所と実行**: ユースケース`mcp/tests/UseCases/`(フェイク`BackendPort`・インメモリ`DraftRepository`。DB・HTTP・MCPなし)、ツール`mcp/tests/Feature/Mcp/`、台本`mcp/tests/Scenario/`、契約`backend/tests/Feature/McpContract/`。CIは既存の`tests`/`test-mcp`ジョブでそのまま実行され、`UPDATE_CONTRACTS`は設定しない。
 10. 既存`MonthlyAttendanceDraftFlowTest`: 提出の承認者を整数から実形式(UUID文字列)へ直す。`tools-list-full.json`・`LazyLoadingTest`を新ツール分(遅延側が24個、tools/list直接は10個のまま)に更新。
+
+## 実装中に判明し、過去の要件から確定した事項(2026-12-20)
+1. **承認権限のない他者を承認者に指定する提出**: 過去の変更セット`20261205-self-approval-requires-permission`で「対象外」だったため、現行backendは拒否しなかった。ユーザーの回答(2026-12-20)でbackendに拒否ルールを追加した(`20261220-approver-permission-check`)。台本S3(b)・契約`months_submit__approver_lacks_permission`はこの前提。
+2. **backendの403の扱い(項8 S3(d')の訂正)**: 仕様の「backend403→ツールのエラー」は誤り。docs/25「退職・無効化(backendが401/403)…で即時に拒否する」(144行)が正で、mcpはbackendの401/403で該当ユーザー×クライアントの連携を失効し、呼び出しは401になる(`BackendSession::revokeIfBackendRejected`)。台本は「backend403→連携が失効し401」を検証する形に直す。
+3. **提出の取消**: `cancel_monthly_attendance_submission`は「backendに取消APIが無い」ことを説明する`ToolFailure`を返す既存の仕様(ツール説明・docs/25)。台本S4の取消→再提出は対象外とし、S4は「申請済みの再提出の拒否」のみ。
+4. **契約の正規化規則の厳密化**: キーを全階層でソート→ドキュメント全体(name, request, response)の走査順でUUIDに連番(requestが先なので、mcpが送信requestだけを正規化しても番号が一致)。backendの`ContractRecorder`が挿入順で番号付けしていたのを仕様に合わせて修正。
+5. **同姓の候補が複数返る台本**: フィクスチャ`users_search__multiple_same_name`を追加し台本S3(f)として実装(AIは候補が複数なら利用者に確認する。ツールの戻りが曖昧さを保持していること=候補全件・所属・役職を返し、自動で1件に絞らないこと)を検証する。
+
+## 実装結果
+- 論点0: `submit_monthly_attendance`の承認者を文字列(UUID)・任意に修正(実backendで提出が成立しなかった契約のずれを解消)。
+- ユースケース層(`mcp/app/UseCases/`: ClockIn・ListApproverCandidates・SubmitMonthlyAttendance、ポート・ConfirmationPolicy)。提出結果の`draft`は従来の全列を維持。新ツール`list_approver_candidates`(遅延側。tools/list直接は10個のまま)、新スコープ`approver:search`(backend・mcp・frontend・docs)。
+- 契約フィクスチャ11個(`backend/tests/Contracts/mcp/`)。backendテストが照合(更新は`UPDATE_CONTRACTS=1`)、mcpの台本が読む。正規化はmcp/backendで一致を確認するテストあり。承認者の権限検査は別変更セット`20261220-approver-permission-check`で追加。
+- テスト: mcp 127件(ユースケース・ツール・台本11)全件約4.9秒(台本のみ約1.2秒)、backend 2740件(並列)約187秒。受け入れ条件の確認: 契約フィクスチャのrequest.bodyを書き換えると台本が赤になることを確認し、復元済み。
+- 未実施: ブラウザでの画面確認(画面変更はスコープ一覧の1項目のみ)、実クライアントでの検証。
