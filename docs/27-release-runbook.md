@@ -942,7 +942,7 @@ backend/の`.env`にも`MCP_LINK_REQUEST_KEY`・`MCP_LINK_SHARED_SECRET`(mcp/と
    これらを`mcp/`のwell-knownへ転送する設定を、Apache(ドキュメントルート直下の`.htaccess`等)・リバースプロキシに入れる
    (ローカルのngrok構成は`scripts/tunnel/Caddyfile`)。転送後に下記の疎通確認で`resource`がMCP URL(`.../flow-office/mcp`)と一致することを確認する
 5. **共有シークレット・署名鍵**: `MCP_LINK_SHARED_SECRET`と`MCP_LINK_REQUEST_KEY`は別の値にし、本番はHTTPSのみで使う。
-   ローテーションは、backend・mcp両方の`.env`を同時に更新し(承認の途中のリクエストは10分で失効するため、更新直後の接続を再試行すればよい)、`config:cache`し直す
+   ローテーションは、backend・mcp両方の`.env`を同時に更新し(承認の途中のリクエストは10分で失効するため、更新直後の接続を再試行すればよい)、`config:cache`し直す。初回の値の設定・ローテーションはGitHub Actionsの`setup-mcp-env.yml`(手動実行。`overwrite=true`で再生成)でも行える(docs/28 2.3.1節)
 6. **cron**: `schedule:run`が`mcp:prune-audit-logs`・`mcp:prune-clients`(mcp)と`integrations:prune-unlinked-mcp`(backend。1分ごと)を動かす
 7. **全体OFFと一括停止**: `MCP_ENABLED=false`(mcp)で全エンドポイントが503。連携を全て停止する場合は管理画面の運用コマンド`integrations:revoke-all-mcp`(試し実行あり)
 8. **ルートのマウントパス**: 既定は`MCP_PATH=/`で、これまでどおり`route:cache`を使わない。`route:cache`を使う運用にする場合は`MCP_PATH=/mcp`に

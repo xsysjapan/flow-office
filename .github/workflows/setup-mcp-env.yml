@@ -1,0 +1,68 @@
+name: Setup MCP env (XSERVER)
+
+# 本番(XSERVER)のshared/backend/.envとshared/mcp/.envへ、MCP連携用の変数だけを設定する。
+# 初回セットアップ時、または共有シークレットのローテーション(overwrite=true)のときだけ手動で実行する。
+# DB接続・APP_KEY・Entra資格情報は対象外(サーバー上で手動管理。docs/28-github-actions-deploy.md 2.3節)。
+# 設定ロジックは deploy/scripts/setup-mcp-env.sh にある。
+on:
+  workflow_dispatch:
+    inputs:
+      overwrite:
+        description: "既存のMCP連携の値(乱数・URL・フラグ)を上書きする。trueでは共有シークレットを再生成し、backend・mcpの両方を同時に更新する"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+# デプロイと同じ排他グループ。同時にshared/*/.envを書き換えないようにする
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+env:
+  DEPLOY_BASE_DIR: ${{ secrets.DEPLOY_BASE_DIR }}
+  SSH_HOST: ${{ secrets.DEPLOY_SSH_HOST }}
+  SSH_PORT: ${{ secrets.DEPLOY_SSH_PORT }}
+  SSH_USER: ${{ secrets.DEPLOY_SSH_USER }}
+
+jobs:
+  setup-mcp-env:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Set up SSH
+        run: |
+          mkdir -p ~/.ssh
+          echo "${{ secrets.DEPLOY_SSH_KEY }}" > ~/.ssh/id_deploy
+          chmod 600 ~/.ssh/id_deploy
+          echo "${{ secrets.DEPLOY_SSH_KNOWN_HOSTS }}" > ~/.ssh/known_hosts
+          chmod 600 ~/.ssh/known_hosts
+          {
+            echo "Host deploy-target"
+            echo "  HostName $SSH_HOST"
+            echo "  Port $SSH_PORT"
+            echo "  User $SSH_USER"
+            echo "  IdentityFile ~/.ssh/id_deploy"
+            echo "  UserKnownHostsFile ~/.ssh/known_hosts"
+            echo "  ConnectTimeout 15"
+            echo "  ConnectionAttempts 3"
+            echo "  ServerAliveInterval 15"
+            echo "  ServerAliveCountMax 3"
+          } >> ~/.ssh/config
+          chmod 600 ~/.ssh/config
+
+      - name: Setup MCP env on server
+        env:
+          APP_PUBLIC_URL: ${{ secrets.APP_PUBLIC_URL }}
+          OVERWRITE: ${{ inputs.overwrite }}
+        run: |
+          scp -F "$HOME/.ssh/config" deploy/scripts/setup-mcp-env.sh deploy-target:/tmp/setup-mcp-env.sh
+          ssh deploy-target "chmod +x /tmp/setup-mcp-env.sh && /tmp/setup-mcp-env.sh '$DEPLOY_BASE_DIR' '$APP_PUBLIC_URL' '$OVERWRITE'; rc=\$?; rm -f /tmp/setup-mcp-env.sh; exit \$rc"
+
+      - name: Notice
+        run: |
+          echo "MCP連携の環境変数を設定しました(値はログに出していません)。"
+          echo "config:cache は実行していません。次回のデプロイ(activate-release.sh)で反映されます。"
