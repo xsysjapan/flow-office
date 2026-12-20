@@ -47,9 +47,21 @@ class OperationContextMetaTest extends TestCase
      */
     private function contextsSince(int $lastId): array
     {
+        // JSON列のキー順はDBで異なる(MySQLは正規化する)ため、キー順に依存しないようksortで揃える。
         return DB::table('stored_events')->where('id', '>', $lastId)->orderBy('id')->get()
-            ->map(fn ($row) => Arr::only(json_decode((string) $row->meta_data, true), self::CONTEXT_KEYS))
+            ->map(fn ($row) => $this->sortedKeys(Arr::only(json_decode((string) $row->meta_data, true), self::CONTEXT_KEYS)))
             ->all();
+    }
+
+    /**
+     * @param  array<string, mixed>  $values
+     * @return array<string, mixed>
+     */
+    private function sortedKeys(array $values): array
+    {
+        ksort($values);
+
+        return $values;
     }
 
     /**
@@ -63,7 +75,7 @@ class OperationContextMetaTest extends TestCase
 
         $this->assertNotEmpty($contexts, '文脈を確かめるイベントが保存されていない');
         foreach ($contexts as $context) {
-            $this->assertSame($expected, $context);
+            $this->assertSame($this->sortedKeys($expected), $context);
         }
     }
 
