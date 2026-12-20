@@ -13,7 +13,7 @@ on:
         type: boolean
         default: false
       dcr_enabled:
-        description: "DCR(MCP_DCR_ENABLED)。unchanged=両キーに触れない(既定) / true=有効化(redirect_domains必須・検証のうえ設定) / false=無効化(MCP_DCR_ENABLEDをfalseに設定。MCP_REDIRECT_DOMAINSは触れない)"
+        description: "DCR(MCP_DCR_ENABLED)。unchanged=両キーに触れない(既定) / true=有効化(redirect_domainsを指定したときは検証のうえ設定。空なら MCP_REDIRECT_DOMAINS に触れず既定オリジン=claude.ai・claude.com・chatgpt.com・agent.meta.ai) / false=無効化(MCP_DCR_ENABLEDをfalseに設定。MCP_REDIRECT_DOMAINSは触れない)"
         type: choice
         options:
           - unchanged
@@ -21,7 +21,7 @@ on:
           - "false"
         default: unchanged
       redirect_domains:
-        description: "DCRで許可するredirect URIのオリジン(カンマ区切り。https://<host>形式のみ。例 https://agent.meta.ai)。dcr_enabled=trueのとき必須。* ・http://・パス付きは不可"
+        description: "DCRで許可するredirect URIのオリジン(カンマ区切り。https://<host>形式のみ。例 https://agent.meta.ai)。dcr_enabled=trueのとき任意(空なら既定オリジンを使い、キーに触れない)。* ・http://・パス付きは不可"
         type: string
         default: ""
 

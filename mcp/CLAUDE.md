@@ -26,7 +26,7 @@ php artisan test
 環境変数(`MCP_ENABLED`・`MCP_FRONTEND_LINK_URL`・`MCP_LINK_SHARED_SECRET`・`MCP_LINK_REQUEST_KEY`・
 `MCP_DCR_ENABLED`・`MCP_REDIRECT_DOMAINS`・`MCP_ALLOWED_ORIGINS`・`MCP_BACKEND_API_BASE_URL`等)は
 `.env.example`と`mcp/README.md`を参照。
-DCR(`MCP_DCR_ENABLED`)は既定で無効。有効にすると`/oauth/register`が開き、`MCP_REDIRECT_DOMAINS`で許可したオリジン配下のredirect URIだけを受け付ける
+DCR(`MCP_DCR_ENABLED`)は既定で無効。有効にすると`/oauth/register`が開き、許可したオリジン配下のredirect URIだけを受け付ける。許可オリジンは`MCP_REDIRECT_DOMAINS`が未設定のとき既定(`config/mcp.php`: claude.ai・claude.com・chatgpt.com・agent.meta.ai。実機未確認のものを含む)、空文字は許可なし、値ありはその値だけ(既定は使わない)
 (未検証クライアント扱い・スロットル・未使用クライアントの削除あり)。本番の有効化は`setup-mcp-env`ワークフローで行う(docs/28 2.3.1)。
 
 ## ディレクトリ構成

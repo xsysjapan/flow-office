@@ -94,6 +94,25 @@ check_eq "U3 unchanged: MCP_REDIRECT_DOMAINS is not written" "$(present MCP_REDI
 
 # ---------- DCR_MODE=true(有効化・検証・設定) ----------
 
+# dcr_enabled=true・redirect_domains空: 成功し、MCP_REDIRECT_DOMAINSには触れない(既定オリジンを使う)
+new_env n1 "MCP_DCR_ENABLED=false"
+run "$BASE" "$APP_URL" false unchanged "" # シークレットを先に作る
+remember_secrets
+run "$BASE" "$APP_URL" false true ""
+check_eq "N1 true + empty redirect_domains: exit 0" "$RC" 0
+check_eq "N1 true + empty: MCP_DCR_ENABLED=true" "$(val "$MCP" MCP_DCR_ENABLED)" true
+check_eq "N1 true + empty: MCP_REDIRECT_DOMAINS not written" "$(present MCP_REDIRECT_DOMAINS "$MCP")" no
+check_eq "N1 true + empty: shared secrets unchanged" "$(secrets_unchanged && echo yes)" yes
+check_eq "N1 true + empty: backend env not touched" "$(val "$BACKEND" MCP_LINK_REQUEST_KEY)" "$SEC_REQ"
+
+new_env n2 "MCP_DCR_ENABLED=false" "MCP_REDIRECT_DOMAINS=https://claude.ai"
+run "$BASE" "$APP_URL" false unchanged ""
+remember_secrets
+run "$BASE" "$APP_URL" false true ""
+check_eq "N2 true + empty with an existing value: exit 0" "$RC" 0
+check_eq "N2 true + empty: existing MCP_REDIRECT_DOMAINS kept as is" "$(val "$MCP" MCP_REDIRECT_DOMAINS)" https://claude.ai
+check_eq "N2 true + empty: shared secrets unchanged" "$(secrets_unchanged && echo yes)" yes
+
 new_env t1
 run "$BASE" "$APP_URL" false true "https://agent.meta.ai"
 check_eq "T1 true: exit 0" "$RC" 0
@@ -165,7 +184,7 @@ check_eq "F2 false: MCP_REDIRECT_DOMAINS not written" "$(present MCP_REDIRECT_DO
 # ---------- 異常: DCR_MODE=trueのredirect_domainsの検証(書き込み前に終了) ----------
 
 i=0
-for value in "*" "https://*.meta.ai" "http://agent.meta.ai" "" "https://agent.meta.ai/api/hatch/oauth/callback" \
+for value in "*" "https://*.meta.ai" "http://agent.meta.ai" " " "https://agent.meta.ai/api/hatch/oauth/callback" \
   "https://claude.ai,,https://agent.meta.ai" "https://agent.meta.ai," \
   ",https://agent.meta.ai" "https://agent.meta.ai, https://claude.ai" "https://"; do
   i=$((i + 1))

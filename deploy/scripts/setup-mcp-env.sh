@@ -11,8 +11,9 @@
 # OVERWRITE は共有シークレット(MCP_LINK_*)の再生成と既存のMCP値の上書きにだけ作用する。
 # DCR_MODE は OVERWRITE と無関係に、明示された値で DCR のキーを更新する(値が違えば更新=入力が同意)。
 #   unchanged : MCP_DCR_ENABLED・MCP_REDIRECT_DOMAINS の両方に触れない(既定)
-#   true      : MCP_DCR_ENABLED=true と MCP_REDIRECT_DOMAINS を設定する(REDIRECT_DOMAINSは必須。
-#               カンマ区切りの https://<host>[:port] 形式のみ可)
+#   true      : MCP_DCR_ENABLED=true を設定する。MCP_REDIRECT_DOMAINS は REDIRECT_DOMAINS が空でなければ
+#               設定し(カンマ区切りの https://<host>[:port] 形式のみ可)、空なら両方に触れない。
+#               キーが無いままなら config の既定オリジン(claude.ai・claude.com・chatgpt.com・agent.meta.ai)を使う
 #   false     : MCP_DCR_ENABLED=false を設定する(MCP_REDIRECT_DOMAINS には触れない)
 # DCRの更新ではシークレット(MCP_LINK_*)に触れない(OVERWRITE=false のとき)。
 #
@@ -52,10 +53,6 @@ esac
 DCR_REDIRECT_DOMAINS=""
 normalize_redirect_domains() {
   local raw="$1" rest item host_re='^https://[A-Za-z0-9.-]+(:[0-9]+)?$'
-  if [ -z "$raw" ]; then
-    echo "REDIRECT_DOMAINS is required when DCR_MODE=true" >&2
-    exit 1
-  fi
   rest="$raw"
   while true; do
     item="${rest%%,*}"
@@ -74,7 +71,8 @@ normalize_redirect_domains() {
   done
 }
 
-if [ "$DCR_MODE" = "true" ]; then
+# 空のREDIRECT_DOMAINSは検証しない(MCP_REDIRECT_DOMAINSに触れず、config の既定オリジンを使う)
+if [ "$DCR_MODE" = "true" ] && [ -n "$REDIRECT_DOMAINS_RAW" ]; then
   normalize_redirect_domains "$REDIRECT_DOMAINS_RAW"
 fi
 
@@ -247,7 +245,11 @@ set_if_empty backend "$BACKEND_ENV" MCP_LINK_CALLBACK_ALLOWED "$APP_URL/mcp/oaut
 case "$DCR_MODE" in
   true)
     set_dcr_key MCP_DCR_ENABLED true
-    set_dcr_key MCP_REDIRECT_DOMAINS "$DCR_REDIRECT_DOMAINS"
+    if [ -n "$DCR_REDIRECT_DOMAINS" ]; then
+      set_dcr_key MCP_REDIRECT_DOMAINS "$DCR_REDIRECT_DOMAINS"
+    else
+      echo "[mcp] MCP_REDIRECT_DOMAINS: 未指定(キーには触れない)"
+    fi
     ;;
   false)
     set_dcr_key MCP_DCR_ENABLED false
@@ -269,7 +271,7 @@ case "$DCR_MODE" in
       echo "verify: MCP_DCR_ENABLED is not true in $MCP_ENV" >&2
       verify_failed=1
     fi
-    if [ "$(get_value "$MCP_ENV" MCP_REDIRECT_DOMAINS)" != "$DCR_REDIRECT_DOMAINS" ]; then
+    if [ -n "$DCR_REDIRECT_DOMAINS" ] && [ "$(get_value "$MCP_ENV" MCP_REDIRECT_DOMAINS)" != "$DCR_REDIRECT_DOMAINS" ]; then
       echo "verify: MCP_REDIRECT_DOMAINS differs from the requested value in $MCP_ENV" >&2
       verify_failed=1
     fi

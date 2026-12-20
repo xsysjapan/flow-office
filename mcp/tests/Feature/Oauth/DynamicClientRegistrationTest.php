@@ -10,7 +10,9 @@ use Tests\TestCase;
 /**
  * T15: DCRは既定で無効(registration_endpointを広告せず /oauth/register は404)。有効にした場合は
  * redirect URIの許可リスト・レート制限・「未検証」扱い・拒否の記録が働く。routes は起動時に決まるため
- * 環境変数をアプリ起動前に設定する。
+ * 環境変数をアプリ起動前に設定する(setUp で振り分け。dcrEnvFor を参照)。
+ *
+ * MCP_REDIRECT_DOMAINS の意味: 未設定(null)なら既定のオリジン、設定されていればその値だけ(空文字=許可なし)。
  */
 class DynamicClientRegistrationTest extends TestCase
 {
@@ -18,28 +20,67 @@ class DynamicClientRegistrationTest extends TestCase
 
     private const ENV = ['MCP_DCR_ENABLED', 'MCP_REDIRECT_DOMAINS'];
 
+    private const DEFAULT_ORIGINS = [
+        'https://claude.ai',
+        'https://claude.com',
+        'https://chatgpt.com',
+        'https://agent.meta.ai',
+    ];
+
     private array $original = [];
 
-    private function enableDcr(): void
+    private function currentEnv(string $key): ?string
     {
-        $this->setEnv('MCP_DCR_ENABLED', 'true');
-        $this->setEnv('MCP_REDIRECT_DOMAINS', 'https://claude.ai,https://muse.example');
+        $value = getenv($key);
+
+        return $value === false ? null : $value;
     }
 
-    private function setEnv(string $key, string $value): void
+    /** $value が null のときは未設定(unset)にする。 */
+    private function setEnv(string $key, ?string $value): void
     {
+        if ($value === null) {
+            putenv($key);
+            unset($_ENV[$key], $_SERVER[$key]);
+
+            return;
+        }
         putenv("$key=$value");
         $_ENV[$key] = $value;
         $_SERVER[$key] = $value;
     }
 
+    /**
+     * テスト名で起動時の環境変数を決める(routes は起動時に確定するため、parent::setUp() より前に設定する)。
+     * null は未設定を表す。
+     *
+     * @return array<string, string|null>
+     */
+    private function dcrEnvFor(string $test): array
+    {
+        if (str_contains($test, 'default_origins')) {
+            return ['MCP_DCR_ENABLED' => 'true', 'MCP_REDIRECT_DOMAINS' => null];
+        }
+        if (str_contains($test, 'env_override')) {
+            return ['MCP_DCR_ENABLED' => 'true', 'MCP_REDIRECT_DOMAINS' => 'https://muse.example'];
+        }
+        if (str_contains($test, 'empty_env')) {
+            return ['MCP_DCR_ENABLED' => 'true', 'MCP_REDIRECT_DOMAINS' => ''];
+        }
+        if (str_contains($test, 'dcr_enabled')) {
+            return ['MCP_DCR_ENABLED' => 'true', 'MCP_REDIRECT_DOMAINS' => 'https://claude.ai,https://muse.example'];
+        }
+
+        return [];
+    }
+
     protected function setUp(): void
     {
         foreach (self::ENV as $key) {
-            $this->original[$key] = $_ENV[$key] ?? null;
+            $this->original[$key] = $this->currentEnv($key);
         }
-        if (str_contains($this->name(), 'enabled') || str_contains($this->name(), 'dcr_on')) {
-            $this->enableDcr();
+        foreach ($this->dcrEnvFor($this->name()) as $key => $value) {
+            $this->setEnv($key, $value);
         }
         parent::setUp();
     }
@@ -48,7 +89,7 @@ class DynamicClientRegistrationTest extends TestCase
     {
         parent::tearDown();
         foreach ($this->original as $key => $value) {
-            $this->setEnv($key, $value ?? ($key === 'MCP_DCR_ENABLED' ? 'false' : ''));
+            $this->setEnv($key, $value);
         }
     }
 
@@ -65,7 +106,7 @@ class DynamicClientRegistrationTest extends TestCase
     public function test_dcr_is_off_by_default(): void
     {
         $this->assertFalse(config('mcp.dcr_enabled'));
-        $this->assertSame([], config('mcp.redirect_domains'));
+        $this->assertSame(self::DEFAULT_ORIGINS, config('mcp.redirect_domains'));
         $this->assertNotContains('*', config('mcp.redirect_domains'));
 
         $this->register('https://claude.ai/cb')->assertNotFound();
@@ -103,5 +144,48 @@ class DynamicClientRegistrationTest extends TestCase
             $this->register('https://claude.ai/cb')->assertStatus(201);
         }
         $this->register('https://claude.ai/cb')->assertStatus(429);
+    }
+
+    public function test_dcr_enabled_default_origins_accept_the_redirect_uris_of_the_major_ai_services(): void
+    {
+        // MCP_REDIRECT_DOMAINS 未設定 → 既定の4オリジン。Claude・ChatGPTのコールバックは docs/25 の想定値(実機未確認)。
+        $this->assertSame(self::DEFAULT_ORIGINS, config('mcp.redirect_domains'));
+
+        $this->register('https://claude.ai/api/mcp/auth_callback', 'Claude')->assertStatus(201);
+        $this->register('https://claude.com/api/mcp/auth_callback', 'Claude 2')->assertStatus(201);
+        $this->register('https://chatgpt.com/connector_platform_oauth_redirect', 'ChatGPT')->assertStatus(201);
+        $this->register('https://agent.meta.ai/api/hatch/oauth/callback', 'Muse')->assertStatus(201);
+
+        $this->assertSame(4, McpClient::query()->count());
+    }
+
+    public function test_dcr_enabled_default_origins_reject_other_hosts_including_prefix_lookalikes(): void
+    {
+        $this->register('https://evil.example/cb', 'Evil')->assertStatus(400);
+        $this->register('https://claude.ai.evil.example/cb', 'Lookalike')->assertStatus(400);
+        $this->register('http://agent.meta.ai/api/hatch/oauth/callback', 'Plain http')->assertStatus(400);
+
+        $this->assertSame(0, McpClient::query()->count());
+    }
+
+    public function test_dcr_enabled_env_override_replaces_the_defaults(): void
+    {
+        // MCP_REDIRECT_DOMAINS=https://muse.example のみ → 既定(claude.ai等)は使われない
+        $this->assertSame(['https://muse.example'], config('mcp.redirect_domains'));
+
+        $this->register('https://claude.ai/api/mcp/auth_callback', 'Claude')->assertStatus(400);
+        $this->register('https://chatgpt.com/connector_platform_oauth_redirect', 'ChatGPT')->assertStatus(400);
+        $this->register('https://muse.example/cb', 'Muse')->assertStatus(201);
+    }
+
+    public function test_dcr_enabled_empty_env_allows_no_origin(): void
+    {
+        // MCP_REDIRECT_DOMAINS= (空文字) は「許可なし」。未設定(既定)とは区別する。
+        $this->assertSame([], config('mcp.redirect_domains'));
+
+        $this->register('https://claude.ai/api/mcp/auth_callback', 'Claude')->assertStatus(400);
+        $this->register('https://agent.meta.ai/api/hatch/oauth/callback', 'Muse')->assertStatus(400);
+
+        $this->assertSame(0, McpClient::query()->count());
     }
 }

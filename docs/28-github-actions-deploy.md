@@ -156,9 +156,12 @@ mcpのPassport署名鍵(`oauth-private.key`・`oauth-public.key`)は、`shared/m
 - 入力`dcr_enabled`(選択: `unchanged`(既定)・`true`・`false`)と`redirect_domains`(カンマ区切り文字列)でDCR(動的クライアント登録)を設定する。
   `overwrite`と無関係に、入力された値で`MCP_DCR_ENABLED`(・`MCP_REDIRECT_DOMAINS`)を更新する。現在値と違えば更新する(入力が同意)。
   - `unchanged`(既定): `MCP_DCR_ENABLED`・`MCP_REDIRECT_DOMAINS`の両方に触れない。
-  - `true`: `MCP_DCR_ENABLED=true`と`MCP_REDIRECT_DOMAINS`を設定する。`redirect_domains`は必須で、
-    各要素は`https://<host>[:port]`形式のみ(パス・`*`・`http://`・空要素・空白は不可。末尾の`/`は除去する)。違反は終了コード1で止まる。
-    例: `redirect_domains=https://agent.meta.ai`(Museのredirect URIのオリジン。Claude・ChatGPTも併記する場合はそのオリジンを追記する)。
+  - `true`: `MCP_DCR_ENABLED=true`を設定する。`redirect_domains`は任意。
+    - 入力した場合: `MCP_REDIRECT_DOMAINS`に設定する。各要素は`https://<host>[:port]`形式のみ(パス・`*`・`http://`・空要素・空白は不可。末尾の`/`は除去する)。違反は終了コード1で止まる。
+      例: `redirect_domains=https://agent.meta.ai`(Museのredirect URIのオリジン。Claude・ChatGPTも併記する場合はそのオリジンを追記する)。
+    - 空の場合: `MCP_REDIRECT_DOMAINS`には触れない(キーが無ければ書かれず、既存値があればそのまま残る)。キーが無いときは既定の許可オリジン
+      (`https://claude.ai`・`https://claude.com`・`https://chatgpt.com`・`https://agent.meta.ai`)を使う。既存の値を既定へ戻すには、サーバーの`shared/mcp/.env`の行を手で外す。
+      既定のオリジンのredirect URIのうち、Claude・ChatGPTのものは実機未確認(`docs/25`の表)。
   - `false`: `MCP_DCR_ENABLED=false`を設定する。`MCP_REDIRECT_DOMAINS`には触れない。
   - DCRの更新ではシークレット(`MCP_LINK_*`)に触れない(再生成されない)。
   - `redirect_domains`に`A-Z a-z 0-9 : / . , _ -`以外の文字(引用符・空白・記号)があれば、サーバーへ接続する前のステップで失敗する。
