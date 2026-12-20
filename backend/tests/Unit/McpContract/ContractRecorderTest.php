@@ -121,6 +121,43 @@ class ContractRecorderTest extends TestCase
         $this->assertSame('ただの文字列', $document['e']);
     }
 
+    public function test_url_origins_are_replaced_so_that_host_and_port_do_not_change_the_fixture(): void
+    {
+        $recorder = new ContractRecorder($this->directory, update: false);
+        $request = $this->request();
+        $response = fn (string $origin): array => [
+            'status' => 200,
+            'body' => [
+                'links' => ['first' => $origin.'/api/users/search?page=1', 'next' => null],
+                'meta' => ['path' => $origin.'/api/users/search', 'links' => [['url' => $origin.'/api/users/search?page=1']]]],
+        ];
+
+        // ローカル(APP_URL=http://localhost)とCI(APP_URL=http://localhost:8000)で同じ正規化結果になる。
+        $local = $recorder->render('sample__origin', $request, $response('http://localhost'));
+        $ci = $recorder->render('sample__origin', $request, $response('http://localhost:8000'));
+        $https = $recorder->render('sample__origin', $request, $response('https://example.test:8443'));
+
+        $this->assertSame($local, $ci);
+        $this->assertSame($local, $https);
+
+        $document = json_decode($local, true);
+        $this->assertSame('{base_url}/api/users/search?page=1', $document['response']['body']['links']['first']);
+        $this->assertSame('{base_url}/api/users/search', $document['response']['body']['meta']['path']);
+        $this->assertStringNotContainsString('localhost', $local);
+        $this->assertStringNotContainsString('8000', $local);
+    }
+
+    public function test_url_origin_is_only_replaced_at_the_start_of_a_string(): void
+    {
+        $document = ContractRecorder::normalize([
+            'a' => 'http://localhost/api/x',
+            'b' => '参照: http://localhost/api/x',
+        ]);
+
+        $this->assertSame('{base_url}/api/x', $document['a']);
+        $this->assertSame('参照: http://localhost/api/x', $document['b']);
+    }
+
     public function test_associative_keys_are_sorted_recursively_but_list_order_is_kept(): void
     {
         $document = ContractRecorder::normalize([

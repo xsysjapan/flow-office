@@ -6,6 +6,7 @@ use App\Models\McpUser;
 use App\Models\McpUserBackendToken;
 use App\Models\MonthlyDraftStatus;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Http;
 use Laravel\Passport\Passport;
 use Tests\Concerns\CallsMcpTools;
 use Tests\Concerns\DrivesOAuthFlow;
@@ -198,5 +199,31 @@ class ApproverSelectionScenarioTest extends TestCase
         $this->assertStringContainsString(self::HINT, $result['text']);
         $this->assertSame(MonthlyDraftStatus::READY_TO_SUBMIT, $draft->fresh()->status);
         $this->assertSentMatchesContract('months_submit__self_approval_without_permission');
+    }
+
+    /**
+     * 部署名だけで探すと、backendが部署で一致させた候補が返る(mcp側で氏名に再フィルタしない)。
+     * 検索語は部署名のまま backend へ渡り、メールは返らない(限定トークンの応答を模した契約どおりの形)。
+     */
+    public function test_a_search_by_department_name_alone_returns_the_candidates_the_backend_matched(): void
+    {
+        $this->fakeAccess();
+        $this->actingAsLinkedUser(['approver:search']);
+        $this->fakeBackend(['*/users/search*' => Http::response([
+            'data' => [
+                ['id' => self::APPROVER, 'name' => '承認 太郎', 'department' => '経理部', 'job_title' => '課長'],
+                ['id' => '0190a1b2-0000-7000-8000-000000000011', 'name' => '鈴木 一郎', 'department' => '経理部', 'job_title' => null],
+            ],
+            'meta' => ['total' => 2, 'per_page' => 20],
+        ], 200)]);
+
+        $found = $this->decodeOk($this->executeDeferred('list_approver_candidates', ['query' => '経理部']));
+
+        $this->assertSame([self::APPROVER, '0190a1b2-0000-7000-8000-000000000011'], array_column($found['candidates'], 'id'));
+        $this->assertSame(2, $found['total_matched']);
+        $this->assertFalse($found['truncated']);
+        $this->assertStringNotContainsString('@', json_encode($found, JSON_UNESCAPED_UNICODE));
+        $sent = $this->lastSentRequest('GET', '/users/search');
+        $this->assertSame('経理部', $sent->data()['q'] ?? null);
     }
 }

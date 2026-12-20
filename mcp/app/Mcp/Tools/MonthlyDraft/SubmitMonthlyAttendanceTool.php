@@ -30,7 +30,7 @@ class SubmitMonthlyAttendanceTool extends FlowOfficeTool
     {
         return [
             'draft_id' => $schema->integer()->required(),
-            'approver_user_id' => $schema->string()->nullable()
+            'approver_user_id' => $schema->string()->nullable()->format('uuid')
                 ->description('承認者のID(UUID)。`list_approver_candidates`で調べた候補のIDだけを使い、推測しない。承認不要の月は省略'),
         ];
     }
@@ -44,8 +44,25 @@ class SubmitMonthlyAttendanceTool extends FlowOfficeTool
     {
         return [
             'draft_id' => ['required', 'integer'],
-            'approver_user_id' => ['nullable', 'string'],
+            'approver_user_id' => ['nullable', 'uuid'],
         ];
+    }
+
+    protected function messages(): array
+    {
+        return [
+            'approver_user_id.uuid' => '承認者IDが不正です。`list_approver_candidates`で調べた候補のIDを指定してください',
+        ];
+    }
+
+    /** 空文字の承認者IDは「承認者なし」(null)として扱う。 */
+    protected function normalizeInput(array $input): array
+    {
+        if (($input['approver_user_id'] ?? null) === '') {
+            $input['approver_user_id'] = null;
+        }
+
+        return $input;
     }
 
     protected function run(Request $request, BackendApiClient $client, McpUser $user): mixed

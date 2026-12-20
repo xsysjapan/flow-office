@@ -2,12 +2,14 @@
 
 namespace Tests\Feature\UserManagement;
 
+use App\Http\Resources\UserSearchResource;
 use App\Models\ExternalIdentity;
 use App\Models\IntegrationScopeType;
 use App\Models\Role;
 use App\Models\RoleAssignment;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Laravel\Sanctum\Sanctum;
@@ -298,6 +300,8 @@ class UserSearchAndAccessTest extends TestCase
     {
         $employee = User::factory()->create();
         $other = User::factory()->create(['name' => '限定トークン検索対象']);
+        // 限定トークンの検索は承認者候補(approval.execute)に固定されるため、対象は承認権限者にする。
+        $this->grantApprovalPermission($other, 'global');
         Sanctum::actingAs($employee, [IntegrationScopeType::APPROVER_SEARCH]);
 
         $this->getJson('/api/users/search?q=限定トークン検索対象')
@@ -317,5 +321,119 @@ class UserSearchAndAccessTest extends TestCase
         ]);
 
         $this->getJson('/api/users/search?q=誰か')->assertForbidden();
+    }
+
+    /** 部署・役職でも検索できる(全呼び出し元に適用。フルアクセスのトークン)。 */
+    public function test_search_matches_department_and_job_title_for_full_access(): void
+    {
+        $employee = User::factory()->create();
+        $byDepartment = User::factory()->create(['name' => '部署検索太郎', 'department' => '検索部署営業部']);
+        $byJobTitle = User::factory()->create(['name' => '役職検索次郎', 'job_title' => '検索役職課長']);
+        $unrelated = User::factory()->create(['name' => '無関係三郎', 'department' => '別の部署']);
+
+        $department = collect($this->actingAs($employee)->getJson('/api/users/search?q=検索部署営業')->assertOk()->json('data'))->pluck('id');
+        $this->assertSame([$byDepartment->id], $department->all());
+
+        $jobTitle = collect($this->actingAs($employee)->getJson('/api/users/search?q=検索役職課長')->assertOk()->json('data'))->pluck('id');
+        $this->assertSame([$byJobTitle->id], $jobTitle->all());
+
+        $this->assertFalse($department->contains($unrelated->id));
+    }
+
+    /** 部署・役職でのヒットは限定トークンでも有効(承認者候補に限る)。応答にemailのキーを含めない。 */
+    public function test_limited_token_matches_department_and_job_title_and_omits_the_email_key(): void
+    {
+        $employee = User::factory()->create();
+        $target = User::factory()->create([
+            'name' => '限定部署太郎',
+            'email' => 'limited-dept@example.test',
+            'department' => '限定検索営業部',
+            'job_title' => '限定検索課長',
+        ]);
+        $this->grantApprovalPermission($target, 'global');
+        Sanctum::actingAs($employee, [IntegrationScopeType::APPROVER_SEARCH]);
+
+        $byDepartment = $this->getJson('/api/users/search?q=限定検索営業')->assertOk();
+        $byDepartment->assertJsonCount(1, 'data');
+        $byDepartment->assertJsonPath('data.0.id', $target->id);
+        $byDepartment->assertJsonPath('data.0.department', '限定検索営業部');
+        $this->assertArrayNotHasKey('email', $byDepartment->json('data.0'));
+
+        $byJobTitle = $this->getJson('/api/users/search?q=限定検索課長')->assertOk();
+        $byJobTitle->assertJsonPath('data.0.id', $target->id);
+        $this->assertArrayNotHasKey('email', $byJobTitle->json('data.0'));
+        $this->assertSame(['department', 'id', 'job_title', 'name'], collect(array_keys($byJobTitle->json('data.0')))->sort()->values()->all());
+    }
+
+    /** 限定トークンでは q をメールアドレスの一致に使えない(メールだけに一致する検索は0件)。 */
+    public function test_limited_token_query_that_matches_only_the_email_returns_nothing(): void
+    {
+        $employee = User::factory()->create();
+        $target = User::factory()->create(['name' => '限定メール一致', 'email' => 'limited-mail-only@example.test']);
+        $this->grantApprovalPermission($target, 'global');
+        Sanctum::actingAs($employee, [IntegrationScopeType::APPROVER_SEARCH]);
+
+        $this->getJson('/api/users/search?q=limited-mail-only')->assertOk()->assertJsonCount(0, 'data');
+        // 同じ社員は氏名では見つかる(メールの一致だけが除外される)。
+        $this->getJson('/api/users/search?q=限定メール一致')->assertOk()->assertJsonPath('data.0.id', $target->id);
+    }
+
+    /**
+     * 限定トークンは permission・matches_any_scope・ids を指定しても承認者候補(approval.execute・承認ルートの範囲)に固定され、
+     * 承認権限のない社員は返らない。ids指定では絞られない(ids指定の外の承認権限者も返る)。
+     */
+    public function test_limited_token_is_fixed_to_approver_candidates_and_ignores_permission_and_ids(): void
+    {
+        $employee = User::factory()->create();
+        $globalHolder = User::factory()->create(['name' => '固定承認全体']);
+        $taskHolder = User::factory()->create(['name' => '固定承認タスク']);
+        $nonHolder = User::factory()->create(['name' => '固定非権限者']);
+        $this->grantApprovalPermission($globalHolder, 'global');
+        $this->grantApprovalPermission($taskHolder, 'approval_task');
+        Sanctum::actingAs($employee, [IntegrationScopeType::APPROVER_SEARCH]);
+
+        // permission=asset.manage・matches_any_scope=0・ids=[非権限者] を指定しても、承認権限者(範囲はどちらも)が返る。
+        $response = $this->getJson('/api/users/search?'.http_build_query([
+            'permission' => 'asset.manage',
+            'matches_any_scope' => 0,
+            'ids' => [$nonHolder->id],
+        ]))->assertOk();
+
+        $ids = collect($response->json('data'))->pluck('id');
+        $this->assertTrue($ids->contains($globalHolder->id));
+        $this->assertTrue($ids->contains($taskHolder->id));
+        $this->assertFalse($ids->contains($nonHolder->id));
+    }
+
+    /** 限定トークンの判定。`*`能力・トークン無し(セッション・actingAs)はフル扱い、限定能力のトークンだけ限定。 */
+    public function test_only_a_token_without_the_full_ability_is_treated_as_limited(): void
+    {
+        $user = User::factory()->create();
+
+        $session = Request::create('/api/users/search');
+        $session->setUserResolver(fn () => $user);
+        $this->assertFalse(UserSearchResource::isLimitedApproverSearch($session));
+
+        Sanctum::actingAs($user, ['*']);
+        $full = Request::create('/api/users/search');
+        $full->setUserResolver(fn () => $user);
+        $this->assertFalse(UserSearchResource::isLimitedApproverSearch($full));
+
+        Sanctum::actingAs($user, [IntegrationScopeType::APPROVER_SEARCH]);
+        $limited = Request::create('/api/users/search');
+        $limited->setUserResolver(fn () => $user);
+        $this->assertTrue(UserSearchResource::isLimitedApproverSearch($limited));
+    }
+
+    /** フルアクセスのトークンは限定されず、メールでも一致し、応答にもメールを含む(Webの挙動は変えない)。 */
+    public function test_full_access_token_matches_email_and_returns_it(): void
+    {
+        $employee = User::factory()->create();
+        $target = User::factory()->create(['name' => 'フル メール', 'email' => 'full-mail-match@example.test']);
+        Sanctum::actingAs($employee, ['*']);
+
+        $response = $this->getJson('/api/users/search?q=full-mail-match')->assertOk();
+        $response->assertJsonPath('data.0.id', $target->id);
+        $response->assertJsonPath('data.0.email', 'full-mail-match@example.test');
     }
 }

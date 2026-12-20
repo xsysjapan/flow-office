@@ -5,9 +5,10 @@ namespace App\UseCases\Approval;
 use App\UseCases\Ports\BackendPort;
 
 /**
- * 承認者の候補を氏名・所属で検索する(読み取り)。承認要否・承認権限の判定はbackendの提出時の判定に任せる。
- * backendの候補検索(GET /users/search)は氏名・メールに部分一致するため、ここで氏名・所属に一致する
- * 候補だけに絞る(メールアドレスだけの一致は表示しない)。メールアドレスは返さない。
+ * 承認者の候補を氏名・部署・役職で検索する(読み取り)。承認要否・承認権限の判定はbackendの提出時の判定に任せる。
+ * 候補の絞り込みはbackendの候補検索(GET /users/search)が行う(限定トークンでは氏名・部署・役職にだけ一致し、
+ * メールアドレスには一致しない)。ここでは再フィルタせず、backendの件数をそのまま返す。
+ * メールアドレスは、backendが返しても候補には含めない(防御)。
  */
 class ListApproverCandidates
 {
@@ -32,9 +33,6 @@ class ListApproverCandidates
 
         $candidates = [];
         foreach ($data as $user) {
-            if (! $this->matchesNameOrDepartment($user, $query)) {
-                continue;
-            }
             $candidates[] = [
                 'id' => $user['id'] ?? null,
                 'name' => $user['name'] ?? null,
@@ -50,18 +48,5 @@ class ListApproverCandidates
         }
 
         return $result;
-    }
-
-    /** @param  array<string, mixed>  $user */
-    private function matchesNameOrDepartment(array $user, string $query): bool
-    {
-        foreach (['name', 'department', 'job_title'] as $field) {
-            $value = (string) ($user[$field] ?? '');
-            if ($value !== '' && mb_stripos($value, $query) !== false) {
-                return true;
-            }
-        }
-
-        return false;
     }
 }

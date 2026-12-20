@@ -38,11 +38,11 @@ class ListApproverCandidatesToolTest extends TestCase
     {
         $this->fakeAccess();
         $this->fakeBackend(['*/users/search*' => Http::response([
+            // backendは氏名・部署・役職で絞った結果だけを返す(限定トークンではemailは出ないが、mcp側の防御も確かめるためemailを含める)。
             'data' => [
                 ['id' => self::APPROVER, 'name' => '田中 太郎', 'email' => 'tanaka@example.com', 'department' => '営業部', 'job_title' => '課長'],
-                ['id' => '0190a1b2-0000-7000-8000-000000000008', 'name' => '佐藤 花子', 'email' => 'tanaka.hanako@example.com', 'department' => '経理部', 'job_title' => null],
             ],
-            'meta' => ['total' => 2, 'per_page' => 20],
+            'meta' => ['total' => 1, 'per_page' => 20],
         ], 200)]);
     }
 
@@ -86,7 +86,7 @@ class ListApproverCandidatesToolTest extends TestCase
         $this->assertFalse($result['isError'] ?? false, json_encode($result));
         $payload = json_decode($result['content'][0]['text'], true);
         $this->assertSame([['id' => self::APPROVER, 'name' => '田中 太郎', 'department' => '営業部', 'job_title' => '課長']], $payload['candidates']);
-        $this->assertSame(2, $payload['total_matched']);
+        $this->assertSame(1, $payload['total_matched']);
         $this->assertFalse($payload['truncated']);
         $this->assertStringNotContainsString('example.com', $result['content'][0]['text']);
         Http::assertSent(function ($request) {

@@ -11,7 +11,9 @@ use PHPUnit\Framework\Assert;
  * これを読んで偽のbackend応答を作る(手書きの応答を使わない)。
  *
  * 正規化: UUID文字列は出現順に`{uuid:1}`,`{uuid:2}`…へ置き換える(パス内のUUIDも対象)。
- * ISO8601日時文字列(`T`区切り)は`{datetime}`へ置き換える。連想配列のキーは辞書順にソートする。
+ * ISO8601日時文字列(`T`区切り)は`{datetime}`へ置き換える。文字列先頭のURLのorigin(スキーム+ホスト+ポート。
+ * ページネーションのlinks等)は`{base_url}`へ置き換える(APP_URLの違いで変わらないようにするため)。
+ * 連想配列のキーは辞書順にソートする。
  * 整形JSON(インデント4・末尾改行)で書く。空のquery・bodyは`{}`で書く。
  *
  * 照合は完全一致(不一致・ファイル無しは失敗)。`UPDATE_CONTRACTS=1`のときだけファイルを書き換える。
@@ -24,6 +26,11 @@ final class ContractRecorder
     private const DATETIME_PATTERN = '/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:?\d{2})$/';
 
     private const NAME_PATTERN = '/^[a-z0-9_]+$/';
+
+    /** 文字列の先頭にある origin(スキーム+ホスト+ポート)。パスやクエリは残す。 */
+    private const ORIGIN_PATTERN = '#^https?://[^/?\#]+#';
+
+    private const BASE_URL_PLACEHOLDER = '{base_url}';
 
     public function __construct(
         private readonly string $directory,
@@ -156,6 +163,10 @@ final class ContractRecorder
             if (preg_match(self::DATETIME_PATTERN, $value) === 1) {
                 return '{datetime}';
             }
+
+            // ページネーションのURL等に出る origin(スキーム+ホスト+ポート)は APP_URL で変わるため、
+            // 環境に依存しないプレースホルダへ置き換える(ローカル http://localhost と CI http://localhost:8000 を同じに扱う)。
+            $value = preg_replace(self::ORIGIN_PATTERN, self::BASE_URL_PLACEHOLDER, $value);
 
             return preg_replace_callback(self::UUID_PATTERN, function (array $match) use (&$uuids): string {
                 $key = strtolower($match[0]);

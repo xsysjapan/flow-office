@@ -37,34 +37,50 @@ class ListApproverCandidatesTest extends TestCase
         ]], $backend->calls);
     }
 
-    public function test_keeps_users_whose_name_or_department_or_job_title_matches_case_insensitively(): void
+    public function test_returns_the_backend_matches_as_they_are_without_refiltering_in_mcp(): void
     {
+        // 絞り込みはbackend(氏名・部署・役職)が行う。mcp側で再フィルタしない(ここでは backend が返した行をそのまま候補にする)。
         $backend = $this->backendReturning([
             $this->user('0190-a', 'Tanaka Taro', '営業部', '課長'),
             $this->user('0190-b', '佐藤 花子', '経理部', '部長'),
+        ]);
+
+        $result = (new ListApproverCandidates($backend))->handle('tanaka');
+
+        $this->assertSame(['0190-a', '0190-b'], array_column($result['candidates'], 'id'));
+        $this->assertSame(2, $result['total_matched']);
+    }
+
+    public function test_a_department_only_search_returns_the_candidates_the_backend_matched(): void
+    {
+        // 部署名だけで検索しても候補が返る(氏名に部署名を含まない社員も、backendが部署で一致させた分は返す)。
+        $backend = $this->backendReturning([
+            $this->user('0190-a', 'Tanaka Taro', '営業部', '課長'),
             $this->user('0190-c', '鈴木 一郎', '営業企画部', null),
         ]);
 
-        $byName = (new ListApproverCandidates($backend))->handle('tanaka');
-        $this->assertSame(['0190-a'], array_column($byName['candidates'], 'id'));
+        $result = (new ListApproverCandidates($backend))->handle('営業');
 
-        $byDepartment = (new ListApproverCandidates($backend))->handle('営業');
-        $this->assertSame(['0190-a', '0190-c'], array_column($byDepartment['candidates'], 'id'));
-
-        $byTitle = (new ListApproverCandidates($backend))->handle('部長');
-        $this->assertSame(['0190-b'], array_column($byTitle['candidates'], 'id'));
+        $this->assertSame([
+            'method' => 'GET', 'path' => '/users/search',
+            'query' => ['q' => '営業', 'permission' => 'approval.execute', 'matches_any_scope' => 1, 'per_page' => 20],
+            'body' => [],
+        ], $backend->calls[0]);
+        $this->assertSame(['0190-a', '0190-c'], array_column($result['candidates'], 'id'));
+        $this->assertSame(['営業部', '営業企画部'], array_column($result['candidates'], 'department'));
+        $this->assertSame(2, $result['total_matched']);
+        $this->assertFalse($result['truncated']);
     }
 
-    public function test_excludes_users_matched_only_by_email(): void
+    public function test_total_matched_comes_from_the_backend_meta_not_from_the_returned_rows(): void
     {
-        $backend = $this->backendReturning([
-            $this->user('0190-a', '佐藤 花子', '経理部', null, 'sales-taro@example.com'),
-        ]);
+        $backend = $this->backendReturning([$this->user('0190-a', '田中 太郎', '営業部')], total: 3);
 
-        $result = (new ListApproverCandidates($backend))->handle('sales');
+        $result = (new ListApproverCandidates($backend))->handle('田中');
 
-        $this->assertSame([], $result['candidates']);
-        $this->assertSame(1, $result['total_matched']);
+        $this->assertCount(1, $result['candidates']);
+        $this->assertSame(3, $result['total_matched']);
+        $this->assertFalse($result['truncated']);
     }
 
     public function test_returns_only_id_name_department_and_job_title_without_email(): void

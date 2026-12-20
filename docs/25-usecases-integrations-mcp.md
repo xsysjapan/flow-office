@@ -41,8 +41,11 @@ docs/33-usecases-attendance-external-api.md)とは別概念・別テーブルで
 - `report:self:import`
 - `approver:search`(承認者候補の検索。表示名「承認者候補の検索」。参照系で、更新系ではない。
   `GET /users/search`だけに使える。必須のFeature・Permissionは設けない。個人の勤怠・休暇の閲覧権限は含まない。
-  backendの応答は`UserSearchResource`(emailを含む)をそのまま返す。MCP側(`list_approver_candidates`)が
-  emailを外して返す))
+  この限定トークン(`*`能力を持たないトークン)では、backendが次を強制する(20261220-approver-search-hardening)。
+  `permission=approval.execute`かつ`matches_any_scope=1`に固定し、`permission`・`matches_any_scope`・`ids`の指定は無視する。
+  `q`は氏名・部署・役職にだけ一致する(メールアドレスには一致させない)。応答の`UserSearchResource`は`email`のキー自体を含めない。
+  フルアクセス(`*`)のトークン(Webのログイン)は従来どおり`q`がメールにも一致し、応答にもemailを含む。
+  MCP側(`list_approver_candidates`)もemailを外して返す))
 
 個人連携では、原則として次を禁止する(既存のトークン基盤にability検証を追加することで
 実現する。docs/23-usecases-devices.md UC-D002の「重要な考慮事項」と同じ対応が必要)。
@@ -166,7 +169,7 @@ RFC 8707の`resource`検証(JWTの`aud`はクライアントID。`mcp/`専用の
 **承認者の検索**(`approver:search`スコープが必要。読み取り専用・遅延ロード)
 
 `list_approver_candidates`: 提出前に承認者を氏名・所属で検索する。AIは承認者のIDを推測せず、このツールで調べた候補のIDだけを`submit_monthly_attendance`の`approver_user_id`に使い、候補が複数なら利用者に確認する。
-backendの`GET /users/search`を`permission=approval.execute&matches_any_scope=1&per_page=20`(固定)で呼び、氏名・所属・役職に一致した候補のid・name・department・job_titleだけを返す(emailは返さない)。
+backendの`GET /users/search`を`permission=approval.execute&matches_any_scope=1&per_page=20`(固定)で呼ぶ。氏名・部署・役職による絞り込みはbackendが行い(限定トークンではメールアドレスには一致しない)、mcp側では再フィルタしない。返すのはbackendが一致させた候補のid・name・department・job_titleだけで(emailは返さない。backendが返しても除く)、`total_matched`はbackendの`meta.total`、`truncated`は`total`が1ページ(20件)を超えるときとする。
 承認権限のない人を指定した提出はbackendが422(`approver_user_id`)で拒否し(`20261220-approver-permission-check`)、ツールは候補から選び直す案内を付けて返す。承認要否・自己承認の可否はbackendが判定する。
 
 **打刻系**(`attendance:self:clock`スコープが必要。既存のUC-A001〜A004・UC-A012の打刻経路の

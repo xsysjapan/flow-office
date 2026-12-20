@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Mcp;
 
+use App\Mcp\Tools\MonthlyDraft\SubmitMonthlyAttendanceTool;
 use App\Models\McpUser;
 use App\Models\MonthlyAttendanceDraft;
 use App\Models\MonthlyDraftStatus;
@@ -95,5 +96,43 @@ class SubmitMonthlyAttendanceToolTest extends TestCase
         $this->assertSame($user->getKey(), $payload['draft']['user_id']);
         $this->assertArrayHasKey('created_by_user_id', $payload['draft']);
         $this->assertNotNull($payload['draft']['submitted_at']);
+    }
+
+    public function test_rejects_an_approver_that_is_not_a_uuid_without_calling_backend(): void
+    {
+        $this->fakeAccess();
+        $this->fakeBackend([self::SUBMIT_PATH => Http::response(['id' => 900, 'status' => 'submitted'], 200)]);
+        $user = $this->actingAsLinkedUser(['attendance:self:submit']);
+        $draft = $this->readyDraftFor($user);
+
+        $result = $this->rpcBody($this->callSubmit(['draft_id' => $draft->id, 'approver_user_id' => '田中 太郎']))['result'];
+
+        $this->assertTrue($result['isError']);
+        $this->assertSame('承認者IDが不正です。`list_approver_candidates`で調べた候補のIDを指定してください', $result['content'][0]['text']);
+        Http::assertNotSent(fn ($request) => str_contains($request->url(), '/attendance/months/2026-11/submit'));
+        $this->assertSame(MonthlyDraftStatus::READY_TO_SUBMIT, $draft->fresh()->status);
+    }
+
+    public function test_an_empty_approver_is_treated_as_no_approver_and_the_key_is_not_sent(): void
+    {
+        $this->fakeAccess();
+        $this->fakeBackend([self::SUBMIT_PATH => Http::response(['id' => 900, 'status' => 'submitted'], 200)]);
+        $user = $this->actingAsLinkedUser(['attendance:self:submit']);
+        $draft = $this->readyDraftFor($user);
+
+        $result = $this->rpcBody($this->callSubmit(['draft_id' => $draft->id, 'approver_user_id' => '']))['result'];
+
+        $this->assertFalse($result['isError'] ?? false, json_encode($result));
+        Http::assertSent(fn ($request) => str_contains($request->url(), '/attendance/months/2026-11/submit')
+            && ! array_key_exists('approver_user_id', $request->data()));
+        $this->assertSame(MonthlyDraftStatus::SUBMITTED, $draft->fresh()->status);
+    }
+
+    public function test_the_approver_schema_is_a_nullable_uuid_string(): void
+    {
+        $property = (new SubmitMonthlyAttendanceTool)->toArray()['inputSchema']['properties']['approver_user_id'];
+
+        $this->assertSame(['string', 'null'], $property['type']);
+        $this->assertSame('uuid', $property['format']);
     }
 }

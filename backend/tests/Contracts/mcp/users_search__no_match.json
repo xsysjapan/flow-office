@@ -15,8 +15,8 @@
         "body": {
             "data": [],
             "links": {
-                "first": "http://localhost/api/users/search?page=1",
-                "last": "http://localhost/api/users/search?page=1",
+                "first": "{base_url}/api/users/search?page=1",
+                "last": "{base_url}/api/users/search?page=1",
                 "next": null,
                 "prev": null
             },
@@ -35,7 +35,7 @@
                         "active": true,
                         "label": "1",
                         "page": 1,
-                        "url": "http://localhost/api/users/search?page=1"
+                        "url": "{base_url}/api/users/search?page=1"
                     },
                     {
                         "active": false,
@@ -44,7 +44,7 @@
                         "url": null
                     }
                 ],
-                "path": "http://localhost/api/users/search",
+                "path": "{base_url}/api/users/search",
                 "per_page": 20,
                 "to": null,
                 "total": 0

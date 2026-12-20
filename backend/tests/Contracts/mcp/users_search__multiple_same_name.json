@@ -16,22 +16,20 @@
             "data": [
                 {
                     "department": "営業部",
-                    "email": "taro.tanaka.sales@example.test",
                     "id": "{uuid:1}",
                     "job_title": "課長",
                     "name": "田中 太郎"
                 },
                 {
                     "department": "開発部",
-                    "email": "taro.tanaka.dev@example.test",
                     "id": "{uuid:2}",
                     "job_title": "主任",
                     "name": "田中 太郎"
                 }
             ],
             "links": {
-                "first": "http://localhost/api/users/search?page=1",
-                "last": "http://localhost/api/users/search?page=1",
+                "first": "{base_url}/api/users/search?page=1",
+                "last": "{base_url}/api/users/search?page=1",
                 "next": null,
                 "prev": null
             },
@@ -50,7 +48,7 @@
                         "active": true,
                         "label": "1",
                         "page": 1,
-                        "url": "http://localhost/api/users/search?page=1"
+                        "url": "{base_url}/api/users/search?page=1"
                     },
                     {
                         "active": false,
@@ -59,7 +57,7 @@
                         "url": null
                     }
                 ],
-                "path": "http://localhost/api/users/search",
+                "path": "{base_url}/api/users/search",
                 "per_page": 20,
                 "to": 2,
                 "total": 2
