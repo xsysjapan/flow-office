@@ -2,31 +2,28 @@
 
 namespace App\Mcp\Tools\ImportSession;
 
-use App\Mcp\Contracts\Tool;
 use App\Mcp\Support\BackendApiClient;
-use App\Mcp\Support\ToolResult;
+use App\Mcp\Tools\FlowOfficeTool;
 use App\Models\AttendanceImportSession;
+use App\Models\McpUser;
+use Illuminate\Contracts\JsonSchema\JsonSchema;
+use Laravel\Mcp\Request;
+use Laravel\Mcp\Server\Tools\Annotations\IsIdempotent;
+use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
 
-class CompareImportWithExistingAttendanceTool implements Tool
+#[IsReadOnly]
+#[IsIdempotent]
+class CompareImportWithExistingAttendanceTool extends FlowOfficeTool
 {
-    public function name(): string
-    {
-        return 'compare_import_with_existing_attendance';
-    }
+    protected string $name = 'compare_import_with_existing_attendance';
 
-    public function description(): string
-    {
-        return 'インポートセッションの現在の差異検出結果(既存勤怠との比較)を取得する。'.
-            'preview_attendance_importを実行済みであることが前提。';
-    }
+    protected string $description = 'インポートセッションの現在の差異検出結果(既存勤怠との比較)を取得する。'.
+        'preview_attendance_importを実行済みであることが前提。';
 
-    public function inputSchema(): array
+    public function schema(JsonSchema $schema): array
     {
         return [
-            'type' => 'object',
-            'properties' => ['session_id' => ['type' => 'integer']],
-            'required' => ['session_id'],
-            'additionalProperties' => false,
+            'session_id' => $schema->integer()->required(),
         ];
     }
 
@@ -35,16 +32,19 @@ class CompareImportWithExistingAttendanceTool implements Tool
         return ['report:self:import'];
     }
 
-    public function handle(array $arguments, BackendApiClient $client): array
+    protected function rules(): array
     {
-        return ToolResult::run(function () use ($arguments) {
-            $mcpUserId = (int) request()->attributes->get('mcp_user_id');
+        return [
+            'session_id' => ['required', 'integer'],
+        ];
+    }
 
-            return AttendanceImportSession::query()
-                ->where('user_id', $mcpUserId)
-                ->with('items')
-                ->findOrFail($arguments['session_id'])
-                ->toArray();
-        });
+    protected function run(Request $request, BackendApiClient $client, McpUser $user): mixed
+    {
+        return AttendanceImportSession::query()
+            ->where('user_id', (int) $user->getKey())
+            ->with('items')
+            ->findOrFail($request->get('session_id'))
+            ->toArray();
     }
 }

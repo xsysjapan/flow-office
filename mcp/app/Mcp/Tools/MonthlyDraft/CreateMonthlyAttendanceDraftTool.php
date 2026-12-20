@@ -2,35 +2,28 @@
 
 namespace App\Mcp\Tools\MonthlyDraft;
 
-use App\Mcp\Contracts\Tool;
 use App\Mcp\Support\BackendApiClient;
-use App\Mcp\Support\ToolResult;
+use App\Mcp\Tools\FlowOfficeTool;
+use App\Models\McpUser;
 use App\Models\MonthlyAttendanceDraft;
 use App\Models\MonthlyDraftStatus;
+use Illuminate\Contracts\JsonSchema\JsonSchema;
+use Laravel\Mcp\Request;
+use Laravel\Mcp\Server\Tools\Annotations\IsDestructive;
 
-class CreateMonthlyAttendanceDraftTool implements Tool
+#[IsDestructive(false)]
+class CreateMonthlyAttendanceDraftTool extends FlowOfficeTool
 {
-    public function name(): string
-    {
-        return 'create_monthly_attendance_draft';
-    }
+    protected string $name = 'create_monthly_attendance_draft';
 
-    public function description(): string
-    {
-        return '対象年月の月次勤怠下書きを新規作成する。mcp/自身のDBに保持し、backend/には書き込まない。';
-    }
+    protected string $description = '対象年月の月次勤怠下書きを新規作成する。mcp/自身のDBに保持し、backend/には書き込まない。';
 
-    public function inputSchema(): array
+    public function schema(JsonSchema $schema): array
     {
         return [
-            'type' => 'object',
-            'properties' => [
-                'target_month' => ['type' => 'string', 'pattern' => '^\d{4}-\d{2}$'],
-                'source_type' => ['type' => 'string'],
-                'source_reference' => ['type' => 'string'],
-            ],
-            'required' => ['target_month'],
-            'additionalProperties' => false,
+            'target_month' => $schema->string()->pattern('^\\d{4}-\\d{2}$')->required(),
+            'source_type' => $schema->string(),
+            'source_reference' => $schema->string(),
         ];
     }
 
@@ -39,22 +32,25 @@ class CreateMonthlyAttendanceDraftTool implements Tool
         return ['attendance:self:draft'];
     }
 
-    public function handle(array $arguments, BackendApiClient $client): array
+    protected function rules(): array
     {
-        return ToolResult::run(function () use ($arguments) {
-            $mcpUserId = (int) request()->attributes->get('mcp_user_id');
+        return [
+            'target_month' => ['required', 'string', 'regex:/^\d{4}-\d{2}$/'],
+            'source_type' => ['nullable', 'string'],
+            'source_reference' => ['nullable', 'string'],
+        ];
+    }
 
-            $draft = MonthlyAttendanceDraft::query()->create([
-                'user_id' => $mcpUserId,
-                'target_month' => $arguments['target_month'],
-                'status' => MonthlyDraftStatus::DRAFT,
-                'version' => 1,
-                'source_type' => $arguments['source_type'] ?? null,
-                'source_reference' => $arguments['source_reference'] ?? null,
-                'created_by_user_id' => $mcpUserId,
-            ]);
-
-            return $draft->toArray();
-        });
+    protected function run(Request $request, BackendApiClient $client, McpUser $user): mixed
+    {
+        return MonthlyAttendanceDraft::query()->create([
+            'user_id' => (int) $user->getKey(),
+            'target_month' => $request->get('target_month'),
+            'status' => MonthlyDraftStatus::DRAFT,
+            'version' => 1,
+            'source_type' => $request->get('source_type'),
+            'source_reference' => $request->get('source_reference'),
+            'created_by_user_id' => (int) $user->getKey(),
+        ])->toArray();
     }
 }

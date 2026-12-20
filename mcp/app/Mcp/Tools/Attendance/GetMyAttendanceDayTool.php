@@ -2,31 +2,26 @@
 
 namespace App\Mcp\Tools\Attendance;
 
-use App\Mcp\Contracts\Tool;
 use App\Mcp\Support\BackendApiClient;
-use App\Mcp\Support\ToolResult;
+use App\Mcp\Tools\FlowOfficeTool;
+use App\Models\McpUser;
+use Illuminate\Contracts\JsonSchema\JsonSchema;
+use Laravel\Mcp\Request;
+use Laravel\Mcp\Server\Tools\Annotations\IsIdempotent;
+use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
 
-class GetMyAttendanceDayTool implements Tool
+#[IsReadOnly]
+#[IsIdempotent]
+class GetMyAttendanceDayTool extends FlowOfficeTool
 {
-    public function name(): string
-    {
-        return 'get_my_attendance_day';
-    }
+    protected string $name = 'get_my_attendance_day';
 
-    public function description(): string
-    {
-        return '指定した日付(YYYY-MM-DD)の自分の日次勤怠を取得する。';
-    }
+    protected string $description = '指定した日付(YYYY-MM-DD)の自分の日次勤怠を取得する。';
 
-    public function inputSchema(): array
+    public function schema(JsonSchema $schema): array
     {
         return [
-            'type' => 'object',
-            'properties' => [
-                'date' => ['type' => 'string', 'pattern' => '^\d{4}-\d{2}-\d{2}$'],
-            ],
-            'required' => ['date'],
-            'additionalProperties' => false,
+            'date' => $schema->string()->pattern('^\\d{4}-\\d{2}-\\d{2}$')->required(),
         ];
     }
 
@@ -35,20 +30,25 @@ class GetMyAttendanceDayTool implements Tool
         return ['attendance:self:read'];
     }
 
-    public function handle(array $arguments, BackendApiClient $client): array
+    protected function rules(): array
     {
-        return ToolResult::run(function () use ($arguments, $client) {
-            $date = $arguments['date'];
-            $yearMonth = substr($date, 0, 7);
-            $month = $client->get("/attendance/months/{$yearMonth}");
-            $days = $month['days'] ?? [];
-            foreach ($days as $day) {
-                if (($day['work_date'] ?? null) === $date) {
-                    return $day;
-                }
-            }
+        return [
+            'date' => ['required', 'string', 'regex:/^\d{4}-\d{2}-\d{2}$/'],
+        ];
+    }
 
-            return ['message' => "{$date}の日次勤怠は登録されていません。", 'work_date' => $date];
-        });
+    protected function run(Request $request, BackendApiClient $client, McpUser $user): mixed
+    {
+        $date = $request->get('date');
+        $yearMonth = substr($date, 0, 7);
+        $month = $client->get("/attendance/months/{$yearMonth}");
+        $days = $month['days'] ?? [];
+        foreach ($days as $day) {
+            if (($day['work_date'] ?? null) === $date) {
+                return $day;
+            }
+        }
+
+        return ['message' => "{$date}の日次勤怠は登録されていません。", 'work_date' => $date];
     }
 }

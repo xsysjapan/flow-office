@@ -15,26 +15,34 @@
 cd mcp
 composer install
 cp .env.example .env && php artisan key:generate
-php artisan mcp:oauth-keys      # OAuth2アクセストークン署名用のRSA鍵ペアを生成する
+php artisan passport:keys       # OAuth2アクセストークン署名用のRSA鍵ペアを生成する
 touch database/database.sqlite
 php artisan migrate
+php artisan mcp:register-client "Claude" "https://claude.ai/api/mcp/auth_callback"   # 事前登録(検証済み)クライアント
 php artisan serve --port=8090
 php artisan test
 ```
+
+環境変数(`MCP_ENABLED`・`MCP_FRONTEND_LINK_URL`・`MCP_LINK_SHARED_SECRET`・`MCP_LINK_REQUEST_KEY`・
+`MCP_DCR_ENABLED`・`MCP_REDIRECT_DOMAINS`・`MCP_ALLOWED_ORIGINS`・`MCP_BACKEND_API_BASE_URL`等)は
+`.env.example`と`mcp/README.md`を参照。
 
 ## ディレクトリ構成
 
 ```
 app/
-├── Mcp/Tools/          MCPツール本体(1ツール1クラス)。中身はbackend/ APIへのHTTP呼び出し
-├── Mcp/OAuth/           DCR・認可コード+PKCE・アクセストークン(JWT)発行の実装
-├── Mcp/Contracts/       ツール・OAuthの共通インターフェース
-├── Mcp/Support/         横断的なユーティリティ
-├── Http/Controllers/    /oauth/* エンドポイント、MCPエンドポイント(/)
-└── Models/              mcp/自身のDB用モデル(oauth_*, mcp_users, mcp_user_backend_tokens,
-                          attendance_import_sessions等。docs/26参照)
+├── Mcp/Servers/         FlowOfficeServer(直接公開8ツール+ToolSearchで遅延ロード23ツール)
+├── Mcp/Tools/           MCPツール本体(1ツール1クラス、FlowOfficeToolを継承)。中身はbackend/ APIへのHTTP呼び出し
+├── Mcp/Support/         BackendSession(backendトークン解決・スコープ/Feature確認・監査・失効)、
+│                        BackendApiClient、LinkRequestSigner(署名付きrequest)、BackendLinkExchange 等
+├── OAuth/Grants/        PKCE S256限定の認可コードグラント、backend確認つきrefreshグラント
+├── Http/Controllers/OAuth/  認可(/oauth/authorize)・login・link/callback・DCR・PRM
+├── Http/Middleware/     EnsureMcpEnabled(503)、EnsureTokenNotRevoked(401)
+├── Console/Commands/    mcp:register-client, mcp:prune-audit-logs, mcp:prune-clients
+└── Models/              McpUser, McpClient, McpUserBackendToken, McpAuditLog,
+                          attendance_import_sessions等(docs/26参照)
 
-routes/api.php   MCP/OAuthエンドポイント定義
+routes/api.php   MCP・/oauth/token・DCR・well-known  routes/web.php  /oauth/authorize・login・link/callback
 database/        mcp/自身のDBのmigrations(backend/のDBとは無関係)
 ```
 
@@ -43,7 +51,7 @@ database/        mcp/自身のDBのmigrations(backend/のDBとは無関係)
 - 新しいMCPツールを追加/修正する場合は `app/Mcp/Tools/` の中の対応する1ファイルと、
   それが呼び出す `backend/routes/api.php` 側のエンドポイントだけを見れば足りる。
   `backend/app/Domain/` の実装詳細まで読み込む必要はない(mcp/はAPIクライアントに徹する)。
-- OAuth周りの調査は `app/Mcp/OAuth/` に閉じる。ツール実装(`Mcp/Tools/`)を一緒に読む必要はない。
+- OAuth周りの調査は `app/OAuth/`・`app/Http/Controllers/OAuth/`・`app/Mcp/Support/`(LinkRequestSigner等)に閉じる。ツール実装(`Mcp/Tools/`)を一緒に読む必要はない。
 - 新規MCPツール追加のように1ファイルで完結する実装は、対象ツール名と呼び出し先の
   `backend/routes/api.php`エンドポイントを指定してgeneral-purposeサブエージェントに
   実装自体を委譲し、メインの会話コンテキストを消費させない(ルート`CLAUDE.md`参照)。
@@ -52,3 +60,12 @@ database/        mcp/自身のDBのmigrations(backend/のDBとは無関係)
 
 `backend/`側のドメインロジック追加は`backend/CLAUDE.md`・`.claude/skills/`を参照。
 mcp/固有のスキルは現状なし。
+
+## ツールの追加・変更
+
+直接公開か遅延ロードかを`FlowOfficeServer`で決める(破壊的操作は直接公開)。直接公開のツールを増やす・
+説明を長くすると`tools/list`が`tests/fixtures/tools-list-full.json`の40%を超えるので、`LazyLoadingTest`で確認する。
+全ツールにアノテーション(読み取りは`IsReadOnly`)を付け、読み取りツールからbackendの書き込みAPIを呼ばない。
+手順の詳細は`mcp/README.md`。
+
+既知の制約: RFC 8707(resource)・RFC 7009(revoke)・CIMD・RFC 9207は未対応。

@@ -2,33 +2,30 @@
 
 namespace App\Mcp\Tools\MonthlyDraft;
 
-use App\Mcp\Contracts\Tool;
 use App\Mcp\Support\BackendApiClient;
-use App\Mcp\Support\ToolResult;
+use App\Mcp\Tools\FlowOfficeTool;
 use App\Models\FieldProvenance;
+use App\Models\McpUser;
 use App\Models\MonthlyAttendanceDraft;
+use Illuminate\Contracts\JsonSchema\JsonSchema;
+use Laravel\Mcp\Request;
+use Laravel\Mcp\Server\Tools\Annotations\IsIdempotent;
+use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
 
-class ListAttendanceDraftFieldsTool implements Tool
+#[IsReadOnly]
+#[IsIdempotent]
+class ListAttendanceDraftFieldsTool extends FlowOfficeTool
 {
-    public function name(): string
-    {
-        return 'list_attendance_draft_fields';
-    }
+    protected string $name = 'list_attendance_draft_fields';
 
-    public function description(): string
-    {
-        return '月次勤怠下書きに紐づく各項目(日付・項目名・値の出所・確認状況)を一覧する。'.
-            'validate_monthly_attendanceは未確認項目の名前(例: "2026-07-01:start_time")しか返さないため、'.
-            'confirm_attendance_draft_fieldに渡すfield_provenance_idはこのツールで取得すること。';
-    }
+    protected string $description = '月次勤怠下書きに紐づく各項目(日付・項目名・値の出所・確認状況)を一覧する。'.
+        'validate_monthly_attendanceは未確認項目の名前(例: "2026-07-01:start_time")しか返さないため、'.
+        'confirm_attendance_draft_fieldに渡すfield_provenance_idはこのツールで取得すること。';
 
-    public function inputSchema(): array
+    public function schema(JsonSchema $schema): array
     {
         return [
-            'type' => 'object',
-            'properties' => ['draft_id' => ['type' => 'integer']],
-            'required' => ['draft_id'],
-            'additionalProperties' => false,
+            'draft_id' => $schema->integer()->required(),
         ];
     }
 
@@ -37,16 +34,20 @@ class ListAttendanceDraftFieldsTool implements Tool
         return ['attendance:self:read'];
     }
 
-    public function handle(array $arguments, BackendApiClient $client): array
+    protected function rules(): array
     {
-        return ToolResult::run(function () use ($arguments) {
-            $mcpUserId = (int) request()->attributes->get('mcp_user_id');
-            $draft = MonthlyAttendanceDraft::query()->where('user_id', $mcpUserId)->findOrFail($arguments['draft_id']);
+        return [
+            'draft_id' => ['required', 'integer'],
+        ];
+    }
 
-            return FieldProvenance::latestForEntity(FieldProvenance::ENTITY_MONTHLY_ATTENDANCE_DRAFT, $draft->id)
-                ->sortBy('field_name')
-                ->values()
-                ->toArray();
-        });
+    protected function run(Request $request, BackendApiClient $client, McpUser $user): mixed
+    {
+        $draft = MonthlyAttendanceDraft::query()->where('user_id', (int) $user->getKey())->findOrFail($request->get('draft_id'));
+
+        return FieldProvenance::latestForEntity(FieldProvenance::ENTITY_MONTHLY_ATTENDANCE_DRAFT, $draft->id)
+            ->sortBy('field_name')
+            ->values()
+            ->toArray();
     }
 }

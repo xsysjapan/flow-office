@@ -1,8 +1,7 @@
 <?php
 
-use Illuminate\Foundation\Inspiring;
-use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\Schedule;
 
-Artisan::command('inspire', function () {
-    $this->comment(Inspiring::quote());
-})->purpose('Display an inspiring quote');
+// 監査ログ(90日保持)と、トークン未発行のDCRクライアントの掃除。
+Schedule::command('mcp:prune-audit-logs')->daily();
+Schedule::command('mcp:prune-clients')->daily();

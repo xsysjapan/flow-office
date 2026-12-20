@@ -2,37 +2,30 @@
 
 namespace App\Mcp\Tools\MonthlyDraft;
 
-use App\Mcp\Contracts\Tool;
 use App\Mcp\Support\AttendanceDraftDayApplier;
 use App\Mcp\Support\BackendApiClient;
-use App\Mcp\Support\ToolResult;
+use App\Mcp\Tools\FlowOfficeTool;
+use App\Models\McpUser;
+use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Illuminate\Support\Collection;
+use Laravel\Mcp\Request;
+use Laravel\Mcp\Server\Tools\Annotations\IsDestructive;
 
-class BulkUpdateAttendanceDaysTool implements Tool
+#[IsDestructive(false)]
+class BulkUpdateAttendanceDaysTool extends FlowOfficeTool
 {
-    public function name(): string
-    {
-        return 'bulk_update_attendance_days';
-    }
+    protected string $name = 'bulk_update_attendance_days';
 
-    public function description(): string
-    {
-        return '月次勤怠下書きへ複数日分の勤務候補をまとめて反映する(docs/26「一括更新API」)。'.
-            '楽観ロック(expected_version)・冪等性(idempotency_key)に対応する。';
-    }
+    protected string $description = '月次勤怠下書きへ複数日分の勤務候補をまとめて反映する(docs/26「一括更新API」)。'.
+        '楽観ロック(expected_version)・冪等性(idempotency_key)に対応する。';
 
-    public function inputSchema(): array
+    public function schema(JsonSchema $schema): array
     {
         return [
-            'type' => 'object',
-            'properties' => [
-                'draft_id' => ['type' => 'integer'],
-                'expected_version' => ['type' => 'integer'],
-                'days' => ['type' => 'array', 'items' => DaySchema::schema()],
-                'idempotency_key' => ['type' => 'string'],
-            ],
-            'required' => ['draft_id', 'expected_version', 'days'],
-            'additionalProperties' => false,
+            'draft_id' => $schema->integer()->required(),
+            'expected_version' => $schema->integer()->required(),
+            'days' => $schema->array()->items(DaySchema::schema($schema))->required(),
+            'idempotency_key' => $schema->string(),
         ];
     }
 
@@ -41,29 +34,34 @@ class BulkUpdateAttendanceDaysTool implements Tool
         return ['attendance:self:update'];
     }
 
-    public function handle(array $arguments, BackendApiClient $client): array
+    protected function rules(): array
     {
-        return ToolResult::run(function () use ($arguments, $client) {
-            $mcpUserId = (int) request()->attributes->get('mcp_user_id');
+        return [
+            'draft_id' => ['required', 'integer'],
+            'expected_version' => ['required', 'integer'],
+            'days' => ['required', 'array'],
+            'idempotency_key' => ['nullable', 'string'],
+        ];
+    }
 
-            $applier = new AttendanceDraftDayApplier;
-            $result = $applier->apply(
-                $client,
-                $arguments['draft_id'],
-                $mcpUserId,
-                $arguments['expected_version'],
-                $arguments['days'],
-                $arguments['idempotency_key'] ?? null,
-                $mcpUserId,
-            );
+    protected function run(Request $request, BackendApiClient $client, McpUser $user): mixed
+    {
+        $result = (new AttendanceDraftDayApplier)->apply(
+            $client,
+            $request->get('draft_id'),
+            (int) $user->getKey(),
+            $request->get('expected_version'),
+            $request->get('days'),
+            $request->get('idempotency_key'),
+            (int) $user->getKey(),
+        );
 
-            $rejected = Collection::make($result['results'])->contains(fn ($r) => $r['status'] === 'REJECTED');
+        $rejected = Collection::make($result['results'])->contains(fn ($r) => $r['status'] === 'REJECTED');
 
-            return [
-                'status' => $rejected ? 'PARTIALLY_ACCEPTED' : 'ACCEPTED',
-                'draft' => $result['draft']->toArray(),
-                'results' => $result['results'],
-            ];
-        });
+        return [
+            'status' => $rejected ? 'PARTIALLY_ACCEPTED' : 'ACCEPTED',
+            'draft' => $result['draft']->toArray(),
+            'results' => $result['results'],
+        ];
     }
 }

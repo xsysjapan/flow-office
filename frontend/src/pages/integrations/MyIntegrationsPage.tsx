@@ -37,6 +37,12 @@ const SELECTABLE_SCOPES: Array<{ value: IntegrationScopeType; label: string }> =
   { value: 'report:self:import', label: '作業報告書を取り込む' },
 ]
 
+// 一覧の種別表示。SSO承認で成立したMCP連携(mcp_client)は「MCP連携」と表示し、再発行は出さない。
+const LIST_CLIENT_TYPE_LABELS: Record<IntegrationClientType, string> = {
+  ...CLIENT_TYPE_LABELS,
+  mcp_client: 'MCP連携',
+}
+
 const SCOPE_LABELS: Record<IntegrationScopeType, string> = {
   'profile:self:read': '自分のプロフィールを閲覧する',
   ...Object.fromEntries(SELECTABLE_SCOPES.map((s) => [s.value, s.label])),
@@ -57,7 +63,7 @@ export function MyIntegrationsPage() {
   const reissueToken = useReissueIntegrationToken()
 
   const [isFormOpen, setIsFormOpen] = useState(false)
-  const [clientType, setClientType] = useState<IntegrationClientType>('mcp_client')
+  const [clientType, setClientType] = useState<IntegrationClientType>('api_client')
   const [clientName, setClientName] = useState('')
   const [purpose, setPurpose] = useState('')
   const [scopes, setScopes] = useState<IntegrationScopeType[]>([])
@@ -72,7 +78,7 @@ export function MyIntegrationsPage() {
   }
 
   const resetForm = () => {
-    setClientType('mcp_client')
+    setClientType('api_client')
     setClientName('')
     setPurpose('')
     setScopes([])
@@ -166,11 +172,14 @@ export function MyIntegrationsPage() {
                 value={clientType}
                 onChange={(e) => setClientType(e.target.value as IntegrationClientType)}
               >
-                {Object.entries(CLIENT_TYPE_LABELS).map(([value, label]) => (
-                  <option key={value} value={value}>
-                    {label}
-                  </option>
-                ))}
+                {/* MCP連携はAIサービスからのSSO承認で作るため、手動登録の種別には出さない */}
+                {Object.entries(CLIENT_TYPE_LABELS)
+                  .filter(([value]) => value !== 'mcp_client')
+                  .map(([value, label]) => (
+                    <option key={value} value={value}>
+                      {label}
+                    </option>
+                  ))}
               </NativeSelect>
             </FormField>
             <FormField label="名称" htmlFor="integration-form-name" required error={registerErrors.of('client_name')}>
@@ -192,7 +201,18 @@ export function MyIntegrationsPage() {
           </FormField>
 
           <fieldset className="mb-4">
-            <legend className="mb-1.5 text-sm font-medium text-foreground">許可する操作</legend>
+            <div className="mb-1.5 flex items-center justify-between">
+              <legend className="text-sm font-medium text-foreground">許可する操作</legend>
+              <label className="flex items-center gap-2 text-sm text-foreground">
+                <Checkbox
+                  checked={scopes.length === SELECTABLE_SCOPES.length}
+                  onCheckedChange={() =>
+                    setScopes(scopes.length === SELECTABLE_SCOPES.length ? [] : SELECTABLE_SCOPES.map((s) => s.value))
+                  }
+                />
+                すべて選択
+              </label>
+            </div>
             <p className="mb-2 text-xs text-muted-foreground">
               自分のプロフィール参照は常に許可されます。他人の勤怠閲覧・承認・組織設定の変更はこの連携では行えません。
             </p>
@@ -253,7 +273,7 @@ export function MyIntegrationsPage() {
             {list.map((integration) => (
               <TableRow key={integration.id}>
                 <TableCell className="whitespace-normal min-w-48 font-medium text-foreground">{integration.client_name}</TableCell>
-                <TableCell className="text-muted-foreground">{CLIENT_TYPE_LABELS[integration.client_type]}</TableCell>
+                <TableCell className="text-muted-foreground">{LIST_CLIENT_TYPE_LABELS[integration.client_type]}</TableCell>
                 <TableCell className="text-muted-foreground">
                   {(integration.scopes ?? []).map((scope) => SCOPE_LABELS[scope] ?? scope).join(' / ') || '-'}
                 </TableCell>
@@ -269,6 +289,7 @@ export function MyIntegrationsPage() {
                   {integration.status === 'active' && (
                     <IntegrationRowMenu
                       integration={integration}
+                      canReissue={integration.client_type !== 'mcp_client'}
                       onReissue={() => {
                         reissueToken.reset()
                         setReissueTarget(integration)
@@ -325,10 +346,12 @@ export function MyIntegrationsPage() {
  */
 function IntegrationRowMenu({
   integration,
+  canReissue,
   onReissue,
   onRevoke,
 }: {
   integration: ApplicationIntegration
+  canReissue: boolean
   onReissue: () => void
   onRevoke: () => void
 }) {
@@ -347,7 +370,7 @@ function IntegrationRowMenu({
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
-        <DropdownMenuItem onSelect={runAfterClose(onReissue)}>トークン再発行</DropdownMenuItem>
+        {canReissue && <DropdownMenuItem onSelect={runAfterClose(onReissue)}>トークン再発行</DropdownMenuItem>}
         <DropdownMenuItem variant="destructive" onSelect={runAfterClose(onRevoke)}>
           停止する
         </DropdownMenuItem>

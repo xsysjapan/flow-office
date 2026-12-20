@@ -1694,6 +1694,22 @@ export interface ApplicationIntegration {
   created_at: string | null;
 }
 
+/** AIクライアントのMCP連携の許可画面(`/mcp-link`)が表示する、署名付きrequestの検証結果。 */
+export interface McpLinkRequestScope {
+  key: string;
+  label: string;
+  required: boolean;
+  write: boolean;
+}
+
+export interface McpLinkRequest {
+  client_name: string;
+  verified: boolean;
+  redirect_host: string;
+  scopes: McpLinkRequestScope[];
+  cancel_url: string;
+}
+
 /** UC-N001: 自分宛て通知。confirmed_atがnullなら未読。 */
 export interface Notification {
   id: string;

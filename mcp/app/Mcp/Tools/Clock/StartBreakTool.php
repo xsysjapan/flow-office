@@ -2,34 +2,27 @@
 
 namespace App\Mcp\Tools\Clock;
 
-use App\Mcp\Contracts\Tool;
 use App\Mcp\Support\BackendApiClient;
-use App\Mcp\Support\ToolResult;
+use App\Mcp\Tools\FlowOfficeTool;
+use App\Models\McpUser;
+use Illuminate\Contracts\JsonSchema\JsonSchema;
+use Laravel\Mcp\Request;
+use Laravel\Mcp\Server\Tools\Annotations\IsDestructive;
 
-class StartBreakTool implements Tool
+#[IsDestructive(false)]
+class StartBreakTool extends FlowOfficeTool
 {
-    public function name(): string
-    {
-        return 'start_break';
-    }
+    protected string $name = 'start_break';
 
-    public function description(): string
-    {
-        return '休憩開始の打刻を行う(UC-A002)。';
-    }
-
-    public function inputSchema(): array
-    {
-        return ['type' => 'object', 'properties' => new \stdClass, 'additionalProperties' => false];
-    }
+    protected string $description = '休憩開始の打刻を行う(UC-A002)。';
 
     public function requiredScopes(): array
     {
         return ['attendance:self:clock'];
     }
 
-    public function handle(array $arguments, BackendApiClient $client): array
+    protected function run(Request $request, BackendApiClient $client, McpUser $user): mixed
     {
-        return ToolResult::run(fn () => $client->post('/attendance/break/start'));
+        return $client->post('/attendance/break/start');
     }
 }

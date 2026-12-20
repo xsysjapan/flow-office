@@ -22,5 +22,6 @@ class ApplicationIntegrationRegistered extends ShouldBeStored
         public readonly int $personalAccessTokenId,
         public readonly array $scopes,
         public readonly string $registeredByUserId,
+        public readonly ?string $operationRoute = null,
     ) {}
 }

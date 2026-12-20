@@ -2,34 +2,29 @@
 
 namespace App\Mcp\Tools\Attendance;
 
-use App\Mcp\Contracts\Tool;
 use App\Mcp\Support\BackendApiClient;
-use App\Mcp\Support\ToolResult;
+use App\Mcp\Tools\FlowOfficeTool;
+use App\Models\McpUser;
+use Illuminate\Contracts\JsonSchema\JsonSchema;
+use Laravel\Mcp\Request;
+use Laravel\Mcp\Server\Tools\Annotations\IsIdempotent;
+use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
 
-class GetMyCalendarTool implements Tool
+#[IsReadOnly]
+#[IsIdempotent]
+class GetMyCalendarTool extends FlowOfficeTool
 {
-    public function name(): string
-    {
-        return 'get_my_calendar';
-    }
+    protected string $name = 'get_my_calendar';
 
-    public function description(): string
-    {
-        return '対象年の会社カレンダー(所定休日・法定休日等)一覧を取得する。';
-    }
-
-    public function inputSchema(): array
-    {
-        return ['type' => 'object', 'properties' => new \stdClass, 'additionalProperties' => false];
-    }
+    protected string $description = '対象年の会社カレンダー(所定休日・法定休日等)一覧を取得する。';
 
     public function requiredScopes(): array
     {
         return ['schedule:self:read'];
     }
 
-    public function handle(array $arguments, BackendApiClient $client): array
+    protected function run(Request $request, BackendApiClient $client, McpUser $user): mixed
     {
-        return ToolResult::run(fn () => $client->get('/work-calendars'));
+        return $client->get('/work-calendars');
     }
 }

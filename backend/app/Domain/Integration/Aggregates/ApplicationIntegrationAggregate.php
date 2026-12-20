@@ -44,6 +44,7 @@ class ApplicationIntegrationAggregate extends AggregateRoot
         int $personalAccessTokenId,
         array $scopes,
         string $registeredByUserId,
+        ?string $operationRoute = null,
     ): self {
         $this->recordThat(new ApplicationIntegrationRegistered(
             ownerType: $ownerType,
@@ -54,6 +55,7 @@ class ApplicationIntegrationAggregate extends AggregateRoot
             personalAccessTokenId: $personalAccessTokenId,
             scopes: $scopes,
             registeredByUserId: $registeredByUserId,
+            operationRoute: $operationRoute,
         ));
 
         return $this;

@@ -17,7 +17,8 @@
 	rewrite /flow-office/mcp /flow-office/mcp/
 
 	# mcpは自身でパスprefixを持たないため、"/flow-office/mcp" を丸ごと剥がして転送する
-	# (JSON-RPCエンドポイントは相対/、OAuth関連は/oauth/*, /link, /.well-known/*)。
+	# (JSON-RPCエンドポイントは相対/、OAuth関連は/oauth/*。
+	# ホスト直下の/.well-known/*(パス付きPRMを含む)も下で別途mcpへ転送する)。
 	handle_path /flow-office/mcp/* {
 		reverse_proxy 127.0.0.1:8090
 	}

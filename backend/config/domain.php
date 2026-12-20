@@ -310,9 +310,11 @@ use App\Domain\ExpenseClaim\Handlers\ReturnExpenseClaimHandler;
 use App\Domain\ExpenseClaim\Handlers\SubmitExpenseClaimHandler;
 use App\Domain\ExpenseClaim\Handlers\UpdateExpenseClaimTitleHandler;
 use App\Domain\ExpenseClaim\Handlers\UpdateExpenseItemHandler;
+use App\Domain\Integration\Commands\AuthorizeMcpLink;
 use App\Domain\Integration\Commands\RegisterIntegration;
 use App\Domain\Integration\Commands\ReissueIntegrationToken;
 use App\Domain\Integration\Commands\RevokeIntegration;
+use App\Domain\Integration\Handlers\AuthorizeMcpLinkHandler;
 use App\Domain\Integration\Handlers\RegisterIntegrationHandler;
 use App\Domain\Integration\Handlers\ReissueIntegrationTokenHandler;
 use App\Domain\Integration\Handlers\RevokeIntegrationHandler;
@@ -602,6 +604,7 @@ return [
         DisableAuthenticationKey::class => DisableAuthenticationKeyHandler::class,
 
         RegisterIntegration::class => RegisterIntegrationHandler::class,
+        AuthorizeMcpLink::class => AuthorizeMcpLinkHandler::class,
         RevokeIntegration::class => RevokeIntegrationHandler::class,
         ReissueIntegrationToken::class => ReissueIntegrationTokenHandler::class,
 

@@ -36,6 +36,8 @@ use App\Http\Controllers\Api\ExternalIntegrationConnectionController;
 use App\Http\Controllers\Api\ExternalIntegrationOAuthController;
 use App\Http\Controllers\Api\HolidayCalendarSourceController;
 use App\Http\Controllers\Api\IntegrationController;
+use App\Http\Controllers\Api\McpLinkController;
+use App\Http\Controllers\Api\McpLinkExchangeController;
 use App\Http\Controllers\Api\LegalHolidayDesignationController;
 use App\Http\Controllers\Api\MockOidcUserController;
 use App\Http\Controllers\Api\NotificationController;
@@ -106,6 +108,10 @@ Route::post('/dev/external-employee-mappings', DevCreateExternalEmployeeMappingC
 // 届くため、Sanctumトークンを持たない)。stateの署名・有効期限で改ざん・再利用を防ぐ
 // (ExternalIntegrationOAuthController参照)。
 Route::get('/admin/external-integration-connections/oauth/callback', [ExternalIntegrationOAuthController::class, 'callback']);
+
+// UC-I004: mcp/がワンタイムコードを連携トークンへ交換するサーバー間API。Sanctumではなく
+// `X-Mcp-Link-Secret`(共有シークレット。McpLinkExchangeController)だけで認証する。
+Route::post('/integrations/mcp-link/exchange', [McpLinkExchangeController::class, 'exchange'])->middleware('throttle:60,1');
 
 Route::middleware(['auth:sanctum', 'account.active', 'feature.route'])->group(function () {
     Route::get('/access/me', EffectiveAccessController::class);
@@ -541,6 +547,9 @@ Route::middleware(['auth:sanctum', 'account.active', 'feature.route'])->group(fu
     // 権限を持たせない)。
     Route::get('/users/me/integrations', [IntegrationController::class, 'indexMine']);
     Route::post('/users/me/integrations', [IntegrationController::class, 'store']);
+    // UC-I004: AIクライアントのMCP連携(SSOログイン済みの本人の承認)。
+    Route::get('/users/me/integrations/mcp-link-requests', [McpLinkController::class, 'show'])->middleware('throttle:30,1');
+    Route::post('/users/me/integrations/mcp-link-codes', [McpLinkController::class, 'store'])->middleware('throttle:10,1');
     Route::post('/users/me/integrations/{integration}/reissue', [IntegrationController::class, 'reissue']);
     Route::post('/users/me/integrations/{integration}/revoke', [IntegrationController::class, 'revoke']);
 

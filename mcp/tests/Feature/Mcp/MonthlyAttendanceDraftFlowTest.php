@@ -2,10 +2,8 @@
 
 namespace Tests\Feature\Mcp;
 
-use App\Models\OauthClient;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
-use Illuminate\Support\Str;
 use Tests\TestCase;
 
 /**
@@ -17,67 +15,44 @@ class MonthlyAttendanceDraftFlowTest extends TestCase
 {
     use RefreshDatabase;
 
-    private const REDIRECT_URI = 'http://127.0.0.1:9999/callback';
+    private const SCOPES = [
+        'report:self:import', 'attendance:self:read', 'attendance:self:draft',
+        'attendance:self:update', 'attendance:self:validate', 'attendance:self:submit',
+    ];
 
-    private function obtainAccessToken(array $scopes): string
+    private const DIRECT = ['get_my_attendance_day', 'get_my_attendance_month', 'clock_in', 'clock_out',
+        'submit_monthly_attendance', 'cancel_monthly_attendance_submission', 'delete_attendance_day_draft', 'apply_import_to_monthly_draft'];
+
+    /** 直接公開のツールは tools/call、それ以外は遅延ロードの execute_tools 経由で呼ぶ。 */
+    private function rawCall(string $name, array $arguments): \Illuminate\Testing\TestResponse
     {
-        $client = OauthClient::query()->create([
-            'client_id' => 'mcp_'.Str::random(32),
-            'client_name' => 'Test Claude',
-            'redirect_uris' => [self::REDIRECT_URI],
-            'grant_types' => ['authorization_code', 'refresh_token'],
-            'token_endpoint_auth_method' => 'none',
-        ]);
+        $params = in_array($name, self::DIRECT, true)
+            ? ['name' => $name, 'arguments' => (object) $arguments]
+            : ['name' => 'execute_tools', 'arguments' => ['calls' => [['name' => $name, 'arguments' => (object) $arguments]]]];
 
-        $verifier = rtrim(strtr(base64_encode(random_bytes(32)), '+/', '-_'), '=');
-        $challenge = rtrim(strtr(base64_encode(hash('sha256', $verifier, true)), '+/', '-_'), '=');
-
-        Http::fake([
-            '*/auth/me' => Http::response(['id' => 42, 'email' => 'yuto.nagano@xsys.co.jp', 'timezone' => 'Asia/Tokyo'], 200),
-        ]);
-
-        $this->post('/link', [
-            'token' => 'plain-backend-token',
-            'scopes' => array_values(array_unique([...$scopes, 'profile:self:read'])),
-        ])->assertRedirect();
-
-        $authorizeQuery = [
-            'response_type' => 'code',
-            'client_id' => $client->client_id,
-            'redirect_uri' => self::REDIRECT_URI,
-            'scope' => implode(' ', $scopes),
-            'state' => 'xyz',
-            'code_challenge' => $challenge,
-            'code_challenge_method' => 'S256',
-        ];
-
-        $approveResponse = $this->post('/oauth/authorize', [...$authorizeQuery, 'approve' => '1']);
-        parse_str((string) parse_url($approveResponse->headers->get('Location'), PHP_URL_QUERY), $redirectParams);
-
-        $tokenResponse = $this->post('/oauth/token', [
-            'grant_type' => 'authorization_code',
-            'client_id' => $client->client_id,
-            'redirect_uri' => self::REDIRECT_URI,
-            'code' => $redirectParams['code'],
-            'code_verifier' => $verifier,
-        ]);
-
-        return $tokenResponse->json('access_token');
+        return $this->postJson('/', ['jsonrpc' => '2.0', 'id' => 1, 'method' => 'tools/call', 'params' => $params]);
     }
 
-    private function callTool(string $accessToken, string $name, array $arguments = []): array
+    /** @return array{0: bool, 1: string} [isError, text] */
+    private function rawResult(string $name, array $arguments): array
     {
-        $response = $this->withHeader('Authorization', "Bearer {$accessToken}")->postJson('/', [
-            'jsonrpc' => '2.0',
-            'id' => 1,
-            'method' => 'tools/call',
-            'params' => ['name' => $name, 'arguments' => $arguments],
-        ]);
-
+        $response = $this->rawCall($name, $arguments);
         $response->assertOk();
-        $this->assertFalse((bool) $response->json('result.isError'), (string) $response->json('result.content.0.text'));
+        $result = $this->rpcBody($response)['result'];
+        if (in_array($name, self::DIRECT, true)) {
+            return [(bool) ($result['isError'] ?? false), (string) $result['content'][0]['text']];
+        }
+        $inner = json_decode($result['content'][0]['text'], true)['results'][0];
 
-        return json_decode($response->json('result.content.0.text'), true);
+        return [(bool) ($inner['isError'] ?? false), (string) $inner['content'][0]['text']];
+    }
+
+    private function callTool(string $name, array $arguments = []): array
+    {
+        [$isError, $text] = $this->rawResult($name, $arguments);
+        $this->assertFalse($isError, $text);
+
+        return json_decode($text, true);
     }
 
     public function test_the_full_import_to_submission_flow_only_touches_backend_via_existing_apis(): void
@@ -86,7 +61,7 @@ class MonthlyAttendanceDraftFlowTest extends TestCase
             'report:self:import', 'attendance:self:read', 'attendance:self:draft',
             'attendance:self:update', 'attendance:self:validate', 'attendance:self:submit',
         ];
-        $accessToken = $this->obtainAccessToken($scopes);
+        $this->actingAsLinkedUser($scopes);
 
         Http::fake([
             '*/auth/me' => Http::response(['id' => 42, 'email' => 'yuto.nagano@xsys.co.jp', 'timezone' => 'Asia/Tokyo'], 200),
@@ -102,26 +77,26 @@ class MonthlyAttendanceDraftFlowTest extends TestCase
             '*/attendance/months/2026-07/submit' => Http::response(['id' => 900, 'status' => 'submitted'], 200),
         ]);
 
-        $session = $this->callTool($accessToken, 'create_attendance_import_session', ['target_month' => '2026-07']);
+        $session = $this->callTool('create_attendance_import_session', ['target_month' => '2026-07']);
         $this->assertSame('created', $session['status']);
 
-        $this->callTool($accessToken, 'upload_attendance_import_data', [
+        $this->callTool('upload_attendance_import_data', [
             'session_id' => $session['id'],
             'days' => [
                 ['date' => '2026-07-01', 'startTime' => '09:00', 'endTime' => '18:00', 'breaks' => []],
             ],
         ]);
 
-        $previewed = $this->callTool($accessToken, 'preview_attendance_import', ['session_id' => $session['id']]);
+        $previewed = $this->callTool('preview_attendance_import', ['session_id' => $session['id']]);
         $this->assertSame('previewed', $previewed['status']);
         $this->assertCount(1, $previewed['items']);
 
-        $applied = $this->callTool($accessToken, 'apply_import_to_monthly_draft', ['session_id' => $session['id']]);
+        $applied = $this->callTool('apply_import_to_monthly_draft', ['session_id' => $session['id']]);
         $this->assertSame('applied', $applied['session']['status']);
         $this->assertSame('ready_to_submit', $applied['draft']['status']);
         $this->assertSame([['date' => '2026-07-01', 'status' => 'ACCEPTED', 'errors' => []]], $applied['results']);
 
-        $submitted = $this->callTool($accessToken, 'submit_monthly_attendance', [
+        $submitted = $this->callTool('submit_monthly_attendance', [
             'draft_id' => $applied['draft']['id'],
             'approver_user_id' => 7,
         ]);
@@ -137,7 +112,7 @@ class MonthlyAttendanceDraftFlowTest extends TestCase
             'report:self:import', 'attendance:self:read', 'attendance:self:draft',
             'attendance:self:update', 'attendance:self:validate', 'attendance:self:submit',
         ];
-        $accessToken = $this->obtainAccessToken($scopes);
+        $this->actingAsLinkedUser($scopes);
 
         Http::fake([
             '*/auth/me' => Http::response(['id' => 42, 'email' => 'yuto.nagano@xsys.co.jp', 'timezone' => 'Asia/Tokyo'], 200),
@@ -157,29 +132,20 @@ class MonthlyAttendanceDraftFlowTest extends TestCase
             '*/attendance/months/2026-07/submit' => Http::response(['id' => 900, 'status' => 'submitted'], 200),
         ]);
 
-        $session = $this->callTool($accessToken, 'create_attendance_import_session', ['target_month' => '2026-07']);
-        $this->callTool($accessToken, 'upload_attendance_import_data', [
+        $session = $this->callTool('create_attendance_import_session', ['target_month' => '2026-07']);
+        $this->callTool('upload_attendance_import_data', [
             'session_id' => $session['id'],
             'days' => [
                 ['date' => '2026-07-01', 'startTime' => '09:00', 'endTime' => '18:00', 'breaks' => []],
             ],
         ]);
-        $this->callTool($accessToken, 'preview_attendance_import', ['session_id' => $session['id']]);
-        $applied = $this->callTool($accessToken, 'apply_import_to_monthly_draft', ['session_id' => $session['id']]);
+        $this->callTool('preview_attendance_import', ['session_id' => $session['id']]);
+        $applied = $this->callTool('apply_import_to_monthly_draft', ['session_id' => $session['id']]);
 
-        $response = $this->withHeader('Authorization', "Bearer {$accessToken}")->postJson('/', [
-            'jsonrpc' => '2.0',
-            'id' => 1,
-            'method' => 'tools/call',
-            'params' => [
-                'name' => 'submit_monthly_attendance',
-                'arguments' => ['draft_id' => $applied['draft']['id'], 'approver_user_id' => 7],
-            ],
-        ]);
+        [$isError, $text] = $this->rawResult('submit_monthly_attendance', ['draft_id' => $applied['draft']['id'], 'approver_user_id' => 7]);
 
-        $response->assertOk();
-        $response->assertJsonPath('result.isError', true);
-        $this->assertStringContainsString('AI_INFERRED_VALUE_UNCONFIRMED', $response->json('result.content.0.text'));
+        $this->assertTrue($isError);
+        $this->assertStringContainsString('AI_INFERRED_VALUE_UNCONFIRMED', $text);
         Http::assertNotSent(fn ($request) => str_contains((string) $request->url(), '/submit'));
     }
 }

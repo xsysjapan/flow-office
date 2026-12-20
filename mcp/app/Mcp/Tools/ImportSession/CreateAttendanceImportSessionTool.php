@@ -2,36 +2,29 @@
 
 namespace App\Mcp\Tools\ImportSession;
 
-use App\Mcp\Contracts\Tool;
 use App\Mcp\Support\BackendApiClient;
-use App\Mcp\Support\ToolResult;
+use App\Mcp\Tools\FlowOfficeTool;
 use App\Models\AttendanceImportSession;
 use App\Models\ImportSessionStatus;
+use App\Models\McpUser;
+use Illuminate\Contracts\JsonSchema\JsonSchema;
+use Laravel\Mcp\Request;
+use Laravel\Mcp\Server\Tools\Annotations\IsDestructive;
 
-class CreateAttendanceImportSessionTool implements Tool
+#[IsDestructive(false)]
+class CreateAttendanceImportSessionTool extends FlowOfficeTool
 {
-    public function name(): string
-    {
-        return 'create_attendance_import_session';
-    }
+    protected string $name = 'create_attendance_import_session';
 
-    public function description(): string
-    {
-        return '作業報告書インポートセッションを作成する(docs/26 UC-R001手順3)。'.
-            'mcp/自身のDBに保持し、backend/には書き込まない。';
-    }
+    protected string $description = '作業報告書インポートセッションを作成する(docs/26 UC-R001手順3)。'.
+        'mcp/自身のDBに保持し、backend/には書き込まない。';
 
-    public function inputSchema(): array
+    public function schema(JsonSchema $schema): array
     {
         return [
-            'type' => 'object',
-            'properties' => [
-                'target_month' => ['type' => 'string', 'pattern' => '^\d{4}-\d{2}$'],
-                'source_file_name' => ['type' => 'string'],
-                'source_file_hash' => ['type' => 'string'],
-            ],
-            'required' => ['target_month'],
-            'additionalProperties' => false,
+            'target_month' => $schema->string()->pattern('^\\d{4}-\\d{2}$')->required(),
+            'source_file_name' => $schema->string(),
+            'source_file_hash' => $schema->string(),
         ];
     }
 
@@ -40,22 +33,25 @@ class CreateAttendanceImportSessionTool implements Tool
         return ['report:self:import'];
     }
 
-    public function handle(array $arguments, BackendApiClient $client): array
+    protected function rules(): array
     {
-        return ToolResult::run(function () use ($arguments) {
-            $mcpUserId = (int) request()->attributes->get('mcp_user_id');
+        return [
+            'target_month' => ['required', 'string', 'regex:/^\d{4}-\d{2}$/'],
+            'source_file_name' => ['nullable', 'string'],
+            'source_file_hash' => ['nullable', 'string'],
+        ];
+    }
 
-            $session = AttendanceImportSession::query()->create([
-                'user_id' => $mcpUserId,
-                'target_month' => $arguments['target_month'],
-                'status' => ImportSessionStatus::CREATED,
-                'source_type' => 'work_report',
-                'source_file_name' => $arguments['source_file_name'] ?? null,
-                'source_file_hash' => $arguments['source_file_hash'] ?? null,
-                'client_type' => 'ai_application',
-            ]);
-
-            return $session->toArray();
-        });
+    protected function run(Request $request, BackendApiClient $client, McpUser $user): mixed
+    {
+        return AttendanceImportSession::query()->create([
+            'user_id' => (int) $user->getKey(),
+            'target_month' => $request->get('target_month'),
+            'status' => ImportSessionStatus::CREATED,
+            'source_type' => 'work_report',
+            'source_file_name' => $request->get('source_file_name'),
+            'source_file_hash' => $request->get('source_file_hash'),
+            'client_type' => 'ai_application',
+        ])->toArray();
     }
 }

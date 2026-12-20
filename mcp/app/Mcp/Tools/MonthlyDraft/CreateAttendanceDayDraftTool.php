@@ -2,34 +2,27 @@
 
 namespace App\Mcp\Tools\MonthlyDraft;
 
-use App\Mcp\Contracts\Tool;
 use App\Mcp\Support\AttendanceDraftDayApplier;
 use App\Mcp\Support\BackendApiClient;
-use App\Mcp\Support\ToolResult;
+use App\Mcp\Tools\FlowOfficeTool;
+use App\Models\McpUser;
+use Illuminate\Contracts\JsonSchema\JsonSchema;
+use Laravel\Mcp\Request;
+use Laravel\Mcp\Server\Tools\Annotations\IsDestructive;
 
-class CreateAttendanceDayDraftTool implements Tool
+#[IsDestructive(false)]
+class CreateAttendanceDayDraftTool extends FlowOfficeTool
 {
-    public function name(): string
-    {
-        return 'create_attendance_day_draft';
-    }
+    protected string $name = 'create_attendance_day_draft';
 
-    public function description(): string
-    {
-        return '月次勤怠下書きに1日分の勤務候補を追加する(内部的にはbulk_update_attendance_daysの1日版)。';
-    }
+    protected string $description = '月次勤怠下書きに1日分の勤務候補を追加する(内部的にはbulk_update_attendance_daysの1日版)。';
 
-    public function inputSchema(): array
+    public function schema(JsonSchema $schema): array
     {
         return [
-            'type' => 'object',
-            'properties' => [
-                'draft_id' => ['type' => 'integer'],
-                'expected_version' => ['type' => 'integer'],
-                'day' => DaySchema::schema(),
-            ],
-            'required' => ['draft_id', 'expected_version', 'day'],
-            'additionalProperties' => false,
+            'draft_id' => $schema->integer()->required(),
+            'expected_version' => $schema->integer()->required(),
+            'day' => DaySchema::schema($schema)->required(),
         ];
     }
 
@@ -38,23 +31,27 @@ class CreateAttendanceDayDraftTool implements Tool
         return ['attendance:self:update'];
     }
 
-    public function handle(array $arguments, BackendApiClient $client): array
+    protected function rules(): array
     {
-        return ToolResult::run(function () use ($arguments, $client) {
-            $mcpUserId = (int) request()->attributes->get('mcp_user_id');
+        return [
+            'draft_id' => ['required', 'integer'],
+            'expected_version' => ['required', 'integer'],
+            'day' => ['required', 'array'],
+        ];
+    }
 
-            $applier = new AttendanceDraftDayApplier;
-            $result = $applier->apply(
-                $client,
-                $arguments['draft_id'],
-                $mcpUserId,
-                $arguments['expected_version'],
-                [$arguments['day']],
-                null,
-                $mcpUserId,
-            );
+    protected function run(Request $request, BackendApiClient $client, McpUser $user): mixed
+    {
+        $result = (new AttendanceDraftDayApplier)->apply(
+            $client,
+            $request->get('draft_id'),
+            (int) $user->getKey(),
+            $request->get('expected_version'),
+            [$request->get('day')],
+            null,
+            (int) $user->getKey(),
+        );
 
-            return ['draft' => $result['draft']->toArray(), 'results' => $result['results']];
-        });
+        return ['draft' => $result['draft']->toArray(), 'results' => $result['results']];
     }
 }

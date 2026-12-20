@@ -59,9 +59,8 @@ XSERVERの共有ホスティングでは`.htaccess`(`AllowOverride All`相当)�
 
 デプロイ用ユーザーと実行時のWebサーバーユーザーが異なる場合、`storage/`・
 `bootstrap/cache/`はどちらからも書き込めるようグループ共有にする。ただし
-mcpの`storage/oauth-*.key`は**このディレクトリ単位の権限とは別に600で厳格に保つ**こと
-(league/oauth2-serverが600/660以外だと明示的にエラーにする。775等に緩めると
-本番でMCPエンドポイントが500になる)。
+mcpの`storage/oauth-*.key`(Passportの鍵。`php artisan passport:keys`で生成)は**このディレクトリ単位の権限とは別に
+600で厳格に保つ**こと(league/oauth2-serverが600/660以外だと明示的にエラーにする。775等に緩めると本番でMCPエンドポイントが500になる)。
 
 ## 3. backend/ のデプロイ手順
 
@@ -895,12 +894,10 @@ VITE_BASE_PATH=/flow-office/ VITE_API_BASE_URL=https://example.com/flow-office/a
 ```
 cd mcp
 composer install --no-dev --optimize-autoloader --no-interaction
-npm ci
-npm run build   # resources/のVite資産(/link, /oauth/authorize画面用)をビルド
 cp .env.example .env   # 値は下記参照
 php artisan key:generate
-php artisan mcp:oauth-keys   # OAuth2署名鍵を「本番環境で」新規生成すること(devの鍵を使い回さない)
-php artisan migrate --force
+php artisan passport:keys   # OAuth2署名鍵を「本番環境で」新規生成すること(devの鍵を使い回さない)
+php artisan migrate --force   # Passportのテーブルへ置き換える(旧自前のoauth_*テーブルはdropされ、発行済みトークンは全て失効する)
 php artisan config:cache
 # route:cacheは実行しない(下記「8. リハーサルで発見した注意点」参照)
 php artisan view:cache
@@ -919,7 +916,37 @@ DB_CONNECTION=mysql   # backend/とは別のDB(スキーマ・接続情報を分
 DB_DATABASE=...
 
 MCP_BACKEND_API_BASE_URL=https://example.com/flow-office/api/
+
+MCP_ENABLED=true                       # falseでMCP・OAuthの全エンドポイントが503(全体OFF)
+MCP_FRONTEND_LINK_URL=https://example.com/flow-office/mcp-link   # フロントの許可画面
+MCP_LINK_REQUEST_KEY=...               # 署名付きrequest(JWT HS256)の鍵。32バイト以上。backendと同じ値
+MCP_LINK_SHARED_SECRET=...             # ワンタイムコード交換のシークレット。上の鍵とは別の値。backendと同じ値
+MCP_DCR_ENABLED=false                  # DCR(動的クライアント登録)。既定は無効
+MCP_REDIRECT_DOMAINS=                  # DCRを有効にする場合のみ。前方一致のオリジン形式(例 https://claude.ai)。`*`は禁止
 ```
+
+backend/の`.env`にも`MCP_LINK_REQUEST_KEY`・`MCP_LINK_SHARED_SECRET`(mcp/と同じ値)と`MCP_LINK_CALLBACK_ALLOWED`
+(mcp/の`/oauth/link/callback`の完全なURL。例 `https://example.com/flow-office/mcp/oauth/link/callback`)を設定する。
+
+### MCP連携(laravel/mcp+Passport。変更セット `20261220-ai-connector-mcp`)のリリース手順
+
+1. **発行済みトークンは全て失効する**: 認可サーバーが自前実装からPassportへ変わるため、既存のOAuthトークン・クライアントは使えなくなる。
+   全社員がAIサービスで再接続する。事前に周知する(本機能は未展開のため影響は限定的)
+2. **事前登録クライアントを作る**: `php artisan mcp:register-client "<名前>" "<redirect URI>"`をClaude・ChatGPT(・Muse)ごとに実行する。
+   redirect URIは各サービスの画面に表示される値と完全一致させる(Claudeは`https://claude.ai/api/mcp/auth_callback`)。
+   発行されたClient IDだけを管理者がAIサービスの管理画面に入力する(Secretは扱わない。公開クライアント+PKCE)
+3. **`mcp.redirect_domains`の既定は`*`(全開放)**: `laravel/mcp`の既定のため、`config/mcp.php`・`MCP_REDIRECT_DOMAINS`で必ず上書きされていることを確認する。
+   DCRは既定で無効(`MCP_DCR_ENABLED=false`)。有効にする場合は前方一致・末尾`/`付与で比較される仕様に注意する
+4. **well-knownの転送**: OAuthのメタデータ(RFC 9728のパス付き形式)は、ホストルート直下の
+   `https://example.com/.well-known/oauth-protected-resource/flow-office/mcp`と`.../oauth-authorization-server/flow-office/mcp`に置く必要がある。
+   これらを`mcp/`のwell-knownへ転送する設定を、Apache(ドキュメントルート直下の`.htaccess`等)・リバースプロキシに入れる
+   (ローカルのngrok構成は`scripts/tunnel/Caddyfile`)。転送後に下記の疎通確認で`resource`がMCP URL(`.../flow-office/mcp`)と一致することを確認する
+5. **共有シークレット・署名鍵**: `MCP_LINK_SHARED_SECRET`と`MCP_LINK_REQUEST_KEY`は別の値にし、本番はHTTPSのみで使う。
+   ローテーションは、backend・mcp両方の`.env`を同時に更新し(承認の途中のリクエストは10分で失効するため、更新直後の接続を再試行すればよい)、`config:cache`し直す
+6. **cron**: `schedule:run`が`mcp:prune-audit-logs`・`mcp:prune-clients`(mcp)と`integrations:prune-unlinked-mcp`(backend。1分ごと)を動かす
+7. **全体OFFと一括停止**: `MCP_ENABLED=false`(mcp)で全エンドポイントが503。連携を全て停止する場合は管理画面の運用コマンド`integrations:revoke-all-mcp`(試し実行あり)
+8. **ルートのマウントパス**: 既定は`MCP_PATH=/`で、これまでどおり`route:cache`を使わない。`route:cache`を使う運用にする場合は`MCP_PATH=/mcp`に
+   する必要がある(その場合の外部URLは`.../flow-office/mcp/mcp`になる)
 
 mcp/はbackend/とは別データベースを使う(独立したLaravelアプリ)。DB作成・ユーザー作成を
 別途行うこと。
@@ -944,9 +971,9 @@ cron不要。
 curl -I https://example.com/flow-office/                                  # 200 (frontend)
 curl    https://example.com/flow-office/api/onboarding/status             # 200 JSON (backend)
 curl -I https://example.com/flow-office/api/api-docs                      # 200 (Swagger UI)
-curl -I https://example.com/flow-office/mcp/link                          # 200 (mcp)
-curl    https://example.com/flow-office/mcp/.well-known/oauth-authorization-server  # 200 JSON
-curl -I -X POST https://example.com/flow-office/mcp/                      # 401 (トークン無し。404/405/500ではないこと)
+curl    https://example.com/.well-known/oauth-protected-resource/flow-office/mcp   # 200 JSON(resourceがMCP URLと一致すること)
+curl    https://example.com/.well-known/oauth-authorization-server/flow-office/mcp # 200 JSON(S256のみ。registration_endpointが無いこと=DCR無効)
+curl -I -X POST https://example.com/flow-office/mcp/                      # 401 + WWW-Authenticate(トークン無し。404/405/500ではないこと)
 ```
 
 最後の`POST /flow-office/mcp/`(末尾スラッシュあり。理由は下記「8. リハーサルで
@@ -1042,7 +1069,7 @@ cron設置後、`schedule:run`が実際に1分毎に発火しているか、DB�
   (CI・devcontainerは既にPHP 8.4を使用)。本番のPHPバージョンをどちらに合わせるか要判断
   (`composer.json`を`^8.4`に上げるか、依存を8.3対応に戻すか)。backend/mcp両方に該当。
 - **OAuth鍵ファイルの権限**: `storage/`配下を一括でグループ書き込み可能にすると、
-  `mcp:oauth-keys`が生成した鍵ファイルも一緒に緩んでしまい、league/oauth2-serverの
+  `passport:keys`が生成した鍵ファイルも一緒に緩んでしまい、league/oauth2-serverの
   権限チェックで500エラーになる。鍵ファイルは常に600を維持すること。
 
 - **migrate失敗が`current`の切替をブロックし、以後のデプロイも同じ理由で失敗し続ける**:

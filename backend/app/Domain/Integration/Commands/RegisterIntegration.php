@@ -19,5 +19,7 @@ class RegisterIntegration implements Command
         public readonly ?string $purpose,
         public readonly array $scopes,
         public readonly string $registeredByUserId,
+        /** 操作経路(例: `mcp`。承認ページ経由のMCP連携)。手動登録はnull。 */
+        public readonly ?string $operationRoute = null,
     ) {}
 }

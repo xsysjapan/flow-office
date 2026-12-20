@@ -1,6 +1,6 @@
 <?php
 
-use App\Models\User;
+use App\Models\McpUser;
 
 return [
 
@@ -38,9 +38,17 @@ return [
     */
 
     'guards' => [
+        // /oauth/authorize を通すためだけのWebセッション。承認ページ経由の1回の認可ごとに
+        // ログイン→コード発行→破棄される(App\Http\Controllers\OAuth\AuthorizationController参照)。
         'web' => [
             'driver' => 'session',
-            'provider' => 'users',
+            'provider' => 'mcp_users',
+        ],
+
+        // MCPエンドポイント(Bearer)。Passportが発行したアクセストークンで認証する。
+        'api' => [
+            'driver' => 'passport',
+            'provider' => 'mcp_users',
         ],
     ],
 
@@ -62,9 +70,9 @@ return [
     */
 
     'providers' => [
-        'users' => [
+        'mcp_users' => [
             'driver' => 'eloquent',
-            'model' => env('AUTH_MODEL', User::class),
+            'model' => McpUser::class,
         ],
 
         // 'users' => [
@@ -94,7 +102,7 @@ return [
 
     'passwords' => [
         'users' => [
-            'provider' => 'users',
+            'provider' => 'mcp_users',
             'table' => env('AUTH_PASSWORD_RESET_TOKEN_TABLE', 'password_reset_tokens'),
             'expire' => 60,
             'throttle' => 60,
