@@ -4,8 +4,10 @@ namespace App\Domain\Integration\Projectors;
 
 use App\Domain\Integration\Events\ApplicationIntegrationRegistered;
 use App\Domain\Integration\Events\ApplicationIntegrationRevoked;
+use App\Domain\Integration\Events\ApplicationIntegrationScopesChanged;
 use App\Domain\Integration\Events\ApplicationIntegrationTokenReissued;
 use App\Models\ApplicationIntegration;
+use App\Models\IntegrationScope;
 use Spatie\EventSourcing\EventHandlers\Projectors\Projector;
 
 /**
@@ -28,9 +30,28 @@ class IntegrationProjector extends Projector
                 'personal_access_token_id' => $event->personalAccessTokenId,
                 'status' => 'active',
                 'registered_by_user_id' => $event->registeredByUserId,
+                'client_id' => $event->clientId,
+                'is_client_verified' => $event->isClientVerified,
+                'claim_scopes' => $event->claimScopes,
             ],
         );
 
+        foreach ($event->scopes as $scope) {
+            $integration->scopes()->create(['scope' => $scope]);
+        }
+    }
+
+    /**
+     * integration_scopesを置き換える(削除して作り直すため、何度処理しても同じ結果になる)。
+     */
+    public function onApplicationIntegrationScopesChanged(ApplicationIntegrationScopesChanged $event): void
+    {
+        $integration = ApplicationIntegration::query()->whereKey($event->aggregateRootUuid())->first();
+        if ($integration === null) {
+            return;
+        }
+
+        $integration->scopes()->delete();
         foreach ($event->scopes as $scope) {
             $integration->scopes()->create(['scope' => $scope]);
         }

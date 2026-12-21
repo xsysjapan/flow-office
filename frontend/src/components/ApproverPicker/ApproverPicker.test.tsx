@@ -20,12 +20,12 @@ const paginated: Paginated<UserSearchResult> = {
   links: { next: null, prev: null },
 }
 
-function renderPicker(onChange = vi.fn()) {
+function renderPicker(onChange = vi.fn(), permission?: string) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   vi.spyOn(usersApi, 'searchUsers').mockResolvedValue(paginated)
   render(
     <QueryClientProvider client={queryClient}>
-      <ApproverPicker id="approver" value={undefined} onChange={onChange} />
+      <ApproverPicker id="approver" value={undefined} onChange={onChange} permission={permission} />
     </QueryClientProvider>,
   )
   return onChange
@@ -41,6 +41,16 @@ describe('ApproverPicker', () => {
 
     await waitFor(() =>
       expect(usersApi.searchUsers).toHaveBeenCalledWith('', 100, 'approval.execute', undefined, true),
+    )
+  })
+
+  it('narrows the candidates to the given permission when one is specified', async () => {
+    renderPicker(vi.fn(), 'mcp_client.trust')
+
+    await userEvent.click(screen.getByRole('combobox'))
+
+    await waitFor(() =>
+      expect(usersApi.searchUsers).toHaveBeenCalledWith('', 100, 'mcp_client.trust', undefined, true),
     )
   })
 

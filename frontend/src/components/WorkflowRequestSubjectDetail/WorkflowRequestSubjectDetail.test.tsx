@@ -263,4 +263,74 @@ describe('WorkflowRequestSubjectDetail', () => {
     expect(screen.getByText('誕生日休暇')).toBeInTheDocument()
     expect(screen.getByText('取消の申請')).toBeInTheDocument()
   })
+
+  it('shows the app request (name as self-declared, redirect host, purpose) for an mcp_client subject', () => {
+    render(
+      <WorkflowRequestSubjectDetail
+        request={{
+          ...baseRequest,
+          title: 'アプリ利用の依頼',
+          subject_type: 'mcp_client',
+          subject: {
+            type: 'mcp_client',
+            client_id: 'client-uuid-1',
+            client_name: 'Claude Desktop',
+            redirect_host: 'claude.ai',
+            purpose: '勤怠の下書き作成',
+          },
+        }}
+      />,
+    )
+
+    expect(screen.getByRole('heading', { name: 'アプリの利用の依頼' })).toBeInTheDocument()
+    expect(screen.getByText('Claude Desktop')).toBeInTheDocument()
+    expect(screen.getByText('(接続先が自己申告した名称)')).toBeInTheDocument()
+    expect(screen.getByText('claude.ai')).toBeInTheDocument()
+    expect(screen.getByText('勤怠の下書き作成')).toBeInTheDocument()
+    expect(
+      screen.getByText('承認するとこのアプリが組織で認定され、全社員が打刻・下書き作成などの更新操作を許可できるようになります。'),
+    ).toBeInTheDocument()
+  })
+
+  it('does not use the word 「信頼」 in the mcp_client subject detail', () => {
+    const { container } = render(
+      <WorkflowRequestSubjectDetail
+        request={{
+          ...baseRequest,
+          subject_type: 'mcp_client',
+          subject: {
+            type: 'mcp_client',
+            client_id: 'client-uuid-1',
+            client_name: 'Claude Desktop',
+            redirect_host: 'claude.ai',
+            purpose: null,
+          },
+        }}
+      />,
+    )
+
+    expect(container.textContent).not.toContain('信頼')
+  })
+
+  it('shows a dash for the missing name, host and purpose of an mcp_client subject', () => {
+    render(
+      <WorkflowRequestSubjectDetail
+        request={{
+          ...baseRequest,
+          subject_type: 'mcp_client',
+          subject: {
+            type: 'mcp_client',
+            client_id: 'client-uuid-2',
+            client_name: null,
+            redirect_host: null,
+            purpose: null,
+          },
+        }}
+      />,
+    )
+
+    expect(screen.getByText('名前').nextElementSibling).toHaveTextContent('-')
+    expect(screen.getByText('接続先ホスト').nextElementSibling).toHaveTextContent('-')
+    expect(screen.getByText('利用目的').nextElementSibling).toHaveTextContent('-')
+  })
 })

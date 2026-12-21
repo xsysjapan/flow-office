@@ -270,6 +270,7 @@ export type WorkflowRequestSubjectType =
   | "paid_leave_cancellation"
   | "special_leave_cancellation"
   | "compensatory_leave_cancellation"
+  | "mcp_client"
   | null;
 
 /** 一覧(GET /workflow-requests/mine, /to-approve)に含まれる、対象ドメインの要約表示。 */
@@ -489,7 +490,21 @@ export type WorkflowRequestCompensatoryLeaveCancellationSubject = Omit<
     type: "compensatory_leave_cancellation";
   };
 
+/**
+ * アプリ利用の依頼(subject_type=mcp_client)の詳細。承認すると、接続先アプリが組織で認定される。
+ * 名前(client_name)は接続先が自己申告した名称で、組織が確認したものではない。
+ * 値は依頼の申請フォームの値(依頼の時点の値)。
+ */
+export interface WorkflowRequestMcpClientSubject {
+  type: "mcp_client";
+  client_id: string;
+  client_name: string | null;
+  redirect_host: string | null;
+  purpose: string | null;
+}
+
 export type WorkflowRequestSubject =
+  | WorkflowRequestMcpClientSubject
   | WorkflowRequestPaidLeaveCancellationSubject
   | WorkflowRequestSpecialLeaveCancellationSubject
   | WorkflowRequestCompensatoryLeaveCancellationSubject
@@ -1697,7 +1712,9 @@ export interface ApplicationIntegration {
   purpose: string | null;
   status: IntegrationStatus;
   last_used_at: string | null;
-  scopes?: IntegrationScopeType[];
+  scopes: IntegrationScopeType[];
+  /** その連携で更新系スコープを新たに許可できるか(未検証のmcp_clientはfalse。個人トークンはtrue)。許可する操作の変更に使う。 */
+  allows_write_scopes: boolean;
   created_at: string | null;
 }
 
@@ -1711,10 +1728,27 @@ export interface McpLinkRequestScope {
 
 export interface McpLinkRequest {
   client_name: string;
+  /** 最終判定(mcpの検証済み OR 組織の認定)。更新系スコープを選べるかはこの値で決まる。 */
   verified: boolean;
+  /** 組織が認定しているか(「認定済み」バッジ用)。 */
+  certified_by_org: boolean;
+  /** 本人が組織の認定を行えるか(`mcp_client.trust`を保持し、未認定のとき)。 */
+  can_certify: boolean;
   redirect_host: string;
   scopes: McpLinkRequestScope[];
   cancel_url: string;
+  /** 本人がこのアプリの利用を管理者に依頼中のアプリ利用の依頼(承認待ち)。無ければnull。 */
+  pending_trust_request: { workflow_request_id: string } | null;
+}
+
+/** 管理画面「AI連携の設定」の認定アプリ一覧(`GET /admin/mcp-clients/certified`)の1件。 */
+export interface CertifiedMcpClient {
+  client_id: string;
+  client_name: string;
+  redirect_host: string;
+  trusted_by_user_id: string;
+  trusted_by_user_name: string;
+  trusted_at: string;
 }
 
 /** UC-N001: 自分宛て通知。confirmed_atがnullなら未読。 */

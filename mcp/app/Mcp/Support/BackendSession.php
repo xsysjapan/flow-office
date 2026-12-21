@@ -72,12 +72,6 @@ class BackendSession
         return $this->link;
     }
 
-    /** @return string[] */
-    public function grantedScopes(): array
-    {
-        return $this->link()?->granted_scopes ?? [];
-    }
-
     public function client(): ?BackendApiClient
     {
         if ($this->client === null && ($link = $this->link()) !== null) {
@@ -113,13 +107,30 @@ class BackendSession
     }
 
     /**
-     * 要求スコープをこの連携で許可しているか(承認ページで社員が選んだgranted_scopes)。
+     * この連携の許可範囲(backendの現在のトークンのability。`/access/me` の `token_scopes`)。
+     * キーが無い・`["*"]`・文字列以外を含む・取得できない場合はnull(旧backendや想定外のトークンを含む。
+     * その場合はツールを出さず、実行も拒否する。旧方式(granted_scopes)へのフォールバックは持たない)。
      *
-     * @param  string[]  $requiredScopes
+     * @return string[]|null
      */
-    public function grantsScopes(array $requiredScopes): bool
+    public function tokenScopes(): ?array
     {
-        return array_diff($requiredScopes, $this->grantedScopes()) === [];
+        $access = $this->access();
+        if ($access === null || ! array_key_exists('token_scopes', $access)) {
+            return null;
+        }
+
+        $scopes = $access['token_scopes'];
+        if (! is_array($scopes) || ! array_is_list($scopes) || in_array('*', $scopes, true)) {
+            return null;
+        }
+        foreach ($scopes as $scope) {
+            if (! is_string($scope)) {
+                return null;
+            }
+        }
+
+        return $scopes;
     }
 
     /**

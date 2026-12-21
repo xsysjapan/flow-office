@@ -17,6 +17,7 @@ const integrations: ApplicationIntegration[] = [
     status: 'active',
     last_used_at: '2026-07-18T09:00:00+09:00',
     scopes: ['profile:self:read', 'attendance:self:read', 'attendance:self:draft'],
+    allows_write_scopes: false,
     created_at: '2026-07-01T09:00:00+09:00',
   },
   {
@@ -29,6 +30,7 @@ const integrations: ApplicationIntegration[] = [
     status: 'revoked',
     last_used_at: null,
     scopes: ['profile:self:read'],
+    allows_write_scopes: false,
     created_at: '2026-06-01T09:00:00+09:00',
   },
 ]

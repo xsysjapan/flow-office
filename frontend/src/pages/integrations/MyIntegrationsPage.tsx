@@ -24,6 +24,8 @@ import { getMcpEndpointUrl } from '../../lib/mcpEndpoint'
 import { notify } from '../../lib/notify'
 import { fieldErrors } from '../../utils/fieldErrors'
 import { GUIDE_NOTICE, getEmployeeGuide, type GuideStep, type ServiceKey } from './aiConnectGuides'
+import { IntegrationScopeDialog } from './IntegrationScopeDialog'
+import { SCOPE_LABELS, SELECTABLE_SCOPES } from './integrationScopes'
 
 const CLIENT_TYPE_LABELS: Record<IntegrationClientType, string> = {
   api_client: 'APIクライアント',
@@ -32,30 +34,11 @@ const CLIENT_TYPE_LABELS: Record<IntegrationClientType, string> = {
   external_application: '外部アプリケーション',
 }
 
-const SELECTABLE_SCOPES: Array<{ value: IntegrationScopeType; label: string }> = [
-  { value: 'attendance:self:read', label: '自分の勤怠を閲覧する' },
-  { value: 'attendance:self:clock', label: '自分の打刻を行う' },
-  { value: 'attendance:self:draft', label: '自分の月次勤怠下書きを作成・編集する' },
-  { value: 'attendance:self:update', label: '自分の日次勤怠を編集する' },
-  { value: 'attendance:self:validate', label: '自分の月次勤怠下書きを検証する' },
-  { value: 'attendance:self:submit', label: '自分の月次勤怠を提出する' },
-  { value: 'leave:self:read', label: '自分の有給・特別休暇を閲覧する' },
-  { value: 'leave:self:create', label: '自分の有給・特別休暇を申請する' },
-  { value: 'schedule:self:read', label: '自分の勤務予定を閲覧する' },
-  { value: 'approver:search', label: '承認者候補(氏名・所属)を検索する' },
-  { value: 'report:self:import', label: '作業報告書を取り込む' },
-]
-
 // 一覧の種別表示。SSO承認で成立したMCP連携(mcp_client)は「MCP連携」と表示し、再発行は出さない。
 const LIST_CLIENT_TYPE_LABELS: Record<IntegrationClientType, string> = {
   ...CLIENT_TYPE_LABELS,
   mcp_client: 'MCP連携',
 }
-
-const SCOPE_LABELS: Record<IntegrationScopeType, string> = {
-  'profile:self:read': '自分のプロフィールを閲覧する',
-  ...Object.fromEntries(SELECTABLE_SCOPES.map((s) => [s.value, s.label])),
-} as Record<IntegrationScopeType, string>
 
 /** 「連携を始める」の入口。個人トークン以外はAIサービスの手順(getEmployeeGuide)を開く。 */
 type EntryKey = ServiceKey | 'personal'
@@ -97,6 +80,8 @@ export function MyIntegrationsPage() {
   // 行内の「⋯」メニューから開く再発行・停止の確認ダイアログの対象
   const [reissueTarget, setReissueTarget] = useState<ApplicationIntegration | null>(null)
   const [revokeTarget, setRevokeTarget] = useState<ApplicationIntegration | null>(null)
+  // 行内の「⋯」メニューから開く「許可する操作を変更」ダイアログの対象
+  const [scopeTarget, setScopeTarget] = useState<ApplicationIntegration | null>(null)
 
   const closeReissueDialog = () => {
     reissueToken.reset()
@@ -214,6 +199,7 @@ export function MyIntegrationsPage() {
                       <IntegrationRowMenu
                         integration={integration}
                         canReissue={integration.client_type !== 'mcp_client'}
+                        onChangeScopes={() => setScopeTarget(integration)}
                         onReissue={() => {
                           reissueToken.reset()
                           setReissueTarget(integration)
@@ -258,6 +244,14 @@ export function MyIntegrationsPage() {
           )}
         </DialogContent>
       </Dialog>
+
+      {scopeTarget && (
+        <IntegrationScopeDialog
+          key={scopeTarget.id}
+          integration={scopeTarget}
+          onClose={() => setScopeTarget(null)}
+        />
+      )}
 
       <ConfirmActionDialog
         open={reissueTarget !== null}
@@ -550,11 +544,13 @@ function PersonalTokenWizard({ onFinish }: { onFinish: () => void }) {
 function IntegrationRowMenu({
   integration,
   canReissue,
+  onChangeScopes,
   onReissue,
   onRevoke,
 }: {
   integration: ApplicationIntegration
   canReissue: boolean
+  onChangeScopes: () => void
   onReissue: () => void
   onRevoke: () => void
 }) {
@@ -573,6 +569,7 @@ function IntegrationRowMenu({
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
+        <DropdownMenuItem onSelect={runAfterClose(onChangeScopes)}>許可する操作を変更</DropdownMenuItem>
         {canReissue && <DropdownMenuItem onSelect={runAfterClose(onReissue)}>トークン再発行</DropdownMenuItem>}
         <DropdownMenuItem variant="destructive" onSelect={runAfterClose(onRevoke)}>
           停止する

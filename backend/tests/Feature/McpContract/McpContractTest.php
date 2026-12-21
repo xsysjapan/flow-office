@@ -275,6 +275,19 @@ class McpContractTest extends TestCase
         $this->record('months_submit__already_submitted', $request, $response);
     }
 
+    public function test_access_me__limited_token(): void
+    {
+        [, $applicant] = $this->approverAndApplicant();
+        // 連携登録が必ず付与するprofile:self:readだけを持つ限定トークン(MCPの実行時確認と同じ呼び方)。
+        $token = $this->issueToken($applicant, [IntegrationScopeType::PROFILE_SELF_READ]);
+
+        $request = ['method' => 'GET', 'path' => '/access/me', 'query' => [], 'body' => []];
+        $response = $this->send($token, $request);
+
+        $response->assertOk();
+        $this->record('access_me__limited_token', $request, $response);
+    }
+
     public function test_clock_in__ok(): void
     {
         [, $applicant] = $this->approverAndApplicant();
@@ -298,5 +311,27 @@ class McpContractTest extends TestCase
         $response = $this->send($token, $request);
 
         $this->record('clock_in__already_clocked_in', $request, $response);
+    }
+
+    /** MCPのget_my_work_schedule・get_my_calendarが呼ぶ本人の勤務予定(schedule:self:readの限定トークン)。 */
+    public function test_employee_calendar_entries__limited_token(): void
+    {
+        [, $applicant] = $this->approverAndApplicant();
+        $token = $this->issueToken($applicant, [IntegrationScopeType::SCHEDULE_SELF_READ]);
+
+        $request = [
+            'method' => 'GET',
+            'path' => '/employee-calendar-entries',
+            'query' => [
+                'user_id' => $applicant->id,
+                'from' => '2026-11-01',
+                'to' => '2026-11-03',
+            ],
+            'body' => [],
+        ];
+        $response = $this->send($token, $request);
+
+        $response->assertOk();
+        $this->record('employee_calendar_entries__limited_token', $request, $response);
     }
 }

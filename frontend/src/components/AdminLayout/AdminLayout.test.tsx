@@ -130,8 +130,14 @@ describe("AdminLayout", () => {
     expect(screen.getByRole("link", { name: "AI連携の設定" })).toBeInTheDocument();
   });
 
+  it("shows AI連携の設定 without the mcp_client.trust permission (the certified-apps section is page-level only)", () => {
+    renderLayout({ ...mockUser, effective_features: ["administration.settings"], effective_permissions: ["system_settings.read", "audit_log.view"] });
+
+    expect(screen.getByRole("link", { name: "AI連携の設定" })).toBeInTheDocument();
+  });
+
   it("hides AI連携の設定 without the system_settings.read permission", () => {
-    renderLayout({ ...mockUser, effective_features: ["administration.settings"], effective_permissions: ["audit_log.view"] });
+    renderLayout({ ...mockUser, effective_features: ["administration.settings"], effective_permissions: ["audit_log.view", "mcp_client.trust"] });
 
     expect(screen.queryByRole("link", { name: "AI連携の設定" })).not.toBeInTheDocument();
   });

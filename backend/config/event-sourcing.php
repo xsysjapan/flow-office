@@ -145,7 +145,11 @@ use App\Domain\ExternalIntegration\Events\ExternalIntegrationConnectionDeleted;
 use App\Domain\ExternalIntegration\Events\ExternalIntegrationConnectionUpdated;
 use App\Domain\Integration\Events\ApplicationIntegrationRegistered;
 use App\Domain\Integration\Events\ApplicationIntegrationRevoked;
+use App\Domain\Integration\Events\ApplicationIntegrationScopesChanged;
 use App\Domain\Integration\Events\ApplicationIntegrationTokenReissued;
+use App\Domain\Integration\Events\McpClientTrusted;
+use App\Domain\Integration\Events\McpClientTrustRequested;
+use App\Domain\Integration\Events\McpClientUntrusted;
 use App\Domain\Notification\Events\NotificationConfirmed;
 use App\Domain\Notification\Events\NotificationQueued;
 use App\Domain\Notification\Events\NotificationSent;
@@ -488,6 +492,11 @@ return [
         'application_integration.registered' => ApplicationIntegrationRegistered::class,
         'application_integration.token_reissued' => ApplicationIntegrationTokenReissued::class,
         'application_integration.revoked' => ApplicationIntegrationRevoked::class,
+        'application_integration.scopes_changed' => ApplicationIntegrationScopesChanged::class,
+
+        'mcp_client.trusted' => McpClientTrusted::class,
+        'mcp_client.trust_requested' => McpClientTrustRequested::class,
+        'mcp_client.untrusted' => McpClientUntrusted::class,
 
         'authentication_key.issued' => AuthenticationKeyIssued::class,
         'authentication_key.disabled' => AuthenticationKeyDisabled::class,

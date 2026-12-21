@@ -58,6 +58,22 @@ docs/33-usecases-attendance-external-api.md)とは別概念・別テーブルで
 別の組織連携(`owner_type=organization`)または明示的な委任として扱い、個人連携の権限を
 拡張しない。
 
+### 許可する操作の変更(UC-I002の変更。changesets/20261220-integration-scope-edit)
+
+連携の許可する操作(スコープ)は、登録後にも`PATCH /users/me/integrations/{id}/scopes`で変更できる(本人・管理者)。
+
+- 再発行はしない(トークン文字列は変えない。mcpの保存トークンが無効にならない)。`ChangeIntegrationScopes`→
+  `application_integration.scopes_changed`を記録し、同じトランザクションでトークンの`abilities`を更新する。次のリクエストから反映される。
+- `profile:self:read`は常に含める(欠落しても422にしない)。既知のスコープ以外・停止済みは422(項目`scopes`)。差分が無ければ200で何も記録しない。
+- **縮小は常に可**(本人・管理者)。**拡大は本人のみ**。管理者が拡大を含む変更(混在含む)を行うと全体を403にする(他人の連携の権限を広げられない)。
+- 個人トークンの拡大は列挙値のみ(登録時と同じ)。`mcp_client`の拡大は、追加するスコープだけを検査する(既存の保有分は再検査しない):
+  (a) クライアントが要求した範囲(`claim_scopes`)の内であること。旧連携(`claim_scopes`がnull)は拡大できず、再接続を案内する。
+  (b) 更新系(`McpLinkScopePolicy::WRITE_SCOPES`)は、mcpが検証済みと署名した(`is_client_verified`)か、編集時点で組織が認定している(`McpClientTrustPolicy`)こと。認定解除後は更新系の拡大はできないが、縮小はできる。
+  (c) Feature・Permissionは所有者について検査する(操作者ではない。`McpLinkScopePolicy::accessViolations`)。
+- 判定順は 404(連携なし)→403(他人・管理者の拡大)→422(停止済み・未知のスコープ・検査違反)。
+- 限定トークン(連携自身)からは呼べない。このルートには`ability:`を付けず、`EnsureFullAccessOrExplicitAbility`で403になる(連携自身が自分の権限を広げられない)。
+- 一覧(`GET /users/me/integrations`)の各連携に`scopes`と`allows_write_scopes`(その連携で更新系を拡大できるか。個人トークンは常にtrue)を返す。
+
 ## UC-I003: 連携を停止・削除する
 
 1. ユーザー(または管理者、組織連携の場合)が連携一覧から対象を選ぶ
@@ -93,6 +109,57 @@ docs/33-usecases-attendance-external-api.md)とは別概念・別テーブルで
 
 関連イベント: `application_integration.registered`(操作経路`mcp`)、`application_integration.revoked`
 関連テーブル: `application_integrations`、`mcp_link_codes`(認証手続きの保持領域。許可の判断は上記イベントが正)
+
+## UC-I005: 管理者がMCPクライアントを組織として認定する(認定アプリ)
+
+未検証のMCPクライアント(DCR登録で、mcpが`verified=false`と署名したもの)は、参照系のスコープしか許可できない。
+管理者は、組織として利用を認めたクライアントを「認定」できる。認定したクライアントは、以後の許可で更新系のスコープも
+選べる(docs/changesets/20261220-trusted-mcp-clients)。画面の言葉は「認定アプリ」で、「信頼」とは呼ばない。
+
+- 有効な検証済み = mcpが`verified=true`と署名したクレーム OR backendで認定されている(`mcp_trusted_clients`に載っている)。
+  判定は`McpClientTrustPolicy::isVerified`の1か所だけで行い、許可画面の表示(`show`)と許可(`AuthorizeMcpLinkHandler`)が使う
+- 認定の単位はMCPクライアントの`client_id`(UUID)。redirect URI・名前が変わっても別クライアントとして扱う。DCRの再登録で
+  新しい`client_id`になるため、認定のし直しが要る
+- 許可画面(`/mcp-link`)で、権限`mcp_client.trust`を持つ管理者にだけ「組織でこのアプリの利用を認める」を出す。確認ダイアログに
+  接続先ホスト・名前(自己申告)と「この操作で、全社員がこのアプリの更新操作を許可できるようになります」を表示する
+- 認定しても、許可画面は毎回出る(同意の使い回しはしない)。本人の権限の範囲で選ぶ検証(`McpLinkScopePolicy`)は緩めない
+- 解除(管理画面「AI連携の設定」の「認定アプリ」一覧)後の新しい許可は未検証扱い(参照系のみ)になる。解除しても既存の連携は
+  自動では止まらない(「API・MCP連携」画面で停止する。既知の制約)
+- 一般社員が認定を依頼する(UC-I005の依頼。docs/changesets/20261220-trusted-mcp-clients 決定5・段階B):
+  - 許可画面で、権限`mcp_client.trust`を持たない社員には未検証のクライアントに「このアプリの利用を管理者に依頼する」を出す。
+    承認者(`mcp_client.trust`を持つ社員)と利用目的(必須)を申請時に指定する
+  - 依頼は統合ワークフローの申請(`subject_type=mcp_client`・`subject_id=client_id`。申請種別マスタは使わない)。
+    申請の作成と提出は、依頼のイベントを受けるワークフロー側のReactorが行う(1回の依頼=1 Command。原則17)
+  - 依頼の判定(Handler): 既に認定済み・依頼者が`mcp_client.trust`を持つ・承認者が`mcp_client.trust`を持たない(422 `approver_user_id`)・
+    同じクライアントの依頼者による下書き・承認待ちの依頼がある(重複)は拒否する
+  - 承認されると、承認者を操作主体として認定する(冪等)。承認の時点で承認者が`mcp_client.trust`を失っていれば承認は失敗し、巻き戻る。
+    業務と連携した申請は却下できない(既存の業務ルール。docs/10)ため、承認者は差戻しを使う。差戻し・取下げでは認定されない
+  - 依頼中(下書き・承認待ち)の行は`mcp_trust_request_links`(Integration文脈の対応表。`workflow_requests`を読まない)で判定する
+
+API(`McpLinkController`・`McpClientTrustController`):
+- `POST /users/me/integrations/mcp-link-requests/certify`(本文`{request: <JWT>}`): 署名付きrequestを検証し、その`client_id`だけを認定する。
+  nonceは消費しない。権限なし403・JWT不正/期限切れ/callback不許可422
+- `GET /users/me/integrations/mcp-link-requests`の応答に`verified`(最終判定)・`certified_by_org`・`can_certify`・`pending_trust_request`(本人・同じクライアントの依頼中の申請`{workflow_request_id}`またはnull)を含む
+- `POST /users/me/integrations/mcp-link-requests/certification-requests`(本文`{request: <JWT>, approver_user_id, purpose}`): 依頼して201 `{data:{workflow_request_id}}`。
+  `client_id`はJWTのクレームだけを使う。判定に失敗すると422(重複・認定済み・依頼者が管理権限を持つ・承認者に権限が無い)
+- `GET /admin/mcp-clients/certified`・`POST /admin/mcp-clients/{clientId}/uncertify`(解除。未認定でも204)
+
+関連イベント: `mcp_client.trust_requested`(clientId・clientName・redirectHost・requesterUserId・approverUserId・purpose。依頼の記録。申請はワークフローのイベント)、
+`mcp_client.trusted`(clientId・clientName・redirectHost・trustedByUserId・trustedByUserName)、
+`mcp_client.untrusted`(clientId・clientName・redirectHost・untrustedByUserId・untrustedByUserName)
+関連テーブル: `mcp_trusted_clients`(認定中のクライアントの一覧。正は上記イベント)、`mcp_trust_request_links`(依頼の申請と状態の対応表。正は`workflow_request.*`のイベント)
+関連権限: `mcp_client.trust`(全社。管理者ロールに付与。既存環境は`access-control:grant-mcp-client-trust-permission`で付与する)
+
+## UC-I007: 連携の許可する操作を変更する(画面「API・MCP連携」)
+
+1. 「API・MCP連携」の行メニューから「許可する操作を変更」を選ぶ(管理画面の連携一覧からは縮小のみの操作を出さない。対象外)
+2. 許可画面と同じチェックボックス群を表示する。必須の`profile:self:read`は固定。`allows_write_scopes=false`の更新系は「未検証のため選べません」
+3. 保存で`PATCH /users/me/integrations/{id}/scopes`を呼び、一覧を再取得する
+4. 注記: 「変更はすぐ反映されます。AIアプリ側の表示には再接続が必要な場合があります。」
+
+**権限の二重防御**: トークンの`abilities`は入口の粗い制限であり、権限そのものではない。`feature.route`・`permission`は毎リクエストで所有者の実効Feature・Permissionを再判定するため、abilityを広げても権限を超えられない(両方を満たす必要がある)。逆に、abilityを縮小すれば即座にその操作は拒否される。
+
+**原則1の扱い**: Sanctumトークンは認証情報(外部作用)で、イベント再生で再現する派生物ではない(Registered・Reissuedと同じ扱い)。`integration_scopes`(Projection)とトークンの`abilities`は、補正・作り直しで乖離しうる。本変更では両者を揃える運用コマンドは作らない(対象外)。
 
 ## アプリ・MCP連携管理画面(UI)
 
@@ -158,6 +225,8 @@ MCPサーバー(mcp/)はClaudeそのものを信用せず、mcp/自身が発行�
   事前登録クライアントはDCR有効時も併用できる。DCR無効時は`registration_endpoint`を広告しない(docs/27 7節の疎通確認)
 - 退職・無効化(backendが401/403)・連携停止・`MCP_ENABLED=false`で即時に拒否する。refreshはPassport内で完結するため、
   失効は次のツール呼び出し時になる場合がある(短いアクセストークンで影響を限定する)
+- `/access/me`が`profile:self:read`の無い限定トークンを403で拒否していた期間(`ability:`が無かった期間)に失効した連携は、
+  自動では戻らない。該当する連携は再接続が必要(「API・MCP連携」画面で再度連携する)
 - 同意は毎回UC-I004の許可画面で取得し、使い回さない
 
 #### 既知の制約(標準のPassport・`laravel/mcp`が未対応のもの)
@@ -175,6 +244,10 @@ RFC 8707の`resource`検証(JWTの`aud`はクライアントID。`mcp/`専用の
 `get_my_profile` / `get_my_attendance_month` / `get_my_attendance_day` /
 `get_my_attendance_events` / `get_my_work_schedule` / `get_my_calendar` /
 `get_my_leave_requests` / `get_my_monthly_summary` / `get_my_monthly_attendance_status`
+
+- `get_my_work_schedule`(`schedule:self:read`): 指定期間(`from`・`to`)の自分の勤務予定を、backendの`GET /employee-calendar-entries`(`user_id`=自分・`from`・`to`)で取得する。日別の勤務区分・休日区分を返す。
+- `get_my_calendar`(`schedule:self:read`): 対象年(`year`・任意の4桁。省略は今年)の自分の勤務カレンダー(所定休日・法定休日等)を、同じ`GET /employee-calendar-entries`で年の1/1〜12/31を指定して取得する。会社カレンダー全体は返さない(限定トークンでは読めないため)。
+- 日次勤怠の削除(`delete_attendance_day_draft`)は、backendの`DELETE /attendance/days/{id}`を`attendance:self:update`で呼ぶ(本人の日次のみ。他人の日次は403)。
 
 **承認者の検索**(`approver:search`スコープが必要。読み取り専用・遅延ロード)
 

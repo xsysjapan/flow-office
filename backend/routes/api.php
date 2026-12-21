@@ -37,6 +37,7 @@ use App\Http\Controllers\Api\ExternalIntegrationOAuthController;
 use App\Http\Controllers\Api\HolidayCalendarSourceController;
 use App\Http\Controllers\Api\IntegrationController;
 use App\Http\Controllers\Api\McpLinkController;
+use App\Http\Controllers\Api\McpClientTrustController;
 use App\Http\Controllers\Api\McpLinkExchangeController;
 use App\Http\Controllers\Api\LegalHolidayDesignationController;
 use App\Http\Controllers\Api\MockOidcUserController;
@@ -114,7 +115,7 @@ Route::get('/admin/external-integration-connections/oauth/callback', [ExternalIn
 Route::post('/integrations/mcp-link/exchange', [McpLinkExchangeController::class, 'exchange'])->middleware('throttle:60,1');
 
 Route::middleware(['auth:sanctum', 'account.active', 'feature.route'])->group(function () {
-    Route::get('/access/me', EffectiveAccessController::class);
+    Route::get('/access/me', EffectiveAccessController::class)->middleware('ability:profile:self:read');
     Route::middleware(['feature:administration.users'])->prefix('admin/user-management')->group(function () {
         Route::get('/group-types', [UserManagementController::class, 'groupTypes'])->middleware('permission:group_type.view,any');
         Route::get('/groups', [UserManagementController::class, 'groups'])->middleware('permission:group.view,any');
@@ -371,7 +372,7 @@ Route::middleware(['auth:sanctum', 'account.active', 'feature.route'])->group(fu
         Route::get('/days/{attendanceDay}', [AttendanceController::class, 'showDay'])->middleware(['ability:attendance:self:read', 'permission:attendance.read,self']);
         Route::put('/days/{attendanceDay}', [AttendanceController::class, 'updateDay'])->middleware(['ability:attendance:self:update', 'permission:attendance.update,self']);
         Route::put('/days/{attendanceDay}/calculation', [AttendanceController::class, 'adjustCalculation'])->middleware('permission:attendance.update,any');
-        Route::delete('/days/{attendanceDay}', [AttendanceController::class, 'destroyDay'])->middleware('permission:attendance.update,any');
+        Route::delete('/days/{attendanceDay}', [AttendanceController::class, 'destroyDay'])->middleware(['ability:attendance:self:update', 'permission:attendance.update,any']);
         Route::post('/legal-holiday-designations', [LegalHolidayDesignationController::class, 'store'])->middleware('permission:attendance.update,self');
         Route::get('/months/mine', [AttendanceController::class, 'myMonths'])->middleware(['ability:attendance:self:read', 'permission:attendance.read,self']);
         Route::get('/months/to-approve', [AttendanceController::class, 'monthsToApprove'])->middleware('permission:approval.execute');
@@ -550,8 +551,14 @@ Route::middleware(['auth:sanctum', 'account.active', 'feature.route'])->group(fu
     // UC-I004: AIクライアントのMCP連携(SSOログイン済みの本人の承認)。
     Route::get('/users/me/integrations/mcp-link-requests', [McpLinkController::class, 'show'])->middleware('throttle:30,1');
     Route::post('/users/me/integrations/mcp-link-codes', [McpLinkController::class, 'store'])->middleware('throttle:10,1');
+    // UC-I005: 管理者がMCPクライアントを組織として認定する(署名付きrequestのclient_idだけ。権限 mcp_client.trust)。
+    Route::post('/users/me/integrations/mcp-link-requests/certify', [McpLinkController::class, 'certify'])->middleware('throttle:10,1');
+    // UC-I006: 一般社員が管理者(承認者)に認定を依頼する(申請。署名付きrequestのclient_idだけ。依頼者は管理権限を持たない)。
+    Route::post('/users/me/integrations/mcp-link-requests/certification-requests', [McpLinkController::class, 'requestCertification'])->middleware('throttle:10,1');
     Route::post('/users/me/integrations/{integration}/reissue', [IntegrationController::class, 'reissue']);
     Route::post('/users/me/integrations/{integration}/revoke', [IntegrationController::class, 'revoke']);
+    // 許可する操作の変更(changesets/20261220-integration-scope-edit)。ability指定なし=限定トークンからは403(連携自身が広げられない)。
+    Route::patch('/users/me/integrations/{integration}/scopes', [IntegrationController::class, 'updateScopes']);
 
     // Feature / Permission による動的な付与を許可するシステム管理機能。
     // 実効Feature・Permissionだけを認可境界にする。
@@ -561,6 +568,9 @@ Route::middleware(['auth:sanctum', 'account.active', 'feature.route'])->group(fu
         Route::post('/commands/{command}/runs', [AdminCommandController::class, 'store'])->where('command', '.*')->middleware('permission:admin_command.execute,any');
         Route::get('/audit-log', [AuditLogController::class, 'index'])->middleware('permission:audit_log.view,any');
         Route::get('/audit-log/export', [AuditLogController::class, 'exportCsv'])->middleware('permission:audit_log.export,any');
+        // UC-I005: 認定アプリ(組織が認定したMCPクライアント)の一覧と解除。権限は全社(global)の mcp_client.trust。
+        Route::get('/mcp-clients/certified', [McpClientTrustController::class, 'index'])->middleware('permission:mcp_client.trust,global');
+        Route::post('/mcp-clients/{clientId}/uncertify', [McpClientTrustController::class, 'uncertify'])->middleware('permission:mcp_client.trust,global');
         Route::get('/system-settings', [SystemSettingController::class, 'show'])->middleware('permission:system_settings.read');
         Route::put('/system-settings', [SystemSettingController::class, 'update'])->middleware('permission:system_settings.update');
 

@@ -39,10 +39,23 @@ trait FakesBackend
         }
     }
 
-    /** backendの /access/me(Feature・Permission)。 */
-    protected function fakeAccess(array $features = ['attendance', 'attendance.entry', 'attendance.timesheet', 'attendance.clock'], array $permissions = ['attendance.read', 'attendance.update']): void
+    /**
+     * backendの /access/me(Feature・Permission・token_scopes)。
+     *
+     * token_scopes は $tokenScopes、無ければ actingAsLinkedUser で与えた許可範囲、それも無ければ全スコープ。
+     * 応答は呼ばれたときに決まるので、テスト中に fakeAccess を呼び直すと許可範囲の変更(縮小・拡大)を再現できる。
+     *
+     * @param  string[]|null  $tokenScopes
+     */
+    protected function fakeAccess(array $features = ['attendance', 'attendance.entry', 'attendance.timesheet', 'attendance.clock'], array $permissions = ['attendance.read', 'attendance.update'], ?array $tokenScopes = null): void
     {
-        $this->fakeBackend(['*/access/me' => Http::response(['features' => $features, 'permissions' => $permissions], 200)]);
+        $this->fakeBackend(['*/access/me' => function () use ($features, $permissions, $tokenScopes) {
+            return Http::response([
+                'features' => $features,
+                'permissions' => $permissions,
+                'token_scopes' => $tokenScopes ?? $this->linkedTokenScopes ?? array_keys(config('mcp.scopes')),
+            ], 200);
+        }]);
     }
 
     /** @return Collection<int, array{0: Request, 1: mixed}> */

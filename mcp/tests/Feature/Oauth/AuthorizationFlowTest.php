@@ -54,7 +54,9 @@ class AuthorizationFlowTest extends TestCase
         $link = McpUserBackendToken::query()->where('mcp_user_id', $user->id)->where('passport_client_id', $client->getKey())->firstOrFail();
         $this->assertSame('backend-plain-token', $link->getPlainToken());
         $this->assertStringNotContainsString('backend-plain-token', $link->getRawOriginal('encrypted_token'));
-        $this->assertEqualsCanonicalizing(['profile:self:read', 'attendance:self:read', 'attendance:self:clock'], $link->granted_scopes);
+        // 許可範囲はmcp/に保存しない(backendの連携トークンのabilityが正)。
+        $this->assertFalse(\Illuminate\Support\Facades\Schema::hasColumn('mcp_user_backend_tokens', 'granted_scopes'));
+        $this->assertArrayNotHasKey('granted_scopes', $link->getAttributes());
         $this->assertSame('integ-1', $link->integration_id);
 
         // 5. 元の /oauth/authorize へ戻ると、同意画面なしでコードが発行され、Webセッションは破棄される。
@@ -162,7 +164,7 @@ class AuthorizationFlowTest extends TestCase
         $this->assertFalse(Auth::guard('web')->check());
     }
 
-    public function test_one_user_two_clients_keep_separate_tokens_and_granted_scopes(): void
+    public function test_one_user_two_clients_keep_separate_tokens(): void
     {
         $clientA = $this->createClient(['https://a.example/cb'], 'Client A');
         $clientB = $this->createClient(['https://b.example/cb'], 'Client B');
@@ -180,8 +182,8 @@ class AuthorizationFlowTest extends TestCase
         $b = McpUserBackendToken::query()->where('passport_client_id', $clientB->getKey())->firstOrFail();
         $this->assertSame('token-for-a', $a->getPlainToken());
         $this->assertSame('token-for-b', $b->getPlainToken());
-        $this->assertEqualsCanonicalizing(['profile:self:read', 'attendance:self:read'], $a->granted_scopes);
-        $this->assertEqualsCanonicalizing(['profile:self:read', 'attendance:self:clock'], $b->granted_scopes);
+        $this->assertSame('integ-a', $a->integration_id);
+        $this->assertSame('integ-b', $b->integration_id);
     }
 
     public function test_nonce_comes_from_the_session_not_from_the_callback_query(): void

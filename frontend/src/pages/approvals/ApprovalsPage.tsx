@@ -52,6 +52,7 @@ const SUBJECT_TYPE_LABELS: Record<Exclude<WorkflowRequestSubjectType, null>, str
   paid_leave_cancellation: '有給休暇の取消の申請',
   special_leave_cancellation: '特別休暇の取消の申請',
   compensatory_leave_cancellation: '代休の取消の申請',
+  mcp_client: 'アプリ利用の依頼',
 }
 
 function subjectTypeLabel(subjectType: WorkflowRequestSubjectType): string {

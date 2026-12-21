@@ -27,6 +27,7 @@
 | [20261220-tools-list-fixture-removal](./20261220-tools-list-fixture-removal/spec.md) | tools-list-full.json を廃止し、遅延ロードのテストを実装から導く | 完了 |
 | [20261220-enable-dcr](./20261220-enable-dcr/spec.md) | DCRを有効にしてクライアントIDなしでAIアプリを接続できるようにする | 完了 |
 | [20261220-dcr-default-domains](./20261220-dcr-default-domains/spec.md) | DCRの許可redirectオリジンの既定値にメジャーなAIサービスを入れる | 完了 |
+| [20261220-trusted-mcp-clients](./20261220-trusted-mcp-clients/spec.md) | 管理者がMCPクライアントを「信頼」できるようにする | 検討中 |
 | [20261220-input-source-display](./20261220-input-source-display/spec.md) | 入力元(操作経路)の記録・表示と、AI判断の即時反映(原則11の改定) | 完了 |
 | [20261220-mcp-scenario-tests-approver](./20261220-mcp-scenario-tests-approver/spec.md) | MCPの業務シナリオテスト(2層・契約フィクスチャ)と、承認者が分かるMCPツールの設計(TDD) | 検討中 |
 | [20261220-approver-permission-check](./20261220-approver-permission-check/spec.md) | 承認権限のない他者を承認者に指定した提出をbackendで拒否する | 完了 |
@@ -131,3 +132,6 @@
 | [20260829-backoffice-task-detail-cleanup](./20260829-backoffice-task-detail-cleanup/spec.md) | 月次勤怠表示コンポーネントの統一(申請詳細・バックオフィスタスク詳細・勤怠参照画面) | 完了 |
 | [20260829-attendance-confirmation-revert-ui](./20260829-attendance-confirmation-revert-ui/spec.md) | 月次勤怠の確定取消(UC-A018)フロントエンドUIの追加 | 完了 |
 | [20261205-mysql57-ci-findings](./20261205-mysql57-ci-findings/spec.md) | MySQL 5.7 の CI ジョブで見つかった不具合(資産返却の日時)の修正と、SQLite 前提のテストの扱い | 完了 |
+| [20261220-access-me-limited-token](./20261220-access-me-limited-token/spec.md) | 限定トークンで `/access/me` が403になる不具合の修正 | 完了 |
+| [20261220-integration-scope-edit](./20261220-integration-scope-edit/spec.md) | 連携済みの許可範囲(スコープ)を後から変更できるようにする | 完了 |
+| [20261220-mcp-tool-endpoint-fixes](./20261220-mcp-tool-endpoint-fixes/spec.md) | MCPツール3本の呼び先の不具合修正(存在しないAPI・ability欠落による連携の失効) | 完了 |

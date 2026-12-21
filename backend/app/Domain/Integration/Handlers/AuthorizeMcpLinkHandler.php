@@ -6,6 +6,7 @@ use App\Domain\EventSourcing\Contracts\Command;
 use App\Domain\EventSourcing\Contracts\CommandHandler;
 use App\Domain\Integration\Commands\AuthorizeMcpLink;
 use App\Domain\Integration\Commands\RegisterIntegration;
+use App\Domain\Integration\Services\McpClientTrustPolicy;
 use App\Domain\Integration\Services\McpLinkRequestVerifier;
 use App\Domain\Integration\Services\McpLinkScopePolicy;
 use App\Models\IntegrationClientType;
@@ -17,7 +18,7 @@ use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
 /**
- * UC-I004: 承認ページからのMCP連携。署名付き`request`・callback許可リスト・nonce・スコープを検証し、
+ * UC-I004: 承認ページからのMCP連携。検証済みは McpClientTrustPolicy(mcpの印 OR 組織の認定)で判定する。署名付き`request`・callback許可リスト・nonce・スコープを検証し、
  * 既存の登録処理(`RegisterIntegrationHandler`。Sanctumトークン・application_integrations・
  * `application_integration.registered`)を1回だけ行い、同一トランザクションでワンタイムコード
  * (`mcp_link_codes`。認証手続きの保持領域)を作る。新しいイベントは作らない
@@ -30,6 +31,7 @@ class AuthorizeMcpLinkHandler implements CommandHandler
     public function __construct(
         private readonly McpLinkRequestVerifier $verifier,
         private readonly McpLinkScopePolicy $scopePolicy,
+        private readonly McpClientTrustPolicy $trustPolicy,
         private readonly RegisterIntegrationHandler $registerHandler,
     ) {}
 
@@ -53,7 +55,8 @@ class AuthorizeMcpLinkHandler implements CommandHandler
 
         $user = User::query()->findOrFail($command->userId);
         $scopes = array_values(array_unique($command->scopes));
-        $violations = $this->scopePolicy->violations($user, $scopes, $claims['scopes'], $claims['verified']);
+        // 検証済みの判定は McpClientTrustPolicy の1か所(mcpの印 OR 組織の認定。解除後は未検証として扱う)。
+        $violations = $this->scopePolicy->violations($user, $scopes, $claims['scopes'], $this->trustPolicy->isVerified($claims));
         if ($violations !== []) {
             throw ValidationException::withMessages(['scopes' => $violations]);
         }
@@ -66,6 +69,9 @@ class AuthorizeMcpLinkHandler implements CommandHandler
             scopes: $scopes,
             registeredByUserId: $user->id,
             operationRoute: 'mcp',
+            clientId: $claims['client_id'],
+            isClientVerified: $claims['verified'],
+            claimScopes: $claims['scopes'],
         ));
 
         $code = Str::random(64);

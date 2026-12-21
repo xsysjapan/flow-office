@@ -105,12 +105,13 @@ trait DrivesOAuthFlow
     /**
      * フルフローを通して、実際のBearerトークン(access・refresh)を得る。
      *
-     * @param  string[]  $backendScopes  承認ページで許可したbackendスコープ(granted_scopes)
+     * @param  string[]  $backendScopes  連携トークンの許可範囲(backendのtoken_scopes。/access/me の応答になる)
      * @return array{access_token: string, refresh_token: string, client: McpClient, verifier: string}
      */
     protected function obtainTokens(McpClient $client, array $backendScopes, string $email = 'taro@example.com', string $backendToken = 'backend-plain-token'): array
     {
         $this->fakeExchange(email: $email, scopes: ['profile:self:read', ...$backendScopes], token: $backendToken, integrationId: 'integ-'.$client->getKey());
+        $this->linkedTokenScopes = array_values(array_unique(['profile:self:read', ...$backendScopes]));
         $pkce = $this->pkce();
         $params = $this->redirectParams($this->authorizeThroughApprovalPage($this->authorizeQuery($client, $pkce['challenge'])));
         $token = $this->exchangeCode($client, $params['code'], $pkce['verifier']);

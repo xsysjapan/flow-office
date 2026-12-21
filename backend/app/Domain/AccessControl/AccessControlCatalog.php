@@ -71,6 +71,8 @@ class AccessControlCatalog
         // 検索・セルフ貸出/返却・貸出申請作成/取下げ等の一般ユーザーの基本操作には
         // Permissionを設けず、認証済みユーザーであれば誰でも操作可能とする。
         'asset.manage' => ['name' => '備品管理', 'scopes' => ['global']],
+        // MCPクライアントの認定(組織として利用を認める。docs/changesets/20261220-trusted-mcp-clients)。管理者ロールだけに付与する。
+        'mcp_client.trust' => ['name' => 'MCPクライアントの認定', 'scopes' => ['global']],
     ];
 
     /** @var array<string, array{0: string, 1: int}> code => [name, display_order] */

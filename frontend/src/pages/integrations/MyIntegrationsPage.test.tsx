@@ -24,6 +24,7 @@ const integrations: ApplicationIntegration[] = [
     status: 'active',
     last_used_at: '2026-07-18T09:00:00+09:00',
     scopes: ['profile:self:read', 'attendance:self:read'],
+    allows_write_scopes: false,
     created_at: '2026-07-01T09:00:00+09:00',
   },
   {
@@ -36,6 +37,7 @@ const integrations: ApplicationIntegration[] = [
     status: 'revoked',
     last_used_at: null,
     scopes: ['profile:self:read'],
+    allows_write_scopes: false,
     created_at: '2026-06-01T09:00:00+09:00',
   },
   {
@@ -48,6 +50,7 @@ const integrations: ApplicationIntegration[] = [
     status: 'active',
     last_used_at: null,
     scopes: ['profile:self:read', 'attendance:self:read'],
+    allows_write_scopes: false,
     created_at: '2026-07-02T09:00:00+09:00',
   },
 ]
@@ -420,6 +423,29 @@ describe('MyIntegrationsPage', () => {
     expect(within(dialog).queryByText('最初のエラーの文')).not.toBeInTheDocument()
     expect(within(dialog).getByRole('button', { name: '発行' })).toBeEnabled()
     expect(wizardFinishButton(dialog)).toBeDisabled()
+  })
+
+  it('offers 許可する操作を変更 only for active integrations and opens the scope dialog from the menu', async () => {
+    const user = userEvent.setup()
+    renderPage()
+
+    await screen.findByText('Claude Desktop')
+    expect(screen.queryByRole('button', { name: '旧連携の操作' })).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Claude Desktopの操作' }))
+    await user.click(await screen.findByRole('menuitem', { name: '許可する操作を変更' }))
+
+    const dialog = await screen.findByRole('dialog')
+    expect(within(dialog).getByText('許可する操作を変更')).toBeInTheDocument()
+    expect(within(dialog).getByRole('button', { name: '保存' })).toBeDisabled()
+  })
+
+  it('hides 許可する操作を変更 for a stopped integration', async () => {
+    renderPage()
+
+    await screen.findByText('旧連携')
+    expect(screen.getAllByRole('button', { name: /の操作$/ })).toHaveLength(2)
+    expect(screen.queryByRole('menuitem', { name: '許可する操作を変更' })).not.toBeInTheDocument()
   })
 
   it('shows the empty state that points to the entry section', async () => {

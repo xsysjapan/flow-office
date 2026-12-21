@@ -23,6 +23,11 @@ class ApplicationIntegrationResource extends JsonResource
             // 最終利用は、Sanctum認証時に更新される連携トークンの`last_used_at`(Projectionへは書かない)。
             'last_used_at' => ($this->personalAccessToken?->last_used_at ?? $this->last_used_at)?->toIso8601String(),
             'scopes' => $this->whenLoaded('scopes', fn () => $this->scopes->pluck('scope')),
+            // 一覧・許可する操作の変更の応答でだけ付ける(IntegrationController::annotateCanGrantWrite)。
+            'allows_write_scopes' => $this->when(
+                array_key_exists('allows_write_scopes', $this->resource->getAttributes()),
+                fn () => (bool) $this->resource->getAttribute('allows_write_scopes'),
+            ),
             'created_at' => $this->created_at?->toIso8601String(),
         ];
     }

@@ -106,8 +106,8 @@ return [
     /*
      * backendの許可項目(承認ページで社員が選ぶ)。backend/ の integration_scopes (docs/16-database-schema.md、
      * App\Models\IntegrationScopeType)と同じ文字列をそのまま使う。OAuthのscopeは `mcp:use` 1つだけで、
-     * この一覧は署名付きrequest(JWT)のscopesとして承認ページへ渡し、承認結果(granted_scopes)を
-     * mcp_user_backend_tokens に保存してツールごとの認可(FlowOfficeTool)に使う。
+     * この一覧は署名付きrequest(JWT)のscopesとして承認ページへ渡す。許可範囲の正はbackendの連携トークンの
+     * ability(`/access/me` の `token_scopes`)で、ツールごとの認可(FlowOfficeTool)はそれと照合する。
      */
     'scopes' => [
         'profile:self:read' => '自分のプロフィール情報の閲覧',

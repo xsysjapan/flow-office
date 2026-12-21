@@ -21,7 +21,10 @@
 - AuthenticationKey(認証キー。NFC・生体認証端末の外部ID・QR・FIDO等をユーザーに紐付ける。
   docs/24-usecases-authentication-keys.md)
 - Integration(個人/組織のAPI・MCP連携。MCPサーバーはこのドメインのクライアントとして
-  勤怠管理APIを呼び出す。docs/25-usecases-integrations-mcp.md)
+  勤怠管理APIを呼び出す。docs/25-usecases-integrations-mcp.md)。MCPクライアントの組織としての認定
+  (`McpClientTrust`集約。認定アプリ。UC-I005)もこのドメインに置く。連携の許可する操作(スコープ)の変更は
+  UC-I002・UC-I007(`ChangeIntegrationScopes`。拡大は本人のみ・管理者は縮小のみ)。一般社員の認定の依頼は、申請(`subject_type=mcp_client`。
+  ワークフロー)として`mcp_trust_request_links`の対応表で依頼中を判定する
 - AttendanceImport(作業報告書等から月次勤怠下書きを作成する。docs/26-usecases-monthly-import.md)
 
 ## 休暇まわりの文脈の責務(変更セット `20261009-keep-leave-work-type-on-edit`)

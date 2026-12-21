@@ -21,5 +21,10 @@ class RegisterIntegration implements Command
         public readonly string $registeredByUserId,
         /** 操作経路(例: `mcp`。承認ページ経由のMCP連携)。手動登録はnull。 */
         public readonly ?string $operationRoute = null,
+        /** MCP連携のみ。個人トークンはnull。 */
+        public readonly ?string $clientId = null,
+        public readonly ?bool $isClientVerified = null,
+        /** @var array<int, string>|null */
+        public readonly ?array $claimScopes = null,
     ) {}
 }

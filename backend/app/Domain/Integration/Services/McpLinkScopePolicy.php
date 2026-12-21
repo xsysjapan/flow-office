@@ -126,6 +126,20 @@ class McpLinkScopePolicy
             }
         }
 
+        $errors = [...$errors, ...$this->accessViolations($user, $requested)];
+
+        return $errors;
+    }
+
+    /**
+     * 本人のFeature・Permissionの範囲外のスコープを`[メッセージ]`で返す(違反が無ければ空)。
+     * 連携の許可の新規登録(`violations`)と、許可する操作の拡大(IntegrationScopeChangePolicy)で共通に使う。
+     *
+     * @param  array<int, string>  $requested
+     * @return array<int, string>
+     */
+    public function accessViolations(User $user, array $requested): array
+    {
         $denied = [];
         // Featureの検証は、API側(`feature.route`)と同じく、アクセス制御カタログ未設定の互換モードでは行わない。
         $checkFeatures = ! config('access_control.allow_unconfigured_catalog', false);
@@ -145,6 +159,10 @@ class McpLinkScopePolicy
             $errors[] = 'あなたの権限の範囲外のスコープが含まれています: '.implode(', ', $denied);
         }
 
-        return $errors;
+        if ($denied !== []) {
+            return ['あなたの権限の範囲外のスコープが含まれています: '.implode(', ', $denied)];
+        }
+
+        return [];
     }
 }

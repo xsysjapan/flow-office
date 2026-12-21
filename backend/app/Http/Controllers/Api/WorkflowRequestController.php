@@ -199,6 +199,7 @@ class WorkflowRequestController extends Controller
             'special_leave_request', 'special_leave_cancellation' => $this->buildSpecialLeaveRequestSubject($workflowRequest),
             'compensatory_leave_request', 'compensatory_leave_cancellation' => $this->buildCompensatoryLeaveRequestSubject($workflowRequest),
             'shift_swap_request' => $this->buildShiftSwapRequestSubject($workflowRequest->subject_id),
+            'mcp_client' => $this->buildMcpClientTrustSubject($workflowRequest),
             default => null,
         };
 
@@ -476,6 +477,25 @@ class WorkflowRequestController extends Controller
             'request_group_dates' => $this->requestGroupDates(CompensatoryLeaveRequest::class, $request->request_group_id),
             'used_days_last_year' => LeaveUsageQuery::usedDaysWithinPastYear($request->user_id, CompensatoryLeaveRequest::class),
             ...$this->leaveUsageBreakdownFields($request->user_id, CompensatoryLeaveRequest::class),
+        ];
+    }
+
+    /**
+     * MCPクライアントの認定の依頼(subject_type=mcp_client)。表示は申請フォームの値(依頼の時点の値)から作る。
+     * クライアントの状態(認定済みか等)は他文脈のため含めない(Integration文脈の対応表を読まない)。
+     *
+     * @return array<string, mixed>
+     */
+    private function buildMcpClientTrustSubject(WorkflowRequest $workflowRequest): array
+    {
+        $form = $workflowRequest->form_data ?? [];
+
+        return [
+            'type' => 'mcp_client',
+            'client_id' => $workflowRequest->subject_id,
+            'client_name' => $form['client_name'] ?? null,
+            'redirect_host' => $form['redirect_host'] ?? null,
+            'purpose' => $form['purpose'] ?? null,
         ];
     }
 

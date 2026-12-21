@@ -17,6 +17,14 @@ abstract class TestCase extends BaseTestCase
 
     private static ?string $keyDir = null;
 
+    /**
+     * actingAsLinkedUser で与えた連携の許可範囲(backendの token_scopes。profile:self:read を含む)。
+     * FakesBackend::fakeAccess が /access/me の応答に使う(明示の tokenScopes が無いとき)。
+     *
+     * @var string[]|null
+     */
+    protected ?array $linkedTokenScopes = null;
+
     protected function setUp(): void
     {
         parent::setUp();
@@ -83,7 +91,8 @@ abstract class TestCase extends BaseTestCase
 
     /**
      * Passportのトークンを持つユーザーとして、指定クライアントでMCPを呼べる状態にする(HTTPのBearer認証を省略する近道)。
-     * backendの連携トークンと granted_scopes も保存する。
+     * backendの連携トークンも保存する。許可範囲は backend の token_scopes(/access/me)が正なので、
+     * $scopes はこのテストの /access/me 応答(FakesBackend::fakeAccess)に使われる。
      *
      * @param  string[]  $scopes
      */
@@ -96,9 +105,10 @@ abstract class TestCase extends BaseTestCase
             'passport_client_id' => (string) $client->getKey(),
         ]);
         $link->setPlainToken($backendToken ?? 'backend-token-'.$email.'-'.$client->getKey());
-        $link->granted_scopes = array_values(array_unique([...$scopes, 'profile:self:read']));
         $link->integration_id = 'integration-1';
         $link->save();
+
+        $this->linkedTokenScopes = array_values(array_unique([...$scopes, 'profile:self:read']));
 
         Passport::actingAs($user, ['mcp:use'], 'api', $client);
 

@@ -36,7 +36,8 @@ class ApplyImportToMonthlyDraftTool extends FlowOfficeTool
 
     public function requiredScopes(): array
     {
-        return ['report:self:import'];
+        // 反映はAttendanceDraftDayApplierで backend の月(GET)と日次(POST/PUT)を呼ぶため、両方も必要。
+        return ['report:self:import', 'attendance:self:read', 'attendance:self:update'];
     }
 
     protected function rules(): array

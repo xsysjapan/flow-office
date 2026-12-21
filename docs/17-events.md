@@ -258,8 +258,26 @@
   - `operationRoute`(nullable。操作経路。AIクライアントの承認ページ経由のMCP連携(UC-I004。`client_type=mcp_client`)は`mcp`、
     手動登録はnull。以前のイベントにはこの項目が無くnullとして扱う)。承認ページからの入口は`AuthorizeMcpLink`を1回dispatchし、
     このイベントが1回だけ記録される(新しいイベントは作らない。ワンタイムコードは`mcp_link_codes`。docs/16)
+  - `clientId`・`isClientVerified`・`claimScopes`(nullable。MCP連携の署名のclient_id・verified・要求範囲。個人トークン・旧イベントはnull。
+    docs/changesets/20261220-integration-scope-edit 決定8)
+- `application_integration.scopes_changed` (連携の許可する操作(スコープ)の変更。`previousScopes`・`scopes`(変更後の全体)・
+  `changedByUserId`(本人または管理者)・`operationRoute`(nullable)。差分が無ければ記録しない。トークンの`abilities`を同じトランザクションで更新する。
+  docs/25 UC-I002・UC-I007)
 - `application_integration.token_reissued` (アクセストークンの再発行)
 - `application_integration.revoked`
+
+### MCPクライアントの認定(UC-I005。docs/25 UC-I005、docs/changesets/20261220-trusted-mcp-clients)
+
+集約はMCPクライアントの`client_id`単位(`McpClientTrustAggregate`)。認定済みへの認定・未認定への解除は記録しない(冪等)。
+- `mcp_client.trust_requested` (一般社員が管理者(承認者)に認定を依頼した。UC-I005の依頼。申請(`subject_type=mcp_client`)の作成と提出は、ワークフロー側のReactorがこのイベントから行う)
+  - `clientId`・`clientName`・`redirectHost`(署名付きrequestの検証済みのクレーム)
+  - `requesterUserId`(依頼者)・`approverUserId`(承認者)・`purpose`(利用目的)
+- `mcp_client.trusted` (組織がMCPクライアントを認定した。権限`mcp_client.trust`の本人が、許可画面の認定API経由で行う。依頼の承認(`workflow_request.approved`)からも発行される。その場合の操作主体は承認者)
+  - `clientId`・`clientName`・`redirectHost`(署名付きrequestの検証済みのクレーム。名前は自己申告)
+  - `trustedByUserId`・`trustedByUserName`(認定した管理者)
+- `mcp_client.untrusted` (認定を解除した。管理画面「認定アプリ」から)
+  - `clientId`・`clientName`・`redirectHost`(認定時の値を引き継ぐ)
+  - `untrustedByUserId`・`untrustedByUserName`(解除した管理者。認定時の`trustedBy*`とは別の操作主体)
 
 ## AttendanceImport / MonthlyAttendanceDraft (docs/26-usecases-monthly-import.md)
 

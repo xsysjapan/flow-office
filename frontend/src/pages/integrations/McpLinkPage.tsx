@@ -1,14 +1,21 @@
 import { useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { ApiError } from '../../api/client'
 import type { McpLinkRequestScope } from '../../api/types'
+import { ApproverPicker } from '../../components/ApproverPicker/ApproverPicker'
 import { Badge } from '../../components/Badge/Badge'
 import { Button } from '../../components/Button/Button'
 import { Card } from '../../components/Card/Card'
+import { ConfirmActionDialog } from '../../components/ConfirmActionDialog/ConfirmActionDialog'
 import { ErrorMessage } from '../../components/ErrorMessage/ErrorMessage'
+import { FormField } from '../../components/FormField/FormField'
 import { LoadingState } from '../../components/LoadingState/LoadingState'
 import { Checkbox } from '../../components/ui/checkbox'
-import { useAuthorizeMcpLink, useMcpLinkRequest } from '../../hooks/useIntegrations'
+import { Textarea } from '../../components/ui/textarea'
+import { notify } from '../../lib/notify'
+import { useAuthorizeMcpLink, useCertifyMcpLink, useMcpLinkRequest, useRequestMcpLinkCertification } from '../../hooks/useIntegrations'
+import { fieldErrors } from '../../utils/fieldErrors'
+import { canRequestCertification } from './mcpLinkCertification'
 
 /** 未検証クライアントでは更新系を選べない。必須は常にON・外せない。 */
 function isScopeSelectable(scope: McpLinkRequestScope, verified: boolean): boolean {
@@ -27,6 +34,13 @@ function effectiveScopeKeys(scopes: McpLinkRequestScope[], verified: boolean, ch
     .map((scope) => scope.key)
 }
 
+/** バッジの表示。認定済みは組織の認定、それ以外で検証済みならmcpの検証(「検証済み」)、どちらも無ければ「未検証」。 */
+function verificationBadge(verified: boolean, certifiedByOrg: boolean): { label: string; tone: 'success' | 'warning' } {
+  if (certifiedByOrg) return { label: '認定済み', tone: 'success' }
+  if (verified) return { label: '検証済み', tone: 'success' }
+  return { label: '未検証', tone: 'warning' }
+}
+
 /**
  * UC-I004: AIクライアントからのSSO承認によるMCP連携の許可画面。
  * 署名付きrequest(クエリ)をbackendで検証した結果を表示し、本人が許可する操作を選ぶ。
@@ -41,7 +55,10 @@ export function McpLinkPage() {
   const request = searchParams.get('request')
   const { data, isLoading, error } = useMcpLinkRequest(request)
   const authorize = useAuthorizeMcpLink()
+  const certify = useCertifyMcpLink()
   const [chosen, setChosen] = useState<string[]>([])
+  const [certifyOpen, setCertifyOpen] = useState(false)
+  const [requestOpen, setRequestOpen] = useState(false)
 
   if (!request) {
     return <InvalidRequest />
@@ -53,7 +70,16 @@ export function McpLinkPage() {
   }
   if (!data) return <LoadingState />
 
-  const { client_name: clientName, verified, redirect_host: redirectHost, scopes, cancel_url: cancelUrl } = data.data
+  const {
+    client_name: clientName,
+    verified,
+    certified_by_org: certifiedByOrg,
+    can_certify: canCertify,
+    redirect_host: redirectHost,
+    scopes,
+    cancel_url: cancelUrl,
+    pending_trust_request: pendingTrustRequest,
+  } = data.data
   const selectableKeys = selectableScopeKeys(scopes, verified)
   const allSelected = selectableKeys.length > 0 && selectableKeys.every((key) => chosen.includes(key))
   const effective = effectiveScopeKeys(scopes, verified, chosen)
@@ -64,6 +90,11 @@ export function McpLinkPage() {
 
   const toggleAll = () => {
     setChosen(allSelected ? [] : selectableKeys)
+  }
+
+  const handleCertify = async () => {
+    await certify.mutateAsync({ request })
+    notify.success('このアプリの利用を組織で認めました', { description: '更新操作も選べるようになりました。' })
   }
 
   const handleAuthorize = () => {
@@ -84,15 +115,41 @@ export function McpLinkPage() {
       </p>
       <p className="mb-2 flex items-center gap-2 text-sm text-foreground">
         <span>接続元: {redirectHost}</span>
-        <Badge tone={verified ? 'success' : 'warning'}>{verified ? '検証済み' : '未検証'}</Badge>
+        <Badge tone={verificationBadge(verified, certifiedByOrg).tone}>
+          {verificationBadge(verified, certifiedByOrg).label}
+        </Badge>
       </p>
       <p className="mb-2 text-xs text-muted-foreground">
         名称は接続先が自己申告したものです。心当たりがなければ「キャンセル」してください。
       </p>
       {!verified && (
-        <p className="mb-4 rounded-md border border-warning/40 bg-warning/10 p-3 text-sm text-foreground">
-          このAIクライアントは未検証のため、データの更新を伴う操作は許可できません(参照のみ選べます)。
-        </p>
+        <div className="mb-4 flex flex-col gap-3 rounded-md border border-warning/40 bg-warning/10 p-3">
+          <p className="text-sm text-foreground">
+            未検証のアプリは参照のみ使えます。管理者が認定すると、打刻・下書き作成などの更新操作も使えます。
+          </p>
+          {canCertify && (
+            <div>
+              <Button variant="secondary" onClick={() => setCertifyOpen(true)}>
+                組織でこのアプリの利用を認める
+              </Button>
+            </div>
+          )}
+          {pendingTrustRequest && (
+            <p className="flex flex-wrap items-center gap-2 text-sm text-foreground">
+              <Badge tone="info">依頼中</Badge>
+              <Link to={`/requests/${pendingTrustRequest.workflow_request_id}`} className="underline">
+                依頼の申請詳細を見る
+              </Link>
+            </p>
+          )}
+          {canRequestCertification(data.data) && (
+            <div>
+              <Button variant="secondary" onClick={() => setRequestOpen(true)}>
+                このアプリの利用を管理者に依頼する
+              </Button>
+            </div>
+          )}
+        </div>
       )}
 
       <fieldset className="mb-4">
@@ -139,6 +196,35 @@ export function McpLinkPage() {
 
       {authorize.error != null && <ErrorMessage error={authorize.error} fallback="許可に失敗しました。" />}
 
+      <ConfirmActionDialog
+        open={certifyOpen}
+        onOpenChange={(open) => {
+          setCertifyOpen(open)
+          if (!open) certify.reset()
+        }}
+        title="組織でこのアプリの利用を認めますか?"
+        description={
+          <>
+            <span className="block">接続先: {redirectHost}</span>
+            <span className="block">名前: {clientName}(接続先が自己申告した名称です)</span>
+            <span className="mt-2 block">この操作で、全社員がこのアプリの更新操作を許可できるようになります。</span>
+          </>
+        }
+        confirmLabel="利用を認める"
+        confirmVariant="primary"
+        onConfirm={handleCertify}
+        isPending={certify.isPending}
+        error={certify.error}
+      />
+
+      <CertificationRequestDialog
+        request={request}
+        clientName={clientName}
+        redirectHost={redirectHost}
+        open={requestOpen}
+        onOpenChange={setRequestOpen}
+      />
+
       <div className="flex justify-end gap-2">
         <Button variant="secondary" onClick={() => window.location.assign(cancelUrl)}>
           キャンセル
@@ -148,6 +234,97 @@ export function McpLinkPage() {
         </Button>
       </div>
     </Card>
+  )
+}
+
+/**
+ * 未認定のアプリの利用を管理者(承認者)に依頼する。承認者と利用目的を入力し、依頼(申請)を提出する。
+ * 依頼は統合ワークフローの申請(アプリ利用の依頼)になる。承認者の候補は`ApproverPicker`で`mcp_client.trust`保持者に絞る。
+ */
+function CertificationRequestDialog({
+  request,
+  clientName,
+  redirectHost,
+  open,
+  onOpenChange,
+}: {
+  request: string
+  clientName: string
+  redirectHost: string
+  open: boolean
+  onOpenChange: (open: boolean) => void
+}) {
+  const submit = useRequestMcpLinkCertification()
+  const [approverUserId, setApproverUserId] = useState<string | undefined>(undefined)
+  const [purpose, setPurpose] = useState('')
+  const [submitted, setSubmitted] = useState(false)
+  const { of, rest } = fieldErrors(submit.error, ['approver_user_id', 'purpose'] as const)
+
+  const resetForm = () => {
+    setApproverUserId(undefined)
+    setPurpose('')
+    setSubmitted(false)
+    submit.reset()
+  }
+
+  const submitRequest = async (approver: string) => {
+    await submit.mutateAsync({ request, approver_user_id: approver, purpose: purpose.trim() })
+    notify.success('管理者に依頼しました', { description: '管理者が認めると、このアプリが認定されます。' })
+    onOpenChange(false)
+    resetForm()
+  }
+
+  return (
+    <ConfirmActionDialog
+      open={open}
+      onOpenChange={(next) => {
+        onOpenChange(next)
+        if (!next) resetForm()
+      }}
+      title="アプリの利用を管理者に依頼"
+      description={
+        <>
+          <span className="block">接続先: {redirectHost}</span>
+          <span className="block">名前: {clientName}(接続先が自己申告した名称です)</span>
+          <span className="mt-2 block">
+            管理者が認めると、このアプリが組織で認定されます。認定されると、全社員がこのアプリの更新操作を許可できるようになります。
+          </span>
+        </>
+      }
+      confirmLabel="依頼する"
+      confirmVariant="primary"
+      onConfirm={() => {
+        setSubmitted(true)
+        // 入力不備は同期的に戻す(Promiseを返すとConfirmActionDialogがダイアログを閉じるため)。
+        if (!approverUserId || purpose.trim() === '') return undefined
+        return submitRequest(approverUserId)
+      }}
+      isPending={submit.isPending}
+      error={rest}
+    >
+      <FormField
+        label="承認者"
+        htmlFor="mcp-certification-request-approver"
+        required
+        error={submitted && !approverUserId ? '承認者を選択してください。' : of('approver_user_id')}
+      >
+        <ApproverPicker
+          id="mcp-certification-request-approver"
+          value={approverUserId}
+          onChange={setApproverUserId}
+          permission="mcp_client.trust"
+          placeholder="管理者(アプリを認定できる社員)を氏名で検索"
+        />
+      </FormField>
+      <FormField
+        label="利用目的"
+        htmlFor="mcp-certification-request-purpose"
+        required
+        error={submitted && purpose.trim() === '' ? '利用目的を入力してください。' : of('purpose')}
+      >
+        <Textarea id="mcp-certification-request-purpose" value={purpose} onChange={(e) => setPurpose(e.target.value)} />
+      </FormField>
+    </ConfirmActionDialog>
   )
 }
 

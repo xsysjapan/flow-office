@@ -347,6 +347,12 @@ Permissionごとに利用可能なScopeを`PermissionScopeType`で定義する�
 し、`GROUP`では対象グループと配下を含むかを指定する。対象Group未指定を全社扱いにしない。
 システムRoleは削除不可・内部識別子変更不可、企業独自Roleは追加・編集・廃止可能とする。
 
+権限`mcp_client.trust`(MCPクライアントの認定。全社)は、AIアプリ(MCP)を組織として認める操作の権限で、
+管理者ロールだけに付ける(docs/changesets/20261220-trusted-mcp-clients)。新規環境は`AccessControlSeeder`が
+カタログの全権限を管理者ロールへ付けるが、導入前から存在する環境では`AccessControlSeeder`が既存ロールを上書きしないため、
+運用コマンド`access-control:grant-mcp-client-trust-permission`(試し実行が既定。`--execute`で実行)で、
+管理者ロールへ`ChangeRolePermissions`(`role.permissions_changed`)として付与する(既に付与済みなら何もしない)。
+
 「承認できるPermission」と実際の承認担当者は分離する。Permissionは承認操作の可否だけを表し、
 個々の申請の実担当者は申請時に生成される承認タスクで決定する。異動時には権限の付け替えではなく、
 必要に応じて承認ルートを変更でき、その履歴を残す。
