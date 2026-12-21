@@ -7,6 +7,7 @@ use App\Mcp\Tools\Attendance\GetMyAttendanceDayTool;
 use App\Mcp\Tools\Attendance\GetMyAttendanceEventsTool;
 use App\Mcp\Tools\Attendance\GetMyAttendanceMonthTool;
 use App\Mcp\Tools\Attendance\GetMyCalendarTool;
+use App\Mcp\Tools\Attendance\GetMyLeaveBalanceTool;
 use App\Mcp\Tools\Attendance\GetMyLeaveRequestsTool;
 use App\Mcp\Tools\Attendance\GetMyMonthlyAttendanceStatusTool;
 use App\Mcp\Tools\Attendance\GetMyMonthlySummaryTool;
@@ -75,6 +76,7 @@ class FlowOfficeServer extends Server
             GetMyWorkScheduleTool::class,
             GetMyCalendarTool::class,
             GetMyLeaveRequestsTool::class,
+            GetMyLeaveBalanceTool::class,
             GetMyMonthlySummaryTool::class,
             GetMyMonthlyAttendanceStatusTool::class,
             StartBreakTool::class,

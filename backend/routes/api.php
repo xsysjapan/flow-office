@@ -427,6 +427,7 @@ Route::middleware(['auth:sanctum', 'account.active', 'feature.route'])->group(fu
 
     // --- 有給残数管理・申請・承認 (docs/09-usecases-paid-leave.md UC-P001〜UC-P004, UC-P007) ---
     Route::get('/paid-leave/grants/mine', [PaidLeaveController::class, 'myGrants'])->middleware('ability:leave:self:read');
+    Route::get('/paid-leave/balance/mine', [PaidLeaveController::class, 'myBalance'])->middleware('ability:leave:self:read');
     Route::get('/paid-leave/grant-rules', [PaidLeaveController::class, 'indexRules']);
     Route::get('/paid-leave/grant-policies', [PaidLeaveController::class, 'indexGrantPolicies']);
     Route::get('/paid-leave/grant-rules/{rule}/target-users', [PaidLeaveController::class, 'targetUsers']);

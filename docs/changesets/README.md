@@ -135,3 +135,5 @@
 | [20261220-access-me-limited-token](./20261220-access-me-limited-token/spec.md) | 限定トークンで `/access/me` が403になる不具合の修正 | 完了 |
 | [20261220-integration-scope-edit](./20261220-integration-scope-edit/spec.md) | 連携済みの許可範囲(スコープ)を後から変更できるようにする | 完了 |
 | [20261220-mcp-tool-endpoint-fixes](./20261220-mcp-tool-endpoint-fixes/spec.md) | MCPツール3本の呼び先の不具合修正(存在しないAPI・ability欠落による連携の失効) | 完了 |
+| [20261221-mcp-leave-balance-tool](./20261221-mcp-leave-balance-tool/spec.md) | MCPで有給の残日数を確認できるようにする | 完了 |
+| [20261221-my-overview-and-leave-coverage](./20261221-my-overview-and-leave-coverage/spec.md) | 自分の情報の総合API(`GET /me/overview`)と、全休暇種別(特別休暇・代休・振替休日)のMCP対応 | 検討中 |

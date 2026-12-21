@@ -267,6 +267,9 @@ Handlerは勤怠の勤務予定を読んで拒否せず、休暇の申請・再�
 外側(Workflow・申請入口側)の判定として残る(CLAUDE.md原則14、spec.md「Command/Handler」節)。
 
 本人向けの付与一覧(`GET /paid-leave/grants/mine`)は、使える残りがある付与だけを返す(取り消した付与(status=revoked)と残日数0の付与は表示しない)。
+応答は配列のまま(トップレベルに`data`で包まない)。
+残日数の合計と付与一覧は`GET /paid-leave/balance/mine`が返す(応答は`{"data": {"total_remaining_days": 合計, "grants": [付与…]}}`)。
+`grants`は`grants/mine`と同じ条件(本人の有効な付与で残日数のあるもの・期限の昇順)で、`total_remaining_days`はその残日数の合計(付与が無ければ0)をバックエンドで計算する。MCPの`get_my_leave_balance`はこれを呼ぶ。
 管理者向けの一覧(`GET /paid-leave/grants/user/{userId}`)は取消済みを含む。
 
 ### 申請の入口は承認の要否の設定で分かれる(変更セット`20261128-single-command-entrypoints`論点5)

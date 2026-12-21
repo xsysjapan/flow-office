@@ -4,6 +4,7 @@ namespace Tests\Feature\McpContract;
 
 use App\Models\IntegrationClientType;
 use App\Models\IntegrationScopeType;
+use App\Models\Role;
 use App\Models\SystemSetting;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -333,5 +334,27 @@ class McpContractTest extends TestCase
 
         $response->assertOk();
         $this->record('employee_calendar_entries__limited_token', $request, $response);
+    }
+
+    /** MCPのget_my_leave_balanceが呼ぶ本人の有給残日数(leave:self:readの限定トークン)。 */
+    public function test_paid_leave_balance__limited_token(): void
+    {
+        [, $applicant] = $this->approverAndApplicant();
+        $hr = User::factory()->create();
+        $this->assignRole($hr, Role::query()->create(['code' => Role::HR_STAFF, 'name' => '人事担当者']));
+        $this->actingAs($hr)->postJson('/api/paid-leave/grants', [
+            'user_id' => $applicant->id,
+            'granted_on' => '2026-07-01',
+            'expires_on' => '2028-06-30',
+            'granted_days' => 10,
+            'grant_reason' => '契約テスト',
+        ])->assertCreated();
+        $token = $this->issueToken($applicant, [IntegrationScopeType::LEAVE_SELF_READ]);
+
+        $request = ['method' => 'GET', 'path' => '/paid-leave/balance/mine', 'query' => [], 'body' => []];
+        $response = $this->send($token, $request);
+
+        $response->assertOk();
+        $this->record('paid_leave_balance__limited_token', $request, $response);
     }
 }

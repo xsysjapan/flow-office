@@ -193,8 +193,8 @@ docs/25-usecases-integrations-mcp.md「MCPツール一覧」に対応する全32
 - 直接公開(8): `get_my_attendance_day`, `get_my_attendance_month`, `clock_in`, `clock_out`,
   `submit_monthly_attendance`, `cancel_monthly_attendance_submission`,
   `delete_attendance_day_draft`, `apply_import_to_monthly_draft`
-- 遅延ロード(24): 読み取り系(`get_my_profile`, `get_my_attendance_events`, `get_my_work_schedule`,
-  `get_my_calendar`, `get_my_leave_requests`, `get_my_monthly_summary`, `get_my_monthly_attendance_status`)、承認者候補(`list_approver_candidates`)、
+- 遅延ロード(25): 読み取り系(`get_my_profile`, `get_my_attendance_events`, `get_my_work_schedule`,
+  `get_my_calendar`, `get_my_leave_requests`, `get_my_leave_balance`, `get_my_monthly_summary`, `get_my_monthly_attendance_status`)、承認者候補(`list_approver_candidates`)、
   休憩(`start_break`, `end_break`)、日次編集(`create_attendance_day_draft`, `update_attendance_day_draft`,
   `bulk_update_attendance_days`)、月次(`create_monthly_attendance_draft`, `list_my_monthly_attendance_drafts`,
   `get_monthly_attendance_draft`, `validate_monthly_attendance`, `list_attendance_draft_fields`,
@@ -232,6 +232,7 @@ AIクライアント側のツール一覧は再取得が必要な場合がある
 
 - `delete_attendance_day_draft` は月次下書き専用の削除APIがbackendに無いため、既存の
   日次勤怠削除(UC-A015、`DELETE /attendance/days/{id}`)を呼び出す。
+- `get_my_leave_balance` は、backendの `GET /paid-leave/balance/mine`(`leave:self:read`)を呼ぶ。応答(`data`: `total_remaining_days`・`grants`)をそのまま返し、合計はmcpで計算しない。
 - `get_my_work_schedule`・`get_my_calendar` は、backendの `GET /employee-calendar-entries`(`user_id`=自分)を呼ぶ。
   `get_my_calendar` の `year`(任意・4桁、省略は今年)は1/1〜12/31の期間に変換する。会社カレンダー全体(`/work-calendars`)は
   限定トークンで読めず、backendにもルートが無いため呼ばない。

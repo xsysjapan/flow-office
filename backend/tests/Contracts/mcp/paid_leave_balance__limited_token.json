@@ -1,0 +1,34 @@
+{
+    "name": "paid_leave_balance__limited_token",
+    "request": {
+        "body": {},
+        "method": "GET",
+        "path": "/paid-leave/balance/mine",
+        "query": {}
+    },
+    "response": {
+        "body": {
+            "data": {
+                "grants": [
+                    {
+                        "expires_on": "2028-06-30",
+                        "grant_reason": "契約テスト",
+                        "granted_days": 10,
+                        "granted_on": "2026-07-01",
+                        "id": "{uuid:1}",
+                        "remaining_days": 10,
+                        "revoke_reason": null,
+                        "revoked_at": null,
+                        "revoked_by_user_id": null,
+                        "source": "manual",
+                        "status": "active",
+                        "used_days": 0,
+                        "user_id": "{uuid:2}"
+                    }
+                ],
+                "total_remaining_days": 10
+            }
+        },
+        "status": 200
+    }
+}

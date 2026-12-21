@@ -237,14 +237,15 @@ RFC 8707の`resource`検証(JWTの`aud`はクライアントID。`mcp/`専用の
 
 ### MCPツール一覧(最低限)
 
-(下記は全31ツール。`tools/list`に出るのはうち10個(入口2+直接公開8)で、残り23個は遅延ロード。「ツールの遅延ロード」参照)
+(下記は全32ツール。`tools/list`に出るのはうち10個(入口2+直接公開8)で、残りは遅延ロード。「ツールの遅延ロード」参照)
 
 **読み取り系**
 
 `get_my_profile` / `get_my_attendance_month` / `get_my_attendance_day` /
 `get_my_attendance_events` / `get_my_work_schedule` / `get_my_calendar` /
-`get_my_leave_requests` / `get_my_monthly_summary` / `get_my_monthly_attendance_status`
+`get_my_leave_requests` / `get_my_leave_balance` / `get_my_monthly_summary` / `get_my_monthly_attendance_status`
 
+- `get_my_leave_balance`(`leave:self:read`): 自分の有給の残日数を、backendの`GET /paid-leave/balance/mine`で取得する。付与ごとの残日数・有効期限(`grants`)と合計残日数(`total_remaining_days`)を返す。合計はbackendで計算し、mcpでは計算しない(本人の有効な付与で残日数のあるものだけ。`GET /paid-leave/grants/mine`と同じ条件)。残日数は`get_my_leave_requests`(申請一覧)では分からない。
 - `get_my_work_schedule`(`schedule:self:read`): 指定期間(`from`・`to`)の自分の勤務予定を、backendの`GET /employee-calendar-entries`(`user_id`=自分・`from`・`to`)で取得する。日別の勤務区分・休日区分を返す。
 - `get_my_calendar`(`schedule:self:read`): 対象年(`year`・任意の4桁。省略は今年)の自分の勤務カレンダー(所定休日・法定休日等)を、同じ`GET /employee-calendar-entries`で年の1/1〜12/31を指定して取得する。会社カレンダー全体は返さない(限定トークンでは読めないため)。
 - 日次勤怠の削除(`delete_attendance_day_draft`)は、backendの`DELETE /attendance/days/{id}`を`attendance:self:update`で呼ぶ(本人の日次のみ。他人の日次は403)。

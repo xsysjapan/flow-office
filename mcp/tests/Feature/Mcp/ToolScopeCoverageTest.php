@@ -32,6 +32,7 @@ class ToolScopeCoverageTest extends TestCase
         'Attendance/GetMyMonthlyAttendanceStatusTool' => [['GET', '/attendance/months/{yearMonth}', 'attendance:self:read']],
         'Attendance/GetMyAttendanceEventsTool' => [['GET', '/attendance-punches', 'attendance:self:read']],
         'Attendance/GetMyLeaveRequestsTool' => [['GET', '/paid-leave/requests/mine', 'leave:self:read']],
+        'Attendance/GetMyLeaveBalanceTool' => [['GET', '/paid-leave/balance/mine', 'leave:self:read']],
         'Attendance/GetMyCalendarTool' => [
             ['GET', '/auth/me', 'profile:self:read'],
             ['GET', '/employee-calendar-entries', 'schedule:self:read'],

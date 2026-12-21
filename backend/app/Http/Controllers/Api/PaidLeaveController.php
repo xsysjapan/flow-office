@@ -357,14 +357,43 @@ class PaidLeaveController extends Controller
     )]
     public function myGrants(Request $request): AnonymousResourceCollection
     {
-        $grants = PaidLeaveGrant::query()
-            ->where('user_id', $request->user()->id)
+        return PaidLeaveGrantResource::collection($this->myActiveGrants($request->user()->id));
+    }
+
+    #[OA\Get(
+        path: '/paid-leave/balance/mine',
+        operationId: 'paidLeave.balance.mine',
+        summary: '自分の有給残日数の合計と付与一覧を取得する(取り消した付与・残りの無い付与は含めない)',
+        description: '`data.grants` は `GET /paid-leave/grants/mine` と同じ付与(本人の有効な(status=active)で残日数のある有給付与。期限の昇順)。`data.total_remaining_days` はその付与の残日数の合計で、付与が無ければ0。合計はバックエンドで計算する。',
+        tags: ['有給休暇'],
+        responses: [new OA\Response(response: 200, description: 'Successful response'), new OA\Response(response: 401, description: 'Unauthenticated'), new OA\Response(response: 403, description: 'Forbidden (leave:self:read が無い連携トークン)')],
+    )]
+    public function myBalance(Request $request): \Illuminate\Http\JsonResponse
+    {
+        $grants = $this->myActiveGrants($request->user()->id);
+
+        // remaining_days は decimal(4,1)。浮動小数の加算誤差を出さないため小数1桁に丸める。
+        $total = round($grants->sum(fn (PaidLeaveGrant $grant) => (float) $grant->remaining_days), 1);
+
+        return response()->json(['data' => [
+            'total_remaining_days' => (float) $total,
+            'grants' => PaidLeaveGrantResource::collection($grants)->resolve($request),
+        ]]);
+    }
+
+    /**
+     * 本人の有給付与のうち、有効(active)で残日数のあるもの(期限の昇順)。`myGrants` と `myBalance` で共有する。
+     *
+     * @return \Illuminate\Database\Eloquent\Collection<int, PaidLeaveGrant>
+     */
+    private function myActiveGrants(string $userId)
+    {
+        return PaidLeaveGrant::query()
+            ->where('user_id', $userId)
             ->where('status', PaidLeaveGrantStatus::ACTIVE)
             ->where('remaining_days', '>', 0)
             ->orderBy('expires_on')
             ->get();
-
-        return PaidLeaveGrantResource::collection($grants);
     }
 
     #[OA\Get(

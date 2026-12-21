@@ -379,7 +379,7 @@ class LazyLoadingTest extends TestCase
 
         $this->assertEqualsCanonicalizing([
             'get_my_profile', 'get_my_attendance_month', 'get_my_attendance_day', 'get_my_attendance_events',
-            'get_my_work_schedule', 'get_my_calendar', 'get_my_leave_requests', 'get_my_monthly_summary',
+            'get_my_work_schedule', 'get_my_calendar', 'get_my_leave_requests', 'get_my_leave_balance', 'get_my_monthly_summary',
             'get_my_monthly_attendance_status', 'list_my_monthly_attendance_drafts', 'get_monthly_attendance_draft',
             'list_attendance_draft_fields', 'get_attendance_import_status', 'compare_import_with_existing_attendance',
             'list_approver_candidates',
