@@ -39,6 +39,7 @@ use App\Http\Controllers\Api\IntegrationController;
 use App\Http\Controllers\Api\McpLinkController;
 use App\Http\Controllers\Api\McpClientTrustController;
 use App\Http\Controllers\Api\McpLinkExchangeController;
+use App\Http\Controllers\Api\LeaveBalanceController;
 use App\Http\Controllers\Api\LegalHolidayDesignationController;
 use App\Http\Controllers\Api\MockOidcUserController;
 use App\Http\Controllers\Api\NotificationController;
@@ -427,7 +428,8 @@ Route::middleware(['auth:sanctum', 'account.active', 'feature.route'])->group(fu
 
     // --- 有給残数管理・申請・承認 (docs/09-usecases-paid-leave.md UC-P001〜UC-P004, UC-P007) ---
     Route::get('/paid-leave/grants/mine', [PaidLeaveController::class, 'myGrants'])->middleware('ability:leave:self:read');
-    Route::get('/paid-leave/balance/mine', [PaidLeaveController::class, 'myBalance'])->middleware('ability:leave:self:read');
+    // 休暇残数の合計(有給・特別休暇・代休)。旧 /paid-leave/balance/mine は置き換えて削除済み。
+    Route::get('/leave/balance/mine', [LeaveBalanceController::class, 'mine'])->middleware(['ability:leave:self:read', 'feature:paid_leave.requests']);
     Route::get('/paid-leave/grant-rules', [PaidLeaveController::class, 'indexRules']);
     Route::get('/paid-leave/grant-policies', [PaidLeaveController::class, 'indexGrantPolicies']);
     Route::get('/paid-leave/grant-rules/{rule}/target-users', [PaidLeaveController::class, 'targetUsers']);
@@ -465,13 +467,13 @@ Route::middleware(['auth:sanctum', 'account.active', 'feature.route'])->group(fu
 
     // --- 特別休暇の種別マスタ・残数管理・申請・承認(有給と同じUXだが、ビジネスロジックは
     //     App\Domain\SpecialLeaveとして完全に独立させる) ---
-    Route::get('/special-leave/types', [SpecialLeaveController::class, 'indexTypes']);
+    Route::get('/special-leave/types', [SpecialLeaveController::class, 'indexTypes'])->middleware('ability:leave:self:read');
     Route::get('/special-leave/grant-rules', [SpecialLeaveController::class, 'indexRules']);
     Route::get('/special-leave/grant-rules/{rule}/target-users', [SpecialLeaveController::class, 'targetUsers']);
-    Route::get('/special-leave/grants/mine', [SpecialLeaveController::class, 'myGrants']);
-    Route::get('/special-leave/requests/mine', [SpecialLeaveController::class, 'myRequests']);
+    Route::get('/special-leave/grants/mine', [SpecialLeaveController::class, 'myGrants'])->middleware('ability:leave:self:read');
+    Route::get('/special-leave/requests/mine', [SpecialLeaveController::class, 'myRequests'])->middleware('ability:leave:self:read');
     Route::get('/special-leave/requests/{specialLeaveRequest}', [SpecialLeaveController::class, 'showRequest'])->middleware('ability:leave:self:read');
-    Route::get('/special-leave/history/mine', [SpecialLeaveController::class, 'myHistory']);
+    Route::get('/special-leave/history/mine', [SpecialLeaveController::class, 'myHistory'])->middleware('ability:leave:self:read');
     Route::post('/special-leave/requests', [SpecialLeaveController::class, 'storeRequest']);
     Route::post('/special-leave/requests/workflow', [SpecialLeaveController::class, 'storeWorkflowRequest']);
     Route::post('/special-leave/requests/{specialLeaveRequest}/cancel', [SpecialLeaveController::class, 'cancelRequest']);
@@ -492,9 +494,9 @@ Route::middleware(['auth:sanctum', 'account.active', 'feature.route'])->group(fu
 
     // --- 代休の残数管理・消化申請・承認(付与は休日出勤の勤怠実績から自動導出される。
     //     ビジネスロジックはApp\Domain\CompensatoryLeaveとして完全に独立させる) ---
-    Route::get('/compensatory-leave/grants/mine', [CompensatoryLeaveController::class, 'myGrants']);
-    Route::get('/compensatory-leave/history/mine', [CompensatoryLeaveController::class, 'myHistory']);
-    Route::get('/compensatory-leave/requests/mine', [CompensatoryLeaveController::class, 'myRequests']);
+    Route::get('/compensatory-leave/grants/mine', [CompensatoryLeaveController::class, 'myGrants'])->middleware('ability:leave:self:read');
+    Route::get('/compensatory-leave/history/mine', [CompensatoryLeaveController::class, 'myHistory'])->middleware('ability:leave:self:read');
+    Route::get('/compensatory-leave/requests/mine', [CompensatoryLeaveController::class, 'myRequests'])->middleware('ability:leave:self:read');
     Route::get('/compensatory-leave/requests/{compensatoryLeaveRequest}', [CompensatoryLeaveController::class, 'showRequest'])->middleware('ability:leave:self:read');
     Route::post('/compensatory-leave/requests', [CompensatoryLeaveController::class, 'storeRequest']);
     Route::post('/compensatory-leave/requests/workflow', [CompensatoryLeaveController::class, 'storeWorkflowRequest']);
@@ -514,10 +516,10 @@ Route::middleware(['auth:sanctum', 'account.active', 'feature.route'])->group(fu
 
     // --- 振替休日申請(固定勤務の休日を別日の労働日と入れ替える。ビジネスロジックは
     //     App\Domain\ShiftSwapとして独立させる) ---
-    Route::get('/shift-swap/requests/mine', [ShiftSwapRequestController::class, 'myRequests']);
+    Route::get('/shift-swap/requests/mine', [ShiftSwapRequestController::class, 'myRequests'])->middleware('ability:leave:self:read');
     Route::post('/shift-swap/requests', [ShiftSwapRequestController::class, 'storeRequest']);
     Route::post('/shift-swap/requests/workflow', [ShiftSwapRequestController::class, 'storeWorkflowRequest']);
-    Route::get('/shift-swap/requests/{shiftSwapRequest}', [ShiftSwapRequestController::class, 'show']);
+    Route::get('/shift-swap/requests/{shiftSwapRequest}', [ShiftSwapRequestController::class, 'show'])->middleware('ability:leave:self:read');
     Route::post('/shift-swap/requests/{shiftSwapRequest}/cancel', [ShiftSwapRequestController::class, 'cancelRequest']);
 
     // --- 端末管理 (docs/23-usecases-devices.md UC-D001〜UC-D005) ---

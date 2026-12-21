@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Domain\CompensatoryLeave\Commands\CancelCompensatoryLeaveRequest;
 use App\Domain\CompensatoryLeave\Commands\RequestCompensatoryLeave;
+use App\Domain\CompensatoryLeave\Queries\MyCompensatoryLeaveGrantsQuery;
 use App\Domain\CompensatoryLeaveAccount\Aggregates\CompensatoryLeaveAccountAggregate;
 use App\Domain\CompensatoryLeaveAccount\Commands\ApproveCompensatoryLeaveGrantCancellation;
 use App\Domain\CompensatoryLeaveAccount\Commands\GrantCompensatoryLeave;
@@ -26,7 +27,6 @@ use App\Http\Resources\CompensatoryLeaveUsageResource;
 use App\Http\Resources\StoredEventResource;
 use App\Models\CompensatoryLeaveGrant;
 use App\Models\CompensatoryLeaveGrantCancellation;
-use App\Models\CompensatoryLeaveGrantStatus;
 use App\Models\CompensatoryLeaveRequest;
 use App\Models\CompensatoryLeaveUsage;
 use App\Models\LeaveRequestWorkflowLink;
@@ -55,17 +55,9 @@ class CompensatoryLeaveController extends Controller
         tags: ['代休'],
         responses: [new OA\Response(response: 200, description: 'Successful response'), new OA\Response(response: 401, description: 'Unauthenticated')],
     )]
-    public function myGrants(Request $request): AnonymousResourceCollection
+    public function myGrants(Request $request, MyCompensatoryLeaveGrantsQuery $query): AnonymousResourceCollection
     {
-        $grants = CompensatoryLeaveGrant::query()
-            ->where('user_id', $request->user()->id)
-            ->where('status', '!=', CompensatoryLeaveGrantStatus::CANCELLED)
-            ->where(fn ($query) => $query->where('remaining_days', '>', 0)->orWhere('remaining_minutes', '>', 0))
-            ->orderByRaw('expires_on is null')
-            ->orderBy('expires_on')
-            ->get();
-
-        return CompensatoryLeaveGrantResource::collection($grants);
+        return CompensatoryLeaveGrantResource::collection($query->activeGrants($request->user()));
     }
 
     #[OA\Get(

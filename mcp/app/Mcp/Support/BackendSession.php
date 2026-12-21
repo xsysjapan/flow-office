@@ -164,6 +164,17 @@ class BackendSession
         return true;
     }
 
+    /**
+     * backendの現在のFeatureに、その機能が含まれるか(`/access/me` の features)。取得できなければfalse。
+     * 持たない機能のAPIを呼ぶとbackendが403を返し連携が失効するため、呼ぶ前にここで確かめる。
+     */
+    public function hasFeature(string $feature): bool
+    {
+        $features = $this->access()['features'] ?? [];
+
+        return is_array($features) && in_array($feature, $features, true);
+    }
+
     public function authFailureStatus(): ?int
     {
         return $this->authFailureStatus;

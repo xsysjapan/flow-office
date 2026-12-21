@@ -179,7 +179,7 @@ class ContractFixturesTest extends TestCase
     {
         ContractFixtures::$directory = null;
         $files = glob(ContractFixtures::directory().'/*.json') ?: [];
-        $this->assertCount(14, $files, '契約フィクスチャが14個ある前提が崩れている(backend/tests/Contracts/mcp)');
+        $this->assertCount(18, $files, '契約フィクスチャが18個ある前提が崩れている(backend/tests/Contracts/mcp)');
 
         return $files;
     }

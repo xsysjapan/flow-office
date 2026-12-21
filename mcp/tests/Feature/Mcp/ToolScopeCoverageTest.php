@@ -31,8 +31,14 @@ class ToolScopeCoverageTest extends TestCase
         'Attendance/GetMyMonthlySummaryTool' => [['GET', '/attendance/months/{yearMonth}', 'attendance:self:read']],
         'Attendance/GetMyMonthlyAttendanceStatusTool' => [['GET', '/attendance/months/{yearMonth}', 'attendance:self:read']],
         'Attendance/GetMyAttendanceEventsTool' => [['GET', '/attendance-punches', 'attendance:self:read']],
-        'Attendance/GetMyLeaveRequestsTool' => [['GET', '/paid-leave/requests/mine', 'leave:self:read']],
-        'Attendance/GetMyLeaveBalanceTool' => [['GET', '/paid-leave/balance/mine', 'leave:self:read']],
+        // kind別の呼び先。shift_swap は backend の Feature workflow.requests が無い会社では呼ばない(ツール側で /access/me を見て案内を返す)。
+        'Attendance/GetMyLeaveRequestsTool' => [
+            ['GET', '/paid-leave/requests/mine', 'leave:self:read'],
+            ['GET', '/special-leave/requests/mine', 'leave:self:read'],
+            ['GET', '/compensatory-leave/requests/mine', 'leave:self:read'],
+            ['GET', '/shift-swap/requests/mine', 'leave:self:read'],
+        ],
+        'Attendance/GetMyLeaveBalanceTool' => [['GET', '/leave/balance/mine', 'leave:self:read']],
         'Attendance/GetMyCalendarTool' => [
             ['GET', '/auth/me', 'profile:self:read'],
             ['GET', '/employee-calendar-entries', 'schedule:self:read'],

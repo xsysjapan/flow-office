@@ -1,7 +1,7 @@
 # 自分の情報の総合API(`GET /me/overview`)と、全休暇種別のMCP対応
 
 - 日付: 2026-12-21
-- ステータス: ユーザー確認待ち(§9の確認事項に回答後、実装へ)
+- ステータス: 実装中(**段階1完了(2026-12-21)**、段階2・3は未着手。段階1から順に。ユーザー確認済み 2026-12-21: §9の1〜4すべて推奨どおり)
 - 要望(ユーザー 2026-12-21): (1) 直近の通知・勤務状況・今月の残業時間・有給残数・自分のタスクなどを**1つのエンドポイント**で提供したい。(2)「有給だけでなく特別休暇など、深く確認してください」。(3)「事前にReadModel化できるかも検討してください」。
 - 前提: `20261221-mcp-leave-balance-tool`(有給のみ。`GET /paid-leave/balance/mine`・`get_my_leave_balance`)は実装済み(コミット済み)。本変更はその拡張で、段階1で置き換える。
 - 実装は**3段階**に分け、各段階を単独でコミット・テスト通過・リリース可能にする。段階順に着手する(段階2は段階3の前提)。
@@ -54,6 +54,16 @@ overview全体を1つのReadModelにはしない。**各文脈の読み取りサ
 - [ ] mcp: `get_my_leave_balance`が全種別を返す。`get_my_leave_requests`の`kind`が4種で動き、不正な`kind`は検証エラー。振替休日の`workflow.requests`を持たない場合はbackendを叩かず案内を返し、連携が失効しない。契約フィクスチャ(実backend応答)で検証し、`ToolScopeCoverageTest`が通る。
 - [ ] `LazyLoadingTest`が通る(直接公開の上限を超えない。`search_tools`で「特別休暇 残日数」「代休」から見つかる)。
 - [ ] backend全件・mcp全件・frontend全件・tsc・lintが通る。`APP_DEBUG=true APP_URL=http://localhost:8000`でも新規・関連テストが通る。
+
+### 3.3 段階1の実装で確定した事実・判断(実装担当の追記)
+- **時間単位年休の調査結果(事実)**: `RequestPaidLeaveHandler::resolveRequestedDays`の時間休は、取得時間×60÷所定労働時間(`prescribed_daily_minutes`)を小数1桁に丸めた**日数**を申請日数として返す。消化は日数で付与(`paid_leave_grants.remaining_days`・日数)から充当される。よって時間休は残数モデル(日数)に載るため、`paid.total_remaining_days`に含まれる。時間(分)としての残数は持たないため表示しない(docs/25に注記)。
+- **特別休暇の`unit`(判断)**: `special_leave_types`に単位の列は無い(時間休の申請も日数に換算して消化する。付与は`granted_days`で日数)。よって`unit`は常に`day`を返す。種別ごとに時間単位を持たせる要件が出た場合は別変更。
+- **特別休暇の「本人に適用される有効な種別」(判断)**: 種別は利用者に紐づかない(付与ルールだけが利用者を対象にする)ため、`is_active`の種別を全員分返す。
+- **代休の仮(draft)付与(既存の挙動を維持)**: `grants/mine`は従来どおり仮の付与も返し、残数に算入する。消化には確定(confirmed)が要る(`scopeAvailableOn`)ため、仮の残数は未確定の残り。両者の合計を一致させるため同じ条件を共有した。見直すかは別途判断(対象外)。
+- **期限判定の共通化**: `App\Domain\Leave\Support\LeaveGrantExpiry`(今日=利用者のtimezone・無ければ既定、`expires_on`が無いか今日以上)。充当判定`SpecialLeaveAllocationPlanner`と同じ境界(当日は有効)をテストで固定した。
+- **Queryの置き場所**: 各文脈の`Queries/`(`PaidLeave`・`SpecialLeave`・`CompensatoryLeave`)。残数テーブルは`*Account`文脈のProjectorが書くが、読み取りだけを行う(書き込みなし。`LeaveQueriesReadOnlyTest`で検査)。
+- **振替休日の`requests/{id}`(判断・要確認)**: 従来の`show`は本人の判定が無く、ability付与のままでは限定トークンから他人の申請が読めるため、`showRequest`(有給・特別・代休)と同じく本人以外は404にした。フロントエンドは`show`を使っていない(テストも本人のみ)。
+- **旧 `GET /paid-leave/balance/mine` の削除**: 旧互換なし。mcpの`get_my_leave_balance`は後続のmcp変更まで旧パスを呼ぶため、mcp側の対応が入るまで実際のツール呼び出しは失敗する(mcpは本段階で編集していない)。
 
 ## 4. 段階2: 新スコープ
 
@@ -113,8 +123,11 @@ overview全体を1つのReadModelにはしない。**各文脈の読み取りサ
 ## 8. ドキュメントへの影響
 - docs/25(UC・ツール表・スコープ表)、docs/09(休暇UC・残数API)、docs/04(Queryの境界)、docs/03(読み取りサービスの規約があれば追記)、mcp/README.md、OpenAPI。
 
-## 9. ユーザー確認事項(回答待ち)
+## 9. ユーザー確認事項(回答済み: 1〜4すべて推奨どおり=1.既存APIも期限条件をそろえる 2.新スコープ追加 3.ブロック6つ 4.ReadModel方針)
 1. **既存の残数API(有給・特別・代休の`grants/mine`)も、期限切れを残数に含めない条件に変えてよいか**。変える場合、画面の残数が「期限切れ分だけ減る」。変えない場合は、新API・overviewだけ除外し、画面・MCPで合計がずれる(推奨は変える)。
 2. 新スコープ`notifications:self:read`・`tasks:self:read`を追加してよいか(既存の連携は許可範囲の変更で付与)。
 3. overviewのブロックは上の6つ(profile・today・month・leave・notifications・tasks)で足りるか。
 4. ReadModel化は「今日・今月は不可、tasksのみ将来検討、他は既存で足りる」(§2)でよいか。
+
+## 10. 進捗
+- **段階1 完了**: backend 2931 / mcp 189 / frontend 2158 passed(受け入れ条件§3.2を全項目確認。申請一覧4種の契約フィクスチャも追加)。実装中に追加で決めたこと: (a) 休暇のFeature(`paid_leave.requests`)を持たない会社では、mcpがbackendを叩かず案内を返す(403での連携失効を防ぐ)。(b) 振替休日`GET /shift-swap/requests/{id}`は本人以外404(スコープ付与で他人の申請が読めないように)。(c) 特別休暇の`unit`は常に`day`(単位の列が無い)。(d) 時間単位年休は日数換算で`paid`に含まれる。(e) 代休の仮付与は従来どおり残数に含まれる(**要判断**: 仮付与を残数から除くか)。

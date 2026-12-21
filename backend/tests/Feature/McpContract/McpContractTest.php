@@ -2,14 +2,20 @@
 
 namespace Tests\Feature\McpContract;
 
+use App\Models\CompanyCalendar;
+use App\Models\EmployeeCalendarEntry;
 use App\Models\IntegrationClientType;
 use App\Models\IntegrationScopeType;
 use App\Models\Role;
 use App\Models\SystemSetting;
 use App\Models\User;
+use App\Models\WorkStyle;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
+use Tests\Feature\ShiftSwap\ShiftSwapScheduleHelpers;
+use Tests\Support\CreatesSpecialLeaveTypes;
 use Tests\Support\GrantsApprovalPermission;
 use Tests\Support\McpContract\ContractRecorder;
 use Tests\TestCase;
@@ -27,8 +33,10 @@ use Tests\TestCase;
  */
 class McpContractTest extends TestCase
 {
+    use CreatesSpecialLeaveTypes;
     use GrantsApprovalPermission;
     use RefreshDatabase;
+    use ShiftSwapScheduleHelpers;
 
     private const NOW = '2026-11-20 09:00:00';
 
@@ -336,8 +344,8 @@ class McpContractTest extends TestCase
         $this->record('employee_calendar_entries__limited_token', $request, $response);
     }
 
-    /** MCPのget_my_leave_balanceが呼ぶ本人の有給残日数(leave:self:readの限定トークン)。 */
-    public function test_paid_leave_balance__limited_token(): void
+    /** MCPのget_my_leave_balanceが呼ぶ本人の休暇残数(有給・特別休暇・代休。leave:self:readの限定トークン)。 */
+    public function test_leave_balance__limited_token(): void
     {
         [, $applicant] = $this->approverAndApplicant();
         $hr = User::factory()->create();
@@ -351,10 +359,163 @@ class McpContractTest extends TestCase
         ])->assertCreated();
         $token = $this->issueToken($applicant, [IntegrationScopeType::LEAVE_SELF_READ]);
 
-        $request = ['method' => 'GET', 'path' => '/paid-leave/balance/mine', 'query' => [], 'body' => []];
+        $request = ['method' => 'GET', 'path' => '/leave/balance/mine', 'query' => [], 'body' => []];
         $response = $this->send($token, $request);
 
         $response->assertOk();
-        $this->record('paid_leave_balance__limited_token', $request, $response);
+        $this->record('leave_balance__limited_token', $request, $response);
+    }
+
+    /** MCPのget_my_leave_requests(kind=paid)が呼ぶ本人の有給申請一覧。申請1件以上の状態で記録する。 */
+    public function test_leave_requests_paid__limited_token(): void
+    {
+        [$approver, $applicant] = $this->approverAndApplicant();
+        $this->grantPaidLeave($applicant);
+        $workStyle = $this->createContractWorkStyle($applicant);
+        $this->createContractWorkingDay($applicant, $workStyle, '2026-11-24');
+        $this->actingAs($applicant)->postJson('/api/paid-leave/requests/workflow', [
+            'target_date' => '2026-11-24',
+            'leave_type' => 'full',
+            'approver_user_id' => $approver->id,
+            'reason' => '私用のため',
+        ])->assertCreated();
+        $token = $this->issueToken($applicant, [IntegrationScopeType::LEAVE_SELF_READ]);
+
+        $request = ['method' => 'GET', 'path' => '/paid-leave/requests/mine', 'query' => [], 'body' => []];
+        $response = $this->send($token, $request);
+
+        $response->assertOk();
+        $this->record('leave_requests_paid__limited_token', $request, $response);
+    }
+
+    /** MCPのget_my_leave_requests(kind=special)が呼ぶ本人の特別休暇申請一覧。申請1件以上の状態で記録する。 */
+    public function test_leave_requests_special__limited_token(): void
+    {
+        [$approver, $applicant] = $this->approverAndApplicant();
+        // 付与を要しない種別(忌引など)にして、付与の前提を省く。
+        $type = $this->createSpecialLeaveType(['name' => '忌引', 'is_active' => true, 'requires_grant' => false]);
+        $workStyle = $this->createContractWorkStyle($applicant);
+        $this->createContractWorkingDay($applicant, $workStyle, '2026-11-25');
+        $this->actingAs($applicant)->postJson('/api/special-leave/requests/workflow', [
+            'special_leave_type_id' => $type->id,
+            'target_date' => '2026-11-25',
+            'leave_type' => 'full',
+            'approver_user_id' => $approver->id,
+            'reason' => '忌引のため',
+        ])->assertCreated();
+        $token = $this->issueToken($applicant, [IntegrationScopeType::LEAVE_SELF_READ]);
+
+        $request = ['method' => 'GET', 'path' => '/special-leave/requests/mine', 'query' => [], 'body' => []];
+        $response = $this->send($token, $request);
+
+        $response->assertOk();
+        $this->record('leave_requests_special__limited_token', $request, $response);
+    }
+
+    /** MCPのget_my_leave_requests(kind=compensatory)が呼ぶ本人の代休申請一覧。申請1件以上の状態で記録する。 */
+    public function test_leave_requests_compensatory__limited_token(): void
+    {
+        [$approver, $applicant] = $this->approverAndApplicant();
+        SystemSetting::current()->update([
+            'compensatory_leave_enabled' => true,
+            'compensatory_leave_unit' => 'daily',
+            'compensatory_leave_valid_days' => null,
+        ]);
+        $workStyle = $this->createContractWorkStyle($applicant);
+
+        // 休日出勤(2026-10-10)を記録し、2026-10を提出して代休の付与を確定させる。
+        $this->createContractCompanyHoliday($applicant, $workStyle, '2026-10-10');
+        $this->actingAs($applicant)->postJson('/api/attendance/days', [
+            'user_id' => $applicant->id,
+            'work_date' => '2026-10-10',
+            'actual_start_at' => '2026-10-10T09:00:00+09:00',
+            'actual_end_at' => '2026-10-10T17:00:00+09:00',
+            'breaks' => [['start' => '2026-10-10T12:00:00+09:00', 'end' => '2026-10-10T13:00:00+09:00']],
+            'reason' => '休日出勤',
+        ])->assertCreated();
+        $this->actingAs($applicant)->postJson('/api/attendance/months/2026-10/submit', [
+            'approver_user_id' => $approver->id,
+        ])->assertSuccessful();
+
+        $this->createContractWorkingDay($applicant, $workStyle, '2026-11-24');
+        $this->actingAs($applicant)->postJson('/api/compensatory-leave/requests/workflow', [
+            'target_date' => '2026-11-24',
+            'leave_type' => 'full',
+            'approver_user_id' => $approver->id,
+            'reason' => '代休消化',
+        ])->assertCreated();
+        $token = $this->issueToken($applicant, [IntegrationScopeType::LEAVE_SELF_READ]);
+
+        $request = ['method' => 'GET', 'path' => '/compensatory-leave/requests/mine', 'query' => [], 'body' => []];
+        $response = $this->send($token, $request);
+
+        $response->assertOk();
+        $this->record('leave_requests_compensatory__limited_token', $request, $response);
+    }
+
+    /** MCPのget_my_leave_requests(kind=shift_swap)が呼ぶ本人の振替休日申請一覧。申請1件以上の状態で記録する。 */
+    public function test_leave_requests_shift_swap__limited_token(): void
+    {
+        [$approver, $applicant] = $this->approverAndApplicant();
+        $workStyle = $this->swapWorkStyle();
+        $this->swapWeek($applicant, $workStyle);
+        $this->requestSwap($applicant, $approver, '2026-08-12', '2026-08-16');
+        $token = $this->issueToken($applicant, [IntegrationScopeType::LEAVE_SELF_READ]);
+
+        $request = ['method' => 'GET', 'path' => '/shift-swap/requests/mine', 'query' => [], 'body' => []];
+        $response = $this->send($token, $request);
+
+        $response->assertOk();
+        $this->record('leave_requests_shift_swap__limited_token', $request, $response);
+    }
+
+    /** 有給を付与する(人事担当者が付与する。申請の前提)。 */
+    private function grantPaidLeave(User $applicant): void
+    {
+        $hr = User::factory()->create();
+        $this->assignRole($hr, Role::query()->create(['code' => Role::HR_STAFF, 'name' => '人事担当者']));
+        $this->actingAs($hr)->postJson('/api/paid-leave/grants', [
+            'user_id' => $applicant->id,
+            'granted_on' => '2026-07-01',
+            'expires_on' => '2028-06-30',
+            'granted_days' => 10,
+            'grant_reason' => '契約テスト',
+        ])->assertCreated();
+    }
+
+    /** 社員の勤務形態(通常勤務・暦の年度を1つ)。同じ社員の勤務予定はすべてこの勤務形態にそろえる。 */
+    private function createContractWorkStyle(User $user): WorkStyle
+    {
+        $calendar = CompanyCalendar::query()->create(['name' => '2026年度-'.Str::random(6), 'week_starts_on' => 1]);
+        $calendar->years()->create(['fiscal_year' => 2026, 'starts_on' => '2026-04-01', 'ends_on' => '2027-03-31', 'status' => 'published']);
+
+        return WorkStyle::query()->create([
+            'code' => 'standard-'.Str::random(8), 'name' => '通常勤務', 'work_time_system' => 'fixed',
+            'prescribed_daily_minutes' => 480, 'prescribed_weekly_minutes' => 2400,
+            'default_start_time' => '09:00', 'default_end_time' => '18:00',
+            'default_break_minutes' => 60, 'company_calendar_id' => $calendar->id, 'is_shift_based' => false,
+        ]);
+    }
+
+    /** 平日の勤務予定(9:00〜18:00・休憩60分)。 */
+    private function createContractWorkingDay(User $user, WorkStyle $workStyle, string $date): void
+    {
+        EmployeeCalendarEntry::query()->create([
+            'user_id' => $user->id, 'work_date' => $date, 'work_style_id' => $workStyle->id,
+            'day_type' => 'weekday', 'is_working_day' => true, 'is_legal_holiday' => false, 'is_company_holiday' => false,
+            'planned_start_at' => "{$date} 09:00:00", 'planned_end_at' => "{$date} 18:00:00",
+            'planned_break_minutes' => 60,
+        ]);
+    }
+
+    /** 会社の休日の勤務予定(休日出勤の対象日)。 */
+    private function createContractCompanyHoliday(User $user, WorkStyle $workStyle, string $date): void
+    {
+        EmployeeCalendarEntry::query()->create([
+            'user_id' => $user->id, 'work_date' => $date, 'work_style_id' => $workStyle->id,
+            'day_type' => 'company_holiday', 'is_working_day' => false,
+            'is_legal_holiday' => false, 'is_company_holiday' => true,
+            'planned_break_minutes' => 0,
+        ]);
     }
 }

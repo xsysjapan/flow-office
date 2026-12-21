@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Domain\Leave\Support\LeaveGrantExpiry;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
@@ -69,6 +70,6 @@ class SpecialLeaveGrant extends Model
      */
     public function scopeAvailableOn(Builder $query, string $date): Builder
     {
-        return $query->where(fn ($q) => $q->whereNull('expires_on')->orWhereDate('expires_on', '>=', $date));
+        return LeaveGrantExpiry::applyTo($query, 'expires_on', $date);
     }
 }

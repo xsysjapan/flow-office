@@ -9,14 +9,17 @@ use Tests\Support\ContractFixtures;
 use Tests\TestCase;
 
 /**
- * get_my_leave_balance(有給の残日数)が呼ぶbackendの GET /paid-leave/balance/mine の呼び方と応答の扱い。
- * 応答は backend の契約フィクスチャ(paid_leave_balance__limited_token)から作る(手書きの応答を使わない)。
+ * get_my_leave_balance(休暇の残数: 有給・特別休暇・代休)が呼ぶbackendの GET /leave/balance/mine の呼び方と応答の扱い。
+ * 応答は backend の契約フィクスチャ(leave_balance__limited_token)から作る(手書きの応答を使わない)。
  */
 class LeaveBalanceToolTest extends TestCase
 {
     use FakesContractBackend, RefreshDatabase;
 
-    private const CONTRACT = 'paid_leave_balance__limited_token';
+    private const CONTRACT = 'leave_balance__limited_token';
+
+    /** 休暇残数のFeature(backendの GET /leave/balance/mine の feature:paid_leave.requests)を持つ会社の /access/me。 */
+    private const LEAVE_FEATURES = ['attendance', 'attendance.entry', 'attendance.timesheet', 'attendance.clock', 'paid_leave.requests'];
 
     private function rpc(string $method, array $params = []): TestResponse
     {
@@ -34,7 +37,7 @@ class LeaveBalanceToolTest extends TestCase
 
     public function test_balance_calls_the_contract_request_and_returns_the_backend_data_as_is(): void
     {
-        $this->fakeAccess();
+        $this->fakeAccess(features: self::LEAVE_FEATURES);
         $this->fakeBackendFromContract(self::CONTRACT);
         $this->actingAsLinkedUser(array_keys(config('mcp.scopes')));
 
@@ -43,31 +46,59 @@ class LeaveBalanceToolTest extends TestCase
         $this->assertFalse($result['isError'] ?? false, json_encode($result));
         $this->assertSentMatchesContract(self::CONTRACT);
 
-        // mcp側で合計を計算せず、backendの応答(data で包んだ形)をそのまま返す。total_remaining_days は backend の値。
+        // mcp側で合計を計算せず、backendの応答(data で包んだ形)をそのまま返す。合計は backend の値。
         $payload = json_decode($result['content'][0]['text'], true);
         $this->assertSame(ContractFixtures::response(self::CONTRACT)['body'], $payload);
-        $this->assertSame(10, $payload['data']['total_remaining_days']);
-        $this->assertSame('2028-06-30', $payload['data']['grants'][0]['expires_on']);
+        $this->assertSame(10, $payload['data']['paid']['total_remaining_days']);
+        $this->assertSame('2028-06-30', $payload['data']['paid']['grants'][0]['expires_on']);
+        $this->assertSame([], $payload['data']['special']);
+        $this->assertSame(0, $payload['data']['compensatory']['total_remaining_days']);
+    }
+
+    public function test_balance_does_not_call_the_old_paid_leave_balance_path(): void
+    {
+        $this->fakeAccess(features: self::LEAVE_FEATURES);
+        $this->fakeBackendFromContract(self::CONTRACT);
+        $this->actingAsLinkedUser(array_keys(config('mcp.scopes')));
+
+        $this->executeOne('get_my_leave_balance', []);
+
+        $this->assertTrue($this->wasSent('GET', '/leave/balance/mine'));
+        $this->assertFalse($this->wasSent('GET', '/paid-leave/balance/mine'));
     }
 
     public function test_balance_is_refused_without_the_leave_scope_and_backend_is_not_called(): void
     {
-        $this->fakeAccess();
+        $this->fakeAccess(features: self::LEAVE_FEATURES);
         $this->fakeBackendFromContract(self::CONTRACT);
         $this->actingAsLinkedUser(['attendance:self:read']);
 
         $result = $this->executeOne('get_my_leave_balance', []);
 
         $this->assertTrue($result['isError'] ?? false, json_encode($result));
-        $this->assertFalse($this->wasSent('GET', '/paid-leave/balance/mine'));
+        $this->assertFalse($this->wasSent('GET', '/leave/balance/mine'));
     }
 
-    public function test_search_finds_the_balance_tool_by_the_balance_keywords(): void
+    public function test_balance_without_the_leave_feature_returns_a_notice_and_does_not_call_backend(): void
+    {
+        // 許可(token_scopes)は全部あるが、この会社には休暇の機能(paid_leave.requests)が無い。403で連携を失効させないため呼ばない。
+        $this->fakeAccess(features: ['attendance', 'attendance.entry', 'attendance.timesheet', 'attendance.clock']);
+        $this->fakeBackendFromContract(self::CONTRACT);
+        $this->actingAsLinkedUser(array_keys(config('mcp.scopes')));
+
+        $result = $this->executeOne('get_my_leave_balance', []);
+
+        $this->assertFalse($result['isError'] ?? false, json_encode($result));
+        $this->assertStringContainsString('この会社では休暇の残数を利用できません', $result['content'][0]['text']);
+        $this->assertFalse($this->wasSent('GET', '/leave/balance/mine'));
+    }
+
+    public function test_search_finds_the_balance_tool_by_the_special_leave_and_remaining_keywords(): void
     {
         $this->fakeAccess();
         $this->actingAsLinkedUser(array_keys(config('mcp.scopes')));
 
-        $response = $this->callTool('search_tools', ['query' => '有給 残日数', 'limit' => 50])->assertOk();
+        $response = $this->callTool('search_tools', ['query' => '特別休暇 残日数', 'limit' => 50])->assertOk();
         $result = json_decode(json_decode($response->getContent())->result->content[0]->text, true);
 
         $this->assertTrue($result['ok']);

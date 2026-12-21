@@ -3,6 +3,7 @@
 namespace App\Mcp\Tools\Attendance;
 
 use App\Mcp\Support\BackendApiClient;
+use App\Mcp\Support\BackendSession;
 use App\Mcp\Tools\FlowOfficeTool;
 use App\Models\McpUser;
 use Laravel\Mcp\Request;
@@ -15,7 +16,10 @@ class GetMyLeaveBalanceTool extends FlowOfficeTool
 {
     protected string $name = 'get_my_leave_balance';
 
-    protected string $description = '自分の有給の残日数を取得する。付与ごとの残日数と有効期限、合計残日数(total_remaining_days)を返す。有給の残日数を聞かれたらこれを使う。応答は backend の data(total_remaining_days と grants)をそのまま返す。';
+    protected string $description = '自分の休暇の残数を取得する(有給・特別休暇・代休)。応答は paid(有給: total_remaining_days と付与ごとの grants)、special(特別休暇: 種別ごとの配列。各要素に type_name・total_remaining_days・grants)、compensatory(代休: total_remaining_days と total_remaining_minutes と grants)。各付与には残日数と有効期限(expires_on)があり、期限切れの付与は含まれない。合計はbackendが計算した値をそのまま返す。有給・特別休暇・代休の残日数や残数を聞かれたらこれを使う。';
+
+    /** backendの休暇残数(GET /leave/balance/mine)の機能(Feature)。持たない会社では呼ばない。 */
+    private const FEATURE = 'paid_leave.requests';
 
     public function requiredScopes(): array
     {
@@ -24,6 +28,10 @@ class GetMyLeaveBalanceTool extends FlowOfficeTool
 
     protected function run(Request $request, BackendApiClient $client, McpUser $user): mixed
     {
-        return $client->get('/paid-leave/balance/mine');
+        if (! app(BackendSession::class)->hasFeature(self::FEATURE)) {
+            return ['message' => 'この会社では休暇の残数を利用できません。'];
+        }
+
+        return $client->get('/leave/balance/mine');
     }
 }

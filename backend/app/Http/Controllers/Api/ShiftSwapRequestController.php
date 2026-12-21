@@ -141,8 +141,11 @@ class ShiftSwapRequestController extends Controller
         parameters: [new OA\Parameter(name: 'shiftSwapRequest', in: 'path', required: true, schema: new OA\Schema(type: 'string', format: 'uuid'))],
         responses: [new OA\Response(response: 200, description: 'Successful response'), new OA\Response(response: 401, description: 'Unauthenticated')],
     )]
-    public function show(ShiftSwapRequest $shiftSwapRequest): ShiftSwapRequestResource
+    public function show(Request $request, ShiftSwapRequest $shiftSwapRequest): ShiftSwapRequestResource
     {
+        // 本人の申請だけを返す(他人の申請・存在しないIDは404で存在を知らせない)。他の休暇の showRequest と同じ。
+        abort_unless($shiftSwapRequest->user_id === $request->user()->id, 404);
+
         return new ShiftSwapRequestResource($shiftSwapRequest->load('user', 'approver'));
     }
 

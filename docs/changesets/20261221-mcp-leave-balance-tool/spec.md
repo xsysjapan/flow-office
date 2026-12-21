@@ -4,6 +4,8 @@
 - ステータス: 完了
 - 要望(ユーザー 2026-12-21): AIに有給を調べてもらったところ「MCPに有給の残日数を直接返す操作が無い(有給申請の一覧しか取れない)」と返された。
 
+> **置き換え(2026-12-21 追記)**: 本変更の`GET /paid-leave/balance/mine`は`GET /leave/balance/mine`に置き換えて削除した(旧互換なし)。応答は有給の`paid`ブロックとして`{paid:{total_remaining_days,grants}, special, compensatory}`の一部になる。残数に算入する付与は期限内のみ(期限切れは除外)。詳細は`docs/changesets/20261221-my-overview-and-leave-coverage/spec.md`。以下の本文は置き換え前の記録として残す。
+
 ## 現状(調査済みの事実)
 - backendには `GET /paid-leave/grants/mine`(`ability:leave:self:read`)があり、本人の有効(active)で残日数のある付与(granted_on・expires_on・granted_days・used_days・remaining_days)を返す。同 `GET /paid-leave/history/mine`(同ability)に有給履歴がある。
 - mcpのツールは有給では `get_my_leave_requests`(申請一覧)だけ。残日数・付与の確認手段が無い。

@@ -45,3 +45,15 @@
   月次集計・給与連携・Excelは勤怠の文脈が持つ。
 - **出勤率**(PaidLeaveSchedule・SpecialLeave): 出勤率の判定に使う出勤・休暇のビュー
   (`leave_attendance_rate_*`・`special_leave_attendance_rate_*`)を、勤怠と休暇申請のイベントから作る。
+
+## 読み取りQuery(文脈の境界)(変更セット `20261221-my-overview-and-leave-coverage` 段階1)
+
+- 文脈の読み取りは、その文脈の`Queries/`(`App\Domain\<文脈>\Queries\`)の読み取り専用クラスで行う。Controllerは
+  Queryを呼んで応答の形に整えるだけで、判定・計算を置かない(原則9・11)。
+- Queryは自文脈の集約・テーブル(休暇の残数は`paid_leave_grants`・`special_leave_grants`・`compensatory_leave_grants`・
+  `special_leave_types`)だけを読み、他の文脈のテーブル・モデル(ワークフロー・勤怠・通知等)を読まない。
+  書き込み・Command dispatch・イベントの追記をしない(テスト`LeaveQueriesReadOnlyTest`で検査)。
+- 複数の文脈にまたがる合成は、Queryの外側の合成クラスで行う(休暇横断は`App\Queries\Leave\MyLeaveBalanceComposer`)。
+  合成クラスは各文脈のQueryを呼ぶだけで、他の文脈のテーブルを直接読まない。
+- 休暇の残数の期限判定(当日は有効・利用者のタイムゾーン基準)は`App\Domain\Leave\Support\LeaveGrantExpiry`の1か所に置き、
+  有給・特別休暇・代休の一覧と残数の合計で共通に使う。

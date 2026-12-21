@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Domain\Leave\Support\LeaveGrantExpiry;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
@@ -81,8 +82,6 @@ class CompensatoryLeaveGrant extends Model
      */
     public function scopeAvailableOn(Builder $query, string $date): Builder
     {
-        return $query
-            ->where('status', CompensatoryLeaveGrantStatus::CONFIRMED)
-            ->where(fn ($q) => $q->whereNull('expires_on')->orWhereDate('expires_on', '>=', $date));
+        return LeaveGrantExpiry::applyTo($query->where('status', CompensatoryLeaveGrantStatus::CONFIRMED), 'expires_on', $date);
     }
 }

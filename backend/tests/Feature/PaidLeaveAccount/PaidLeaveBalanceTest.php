@@ -10,7 +10,8 @@ use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
 
 /**
- * 本人の有給残日数の合計(GET /paid-leave/balance/mine)と、既存の付与一覧(GET /paid-leave/grants/mine)の配列応答の回帰。
+ * 本人の有給残日数の合計(GET /leave/balance/mine の paid)と、既存の付与一覧(GET /paid-leave/grants/mine)の配列応答の回帰。
+ * 旧 GET /paid-leave/balance/mine は GET /leave/balance/mine に置き換えて削除した(404になることも確かめる)。
  */
 class PaidLeaveBalanceTest extends TestCase
 {
@@ -43,22 +44,22 @@ class PaidLeaveBalanceTest extends TestCase
         $this->grantOn($hr, $employee, '2026-10-01', '2028-09-30', 0.5);
         $this->grantOn($hr, $employee, '2027-01-01', '2029-12-31', 1.5);
 
-        $balance = $this->actingAs($employee)->getJson('/api/paid-leave/balance/mine')->assertOk();
+        $balance = $this->actingAs($employee)->getJson('/api/leave/balance/mine')->assertOk();
 
-        $this->assertEquals(12.0, $balance->json('data.total_remaining_days'));
-        $this->assertCount(3, $balance->json('data.grants'));
+        $this->assertEquals(12.0, $balance->json('data.paid.total_remaining_days'));
+        $this->assertCount(3, $balance->json('data.paid.grants'));
         // 期限の昇順(grants/mine と同じ)。
-        $this->assertSame(['2028-06-30', '2028-09-30', '2029-12-31'], array_column($balance->json('data.grants'), 'expires_on'));
+        $this->assertSame(['2028-06-30', '2028-09-30', '2029-12-31'], array_column($balance->json('data.paid.grants'), 'expires_on'));
     }
 
     public function test_total_is_zero_and_grants_are_empty_when_there_is_no_grant(): void
     {
         $employee = User::factory()->create();
 
-        $balance = $this->actingAs($employee)->getJson('/api/paid-leave/balance/mine')->assertOk();
+        $balance = $this->actingAs($employee)->getJson('/api/leave/balance/mine')->assertOk();
 
-        $this->assertEquals(0.0, $balance->json('data.total_remaining_days'));
-        $this->assertSame([], $balance->json('data.grants'));
+        $this->assertEquals(0.0, $balance->json('data.paid.total_remaining_days'));
+        $this->assertSame([], $balance->json('data.paid.grants'));
     }
 
     public function test_revoked_and_used_up_grants_are_excluded_from_the_total(): void
@@ -72,11 +73,11 @@ class PaidLeaveBalanceTest extends TestCase
         // 取消は最新の付与だけ可能なため、残日数0の付与の後に作った付与を取り消す。
         $this->actingAs($hr)->postJson("/api/paid-leave/grants/{$revokedId}/revoke")->assertOk();
 
-        $balance = $this->actingAs($employee)->getJson('/api/paid-leave/balance/mine')->assertOk();
+        $balance = $this->actingAs($employee)->getJson('/api/leave/balance/mine')->assertOk();
 
-        $this->assertEquals(10.0, $balance->json('data.total_remaining_days'));
-        $this->assertCount(1, $balance->json('data.grants'));
-        $this->assertSame('2026-07-01', $balance->json('data.grants.0.granted_on'));
+        $this->assertEquals(10.0, $balance->json('data.paid.total_remaining_days'));
+        $this->assertCount(1, $balance->json('data.paid.grants'));
+        $this->assertSame('2026-07-01', $balance->json('data.paid.grants.0.granted_on'));
     }
 
     public function test_total_of_half_day_grants_has_no_float_rounding_error(): void
@@ -88,7 +89,7 @@ class PaidLeaveBalanceTest extends TestCase
         $this->grantOn($hr, $employee, '2026-07-02', '2028-06-30', 0.5);
         $this->grantOn($hr, $employee, '2026-07-03', '2028-06-30', 0.5);
 
-        $this->assertSame(1.5, $this->actingAs($employee)->getJson('/api/paid-leave/balance/mine')->json('data.total_remaining_days'));
+        $this->assertSame(1.5, $this->actingAs($employee)->getJson('/api/leave/balance/mine')->json('data.paid.total_remaining_days'));
     }
 
     public function test_limited_token_with_leave_self_read_can_read_the_balance(): void
@@ -99,9 +100,9 @@ class PaidLeaveBalanceTest extends TestCase
 
         Sanctum::actingAs($employee, ['leave:self:read']);
 
-        $this->getJson('/api/paid-leave/balance/mine')
+        $this->getJson('/api/leave/balance/mine')
             ->assertOk()
-            ->assertJsonPath('data.total_remaining_days', 10);
+            ->assertJsonPath('data.paid.total_remaining_days', 10);
     }
 
     public function test_token_without_leave_self_read_is_forbidden(): void
@@ -110,7 +111,14 @@ class PaidLeaveBalanceTest extends TestCase
 
         Sanctum::actingAs($employee, ['profile:self:read']);
 
-        $this->getJson('/api/paid-leave/balance/mine')->assertForbidden();
+        $this->getJson('/api/leave/balance/mine')->assertForbidden();
+    }
+
+    public function test_the_old_paid_leave_balance_endpoint_is_removed(): void
+    {
+        $employee = User::factory()->create();
+
+        $this->actingAs($employee)->getJson('/api/paid-leave/balance/mine')->assertNotFound();
     }
 
     public function test_grants_mine_still_returns_a_top_level_array(): void

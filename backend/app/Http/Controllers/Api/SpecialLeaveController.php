@@ -17,6 +17,7 @@ use App\Domain\SpecialLeave\Commands\GrantSpecialLeaveToUsers;
 use App\Domain\SpecialLeave\Commands\RequestSpecialLeave;
 use App\Domain\SpecialLeave\Commands\RevokeSpecialLeaveGrant;
 use App\Domain\SpecialLeaveAccount\Aggregates\SpecialLeaveAccountAggregate;
+use App\Domain\SpecialLeave\Queries\MySpecialLeaveBalanceQuery;
 use App\Domain\SpecialLeaveAccount\Commands\ChangeSpecialLeaveGrantAmount;
 use App\Domain\UserManagement\Services\GroupMemberExpander;
 use App\Domain\Workflow\Commands\DraftWorkflowRequest;
@@ -33,7 +34,6 @@ use App\Models\LeaveRequestWorkflowLink;
 use App\Models\PaidLeaveType;
 use App\Models\SpecialLeaveGrant;
 use App\Models\SpecialLeaveGrantRule;
-use App\Models\SpecialLeaveGrantStatus;
 use App\Models\SpecialLeaveRequest;
 use App\Models\SpecialLeaveType;
 use App\Models\SpecialLeaveUsage;
@@ -219,22 +219,13 @@ class SpecialLeaveController extends Controller
         path: '/special-leave/grants/mine',
         operationId: 'specialLeave.grants.mine',
         summary: '自分の特別休暇残数を取得する(取り消した付与・残りの無い付与は含めない)',
-        description: '本人の有効な(status=active)で残日数のある特別休暇付与を返す。管理者により取り消された付与(status=revoked)は含めない。',
+        description: '本人の有効な(status=active)で残日数のある特別休暇付与を返す。残数に算入するのは期限内(expires_on が今日以降。今日は利用者のタイムゾーン基準)の付与のみ。管理者により取り消された付与(status=revoked)は含めない。残日数の合計は `GET /leave/balance/mine` で取得する。',
         tags: ['特別休暇'],
         responses: [new OA\Response(response: 200, description: 'Successful response'), new OA\Response(response: 401, description: 'Unauthenticated')],
     )]
-    public function myGrants(Request $request): AnonymousResourceCollection
+    public function myGrants(Request $request, MySpecialLeaveBalanceQuery $query): AnonymousResourceCollection
     {
-        $grants = SpecialLeaveGrant::query()
-            ->with('specialLeaveType')
-            ->where('user_id', $request->user()->id)
-            ->where('status', SpecialLeaveGrantStatus::ACTIVE)
-            ->where('remaining_days', '>', 0)
-            ->orderByRaw('expires_on is null')
-            ->orderBy('expires_on')
-            ->get();
-
-        return SpecialLeaveGrantResource::collection($grants);
+        return SpecialLeaveGrantResource::collection($query->activeGrants($request->user()));
     }
 
     #[OA\Get(

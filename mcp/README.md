@@ -232,7 +232,8 @@ AIクライアント側のツール一覧は再取得が必要な場合がある
 
 - `delete_attendance_day_draft` は月次下書き専用の削除APIがbackendに無いため、既存の
   日次勤怠削除(UC-A015、`DELETE /attendance/days/{id}`)を呼び出す。
-- `get_my_leave_balance` は、backendの `GET /paid-leave/balance/mine`(`leave:self:read`)を呼ぶ。応答(`data`: `total_remaining_days`・`grants`)をそのまま返し、合計はmcpで計算しない。
+- `get_my_leave_balance` は、backendの `GET /leave/balance/mine`(`leave:self:read`)を呼ぶ。応答(`data`: `paid`・`special`・`compensatory`)をそのまま返し、合計はmcpで計算しない。休暇の機能(`paid_leave.requests`)を持たない会社では呼ばず、案内を返す。
+- `get_my_leave_requests` は `kind` で種別を選ぶ(省略は `paid`)。`paid`・`special`・`compensatory`・`shift_swap` が、それぞれ `GET /paid-leave/requests/mine`・`GET /special-leave/requests/mine`・`GET /compensatory-leave/requests/mine`・`GET /shift-swap/requests/mine`(いずれも `leave:self:read`)を呼ぶ。不正な `kind` は検証エラーでbackendを呼ばない。`shift_swap` は `/access/me` の features に `workflow.requests` が無い会社では呼ばず、「この会社では振替休日の申請を利用できません。」の案内を返す(連携は失効させない)。`paid`・`special`・`compensatory` も `paid_leave.requests` が無い会社では同様に案内を返す。
 - `get_my_work_schedule`・`get_my_calendar` は、backendの `GET /employee-calendar-entries`(`user_id`=自分)を呼ぶ。
   `get_my_calendar` の `year`(任意・4桁、省略は今年)は1/1〜12/31の期間に変換する。会社カレンダー全体(`/work-calendars`)は
   限定トークンで読めず、backendにもルートが無いため呼ばない。
