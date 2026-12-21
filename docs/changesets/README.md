@@ -138,3 +138,4 @@
 | [20261221-mcp-leave-balance-tool](./20261221-mcp-leave-balance-tool/spec.md) | MCPで有給の残日数を確認できるようにする | 完了 |
 | [20261221-my-overview-and-leave-coverage](./20261221-my-overview-and-leave-coverage/spec.md) | 自分の情報の総合API(`GET /me/overview`)と、全休暇種別(特別休暇・代休・振替休日)のMCP対応 | 完了 |
 | [20261221-compensatory-draft-consumption](./20261221-compensatory-draft-consumption/spec.md) | 代休の仮付与の消化(予約→確定時に後から充当) | 完了 |
+| [20261221-ui-polish-wizard-warnings-labels](./20261221-ui-polish-wizard-warnings-labels/spec.md) | AI連携ウィザードのURL手順整理・月次勤怠の代休警告の表示・スコープ表示名の統一・実画面確認 | 実装中 |
