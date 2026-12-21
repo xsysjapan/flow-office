@@ -857,7 +857,7 @@ UC-D006の管理者モード(社員証NFCの現地登録)専用のスコープ�
   `attendance:self:update` / `attendance:self:validate` / `attendance:self:submit` /
   `leave:self:read` / `leave:self:create` / `schedule:self:read` / `report:self:import` /
   `notifications:self:read` / `tasks:self:read`(参照系。Feature・Permissionは要求しない) /
-  `approver:search`(承認者候補の検索。`GET /users/search`のみ。参照系。このスコープの限定トークンは承認者候補(`permission=approval.execute`・承認ルートの範囲)に固定され、メールアドレスは返さず・q一致の対象にもしない(20261220-approver-search-hardening)))
+  `approver:search`(承認者候補(氏名・所属)を検索する。`GET /users/search`のみ。参照系。このスコープの限定トークンは承認者候補(`permission=approval.execute`・承認ルートの範囲)に固定され、メールアドレスは返さず・q一致の対象にもしない(20261220-approver-search-hardening)))
 - created_at / updated_at
 
 `application_integration.registered`で作られ、`application_integration.scopes_changed`で置き換えられる(IntegrationProjectorは削除して作り直す)。

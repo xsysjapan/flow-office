@@ -64,6 +64,7 @@ const notSubmittedMonth: AttendanceMonth = {
   closed_at: null,
   snapshot: null,
   legal_holiday_warnings: [],
+  compensatory_leave_warnings: [],
 }
 
 const currentUser: User = {

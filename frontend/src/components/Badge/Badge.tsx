@@ -14,14 +14,17 @@ const toneMap: Record<BadgeTone, UiBadgeProps['variant']> = {
 export interface BadgeProps {
   tone?: BadgeTone
   children: ReactNode
+  /** 長い文言を折り返す必要がある場合に指定する(既定は折り返さない)。 */
+  className?: string
 }
 
-export function Badge({ tone = 'neutral', children }: BadgeProps) {
+export function Badge({ tone = 'neutral', children, className }: BadgeProps) {
   return (
     <UiBadge
       role="status"
       aria-label={typeof children === 'string' ? children : undefined}
       variant={toneMap[tone]}
+      className={className}
     >
       {children}
     </UiBadge>

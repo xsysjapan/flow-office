@@ -71,8 +71,8 @@ class McpLinkScopePolicyCoverageTest extends TestCase
     {
         $labels = $this->constant('LABELS');
 
-        $this->assertSame('自分の通知の参照', $labels[IntegrationScopeType::NOTIFICATIONS_SELF_READ]);
-        $this->assertSame('自分の申請・タスクの参照', $labels[IntegrationScopeType::TASKS_SELF_READ]);
+        $this->assertSame('自分の通知を閲覧する', $labels[IntegrationScopeType::NOTIFICATIONS_SELF_READ]);
+        $this->assertSame('自分の申請・タスクを閲覧する', $labels[IntegrationScopeType::TASKS_SELF_READ]);
         $this->assertFalse(McpLinkScopePolicy::isWrite(IntegrationScopeType::NOTIFICATIONS_SELF_READ));
         $this->assertFalse(McpLinkScopePolicy::isWrite(IntegrationScopeType::TASKS_SELF_READ));
     }
@@ -83,8 +83,8 @@ class McpLinkScopePolicyCoverageTest extends TestCase
 
         $items = collect($policy->describe([IntegrationScopeType::NOTIFICATIONS_SELF_READ, IntegrationScopeType::TASKS_SELF_READ]))->keyBy('key');
 
-        $this->assertSame('自分の通知の参照', $items[IntegrationScopeType::NOTIFICATIONS_SELF_READ]['label']);
-        $this->assertSame('自分の申請・タスクの参照', $items[IntegrationScopeType::TASKS_SELF_READ]['label']);
+        $this->assertSame('自分の通知を閲覧する', $items[IntegrationScopeType::NOTIFICATIONS_SELF_READ]['label']);
+        $this->assertSame('自分の申請・タスクを閲覧する', $items[IntegrationScopeType::TASKS_SELF_READ]['label']);
         $this->assertFalse($items[IntegrationScopeType::NOTIFICATIONS_SELF_READ]['required']);
         $this->assertFalse($items[IntegrationScopeType::TASKS_SELF_READ]['write']);
     }

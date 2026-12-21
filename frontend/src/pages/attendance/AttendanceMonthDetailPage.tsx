@@ -256,11 +256,16 @@ export function AttendanceMonthDetailPage() {
           <ErrorMessage error={error} fallback="月次勤怠の取得に失敗しました。" />
         ) : (
           <>
-        {month && month.legal_holiday_warnings.length > 0 && (
+        {month && (month.legal_holiday_warnings.length > 0 || month.compensatory_leave_warnings.length > 0) && (
           <div className="mb-3 flex flex-wrap gap-2">
             {month.legal_holiday_warnings.map((warning) => (
               <Badge key={`${warning.rule}-${warning.period_start}`} tone="warning">
                 {legalHolidayWarningLabel(warning)}
+              </Badge>
+            ))}
+            {month.compensatory_leave_warnings.map((warning, index) => (
+              <Badge key={`compensatory-${index}`} tone="warning" className="whitespace-normal">
+                {warning}
               </Badge>
             ))}
           </div>

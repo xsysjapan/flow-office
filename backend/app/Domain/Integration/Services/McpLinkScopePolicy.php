@@ -53,21 +53,26 @@ class McpLinkScopePolicy
         IntegrationScopeType::LEAVE_SELF_CREATE => 'paid_leave.requests',
     ];
 
+    /*
+     * 表示名は docs/changesets/20261221-ui-polish-wizard-warnings-labels/spec.md §1.3 の統一表が正
+     * (mcp/config/mcp.php・frontend integrationScopes.ts と一字一句同じ。McpScopeCatalogMatchesTest で固定する)。
+     * 「(常に許可)」等の付記は表示名に含めず、必須は `required` で表す。
+     */
     private const LABELS = [
-        IntegrationScopeType::PROFILE_SELF_READ => '自分のプロフィールの参照(常に許可)',
-        IntegrationScopeType::ATTENDANCE_SELF_READ => '自分の勤怠の参照',
-        IntegrationScopeType::ATTENDANCE_SELF_CLOCK => '出退勤・休憩の打刻',
-        IntegrationScopeType::ATTENDANCE_SELF_DRAFT => '月次勤怠の下書きの作成・更新',
-        IntegrationScopeType::ATTENDANCE_SELF_UPDATE => '自分の勤怠の登録・修正',
-        IntegrationScopeType::ATTENDANCE_SELF_VALIDATE => '月次勤怠の提出前チェック',
-        IntegrationScopeType::ATTENDANCE_SELF_SUBMIT => '月次勤怠の提出・取消',
-        IntegrationScopeType::LEAVE_SELF_READ => '自分の休暇・有給の参照',
-        IntegrationScopeType::LEAVE_SELF_CREATE => '休暇・有給の申請',
-        IntegrationScopeType::SCHEDULE_SELF_READ => '自分の勤務予定の参照',
-        IntegrationScopeType::REPORT_SELF_IMPORT => '作業報告書の取り込み',
-        IntegrationScopeType::APPROVER_SEARCH => '承認者候補の検索',
-        IntegrationScopeType::NOTIFICATIONS_SELF_READ => '自分の通知の参照',
-        IntegrationScopeType::TASKS_SELF_READ => '自分の申請・タスクの参照',
+        IntegrationScopeType::PROFILE_SELF_READ => '自分のプロフィールを閲覧する',
+        IntegrationScopeType::ATTENDANCE_SELF_READ => '自分の勤怠を閲覧する',
+        IntegrationScopeType::ATTENDANCE_SELF_CLOCK => '自分の打刻を行う',
+        IntegrationScopeType::ATTENDANCE_SELF_DRAFT => '自分の月次勤怠下書きを作成・編集する',
+        IntegrationScopeType::ATTENDANCE_SELF_UPDATE => '自分の日次勤怠を編集する',
+        IntegrationScopeType::ATTENDANCE_SELF_VALIDATE => '自分の月次勤怠下書きを検証する',
+        IntegrationScopeType::ATTENDANCE_SELF_SUBMIT => '自分の月次勤怠を提出する',
+        IntegrationScopeType::LEAVE_SELF_READ => '自分の休暇(有給・特別休暇・代休)を閲覧する',
+        IntegrationScopeType::LEAVE_SELF_CREATE => '自分の有給・特別休暇を申請する',
+        IntegrationScopeType::SCHEDULE_SELF_READ => '自分の勤務予定を閲覧する',
+        IntegrationScopeType::REPORT_SELF_IMPORT => '作業報告書を取り込む',
+        IntegrationScopeType::APPROVER_SEARCH => '承認者候補(氏名・所属)を検索する',
+        IntegrationScopeType::NOTIFICATIONS_SELF_READ => '自分の通知を閲覧する',
+        IntegrationScopeType::TASKS_SELF_READ => '自分の申請・タスクを閲覧する',
     ];
 
     public function __construct(private readonly EffectiveAccessResolver $resolver) {}

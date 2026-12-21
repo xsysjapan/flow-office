@@ -810,6 +810,8 @@ export interface AttendanceMonth {
   closed_at: string | null;
   snapshot: Record<string, number> | null;
   legal_holiday_warnings: LegalHolidayWarning[];
+  /** 休日出勤の実績が取り消されたが既に代休を使用している場合の整合性警告(文言はbackendの文字列をそのまま表示)。無ければ空配列。 */
+  compensatory_leave_warnings: string[];
 }
 
 /** フレックスタイム制の清算期間ダッシュボード(指示書 7.6節)。参考情報であり、表示のたびに都度計算する。 */

@@ -15,7 +15,7 @@ class McpScopeConfigTest extends TestCase
     {
         $scopes = config('mcp.scopes');
 
-        $this->assertSame('自分の通知の参照', $scopes['notifications:self:read'] ?? null);
-        $this->assertSame('自分の申請・タスクの参照', $scopes['tasks:self:read'] ?? null);
+        $this->assertSame('自分の通知を閲覧する', $scopes['notifications:self:read'] ?? null);
+        $this->assertSame('自分の申請・タスクを閲覧する', $scopes['tasks:self:read'] ?? null);
     }
 }

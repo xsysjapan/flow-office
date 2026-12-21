@@ -42,8 +42,8 @@ backend/ (Sanctum Bearer。Feature/Permission/業務ルールの判断はすべ�
   ツール一覧(`shouldRegister`)と実行時の両方で確認する。さらに実行時にbackend `/access/me` の
   Feature/Permissionも再確認する。
 - 許可項目(`config/mcp.php` の `scopes`)は backend の連携スコープ一覧と同じキーにする(backend
-  `McpScopeCatalogMatchesTest` で一致を確かめる)。読み取りスコープ `notifications:self:read`(自分の通知の参照)・
-  `tasks:self:read`(自分の申請・タスクの参照)は登録のみで、まだどのツールも要求しない(段階3の`get_my_overview`等で使う)。
+  `McpScopeCatalogMatchesTest` で一致を確かめる)。読み取りスコープ `notifications:self:read`(自分の通知を閲覧する)・
+  `tasks:self:read`(自分の申請・タスクを閲覧する)は登録のみで、まだどのツールも要求しない(段階3の`get_my_overview`等で使う)。
 - backendが401/403を返したら、そのユーザー×クライアントのPassportトークンを失効し、
   HTTP 401(`invalid_token`)を返す。5xx・タイムアウトはツールエラーにするだけで失効しない。
   refresh時にもbackendへ確認する(401/403なら`invalid_grant`)。

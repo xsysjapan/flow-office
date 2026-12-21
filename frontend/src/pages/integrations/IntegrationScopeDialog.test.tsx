@@ -115,7 +115,7 @@ describe('IntegrationScopeDialog', () => {
     expect(update).toBeDisabled()
     expect(screen.getAllByText('(未検証のため選べません)')).not.toHaveLength(0)
     // 参照系は選べる
-    expect(screen.getByLabelText('自分の有給・特別休暇を閲覧する')).toBeEnabled()
+    expect(screen.getByLabelText('自分の休暇(有給・特別休暇・代休)を閲覧する')).toBeEnabled()
   })
 
   it('lets the owner remove an already granted write scope even when write scopes cannot be granted', async () => {

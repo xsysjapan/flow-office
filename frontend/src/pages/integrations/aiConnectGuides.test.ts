@@ -17,7 +17,7 @@ describe('getEmployeeGuide', () => {
   it.each([
     ['claude', 3],
     ['chatgpt', 3],
-    ['muse', 3],
+    ['muse', 2],
   ] as const)('has %s steps = %i', (service, count) => {
     expect(getEmployeeGuide(service, options)).toHaveLength(count)
   })
@@ -25,11 +25,46 @@ describe('getEmployeeGuide', () => {
 
 describe('getAdminGuide', () => {
   it.each([
-    ['claude', 4],
-    ['chatgpt', 4],
+    ['claude', 3],
+    ['chatgpt', 3],
     ['muse', 3],
   ] as const)('has %s steps = %i', (service, count) => {
     expect(getAdminGuide(service, options)).toHaveLength(count)
+  })
+})
+
+describe('connection URL placement', () => {
+  it('has no URL-only first step in any wizard', () => {
+    const guides = [
+      getAdminGuide('claude', options),
+      getAdminGuide('chatgpt', options),
+      getEmployeeGuide('muse', options),
+    ]
+    for (const guide of guides) {
+      expect(guide[0].title).not.toBe('接続用URLをコピー')
+      expect(guide.some((step) => step.title === '接続用URLをコピー')).toBe(false)
+    }
+  })
+
+  it('puts the connection URL copy value on the Claude connector-adding step', () => {
+    const step = getAdminGuide('claude', options)[0]
+    expect(step.title).toBe('Claudeにコネクターを追加する')
+    expect(step.copyValues).toEqual([{ label: '接続用URL', value: MCP_URL }])
+  })
+
+  it('puts the connection URL copy value on the ChatGPT MCP server step', () => {
+    const step = getAdminGuide('chatgpt', options)[0]
+    expect(step.title).toBe('ChatGPTにMCPサーバーを追加する')
+    expect(step.copyValues).toEqual([{ label: '接続用URL', value: MCP_URL }])
+  })
+
+  it('starts the Muse employee guide with the request text that contains the URL', () => {
+    const steps = getEmployeeGuide('muse', options)
+    expect(steps).toHaveLength(2)
+    expect(steps[0].title).toBe('Museに依頼する')
+    expect(steps[0].copyValues).toHaveLength(1)
+    expect(steps[0].copyValues?.[0].value).toContain(`Remote MCP endpoint: ${MCP_URL}`)
+    expect(steps.flatMap((step) => step.copyValues ?? []).some((v) => v.value === MCP_URL)).toBe(false)
   })
 })
 
@@ -53,7 +88,7 @@ describe('guide content', () => {
     const values = allGuides.flatMap((step) => step.copyValues ?? [])
     const urlValues = values.filter((v) => v.value.includes(MCP_URL))
     expect(urlValues.length).toBeGreaterThan(0)
-    expect(getEmployeeGuide('muse', options)[1].copyValues?.[0].value).toContain(`Remote MCP endpoint: ${MCP_URL}`)
+    expect(getEmployeeGuide('muse', options)[0].copyValues?.[0].value).toContain(`Remote MCP endpoint: ${MCP_URL}`)
   })
 
   it('includes the Claude redirect URI in the admin guide', () => {

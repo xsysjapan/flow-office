@@ -129,6 +129,38 @@ describe('AttendanceReferencePage', () => {
     await waitFor(() => expect(attendanceApi.fetchMonth).toHaveBeenCalledWith(currentYearMonth, targetUser.id))
   })
 
+  it('shows compensatory leave warnings as warning badges with the backend message', async () => {
+    const message = '2026-08-02 の休日出勤の実績が取り消されたため、既に使用した代休との整合性を確認してください。'
+    const currentYearMonth = formatDate(new Date()).slice(0, 7)
+    vi.spyOn(usersApi, 'searchUsers').mockResolvedValue(paginatedUsers)
+    vi.spyOn(attendanceApi, 'fetchMonth').mockResolvedValue({
+      days: [],
+      month: {
+        workflow_request_id: null,
+        id: 'month-1',
+        user_id: targetUser.id,
+        year_month: currentYearMonth,
+        status: 'not_submitted',
+        submitted_at: null,
+        approved_at: null,
+        returned_at: null,
+        return_comment: null,
+        revert_comment: null,
+        closed_at: null,
+        snapshot: null,
+        legal_holiday_warnings: [],
+        compensatory_leave_warnings: [message],
+      },
+      flex_settlement_summary: null,
+      monthly_calculation_totals: zeroMonthlyCalculationTotals,
+    })
+
+    renderPage()
+    await selectTargetUser()
+
+    expect(await screen.findByText(message)).toBeInTheDocument()
+  })
+
   it('switches to the weekly view for the selected employee', async () => {
     vi.spyOn(usersApi, 'searchUsers').mockResolvedValue(paginatedUsers)
     vi.spyOn(attendanceApi, 'fetchMonth').mockResolvedValue({
@@ -226,6 +258,7 @@ describe('AttendanceReferencePage', () => {
       closed_at: `${formatDate(new Date())}T00:00:00+09:00`,
       snapshot: null,
       legal_holiday_warnings: [],
+      compensatory_leave_warnings: [],
     }
     vi.spyOn(usersApi, 'searchUsers').mockResolvedValue(paginatedUsers)
     vi.spyOn(attendanceApi, 'fetchMonth').mockResolvedValue({
@@ -264,6 +297,7 @@ describe('AttendanceReferencePage', () => {
       closed_at: null,
       snapshot: null,
       legal_holiday_warnings: [],
+      compensatory_leave_warnings: [],
     }
     vi.spyOn(usersApi, 'searchUsers').mockResolvedValue(paginatedUsers)
     vi.spyOn(attendanceApi, 'fetchMonth').mockResolvedValue({
@@ -299,6 +333,7 @@ describe('AttendanceReferencePage', () => {
       closed_at: null,
       snapshot: null,
       legal_holiday_warnings: [],
+      compensatory_leave_warnings: [],
     }
     vi.spyOn(usersApi, 'searchUsers').mockResolvedValue(paginatedUsers)
     vi.spyOn(attendanceApi, 'fetchMonth').mockResolvedValue({
@@ -352,6 +387,7 @@ describe('AttendanceReferencePage', () => {
         closed_at: null,
         snapshot: null,
         legal_holiday_warnings: [],
+        compensatory_leave_warnings: [],
       }
       vi.spyOn(usersApi, 'searchUsers').mockResolvedValue(paginatedUsers)
       vi.spyOn(attendanceApi, 'fetchMonth').mockResolvedValue({
@@ -428,6 +464,7 @@ describe('AttendanceReferencePage', () => {
         closed_at: null,
         snapshot: null,
         legal_holiday_warnings: [],
+        compensatory_leave_warnings: [],
       }
     }
 
@@ -592,6 +629,7 @@ describe('AttendanceReferencePage', () => {
         closed_at: `${formatDate(new Date())}T00:00:00+09:00`,
         snapshot: null,
         legal_holiday_warnings: [],
+        compensatory_leave_warnings: [],
       }
       vi.spyOn(usersApi, 'searchUsers').mockResolvedValue(paginatedUsers)
       vi.spyOn(attendanceApi, 'fetchMonth').mockResolvedValue({

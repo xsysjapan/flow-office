@@ -185,29 +185,29 @@ describe('MyIntegrationsPage', () => {
     expect(within(dialog).queryByRole('link', { name: 'AI連携の設定を開く' })).not.toBeInTheDocument()
   })
 
-  it('shows the connection URL and the request text with the URL for Muse', async () => {
+  it('shows the connection URL in the request text step (no URL-only step) for Muse', async () => {
     const user = userEvent.setup()
     renderPage()
 
     const dialog = await openWizard(user, 'Muse(実験的)')
-    expect(within(dialog).getByText('ステップ 1/3: 接続用URLをコピー')).toBeInTheDocument()
+    expect(within(dialog).getByText('ステップ 1/2: Museに依頼する')).toBeInTheDocument()
+    expect(within(dialog).queryByText('ステップ 1/2: 接続用URLをコピー')).not.toBeInTheDocument()
     const mcpUrl = getMcpEndpointUrl()
-    expect(within(dialog).getByRole('group', { name: '接続用URL' })).toHaveTextContent(mcpUrl)
+    expect(within(dialog).queryByRole('group', { name: '接続用URL' })).not.toBeInTheDocument()
+    expect(within(dialog).getByRole('group', { name: 'Museに送る依頼文' })).toHaveTextContent(`Remote MCP endpoint: ${mcpUrl}`)
 
     await user.click(within(dialog).getByRole('button', { name: '次へ' }))
-    expect(within(dialog).getByText('ステップ 2/3: Museに依頼する')).toBeInTheDocument()
-    expect(within(dialog).getByRole('group', { name: 'Museに送る依頼文' })).toHaveTextContent(`Remote MCP endpoint: ${mcpUrl}`)
+    expect(within(dialog).getByText('ステップ 2/2: 許可して完了')).toBeInTheDocument()
   })
 
-  it('shows no admin link for Muse even with system_settings.read and keeps the Muse wizard at 3 steps', async () => {
+  it('shows no admin link for Muse even with system_settings.read and keeps the Muse wizard at 2 steps', async () => {
     const user = userEvent.setup()
     renderPage(['system_settings.read'])
 
     const dialog = await openWizard(user, 'Muse(実験的)')
     expect(within(dialog).queryByRole('link', { name: 'AI連携の設定を開く' })).not.toBeInTheDocument()
     await user.click(within(dialog).getByRole('button', { name: '次へ' }))
-    await user.click(within(dialog).getByRole('button', { name: '次へ' }))
-    expect(within(dialog).getByText('ステップ 3/3: 許可して完了')).toBeInTheDocument()
+    expect(within(dialog).getByText('ステップ 2/2: 許可して完了')).toBeInTheDocument()
   })
 
   it('only offers the reissue/stop menu for active integrations', async () => {
@@ -250,13 +250,13 @@ describe('MyIntegrationsPage', () => {
       '自分の日次勤怠を編集する',
       '自分の月次勤怠下書きを検証する',
       '自分の月次勤怠を提出する',
-      '自分の有給・特別休暇を閲覧する',
+      '自分の休暇(有給・特別休暇・代休)を閲覧する',
       '自分の有給・特別休暇を申請する',
       '自分の勤務予定を閲覧する',
       '承認者候補(氏名・所属)を検索する',
       '作業報告書を取り込む',
-      '自分の通知の参照',
-      '自分の申請・タスクの参照',
+      '自分の通知を閲覧する',
+      '自分の申請・タスクを閲覧する',
     ]
 
     await user.click(selectAll)
