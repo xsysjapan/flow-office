@@ -249,14 +249,23 @@ RFC 8707の`resource`検証(JWTの`aud`はクライアントID。`mcp/`専用の
 
 `get_my_profile` / `get_my_attendance_month` / `get_my_attendance_day` /
 `get_my_attendance_events` / `get_my_work_schedule` / `get_my_calendar` /
-`get_my_leave_requests` / `get_my_leave_balance` / `get_my_monthly_summary` / `get_my_monthly_attendance_status`
+`get_my_leave_requests` / `get_my_leave_balance` / `get_my_overview` / `get_my_monthly_summary` / `get_my_monthly_attendance_status`
 
 - `get_my_leave_balance`(`leave:self:read`): 自分の休暇の残数(有給・特別休暇(種別ごと)・代休)を、backendの`GET /leave/balance/mine`で取得する。有給は残日数の合計と付与ごとの残日数・有効期限、特別休暇は有効な種別ごとの合計と付与、代休は残日数・残分数の合計と付与を返す(代休の仮付与は`is_provisional=true`で示し、`provisional_remaining_days/minutes`が合計のうちの仮付与分。仮付与は月次勤怠を提出するまで使えない分)。合計はbackendで計算し、mcpでは計算しない。残数に算入するのは期限内(期限日当日は有効)の付与だけで、`GET /paid-leave/grants/mine`・`GET /special-leave/grants/mine`・`GET /compensatory-leave/grants/mine`と同じ条件。代休の残数は、未充当の消化(申請中の全量・承認済みで充当できなかった分)を差し引いた値(backendで計算。仮付与分は`provisional_remaining_*`で、仮付与の残数から未充当を差し引く)。backendの`compensatory`ブロックは未充当の合計を`compensatory.unallocated_days`・`compensatory.unallocated_minutes`(取消以外の消化の合計。申請中は全量)で返す(mcpは計算せず、そのまま示す)。残日数は`get_my_leave_requests`(申請一覧)では分からない。
   - 時間単位年休の扱い(`RequestPaidLeaveHandler`の調査結果、変更セット `20261221-my-overview-and-leave-coverage` §3.1(3)): 時間休は取得時間×60÷所定労働時間(日)を小数1桁に丸めて日数として付与から消化されるため、有給の残日数(日数)に含まれる。残数に時間(分)としては表示しない。
   - 休暇の機能(`paid_leave.requests`)を持たない会社では`GET /leave/balance/mine`を呼ばず、「この会社では休暇の残数を利用できません。」の案内を返す(backendの403で連携を失効させないため。`/access/me`のfeaturesで判定)。
 - `get_my_leave_requests`(`leave:self:read`): 休暇申請の一覧を`kind`で選ぶ(省略は`paid`)。`paid`は`GET /paid-leave/requests/mine`、`special`は`GET /special-leave/requests/mine`、`compensatory`は`GET /compensatory-leave/requests/mine`、`shift_swap`は`GET /shift-swap/requests/mine`を呼ぶ。`paid`・`special`・`compensatory`は新しい順(対象日の降順)に20件ずつ返し、応答のmetaにページ情報が入る。各申請は`dates`・`requested_days`・`target_date`・`cancellation`を持つ。`shift_swap`は全件を新しい順で返し、各申請は`status`・`target_date`・`substitute_date`・`return_comment`などを持つ(`dates`・`requested_days`は無い)。不正な`kind`は検証エラーでbackendを呼ばない。
   - 機能の判定(`/access/me`のfeatures): `paid`・`special`・`compensatory`は`paid_leave.requests`、`shift_swap`は`workflow.requests`が要る。持たない会社では一覧を呼ばず、「この会社では○○を利用できません。」の案内を返す(エラーにせず、連携も失効させない)。
-- 自分の情報の総合API(`GET /me/overview`、段階3): 今日の勤務・今月の残業・休暇残数・通知・タスクを1回で返す(`ability:profile:self:read`。副作用なし)。`?include=profile,today,month,leave,notifications,tasks`で絞り込み(省略=許可のある全ブロック、未知の値は422)。許可の無いブロックはキーを省略し、`blocks_unavailable`にブロック名を入れる(理由は区別しない)。ブロックの許可は、トークンのscope(`attendance:self:read`・`leave:self:read`・`notifications:self:read`・`tasks:self:read`)と本人のFeature・Permissionで決まる(`McpLinkScopePolicy`と同じ判定)。`tasks.approvals_pending_count`は承認権限(`approval.execute`)を持つときだけ、`tasks.backoffice_tasks_count`はバックオフィスのFeatureと権限を持つときだけ出す。承認待ちは申請と勤怠の月次承認の合計で、同じ月は1回だけ数える。期限超過は数えない。日付は利用者のタイムゾーン基準。mcpのツール(`get_my_overview`)は別変更で作る。
+- 自分の情報の総合API(`GET /me/overview`、段階3): 今日の勤務・今月の残業・休暇残数・通知・タスクを1回で返す(`ability:profile:self:read`。副作用なし)。`?include=profile,today,month,leave,notifications,tasks`で絞り込み(省略=許可のある全ブロック、未知の値は422)。許可の無いブロックはキーを省略し、`blocks_unavailable`にブロック名を入れる(理由は区別しない)。ブロックの許可は、トークンのscope(`attendance:self:read`・`leave:self:read`・`notifications:self:read`・`tasks:self:read`)と本人のFeature・Permissionで決まる(`McpLinkScopePolicy`と同じ判定)。`tasks.approvals_pending_count`は承認権限(`approval.execute`)を持つときだけ、`tasks.backoffice_tasks_count`はバックオフィスのFeatureと権限を持つときだけ出す。承認待ちは申請と勤怠の月次承認の合計で、同じ月は1回だけ数える。期限超過は数えない。日付は利用者のタイムゾーン基準。mcpのツール`get_my_overview`(遅延ロード)は、必要スコープを`profile:self:read`のみとし、`include`(配列またはカンマ区切り。許可値以外は検証エラー)をbackendへカンマ区切りで送る。応答は加工せずそのまま返す。許可の無いブロックはbackendが省くため連携は失効しない。ブロックごとの追加の許可は次の別表のとおり(backendが判定)。
+
+  | ブロック | 追加の必要スコープ | Feature・Permission |
+  |---|---|---|
+  | profile | (なし) | (なし) |
+  | today | `attendance:self:read` | 勤怠の本人閲覧(`attendance.read,self`) |
+  | month | `attendance:self:read` | 勤怠の本人閲覧(`attendance.read,self`)・`attendance.timesheet`のFeature |
+  | leave | `leave:self:read` | `paid_leave.requests`のFeature |
+  | notifications | `notifications:self:read` | (なし) |
+  | tasks | `tasks:self:read` | 承認待ち件数は承認権限(`approval.execute`)。バックオフィス件数は`backoffice.tasks`のFeatureと`backoffice_task.execute` |
   - 申請の一覧は残日数を返さない。残日数は`get_my_leave_balance`。
 - `get_my_work_schedule`(`schedule:self:read`): 指定期間(`from`・`to`)の自分の勤務予定を、backendの`GET /employee-calendar-entries`(`user_id`=自分・`from`・`to`)で取得する。日別の勤務区分・休日区分を返す。
 - `get_my_calendar`(`schedule:self:read`): 対象年(`year`・任意の4桁。省略は今年)の自分の勤務カレンダー(所定休日・法定休日等)を、同じ`GET /employee-calendar-entries`で年の1/1〜12/31を指定して取得する。会社カレンダー全体は返さない(限定トークンでは読めないため)。

@@ -497,6 +497,39 @@ class McpContractTest extends TestCase
         $this->record('leave_requests_shift_swap__limited_token', $request, $response);
     }
 
+    /** MCPのget_my_overviewが呼ぶ自分の情報の総合(許可のある全ブロック。leave・notifications・tasksのscopeを含む限定トークン)。 */
+    public function test_my_overview__limited_token(): void
+    {
+        [, $applicant] = $this->approverAndApplicant();
+        $token = $this->issueToken($applicant, [
+            IntegrationScopeType::PROFILE_SELF_READ,
+            IntegrationScopeType::ATTENDANCE_SELF_READ,
+            IntegrationScopeType::LEAVE_SELF_READ,
+            IntegrationScopeType::NOTIFICATIONS_SELF_READ,
+            IntegrationScopeType::TASKS_SELF_READ,
+        ]);
+
+        $request = ['method' => 'GET', 'path' => '/me/overview', 'query' => [], 'body' => []];
+        $response = $this->send($token, $request);
+
+        $response->assertOk();
+        $this->record('my_overview__limited_token', $request, $response);
+    }
+
+    /** 連携登録が必ず付与するprofile:self:readだけの限定トークン。許可の無いブロックは省かれ blocks_unavailable に入る(403にならない)。 */
+    public function test_my_overview__profile_only_token(): void
+    {
+        [, $applicant] = $this->approverAndApplicant();
+        $token = $this->issueToken($applicant, [IntegrationScopeType::PROFILE_SELF_READ]);
+
+        $request = ['method' => 'GET', 'path' => '/me/overview', 'query' => [], 'body' => []];
+        $response = $this->send($token, $request);
+
+        $response->assertOk();
+        $this->assertSame(['profile', 'blocks_unavailable'], array_keys($response->json('data')));
+        $this->record('my_overview__profile_only_token', $request, $response);
+    }
+
     /** 有給を付与する(人事担当者が付与する。申請の前提)。 */
     private function grantPaidLeave(User $applicant): void
     {

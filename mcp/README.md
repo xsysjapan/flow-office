@@ -196,7 +196,7 @@ docs/25-usecases-integrations-mcp.md「MCPツール一覧」に対応する全32
 - 直接公開(8): `get_my_attendance_day`, `get_my_attendance_month`, `clock_in`, `clock_out`,
   `submit_monthly_attendance`, `cancel_monthly_attendance_submission`,
   `delete_attendance_day_draft`, `apply_import_to_monthly_draft`
-- 遅延ロード(25): 読み取り系(`get_my_profile`, `get_my_attendance_events`, `get_my_work_schedule`,
+- 遅延ロード(26): 読み取り系(`get_my_profile`, `get_my_overview`, `get_my_attendance_events`, `get_my_work_schedule`,
   `get_my_calendar`, `get_my_leave_requests`, `get_my_leave_balance`, `get_my_monthly_summary`, `get_my_monthly_attendance_status`)、承認者候補(`list_approver_candidates`)、
   休憩(`start_break`, `end_break`)、日次編集(`create_attendance_day_draft`, `update_attendance_day_draft`,
   `bulk_update_attendance_days`)、月次(`create_monthly_attendance_draft`, `list_my_monthly_attendance_drafts`,
@@ -237,6 +237,17 @@ AIクライアント側のツール一覧は再取得が必要な場合がある
   日次勤怠削除(UC-A015、`DELETE /attendance/days/{id}`)を呼び出す。
 - `get_my_leave_balance` は、backendの `GET /leave/balance/mine`(`leave:self:read`)を呼ぶ。応答(`data`: `paid`・`special`・`compensatory`)をそのまま返し、合計はmcpで計算しない。代休の仮付与(`is_provisional=true`)は月次勤怠を提出するまで確定しない付与で、`compensatory`の`provisional_remaining_days`・`provisional_remaining_minutes`が仮付与の残。`compensatory`の`total_remaining_*`と`provisional_remaining_*`は未充当を差し引いた値。`unallocated_days`・`unallocated_minutes`は付与へ充当されていない代休の合計(仮付与の休日出勤が未確定のため、または申請中のため)で、月次勤怠を提出して付与が確定すると充当される。代休の申請APIは確定付与が足りなくても申請を受け付け、`warnings`を返す。提出月内の代休が充当できないと月次勤怠の提出は拒否される(422)。休暇の機能(`paid_leave.requests`)を持たない会社では呼ばず、案内を返す。
 - `get_my_leave_requests` は `kind` で種別を選ぶ(省略は `paid`)。`paid`・`special`・`compensatory`・`shift_swap` が、それぞれ `GET /paid-leave/requests/mine`・`GET /special-leave/requests/mine`・`GET /compensatory-leave/requests/mine`・`GET /shift-swap/requests/mine`(いずれも `leave:self:read`)を呼ぶ。不正な `kind` は検証エラーでbackendを呼ばない。`shift_swap` は `/access/me` の features に `workflow.requests` が無い会社では呼ばず、「この会社では振替休日の申請を利用できません。」の案内を返す(連携は失効させない)。`paid`・`special`・`compensatory` も `paid_leave.requests` が無い会社では同様に案内を返す。
+- `get_my_overview` は、backendの `GET /me/overview` を呼ぶ。`include` は配列またはカンマ区切りの文字列で、`profile`・`today`・`month`・`leave`・`notifications`・`tasks` から選ぶ(省略時は許可のある全ブロック。backendへはカンマ区切りで送る)。不正な値は検証エラーでbackendを呼ばない。応答は加工せずそのまま返す。必要スコープは `profile:self:read` のみ。許可の無いブロックは backend が省いて `blocks_unavailable` に入れるため、縮小した連携でも403で失効しない。ブロックごとの追加の許可(backendが判定する。`McpLinkScopePolicy` と同じ判定)は次のとおり。
+
+| ブロック | 追加の必要スコープ | Feature・Permission |
+|---|---|---|
+| profile | (なし) | (なし) |
+| today | `attendance:self:read` | 勤怠の本人閲覧(`attendance.read,self`) |
+| month | `attendance:self:read` | 勤怠の本人閲覧(`attendance.read,self`)・`attendance.timesheet` のFeature |
+| leave | `leave:self:read` | `paid_leave.requests` のFeature |
+| notifications | `notifications:self:read` | (なし) |
+| tasks | `tasks:self:read` | 承認待ち件数は承認権限(`approval.execute`)。バックオフィス件数は `backoffice.tasks` のFeatureと `backoffice_task.execute` |
+
 - `get_my_work_schedule`・`get_my_calendar` は、backendの `GET /employee-calendar-entries`(`user_id`=自分)を呼ぶ。
   `get_my_calendar` の `year`(任意・4桁、省略は今年)は1/1〜12/31の期間に変換する。会社カレンダー全体(`/work-calendars`)は
   限定トークンで読めず、backendにもルートが無いため呼ばない。

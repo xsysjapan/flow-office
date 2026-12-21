@@ -39,6 +39,8 @@ class ToolScopeCoverageTest extends TestCase
             ['GET', '/shift-swap/requests/mine', 'leave:self:read'],
         ],
         'Attendance/GetMyLeaveBalanceTool' => [['GET', '/leave/balance/mine', 'leave:self:read']],
+        // 必要スコープは profile:self:read のみ。ブロック単位の追加許可(attendance・leave・notifications・tasks)は backend が判定し、許可が無いブロックは省かれる(403にならない)。
+        'Attendance/GetMyOverviewTool' => [['GET', '/me/overview', 'profile:self:read']],
         'Attendance/GetMyCalendarTool' => [
             ['GET', '/auth/me', 'profile:self:read'],
             ['GET', '/employee-calendar-entries', 'schedule:self:read'],
