@@ -58,6 +58,9 @@ class LeaveBalanceToolTest extends TestCase
         $this->assertSame(1, $payload['data']['compensatory']['provisional_remaining_days']);
         $this->assertSame(0, $payload['data']['compensatory']['provisional_remaining_minutes']);
         $this->assertSame([false, true], array_column($payload['data']['compensatory']['grants'], 'is_provisional'));
+        // 未充当(仮付与の休日出勤が未確定のため付与へ充当されていない代休)。合計は未充当を差し引いた値。
+        $this->assertSame(0, $payload['data']['compensatory']['unallocated_days']);
+        $this->assertSame(0, $payload['data']['compensatory']['unallocated_minutes']);
     }
 
     public function test_balance_does_not_call_the_old_paid_leave_balance_path(): void

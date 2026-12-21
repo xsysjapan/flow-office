@@ -524,6 +524,45 @@ class CompensatoryLeaveAccountAggregate extends AggregateRoot
         return $this;
     }
 
+    /**
+     * 期間内(両端を含む)の利用日の消化のうち、承認済み(confirmed)で未充当が残るものがあれば拒否する(仕様 決定10)。
+     * 月次提出の判定に使う(付与の確定と再計画の後に、口座を読み直して呼ぶ)。
+     * 申請中(designated)は対象外(提出月の申請中は勤怠側の承認ガードが提出を止める)。取消済みも対象外。
+     *
+     * @throws DomainRuleException 期間内の利用日に未充当の承認済み消化が残っている
+     */
+    public function assertNoUnallocatedUsagesInPeriod(string $periodStart, string $periodEnd): self
+    {
+        $unallocated = [];
+
+        foreach ($this->usages as $usage) {
+            $usedOn = substr($usage['usedOn'], 0, 10);
+
+            if ($usage['status'] !== self::USAGE_CONFIRMED || $usedOn < $periodStart || $usedOn > $periodEnd) {
+                continue;
+            }
+
+            if ($usage['usageType'] === self::USAGE_TYPE_HOURLY && $usage['unallocatedMinutes'] > 0) {
+                $unallocated[] = ['usedOn' => $usedOn, 'amount' => $usage['unallocatedMinutes'].'分'];
+            } elseif ($usage['usageType'] !== self::USAGE_TYPE_HOURLY && $usage['unallocatedDays'] > 0) {
+                $unallocated[] = ['usedOn' => $usedOn, 'amount' => rtrim(rtrim(sprintf('%.2f', $usage['unallocatedDays']), '0'), '.').'日'];
+            }
+        }
+
+        if ($unallocated === []) {
+            return $this;
+        }
+
+        usort($unallocated, fn (array $a, array $b) => $a['usedOn'] <=> $b['usedOn']);
+
+        $list = implode('、', array_map(
+            fn (array $item) => Carbon::parse($item['usedOn'])->format('n月j日').' '.$item['amount'],
+            $unallocated,
+        ));
+
+        throw new DomainRuleException("代休({$list})を充当できる付与がありません。休日出勤した月の月次勤怠を先に提出するか、代休の申請を取り消してください。");
+    }
+
     // ---- 引き継ぎ ----
 
     /**

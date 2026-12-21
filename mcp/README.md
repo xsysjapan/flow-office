@@ -232,7 +232,7 @@ AIクライアント側のツール一覧は再取得が必要な場合がある
 
 - `delete_attendance_day_draft` は月次下書き専用の削除APIがbackendに無いため、既存の
   日次勤怠削除(UC-A015、`DELETE /attendance/days/{id}`)を呼び出す。
-- `get_my_leave_balance` は、backendの `GET /leave/balance/mine`(`leave:self:read`)を呼ぶ。応答(`data`: `paid`・`special`・`compensatory`)をそのまま返し、合計はmcpで計算しない。代休の仮付与(`is_provisional=true`)は月次勤怠を提出するまで使えない分で、`compensatory`の`provisional_remaining_days`・`provisional_remaining_minutes`が合計(`total_remaining_*`)のうちの仮付与分。休暇の機能(`paid_leave.requests`)を持たない会社では呼ばず、案内を返す。
+- `get_my_leave_balance` は、backendの `GET /leave/balance/mine`(`leave:self:read`)を呼ぶ。応答(`data`: `paid`・`special`・`compensatory`)をそのまま返し、合計はmcpで計算しない。代休の仮付与(`is_provisional=true`)は月次勤怠を提出するまで確定しない付与で、`compensatory`の`provisional_remaining_days`・`provisional_remaining_minutes`が仮付与の残。`compensatory`の`total_remaining_*`と`provisional_remaining_*`は未充当を差し引いた値。`unallocated_days`・`unallocated_minutes`は付与へ充当されていない代休の合計(仮付与の休日出勤が未確定のため、または申請中のため)で、月次勤怠を提出して付与が確定すると充当される。代休の申請APIは確定付与が足りなくても申請を受け付け、`warnings`を返す。提出月内の代休が充当できないと月次勤怠の提出は拒否される(422)。休暇の機能(`paid_leave.requests`)を持たない会社では呼ばず、案内を返す。
 - `get_my_leave_requests` は `kind` で種別を選ぶ(省略は `paid`)。`paid`・`special`・`compensatory`・`shift_swap` が、それぞれ `GET /paid-leave/requests/mine`・`GET /special-leave/requests/mine`・`GET /compensatory-leave/requests/mine`・`GET /shift-swap/requests/mine`(いずれも `leave:self:read`)を呼ぶ。不正な `kind` は検証エラーでbackendを呼ばない。`shift_swap` は `/access/me` の features に `workflow.requests` が無い会社では呼ばず、「この会社では振替休日の申請を利用できません。」の案内を返す(連携は失効させない)。`paid`・`special`・`compensatory` も `paid_leave.requests` が無い会社では同様に案内を返す。
 - `get_my_work_schedule`・`get_my_calendar` は、backendの `GET /employee-calendar-entries`(`user_id`=自分)を呼ぶ。
   `get_my_calendar` の `year`(任意・4桁、省略は今年)は1/1〜12/31の期間に変換する。会社カレンダー全体(`/work-calendars`)は

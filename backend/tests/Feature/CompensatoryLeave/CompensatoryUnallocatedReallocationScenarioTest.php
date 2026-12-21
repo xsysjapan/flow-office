@@ -3,6 +3,7 @@
 namespace Tests\Feature\CompensatoryLeave;
 
 use App\Models\AttendanceDay;
+use App\Models\AttendanceMonth;
 use App\Models\CompensatoryGrantDayViewAllocation;
 use App\Models\CompensatoryLeaveGrant;
 use App\Models\CompensatoryLeaveUsage;
@@ -143,9 +144,16 @@ class CompensatoryUnallocatedReallocationScenarioTest extends TestCase
         ])->assertOk();
         $this->assertSame(0, CompensatoryLeaveGrant::query()->where('user_id', $employee->id)->count());
 
-        $this->submitMonth($employee, $approver);
+        // 提出は422で拒否される(仕様 決定10・4.1)。提出月(8月)の代休の充当先になる確定付与が無く、未充当が残るため。
+        // 拒否されたので月次は提出されない(提出の全体がロールバックされる)。
+        $response = $this->actingAs($employee)->postJson('/api/attendance/months/2026-08/submit', [
+            'approver_user_id' => $approver->id,
+        ]);
+        $response->assertStatus(422);
+        $this->assertStringContainsString('8月20日', (string) $response->json('message'));
+        $this->assertNotSame('submitted', AttendanceMonth::query()->where('user_id', $employee->id)->where('year_month', '2026-08')->value('status'));
 
-        // 自動で取り消さない(承認済みの休暇を勝手に消さない。決定5・原則13)。未充当は残る。
+        // 自動で取り消さない(承認済みの休暇を勝手に消さない。原則13)。未充当は残る。
         $usage = $this->usageOf($requestId);
         $this->assertTrue((bool) $usage->is_confirmed);
         $this->assertEqualsWithDelta(1.0, (float) $usage->unallocated_days, 0.0001);

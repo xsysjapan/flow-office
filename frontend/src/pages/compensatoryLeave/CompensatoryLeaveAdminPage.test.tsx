@@ -152,6 +152,7 @@ describe('CompensatoryLeaveAdminPage', () => {
         confirmed_at: '2026-08-16T00:00:00Z',
         expires_on: null,
         grant_reason: null,
+        is_provisional: false,
         ...overrides,
       }
     }

@@ -150,7 +150,7 @@ class LeaveBalanceMineTest extends TestCase
 
         $this->assertSame(['paid', 'special', 'compensatory'], array_keys($data));
         $this->assertSame(['total_remaining_days', 'grants'], array_keys($data['paid']));
-        $this->assertSame(['total_remaining_days', 'total_remaining_minutes', 'provisional_remaining_days', 'provisional_remaining_minutes', 'grants'], array_keys($data['compensatory']));
+        $this->assertSame(['total_remaining_days', 'total_remaining_minutes', 'provisional_remaining_days', 'provisional_remaining_minutes', 'unallocated_days', 'unallocated_minutes', 'grants'], array_keys($data['compensatory']));
         $this->assertSame(['id', 'user_id', 'source', 'attendance_day_id', 'work_date', 'status', 'is_provisional', 'granted_days', 'granted_minutes', 'used_days', 'used_minutes', 'remaining_days', 'remaining_minutes', 'confirmed_at', 'expires_on', 'grant_reason'], array_keys($data['compensatory']['grants'][0]));
         $this->assertEquals(10.0, $data['paid']['total_remaining_days']);
         $this->assertEquals(1.0, $data['compensatory']['total_remaining_days']);

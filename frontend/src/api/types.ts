@@ -1007,6 +1007,22 @@ export interface CompensatoryLeaveGrant {
   confirmed_at: string | null;
   expires_on: string | null;
   grant_reason: string | null;
+  /** 仮付与(status=draft。月次勤怠を提出するまで消化の充当先にならない)かどうか。 */
+  is_provisional: boolean;
+}
+
+/** 本人の代休残数(`GET /leave/balance/mine` の `data.compensatory`)。残数はバックエンドで計算済みで、画面では計算しない。 */
+export interface CompensatoryLeaveBalance {
+  /** 仮付与を含む残数の合計(未充当の控除後)。 */
+  total_remaining_days: number;
+  total_remaining_minutes: number;
+  /** 合計のうち仮付与の内訳(未充当の控除後)。 */
+  provisional_remaining_days: number;
+  provisional_remaining_minutes: number;
+  /** 付与の確定を待っている代休(取消以外の消化のうち未充当の合計)。 */
+  unallocated_days: number;
+  unallocated_minutes: number;
+  grants: CompensatoryLeaveGrant[];
 }
 
 /** 代休の消化申請。ステータス・取得単位は有給申請と同じ概念のため型を再利用する。 */
@@ -1033,6 +1049,9 @@ export interface CompensatoryLeaveRequest {
   /** 取消の申請(承認が必要な休暇の承認済みの取消)。無ければnull。 */
   cancellation?: LeaveCancellation | null;
 }
+
+/** 代休の消化申請の応答(`POST /compensatory-leave/requests`・`/compensatory-leave/workflow-requests`)。ラップなしで申請の項目がトップレベルにあり、warnings は無ければ空配列。申請は成功しているが注意が必要な内容(例: 使える確定済みの付与が足りず未充当として申請される)を含む。 */
+export type CompensatoryLeaveRequestResponse = CompensatoryLeaveRequest & { warnings: string[] };
 
 export type PaidLeaveType = "full" | "am_half" | "pm_half" | "hourly";
 

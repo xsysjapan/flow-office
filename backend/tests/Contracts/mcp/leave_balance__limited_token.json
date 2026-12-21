@@ -51,7 +51,9 @@
                     "provisional_remaining_days": 1,
                     "provisional_remaining_minutes": 0,
                     "total_remaining_days": 2,
-                    "total_remaining_minutes": 0
+                    "total_remaining_minutes": 0,
+                    "unallocated_days": 0,
+                    "unallocated_minutes": 0
                 },
                 "paid": {
                     "grants": [

@@ -30,7 +30,7 @@ final class MyLeaveBalanceComposer
      * @return array{
      *     paid: array{total_remaining_days: float, grants: Collection<int, PaidLeaveGrant>},
      *     special: list<array{type_id: string, type_name: string, unit: string, total_remaining_days: float, grants: Collection<int, SpecialLeaveGrant>}>,
-     *     compensatory: array{total_remaining_days: float, total_remaining_minutes: int, provisional_remaining_days: float, provisional_remaining_minutes: int, grants: Collection<int, CompensatoryLeaveGrant>}
+     *     compensatory: array{total_remaining_days: float, total_remaining_minutes: int, provisional_remaining_days: float, provisional_remaining_minutes: int, unallocated_days: float, unallocated_minutes: int, grants: Collection<int, CompensatoryLeaveGrant>}
      * }
      */
     public function compose(User $user): array
@@ -74,6 +74,9 @@ final class MyLeaveBalanceComposer
                 // 仮付与の残数 = 仮付与の合計 − 未充当合計(下限0)。
                 'provisional_remaining_days' => max(0.0, round($provisionalDays - $unallocated['days'], 1)),
                 'provisional_remaining_minutes' => max(0, $provisionalMinutes - $unallocated['minutes']),
+                // 未充当の消化の合計(申請中の全量・承認済みで充当できなかった分。取消以外)。残数から差し引いた分。
+                'unallocated_days' => round($unallocated['days'], 1),
+                'unallocated_minutes' => $unallocated['minutes'],
                 'grants' => $compensatory,
             ],
         ];

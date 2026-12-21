@@ -3,7 +3,7 @@ import { AuthContext, type AuthContextValue } from '../../auth/AuthContext'
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { fn } from 'storybook/test'
 import { MemoryRouter } from 'react-router-dom'
-import type { CompensatoryLeaveGrant, CompensatoryLeaveRequest, Paginated, User } from '../../api/types'
+import type { CompensatoryLeaveBalance, CompensatoryLeaveGrant, CompensatoryLeaveRequest, Paginated, User } from '../../api/types'
 import { MyCompensatoryLeavePage } from './MyCompensatoryLeavePage'
 
 const grants: CompensatoryLeaveGrant[] = [
@@ -23,6 +23,7 @@ const grants: CompensatoryLeaveGrant[] = [
     confirmed_at: '2026-07-06T00:00:00+09:00',
     expires_on: '2026-12-31',
     grant_reason: null,
+    is_provisional: false,
   },
   {
     id: 'grant-2',
@@ -40,8 +41,60 @@ const grants: CompensatoryLeaveGrant[] = [
     confirmed_at: '2026-07-21T00:00:00+09:00',
     expires_on: '2026-12-31',
     grant_reason: null,
+    is_provisional: false,
   },
 ]
+
+/** 仮付与(休日出勤の月の月次勤怠を提出する前)の付与。消化の充当先にはならない。 */
+const provisionalGrant: CompensatoryLeaveGrant = {
+  id: 'grant-3',
+  user_id: '11111111-1111-1111-1111-111111111111',
+  source: 'attendance',
+  attendance_day_id: 'day-3',
+  work_date: '2026-08-02',
+  status: 'draft',
+  granted_days: 1,
+  granted_minutes: null,
+  used_days: 0,
+  used_minutes: null,
+  remaining_days: 1,
+  remaining_minutes: null,
+  confirmed_at: null,
+  expires_on: null,
+  grant_reason: null,
+  is_provisional: true,
+}
+
+/** 残数APIの応答(compensatory)。残数・未充当は画面でそのまま表示する値。 */
+const balance: CompensatoryLeaveBalance = {
+  total_remaining_days: 1.25,
+  total_remaining_minutes: 0,
+  provisional_remaining_days: 0,
+  provisional_remaining_minutes: 0,
+  unallocated_days: 0,
+  unallocated_minutes: 0,
+  grants,
+}
+
+const emptyBalance: CompensatoryLeaveBalance = {
+  total_remaining_days: 0,
+  total_remaining_minutes: 0,
+  provisional_remaining_days: 0,
+  provisional_remaining_minutes: 0,
+  unallocated_days: 0,
+  unallocated_minutes: 0,
+  grants: [],
+}
+
+const balanceWithProvisionalAndUnallocated: CompensatoryLeaveBalance = {
+  total_remaining_days: 1.75,
+  total_remaining_minutes: 0,
+  provisional_remaining_days: 0.5,
+  provisional_remaining_minutes: 0,
+  unallocated_days: 0.5,
+  unallocated_minutes: 0,
+  grants: [...grants, provisionalGrant],
+}
 
 const requests: CompensatoryLeaveRequest[] = [
   {
@@ -103,10 +156,20 @@ const authValue: AuthContextValue = {
   logout: fn(),
 }
 
-function withSeeded(grantData: CompensatoryLeaveGrant[], requestData: CompensatoryLeaveRequest[]) {
+function withSeeded(
+  grantData: CompensatoryLeaveGrant[],
+  requestData: CompensatoryLeaveRequest[],
+  balanceData: CompensatoryLeaveBalance,
+) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } })
   queryClient.setQueryData(['compensatory-leave', 'grants', 'mine'], grantData)
-  queryClient.setQueryData(['compensatory-leave', 'requests', 'mine'], requestData)
+  queryClient.setQueryData(['compensatory-leave', 'balance', 'mine'], balanceData)
+  // 一覧フックのキーはパラメータ({ page })を含む([...MY_REQUESTS_KEY, params])。
+  queryClient.setQueryData(['compensatory-leave', 'requests', 'mine', { page: 1 }], {
+    data: requestData,
+    meta: { current_page: 1, last_page: 1, total: requestData.length },
+    links: { next: null, prev: null },
+  })
   queryClient.setQueryData(['users', 'search', '', 100, ''], emptyUsers)
 
   return function Decorator() {
@@ -131,9 +194,14 @@ export default meta
 type Story = StoryObj<typeof meta>
 
 export const WithGrantsAndRequests: Story = {
-  render: withSeeded(grants, requests),
+  render: withSeeded(grants, requests, balance),
+}
+
+/** 仮付与があり、付与の確定を待つ未充当の代休がある状態(残数の「仮」の内訳・未充当の警告バナー・「仮」バッジ)。 */
+export const WithProvisionalAndUnallocated: Story = {
+  render: withSeeded([...grants, provisionalGrant], requests, balanceWithProvisionalAndUnallocated),
 }
 
 export const Empty: Story = {
-  render: withSeeded([], []),
+  render: withSeeded([], [], emptyBalance),
 }
