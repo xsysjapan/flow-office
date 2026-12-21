@@ -388,4 +388,52 @@ class IntegrationScopeChangeTest extends TestCase
 
         $this->assertTrue($row['allows_write_scopes']);
     }
+
+    /*
+     * 新しい読み取りスコープ(notifications:self:read・tasks:self:read)。Feature・Permissionは要求しない(全員)。
+     * 根拠: docs/changesets/20261221-my-overview-and-leave-coverage/spec.md §4.1・§4.2。
+     */
+    private const NOTIFICATIONS = IntegrationScopeType::NOTIFICATIONS_SELF_READ;
+
+    private const TASKS = IntegrationScopeType::TASKS_SELF_READ;
+
+    public function test_the_owner_adds_the_new_read_scopes_to_an_existing_integration_and_the_token_follows(): void
+    {
+        // 役割の無い利用者(Featureを持たない)でも、新スコープは拡大できる(要求するFeature・Permissionが無い)。
+        $owner = User::factory()->create();
+        ['integration' => $integration] = $this->personal($owner, [self::PROFILE, self::READ]);
+
+        $this->asSession($owner)->patchJson($this->url($integration->id), ['scopes' => [self::READ, self::NOTIFICATIONS, self::TASKS]])->assertOk();
+
+        $this->assertSame($this->sorted([self::PROFILE, self::READ, self::NOTIFICATIONS, self::TASKS]), $this->storedScopes($integration->id));
+        $this->assertSame($this->sorted([self::PROFILE, self::READ, self::NOTIFICATIONS, self::TASKS]), $this->abilities($integration));
+    }
+
+    public function test_an_administrator_cannot_expand_an_integration_to_the_new_read_scopes(): void
+    {
+        $owner = User::factory()->create();
+        $admin = User::factory()->create();
+        $this->assignRole($admin, Role::query()->firstOrCreate(['code' => Role::ADMIN], ['name' => 'Admin']));
+        ['integration' => $integration] = $this->personal($owner, [self::PROFILE]);
+
+        $this->asSession($admin)->patchJson($this->url($integration->id), ['scopes' => [self::PROFILE, self::NOTIFICATIONS]])->assertForbidden();
+        $this->asSession($admin)->patchJson($this->url($integration->id), ['scopes' => [self::PROFILE, self::TASKS]])->assertForbidden();
+
+        $this->assertSame($this->sorted([self::PROFILE]), $this->storedScopes($integration->id));
+        $this->assertSame($this->sorted([self::PROFILE]), $this->abilities($integration));
+    }
+
+    public function test_an_mcp_client_can_be_expanded_to_the_new_read_scopes_only_when_it_claimed_them(): void
+    {
+        $owner = User::factory()->create();
+        ['integration' => $integration] = $this->mcp($owner, [self::PROFILE], verified: true, claimScopes: [self::PROFILE, self::NOTIFICATIONS]);
+
+        // 要求の範囲外(tasks:self:readは申告されていない)は422。
+        $this->asSession($owner)->patchJson($this->url($integration->id), ['scopes' => [self::PROFILE, self::TASKS]])
+            ->assertStatus(422)->assertJsonValidationErrors('scopes');
+        // 申告した範囲内は拡大できる(Feature・Permissionを持たない所有者でも可)。
+        $this->asSession($owner)->patchJson($this->url($integration->id), ['scopes' => [self::PROFILE, self::NOTIFICATIONS]])->assertOk();
+
+        $this->assertSame($this->sorted([self::PROFILE, self::NOTIFICATIONS]), $this->storedScopes($integration->id));
+    }
 }

@@ -122,5 +122,7 @@ return [
         'schedule:self:read' => '自分の勤務予定の閲覧',
         'report:self:import' => '作業報告書のインポート',
         'approver:search' => '承認者候補の検索(氏名・所属)',
+        'notifications:self:read' => '自分の通知の参照',
+        'tasks:self:read' => '自分の申請・タスクの参照',
     ],
 ];

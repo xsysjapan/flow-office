@@ -35,6 +35,11 @@ class McpLinkScopePolicy
         IntegrationScopeType::ATTENDANCE_SELF_SUBMIT => 'attendance.update',
     ];
 
+    /*
+     * NOTIFICATIONS_SELF_READ・TASKS_SELF_READ は意図的に REQUIRED_PERMISSIONS・REQUIRED_FEATURES に載せない
+     * (スコープ自体は全員が許可できる。項目ごとの判定はブロック側で行う)。`McpLinkScopePolicyCoverageTest` で固定する。
+     */
+
     /** スコープ→必要なFeature(各APIの`feature.route`の対応。EnsureRouteFeatureAccessと同じ)。 */
     private const REQUIRED_FEATURES = [
         IntegrationScopeType::ATTENDANCE_SELF_READ => 'attendance.entry',
@@ -61,6 +66,8 @@ class McpLinkScopePolicy
         IntegrationScopeType::SCHEDULE_SELF_READ => '自分の勤務予定の参照',
         IntegrationScopeType::REPORT_SELF_IMPORT => '作業報告書の取り込み',
         IntegrationScopeType::APPROVER_SEARCH => '承認者候補の検索',
+        IntegrationScopeType::NOTIFICATIONS_SELF_READ => '自分の通知の参照',
+        IntegrationScopeType::TASKS_SELF_READ => '自分の申請・タスクの参照',
     ];
 
     public function __construct(private readonly EffectiveAccessResolver $resolver) {}

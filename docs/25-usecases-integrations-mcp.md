@@ -39,6 +39,12 @@ docs/33-usecases-attendance-external-api.md)とは別概念・別テーブルで
 - `leave:self:read` / `leave:self:create`
 - `schedule:self:read`
 - `report:self:import`
+- `notifications:self:read`(自分の通知の参照。表示名「自分の通知の参照」。参照系で、更新系ではない。
+  Feature・Permissionは要求せず全員が許可できる。既存の連携は持たず、許可範囲の変更(本人のみ拡大)で付与する。
+  申請・タスクの読み取りは`tasks:self:read`。段階3の`GET /me/overview`の`notifications`ブロックの条件)
+- `tasks:self:read`(自分の申請・タスクの参照。表示名「自分の申請・タスクの参照」。自分の申請の状況・承認待ちの件数・
+  担当バックオフィスタスクの件数が対象。参照系で、更新系ではない。スコープ自体のFeature・Permissionは要求せず、
+  項目ごとの判定はブロック側で行う(段階3)。既存の連携は持たず、許可範囲の変更(本人のみ拡大)で付与する)
 - `approver:search`(承認者候補の検索。表示名「承認者候補の検索」。参照系で、更新系ではない。
   `GET /users/search`だけに使える。必須のFeature・Permissionは設けない。個人の勤怠・休暇の閲覧権限は含まない。
   この限定トークン(`*`能力を持たないトークン)では、backendが次を強制する(20261220-approver-search-hardening)。

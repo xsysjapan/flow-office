@@ -1720,6 +1720,8 @@ export type IntegrationScopeType =
   | "leave:self:create"
   | "schedule:self:read"
   | "approver:search"
+  | "notifications:self:read"
+  | "tasks:self:read"
   | "report:self:import";
 
 export interface ApplicationIntegration {

@@ -255,6 +255,8 @@ describe('MyIntegrationsPage', () => {
       '自分の勤務予定を閲覧する',
       '承認者候補(氏名・所属)を検索する',
       '作業報告書を取り込む',
+      '自分の通知の参照',
+      '自分の申請・タスクの参照',
     ]
 
     await user.click(selectAll)
