@@ -374,11 +374,12 @@ function MyCompensatoryLeaveRequestList() {
         {requests.map((req) => {
           const { label, tone } = paidLeaveRequestStatusLabel(req.status)
           return (
-            <li key={req.id} className="flex items-center justify-between gap-3 py-3">
-              <div className="flex items-center gap-4 text-sm">
-                <span className="text-foreground">{formatLeavePeriod(leaveDatesOf(req))}</span>
-                <span className="text-muted-foreground">{paidLeaveTypeLabel(req.leave_type)}</span>
-                <span className="text-muted-foreground">{req.requested_days}日</span>
+            <li key={req.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
+              {/* 狭い幅(390)では行全体を縦に回し、日付・種別・量は単語の途中で折り返さない(whitespace-nowrap)。 */}
+              <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1 text-sm">
+                <span className="whitespace-nowrap text-foreground">{formatLeavePeriod(leaveDatesOf(req))}</span>
+                <span className="whitespace-nowrap text-muted-foreground">{paidLeaveTypeLabel(req.leave_type)}</span>
+                <span className="whitespace-nowrap text-muted-foreground">{req.requested_days}日</span>
                 <Badge tone={tone}>{label}</Badge>
               </div>
               <div className="flex flex-col items-end gap-2">
