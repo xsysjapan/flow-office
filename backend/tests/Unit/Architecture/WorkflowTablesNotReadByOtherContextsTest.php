@@ -8,9 +8,9 @@ use PHPUnit\Framework\TestCase;
  * 原則15(文脈間はイベントで連携する)の検査: ワークフロー文脈のテーブル(workflow_requests・request_types)を
  * 他の文脈が読まないことを、ソースの走査で確かめる。
  *
- * 対象は app/Domain/<文脈>/{Reactors,Handlers,Projectors,Support} の全ファイル(Workflow 文脈は除く)。
+ * 対象は app/Domain/<文脈>/{Reactors,Handlers,Projectors,Support,Queries} の全ファイル(Workflow 文脈は除く)。
  * コメントは除いて検査する(「workflow_requestsは読まない」のような説明文で誤検知しないため)。
- * 入口(app/Http/Controllers/Api・app/Console)も走査する(許可リストを除く。変更セット 20261205-approval-api-unification)。
+ * 入口(app/Http/Controllers/Api・app/Console・app/Queries(休暇・自分の情報の合成))も走査する(許可リストを除く。変更セット 20261205-approval-api-unification)。
  *
  * 許可リスト: Workflow 文脈だけ(自分のテーブルを読んでよい)。Asset・BackOffice は対応表・申請時点の設定
  * (asset_loan_workflow_links・backoffice_workflow_task_settings)に切り替え済みのため、許可リストから外した
@@ -24,13 +24,13 @@ class WorkflowTablesNotReadByOtherContextsTest extends TestCase
     private const ALLOWED_CONTEXTS = [self::WORKFLOW_CONTEXT];
 
     /** 文脈の下のうち検査するディレクトリ。 */
-    private const SCANNED_DIRECTORIES = ['Reactors', 'Handlers', 'Projectors', 'Support'];
+    private const SCANNED_DIRECTORIES = ['Reactors', 'Handlers', 'Projectors', 'Support', 'Queries'];
 
     /** ワークフロー・申請種別のテーブルを指す記述。 */
     private const FORBIDDEN = ['WorkflowRequest::', 'workflow_requests', 'RequestType::', 'request_types'];
 
     /** 入口として走査するディレクトリ(app からの相対)。 */
-    private const SCANNED_ENTRYPOINT_DIRECTORIES = ['Http/Controllers/Api', 'Console'];
+    private const SCANNED_ENTRYPOINT_DIRECTORIES = ['Http/Controllers/Api', 'Console', 'Queries'];
 
     /**
      * 入口の許可リスト(app からの相対パス => 理由)。ワークフロー文脈自身の入口に限る。

@@ -57,3 +57,19 @@
   合成クラスは各文脈のQueryを呼ぶだけで、他の文脈のテーブルを直接読まない。
 - 休暇の残数の期限判定(当日は有効・利用者のタイムゾーン基準)は`App\Domain\Leave\Support\LeaveGrantExpiry`の1か所に置き、
   有給・特別休暇・代休の一覧と残数の合計で共通に使う。
+
+## 自分の情報の総合(overview)の合成(変更セット `20261221-my-overview-and-leave-coverage` 段階3)
+
+- `GET /me/overview` は `App\Queries\Overview\MyOverviewComposer` が、各文脈の読み取りQueryを呼んで1つにまとめる。
+  overview専用のReadModelは作らない(今日・今月は日付で値が変わるため、イベント無しの書き換えになる)。
+- 各文脈のQueryは自文脈のテーブルだけを読み、他の文脈のモデル・テーブルを読まない(`MyOverviewDoesNotReadOtherContextsTest`で検査)。
+  今日は`App\Domain\Attendance\Queries\MyTodayQuery`、月次は`MyMonthSummaryQuery`(提出以降はsnapshot、未提出は既存Calculator)、
+  月次承認待ちは`MyMonthlyApprovalPendingQuery`、通知は`App\Domain\Notification\Queries\MyNotificationsQuery`(既読にしない)、
+  申請は`App\Domain\Workflow\Queries\MyWorkflowRequestsQuery`、業務タスクは`App\Domain\BackOffice\Queries\MyBackOfficeTasksQuery`。
+  休暇は既存の`App\Queries\Leave\MyLeaveBalanceComposer`を使う。
+- 承認待ちは、申請(Workflow)と勤怠の月次承認を足す。月次の提出は同じ月の申請(`subject_type=attendance_month`)も作るため、
+  その月は申請側の件数で1回だけ数える(二重計上の除外は合成クラスで行う)。
+- 許可の判定(ブロック・項目)は合成クラスが行い、Controllerに置かない。判定は`McpLinkScopePolicy::accessViolations`と同じ
+  (Feature・Permission。`allow_unconfigured_catalog`の互換モードも同じ)。
+- 日付の基準は`LeaveGrantExpiry::today()`(利用者のタイムゾーン、無ければ既定)に統一する。
+

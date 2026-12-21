@@ -136,3 +136,10 @@ overview全体を1つのReadModelにはしない。**各文脈の読み取りサ
 - 決定: 仮付与(`status=draft`。月次勤怠の提出前の付与)は**残数に含めたまま**、**仮付与であることが分かる**ようにする。`/leave/balance/mine`の`compensatory`に、各付与の`is_provisional: boolean`(draft=true)と、合計のうち仮付与分を示す`provisional_remaining_days`・`provisional_remaining_minutes`を追加する(`total_remaining_*`は従来どおり仮付与を含む合計。内訳を足すだけで合計の意味は変えない)。算出はbackend。`/compensatory-leave/grants/mine`の各付与にも`is_provisional`を足す(同じ判定を共有)。`get_my_leave_balance`の説明に「代休の仮付与=月次勤怠を提出するまで使えない分(provisional)」を書く。AIが「残りN日(うち仮付与M日=月次提出後に使えます)」と答えられるようにする。
 - 事実と**未解決の論点**: 仮付与は月次提出まで**消化できない**(`expiresOn`がnullで`isUsableOn`が偽。`20261205-compensatory-leave-validity-from-work-date`の決定A=仮決定)。一方、ユーザーの指摘どおり**当月中に代休を取ることは普通**であり、休日出勤の当月内に代休を取りたい場合は月次提出前=仮付与しか無く取れない。これは業務の実態と合わない可能性がある。本変更では表示の追加のみとし、**仮付与の消化を可能にするか(決定Aの見直し=別変更)**はユーザー確認事項とする。
 - 受け入れ条件: [ ] 仮付与のある状態で`/leave/balance/mine`の`compensatory.grants[].is_provisional`・`provisional_remaining_days/minutes`が正しい(確定のみ=0、仮付与のみ=合計と一致、混在=内訳が合う、取消済みは含まれない)。[ ] `/compensatory-leave/grants/mine`の各付与に`is_provisional`が付き、`/leave/balance/mine`と一致する。[ ] mcpの`get_my_leave_balance`が契約フィクスチャ(仮付与を含む)どおりに返し、説明に仮付与の意味がある。[ ] 既存の画面・テストが壊れない(frontend全件)。
+
+## 12. 段階3 backend の実装結果と調整(2026-12-21)
+- `GET /me/overview`をbackendに実装(`MyOverviewController`・`App\Queries\Overview\MyOverviewComposer`・各文脈のQuery)。全件3013通過。
+- 調整1: monthブロックのクエリ数上限は、実測(31日の未提出月)83で固定(仕様の「実測して固定」に従う)。原因は既存の勤怠計算の日別問い合わせ(`employee_calendar_entries`・`user_work_style_monthly_assignments`)で`/attendance/months/{ym}`も同じ。日別N+1の解消は別変更。
+- 調整2: monthブロックは既存APIに合わせ`attendance.timesheet`のFeatureも要求(`attendance:self:read`+`attendance.read,self`に加えて)。
+- 承認待ちの二重計上: 申請側+勤怠月次側−両方に現れる月の数(合成クラスで突き合わせ)。`overtime_minutes`=所定外法定内+所定外法定外(docs/07)。
+- 未カバー: leaveブロックの付与あり比較・期限境界のoverview側テスト(合成は`MyLeaveBalanceComposer`共通のため段階1で担保)。

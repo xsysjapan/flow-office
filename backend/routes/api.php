@@ -40,6 +40,7 @@ use App\Http\Controllers\Api\McpLinkController;
 use App\Http\Controllers\Api\McpClientTrustController;
 use App\Http\Controllers\Api\McpLinkExchangeController;
 use App\Http\Controllers\Api\LeaveBalanceController;
+use App\Http\Controllers\Api\MyOverviewController;
 use App\Http\Controllers\Api\LegalHolidayDesignationController;
 use App\Http\Controllers\Api\MockOidcUserController;
 use App\Http\Controllers\Api\NotificationController;
@@ -117,6 +118,8 @@ Route::post('/integrations/mcp-link/exchange', [McpLinkExchangeController::class
 
 Route::middleware(['auth:sanctum', 'account.active', 'feature.route'])->group(function () {
     Route::get('/access/me', EffectiveAccessController::class)->middleware('ability:profile:self:read');
+    // 自分の情報の総合(今日・今月・休暇残数・通知・タスク)。ブロックごとの許可は MyOverviewComposer が判定する。
+    Route::get('/me/overview', MyOverviewController::class)->middleware('ability:profile:self:read');
     Route::middleware(['feature:administration.users'])->prefix('admin/user-management')->group(function () {
         Route::get('/group-types', [UserManagementController::class, 'groupTypes'])->middleware('permission:group_type.view,any');
         Route::get('/groups', [UserManagementController::class, 'groups'])->middleware('permission:group.view,any');

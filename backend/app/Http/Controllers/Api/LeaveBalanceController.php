@@ -3,9 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
-use App\Http\Resources\CompensatoryLeaveGrantResource;
-use App\Http\Resources\PaidLeaveGrantResource;
-use App\Http\Resources\SpecialLeaveGrantResource;
+use App\Http\Resources\LeaveBalancePayload;
 use App\Queries\Leave\MyLeaveBalanceComposer;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -30,27 +28,6 @@ class LeaveBalanceController extends Controller
     {
         $balance = $composer->compose($request->user());
 
-        return response()->json(['data' => [
-            'paid' => [
-                'total_remaining_days' => $balance['paid']['total_remaining_days'],
-                'grants' => PaidLeaveGrantResource::collection($balance['paid']['grants'])->resolve($request),
-            ],
-            'special' => array_map(fn (array $row) => [
-                'type_id' => $row['type_id'],
-                'type_name' => $row['type_name'],
-                'unit' => $row['unit'],
-                'total_remaining_days' => $row['total_remaining_days'],
-                'grants' => SpecialLeaveGrantResource::collection($row['grants'])->resolve($request),
-            ], $balance['special']),
-            'compensatory' => [
-                'total_remaining_days' => $balance['compensatory']['total_remaining_days'],
-                'total_remaining_minutes' => $balance['compensatory']['total_remaining_minutes'],
-                'provisional_remaining_days' => $balance['compensatory']['provisional_remaining_days'],
-                'provisional_remaining_minutes' => $balance['compensatory']['provisional_remaining_minutes'],
-                'unallocated_days' => $balance['compensatory']['unallocated_days'],
-                'unallocated_minutes' => $balance['compensatory']['unallocated_minutes'],
-                'grants' => CompensatoryLeaveGrantResource::collection($balance['compensatory']['grants'])->resolve($request),
-            ],
-        ]]);
+        return response()->json(['data' => LeaveBalancePayload::fromComposed($balance, $request)]);
     }
 }

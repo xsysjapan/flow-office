@@ -6,6 +6,10 @@
 
 読み取りは Projection Table を参照する。
 
+（補足・変更セット `20261221-my-overview-and-leave-coverage`）複数の文脈にまたがる読み取り(自分の情報の総合など)は、
+ReadModelを増やさず、各文脈の読み取りQuery(`App\Domain\<文脈>\Queries`)を合成クラス(`App\Queries\<用途>`)で呼んで作る。
+Queryは自文脈のテーブルだけを読み、DTOを返す(Eloquentモデルを返すのは既存APIの応答整形に限る)。詳細は`docs/04-domains.md`。
+
 ```
 Command
   ↓
