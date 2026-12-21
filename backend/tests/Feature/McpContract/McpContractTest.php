@@ -347,7 +347,7 @@ class McpContractTest extends TestCase
     /** MCPのget_my_leave_balanceが呼ぶ本人の休暇残数(有給・特別休暇・代休。leave:self:readの限定トークン)。 */
     public function test_leave_balance__limited_token(): void
     {
-        [, $applicant] = $this->approverAndApplicant();
+        [$approver, $applicant] = $this->approverAndApplicant();
         $hr = User::factory()->create();
         $this->assignRole($hr, Role::query()->create(['code' => Role::HR_STAFF, 'name' => '人事担当者']));
         $this->actingAs($hr)->postJson('/api/paid-leave/grants', [
@@ -356,6 +356,34 @@ class McpContractTest extends TestCase
             'expires_on' => '2028-06-30',
             'granted_days' => 10,
             'grant_reason' => '契約テスト',
+        ])->assertCreated();
+        // 代休: 確定の付与1件(2026-10の休日出勤を提出して確定)+ 仮の付与1件(2026-11の休日出勤。月次は未提出)。
+        SystemSetting::current()->update([
+            'compensatory_leave_enabled' => true,
+            'compensatory_leave_unit' => 'daily',
+            'compensatory_leave_valid_days' => null,
+        ]);
+        $workStyle = $this->createContractWorkStyle($applicant);
+        $this->createContractCompanyHoliday($applicant, $workStyle, '2026-10-10');
+        $this->actingAs($applicant)->postJson('/api/attendance/days', [
+            'user_id' => $applicant->id,
+            'work_date' => '2026-10-10',
+            'actual_start_at' => '2026-10-10T09:00:00+09:00',
+            'actual_end_at' => '2026-10-10T17:00:00+09:00',
+            'breaks' => [['start' => '2026-10-10T12:00:00+09:00', 'end' => '2026-10-10T13:00:00+09:00']],
+            'reason' => '休日出勤',
+        ])->assertCreated();
+        $this->actingAs($applicant)->postJson('/api/attendance/months/2026-10/submit', [
+            'approver_user_id' => $approver->id,
+        ])->assertSuccessful();
+        $this->createContractCompanyHoliday($applicant, $workStyle, '2026-11-08');
+        $this->actingAs($applicant)->postJson('/api/attendance/days', [
+            'user_id' => $applicant->id,
+            'work_date' => '2026-11-08',
+            'actual_start_at' => '2026-11-08T09:00:00+09:00',
+            'actual_end_at' => '2026-11-08T17:00:00+09:00',
+            'breaks' => [['start' => '2026-11-08T12:00:00+09:00', 'end' => '2026-11-08T13:00:00+09:00']],
+            'reason' => '休日出勤',
         ])->assertCreated();
         $token = $this->issueToken($applicant, [IntegrationScopeType::LEAVE_SELF_READ]);
 

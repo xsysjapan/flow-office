@@ -131,3 +131,8 @@ overview全体を1つのReadModelにはしない。**各文脈の読み取りサ
 
 ## 10. 進捗
 - **段階1 完了**: backend 2931 / mcp 189 / frontend 2158 passed(受け入れ条件§3.2を全項目確認。申請一覧4種の契約フィクスチャも追加)。実装中に追加で決めたこと: (a) 休暇のFeature(`paid_leave.requests`)を持たない会社では、mcpがbackendを叩かず案内を返す(403での連携失効を防ぐ)。(b) 振替休日`GET /shift-swap/requests/{id}`は本人以外404(スコープ付与で他人の申請が読めないように)。(c) 特別休暇の`unit`は常に`day`(単位の列が無い)。(d) 時間単位年休は日数換算で`paid`に含まれる。(e) 代休の仮付与は従来どおり残数に含まれる(**要判断**: 仮付与を残数から除くか)。
+
+## 11. 追補: 代休の仮付与の表示(ユーザー指示 2026-12-21「仮付与はそのままか、仮付与であることがわかるようにしてください。ただし、当月中に代休を取ることは普通です」)
+- 決定: 仮付与(`status=draft`。月次勤怠の提出前の付与)は**残数に含めたまま**、**仮付与であることが分かる**ようにする。`/leave/balance/mine`の`compensatory`に、各付与の`is_provisional: boolean`(draft=true)と、合計のうち仮付与分を示す`provisional_remaining_days`・`provisional_remaining_minutes`を追加する(`total_remaining_*`は従来どおり仮付与を含む合計。内訳を足すだけで合計の意味は変えない)。算出はbackend。`/compensatory-leave/grants/mine`の各付与にも`is_provisional`を足す(同じ判定を共有)。`get_my_leave_balance`の説明に「代休の仮付与=月次勤怠を提出するまで使えない分(provisional)」を書く。AIが「残りN日(うち仮付与M日=月次提出後に使えます)」と答えられるようにする。
+- 事実と**未解決の論点**: 仮付与は月次提出まで**消化できない**(`expiresOn`がnullで`isUsableOn`が偽。`20261205-compensatory-leave-validity-from-work-date`の決定A=仮決定)。一方、ユーザーの指摘どおり**当月中に代休を取ることは普通**であり、休日出勤の当月内に代休を取りたい場合は月次提出前=仮付与しか無く取れない。これは業務の実態と合わない可能性がある。本変更では表示の追加のみとし、**仮付与の消化を可能にするか(決定Aの見直し=別変更)**はユーザー確認事項とする。
+- 受け入れ条件: [ ] 仮付与のある状態で`/leave/balance/mine`の`compensatory.grants[].is_provisional`・`provisional_remaining_days/minutes`が正しい(確定のみ=0、仮付与のみ=合計と一致、混在=内訳が合う、取消済みは含まれない)。[ ] `/compensatory-leave/grants/mine`の各付与に`is_provisional`が付き、`/leave/balance/mine`と一致する。[ ] mcpの`get_my_leave_balance`が契約フィクスチャ(仮付与を含む)どおりに返し、説明に仮付与の意味がある。[ ] 既存の画面・テストが壊れない(frontend全件)。

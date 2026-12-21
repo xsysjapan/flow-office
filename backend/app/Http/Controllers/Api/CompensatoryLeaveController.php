@@ -51,7 +51,7 @@ class CompensatoryLeaveController extends Controller
         path: '/compensatory-leave/grants/mine',
         operationId: 'compensatoryLeave.grants.mine',
         summary: '自分の代休残数を取得する(取り消した付与・残りの無い付与は含めない)',
-        description: '本人の残りのある(残日数または残分数が0より大きい)代休付与を返す。取消(status=cancelled)された付与は含めない。仮(draft)と確定(confirmed)の付与は返す。取消の記録は代休履歴で確認する。',
+        description: '本人の残りのある(残日数または残分数が0より大きい)代休付与を返す。取消(status=cancelled)された付与は含めない。仮(draft)と確定(confirmed)の付与は返す。仮の付与は `is_provisional` が true(月次勤怠を提出するまで消化できない分)。取消の記録は代休履歴で確認する。',
         tags: ['代休'],
         responses: [new OA\Response(response: 200, description: 'Successful response'), new OA\Response(response: 401, description: 'Unauthenticated')],
     )]

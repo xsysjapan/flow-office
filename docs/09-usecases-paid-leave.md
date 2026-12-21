@@ -268,7 +268,7 @@ Handlerは勤怠の勤務予定を読んで拒否せず、休暇の申請・再�
 
 本人向けの付与一覧(`GET /paid-leave/grants/mine`)は、使える残りがある付与だけを返す(取り消した付与(status=revoked)と残日数0の付与は表示しない)。期限切れ(`expires_on`が今日より前)の付与も残数に算入せず表示しない(期限日当日は有効。今日は利用者のタイムゾーン基準)。
 応答は配列のまま(トップレベルに`data`で包まない)。
-休暇の残数をまとめて返すのは`GET /leave/balance/mine`(有給・特別休暇・代休。読み取り専用)。応答は`{"data": {"paid": {"total_remaining_days": 合計, "grants": [付与…]}, "special": [{"type_id", "type_name", "unit", "total_remaining_days", "grants"}…], "compensatory": {"total_remaining_days", "total_remaining_minutes", "grants"}}}`。
+休暇の残数をまとめて返すのは`GET /leave/balance/mine`(有給・特別休暇・代休。読み取り専用)。応答は`{"data": {"paid": {"total_remaining_days": 合計, "grants": [付与…]}, "special": [{"type_id", "type_name", "unit", "total_remaining_days", "grants"}…], "compensatory": {"total_remaining_days", "total_remaining_minutes", "provisional_remaining_days", "provisional_remaining_minutes", "grants"}}}`。代休の各付与の`is_provisional`(仮付与=`true`)で仮の付与を示し、`total_remaining_*`は仮付与を含む合計、`provisional_remaining_days`・`provisional_remaining_minutes`はその合計のうちの仮付与分(月次勤怠を提出するまで消化できない分)。
 `paid.grants`は`grants/mine`と同じ条件(本人の有効な付与で残日数のあるもの・期限内・期限の昇順)で、`total_remaining_days`はその残日数の合計(付与が無ければ0)をバックエンドで計算する。特別休暇は本人に適用される有効な種別を付与が無くても0・空配列で返し、無効化された種別は含めない。代休は日と分の両方を返す(換算はバックエンド)。MCPの`get_my_leave_balance`はこれを呼ぶ(旧`GET /paid-leave/balance/mine`は`GET /leave/balance/mine`に置き換えて削除)。
 残数の集計は休暇文脈の読み取りQuery(`App\Domain\PaidLeave\Queries\MyPaidLeaveGrantsQuery`・`SpecialLeave\Queries\MySpecialLeaveBalanceQuery`・`CompensatoryLeave\Queries\MyCompensatoryLeaveGrantsQuery`)と、休暇横断の合成`App\Queries\Leave\MyLeaveBalanceComposer`が行う。期限の判定は`App\Domain\Leave\Support\LeaveGrantExpiry`の1か所に置く。
 管理者向けの一覧(`GET /paid-leave/grants/user/{userId}`)は取消済みを含む。
@@ -979,7 +979,7 @@ UC-P003で説明した申請者本人による取消(`POST /paid-leave/requests/
 代休は今回の有給ドメイン再設計の対象外で、引き続き従来通りの独立ドメインとして実装されている。
 付与の残数と消化記録(申請→作成、承認→充当、差戻し・取消→解除)は代休の口座集約が持つ。
 申請の状態は`compensatory_leave.*`(休暇申請文脈)が持つ。
-本人向けの付与一覧(`GET /compensatory-leave/grants/mine`)は取り消した付与(status=cancelled)と残りの無い付与(残日数・残分数とも0)を表示しない。期限切れ(`expires_on`が今日より前)の付与も残数に算入しない。仮(draft)・確定(confirmed)の付与は残りがあれば表示する(時間単位は日数0・分数ありでも表示)。管理者向けの一覧は取消済みを含む。代休の本人向けGET(`grants/mine`・`requests/mine`・`history/mine`)は`leave:self:read`の連携から使える。
+本人向けの付与一覧(`GET /compensatory-leave/grants/mine`)は取り消した付与(status=cancelled)と残りの無い付与(残日数・残分数とも0)を表示しない。期限切れ(`expires_on`が今日より前)の付与も残数に算入しない。仮(draft)・確定(confirmed)の付与は残りがあれば表示する(時間単位は日数0・分数ありでも表示)。仮の付与には`is_provisional: true`を付ける(確定の付与は`false`。判定は`CompensatoryLeaveGrant::isProvisional()`の1か所)。仮の付与は残数に含めたまま、月次勤怠を提出するまで消化できない分として表示する。当月中に代休を取りたい場合、仮の付与しか無く消化できないことが業務の実態と合わない可能性があり、消化の可否は別変更で判断する(変更セット`20261221-my-overview-and-leave-coverage`の§11)。管理者向けの一覧は取消済みを含む。代休の本人向けGET(`grants/mine`・`requests/mine`・`history/mine`)は`leave:self:read`の連携から使える。
 自分の申請一覧(`GET /compensatory-leave/requests/mine`)も有給と同じく、対象日の降順・20件ずつのページング(`page`・`target_date`)。
 
 月次勤怠の提出(`AttendanceMonthSubmitted`)を受けて、対象月のdraft Grantを一括で

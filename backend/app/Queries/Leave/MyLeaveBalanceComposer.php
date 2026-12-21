@@ -28,7 +28,7 @@ final class MyLeaveBalanceComposer
      * @return array{
      *     paid: array{total_remaining_days: float, grants: Collection<int, PaidLeaveGrant>},
      *     special: list<array{type_id: string, type_name: string, unit: string, total_remaining_days: float, grants: Collection<int, SpecialLeaveGrant>}>,
-     *     compensatory: array{total_remaining_days: float, total_remaining_minutes: int, grants: Collection<int, CompensatoryLeaveGrant>}
+     *     compensatory: array{total_remaining_days: float, total_remaining_minutes: int, provisional_remaining_days: float, provisional_remaining_minutes: int, grants: Collection<int, CompensatoryLeaveGrant>}
      * }
      */
     public function compose(User $user): array
@@ -50,6 +50,8 @@ final class MyLeaveBalanceComposer
         })->values()->all();
 
         $compensatory = $this->compensatoryGrants->activeGrants($user);
+        // 代休の仮付与(月次提出まで消化できない分)。合計には含めたまま、内訳として示す。
+        $provisionalCompensatory = $compensatory->filter(fn (CompensatoryLeaveGrant $grant) => $grant->isProvisional());
 
         return [
             'paid' => [
@@ -60,6 +62,8 @@ final class MyLeaveBalanceComposer
             'compensatory' => [
                 'total_remaining_days' => $this->sumDays($compensatory, 'remaining_days'),
                 'total_remaining_minutes' => (int) $compensatory->sum(fn ($grant) => (int) $grant->remaining_minutes),
+                'provisional_remaining_days' => $this->sumDays($provisionalCompensatory, 'remaining_days'),
+                'provisional_remaining_minutes' => (int) $provisionalCompensatory->sum(fn ($grant) => (int) $grant->remaining_minutes),
                 'grants' => $compensatory,
             ],
         ];

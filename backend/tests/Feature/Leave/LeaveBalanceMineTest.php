@@ -6,6 +6,7 @@ use App\Domain\EventSourcing\CommandBus;
 use App\Domain\SpecialLeave\Commands\UpdateSpecialLeaveType;
 use App\Models\CompanyCalendar;
 use App\Models\CompensatoryLeaveGrant;
+use App\Models\CompensatoryLeaveGrantStatus;
 use App\Models\EmployeeCalendarEntry;
 use App\Models\Role;
 use App\Models\SystemSetting;
@@ -149,7 +150,8 @@ class LeaveBalanceMineTest extends TestCase
 
         $this->assertSame(['paid', 'special', 'compensatory'], array_keys($data));
         $this->assertSame(['total_remaining_days', 'grants'], array_keys($data['paid']));
-        $this->assertSame(['total_remaining_days', 'total_remaining_minutes', 'grants'], array_keys($data['compensatory']));
+        $this->assertSame(['total_remaining_days', 'total_remaining_minutes', 'provisional_remaining_days', 'provisional_remaining_minutes', 'grants'], array_keys($data['compensatory']));
+        $this->assertSame(['id', 'user_id', 'source', 'attendance_day_id', 'work_date', 'status', 'is_provisional', 'granted_days', 'granted_minutes', 'used_days', 'used_minutes', 'remaining_days', 'remaining_minutes', 'confirmed_at', 'expires_on', 'grant_reason'], array_keys($data['compensatory']['grants'][0]));
         $this->assertEquals(10.0, $data['paid']['total_remaining_days']);
         $this->assertEquals(1.0, $data['compensatory']['total_remaining_days']);
         $this->assertSame(0, $data['compensatory']['total_remaining_minutes']);
@@ -333,5 +335,148 @@ class LeaveBalanceMineTest extends TestCase
         $this->assertEquals(0.0, $balance['total_remaining_days']);
         $this->assertSame([], $balance['grants']);
         $this->assertEquals(1.0, (float) $grant->refresh()->used_days);
+    }
+
+    /**
+     * 休日出勤を記録するだけ(月次は提出しない)。仮付与(status=draft)が1件できる。
+     */
+    private function provisionalCompensatoryGrant(User $employee, WorkStyle $workStyle, string $workDate): CompensatoryLeaveGrant
+    {
+        $this->makeHolidayShift($employee, $workStyle, $workDate);
+        $this->recordAttendance($employee, $workDate);
+
+        return CompensatoryLeaveGrant::query()->where('user_id', $employee->id)->whereDate('work_date', $workDate)->firstOrFail();
+    }
+
+    private function existingWorkStyle(): WorkStyle
+    {
+        return WorkStyle::query()->where('code', 'like', 'standard-%')->firstOrFail();
+    }
+
+    public function test_compensatory_with_only_confirmed_grants_has_zero_provisional_and_all_is_provisional_false(): void
+    {
+        $employee = User::factory()->create();
+        $grants = $this->confirmedCompensatoryGrants($employee, ['2026-08-08', '2026-08-09']);
+
+        $compensatory = $this->actingAs($employee)->getJson('/api/leave/balance/mine')->json('data.compensatory');
+
+        $this->assertEquals(2.0, $compensatory['total_remaining_days']);
+        $this->assertEquals(0.0, $compensatory['provisional_remaining_days']);
+        $this->assertSame(0, $compensatory['provisional_remaining_minutes']);
+        $this->assertCount(2, $compensatory['grants']);
+        foreach ($compensatory['grants'] as $grant) {
+            $this->assertFalse($grant['is_provisional']);
+            $this->assertSame('confirmed', $grant['status']);
+        }
+        $this->assertCount(count($grants), $compensatory['grants']);
+    }
+
+    public function test_compensatory_with_only_provisional_grants_has_provisional_equal_to_the_total(): void
+    {
+        $employee = User::factory()->create();
+        SystemSetting::current()->update(['compensatory_leave_enabled' => true, 'compensatory_leave_unit' => 'daily']);
+        $workStyle = $this->makeWorkStyle();
+        $this->provisionalCompensatoryGrant($employee, $workStyle, '2026-09-05');
+        $this->provisionalCompensatoryGrant($employee, $workStyle, '2026-09-06');
+
+        $compensatory = $this->actingAs($employee)->getJson('/api/leave/balance/mine')->json('data.compensatory');
+
+        $this->assertEquals(2.0, $compensatory['total_remaining_days']);
+        $this->assertEquals(2.0, $compensatory['provisional_remaining_days']);
+        $this->assertSame(0, $compensatory['provisional_remaining_minutes']);
+        $this->assertCount(2, $compensatory['grants']);
+        foreach ($compensatory['grants'] as $grant) {
+            $this->assertTrue($grant['is_provisional']);
+            $this->assertSame('draft', $grant['status']);
+        }
+    }
+
+    public function test_compensatory_with_mixed_grants_splits_the_total_into_confirmed_and_provisional(): void
+    {
+        $employee = User::factory()->create();
+        $this->confirmedCompensatoryGrants($employee, ['2026-08-08']);
+        $this->provisionalCompensatoryGrant($employee, $this->existingWorkStyle(), '2026-09-05');
+
+        $compensatory = $this->actingAs($employee)->getJson('/api/leave/balance/mine')->json('data.compensatory');
+
+        $this->assertEquals(2.0, $compensatory['total_remaining_days']);
+        $this->assertEquals(1.0, $compensatory['provisional_remaining_days']);
+        $this->assertSame(0, $compensatory['provisional_remaining_minutes']);
+        $flags = collect($compensatory['grants'])->mapWithKeys(fn (array $grant) => [$grant['status'] => $grant['is_provisional']])->all();
+        $this->assertSame(['confirmed' => false, 'draft' => true], $flags);
+        $this->assertEquals(
+            $compensatory['total_remaining_days'] - $compensatory['provisional_remaining_days'],
+            collect($compensatory['grants'])->reject(fn (array $grant) => $grant['is_provisional'])->sum('remaining_days'),
+        );
+    }
+
+    public function test_the_provisional_minutes_are_the_sum_of_the_draft_grants_remaining_minutes(): void
+    {
+        SystemSetting::current()->update(['compensatory_leave_enabled' => true, 'compensatory_leave_unit' => 'hourly']);
+        $employee = User::factory()->create();
+        $this->provisionalCompensatoryGrant($employee, $this->makeWorkStyle(), '2026-09-05');
+
+        $compensatory = $this->actingAs($employee)->getJson('/api/leave/balance/mine')->json('data.compensatory');
+        $draftMinutes = CompensatoryLeaveGrant::query()->where('user_id', $employee->id)->sum('remaining_minutes');
+
+        $this->assertGreaterThan(0, $draftMinutes);
+        $this->assertSame((int) $draftMinutes, $compensatory['total_remaining_minutes']);
+        $this->assertSame((int) $draftMinutes, $compensatory['provisional_remaining_minutes']);
+        $this->assertEquals(0.0, $compensatory['provisional_remaining_days']);
+    }
+
+    public function test_a_cancelled_grant_is_not_included_in_the_total_or_the_provisional_part(): void
+    {
+        $employee = User::factory()->create();
+        $this->confirmedCompensatoryGrants($employee, ['2026-08-08']);
+        $cancelledDraft = $this->provisionalCompensatoryGrant($employee, $this->existingWorkStyle(), '2026-09-05');
+        $cancelledDraft->update(['status' => CompensatoryLeaveGrantStatus::CANCELLED]);
+
+        $compensatory = $this->actingAs($employee)->getJson('/api/leave/balance/mine')->json('data.compensatory');
+
+        $this->assertEquals(1.0, $compensatory['total_remaining_days']);
+        $this->assertEquals(0.0, $compensatory['provisional_remaining_days']);
+        $this->assertSame(0, $compensatory['provisional_remaining_minutes']);
+        $this->assertNotContains($cancelledDraft->id, array_column($compensatory['grants'], 'id'));
+    }
+
+    public function test_the_provisional_part_follows_the_expiry_rule_too(): void
+    {
+        $employee = User::factory()->create();
+        [$expiredConfirmed] = $this->confirmedCompensatoryGrants($employee, ['2026-08-08']);
+        $expiredConfirmed->update(['expires_on' => '2026-12-20']);
+        $todayDraft = $this->provisionalCompensatoryGrant($employee, $this->existingWorkStyle(), '2026-09-05');
+        $todayDraft->update(['expires_on' => self::TODAY]);
+        $expiredDraft = $this->provisionalCompensatoryGrant($employee, $this->existingWorkStyle(), '2026-09-06');
+        $expiredDraft->update(['expires_on' => '2026-12-20']);
+
+        $compensatory = $this->actingAs($employee)->getJson('/api/leave/balance/mine')->json('data.compensatory');
+
+        // 期限切れ(前日まで)は確定・仮付与とも除外。期限当日の仮付与だけが残り、それは仮付与分にもなる。
+        $this->assertEquals(1.0, $compensatory['total_remaining_days']);
+        $this->assertEquals(1.0, $compensatory['provisional_remaining_days']);
+        $this->assertSame([$todayDraft->id], array_column($compensatory['grants'], 'id'));
+    }
+
+    public function test_is_provisional_and_the_provisional_split_agree_between_the_balance_and_the_compensatory_grants_mine(): void
+    {
+        $employee = User::factory()->create();
+        $this->confirmedCompensatoryGrants($employee, ['2026-08-08']);
+        $this->provisionalCompensatoryGrant($employee, $this->existingWorkStyle(), '2026-09-05');
+
+        $balance = $this->actingAs($employee)->getJson('/api/leave/balance/mine')->assertOk()->json('data.compensatory');
+        $mine = $this->actingAs($employee)->getJson('/api/compensatory-leave/grants/mine')->assertOk()->json();
+
+        $this->assertSame(array_column($balance['grants'], 'is_provisional', 'id'), array_column($mine, 'is_provisional', 'id'));
+        $this->assertEqualsWithDelta(
+            collect($mine)->where('is_provisional', true)->sum('remaining_days'),
+            $balance['provisional_remaining_days'],
+            0.0001,
+        );
+        $this->assertEqualsWithDelta(
+            array_sum(array_column($mine, 'remaining_days')),
+            $balance['total_remaining_days'],
+            0.0001,
+        );
     }
 }

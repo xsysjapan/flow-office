@@ -52,7 +52,12 @@ class LeaveBalanceToolTest extends TestCase
         $this->assertSame(10, $payload['data']['paid']['total_remaining_days']);
         $this->assertSame('2028-06-30', $payload['data']['paid']['grants'][0]['expires_on']);
         $this->assertSame([], $payload['data']['special']);
-        $this->assertSame(0, $payload['data']['compensatory']['total_remaining_days']);
+        // 代休: 確定1日+仮付与1日(契約フィクスチャ)。合計は仮付与を含み、仮付与分を内訳で示す。
+        $this->assertSame(2, $payload['data']['compensatory']['total_remaining_days']);
+        $this->assertSame(0, $payload['data']['compensatory']['total_remaining_minutes']);
+        $this->assertSame(1, $payload['data']['compensatory']['provisional_remaining_days']);
+        $this->assertSame(0, $payload['data']['compensatory']['provisional_remaining_minutes']);
+        $this->assertSame([false, true], array_column($payload['data']['compensatory']['grants'], 'is_provisional'));
     }
 
     public function test_balance_does_not_call_the_old_paid_leave_balance_path(): void

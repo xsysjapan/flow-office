@@ -75,6 +75,15 @@ class CompensatoryLeaveGrant extends Model
     }
 
     /**
+     * 仮付与か(status=draft。月次勤怠の提出前で、まだ消化できない分)。API応答の is_provisional と
+     * 残数の仮付与分の集計はこの判定を共有する(判定を別の場所に書かない)。
+     */
+    public function isProvisional(): bool
+    {
+        return $this->status === CompensatoryLeaveGrantStatus::DRAFT;
+    }
+
+    /**
      * 指定日時点で消化可能な確定済み付与(失効日が無い、または対象日以降に失効する)に絞り込む。
      *
      * @param  Builder<CompensatoryLeaveGrant>  $query

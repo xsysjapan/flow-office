@@ -10,8 +10,47 @@
         "body": {
             "data": {
                 "compensatory": {
-                    "grants": [],
-                    "total_remaining_days": 0,
+                    "grants": [
+                        {
+                            "attendance_day_id": null,
+                            "confirmed_at": "{datetime}",
+                            "expires_on": null,
+                            "grant_reason": null,
+                            "granted_days": 1,
+                            "granted_minutes": null,
+                            "id": "{uuid:1}",
+                            "is_provisional": false,
+                            "remaining_days": 1,
+                            "remaining_minutes": null,
+                            "source": "attendance",
+                            "status": "confirmed",
+                            "used_days": 0,
+                            "used_minutes": null,
+                            "user_id": "{uuid:2}",
+                            "work_date": "2026-10-10"
+                        },
+                        {
+                            "attendance_day_id": null,
+                            "confirmed_at": null,
+                            "expires_on": null,
+                            "grant_reason": null,
+                            "granted_days": 1,
+                            "granted_minutes": null,
+                            "id": "{uuid:3}",
+                            "is_provisional": true,
+                            "remaining_days": 1,
+                            "remaining_minutes": null,
+                            "source": "attendance",
+                            "status": "draft",
+                            "used_days": 0,
+                            "used_minutes": null,
+                            "user_id": "{uuid:2}",
+                            "work_date": "2026-11-08"
+                        }
+                    ],
+                    "provisional_remaining_days": 1,
+                    "provisional_remaining_minutes": 0,
+                    "total_remaining_days": 2,
                     "total_remaining_minutes": 0
                 },
                 "paid": {
@@ -21,7 +60,7 @@
                             "grant_reason": "契約テスト",
                             "granted_days": 10,
                             "granted_on": "2026-07-01",
-                            "id": "{uuid:1}",
+                            "id": "{uuid:4}",
                             "remaining_days": 10,
                             "revoke_reason": null,
                             "revoked_at": null,
