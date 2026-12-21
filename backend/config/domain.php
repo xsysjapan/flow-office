@@ -243,6 +243,7 @@ use App\Domain\CompensatoryLeave\Handlers\ReturnCompensatoryLeaveRequestHandler;
 use App\Domain\CompensatoryLeaveAccount\Commands\ApproveCompensatoryLeaveGrantCancellation;
 use App\Domain\CompensatoryLeaveAccount\Commands\CancelCompensatoryLeaveUsage;
 use App\Domain\CompensatoryLeaveAccount\Commands\ConfirmCompensatoryLeaveGrantsForPeriod;
+use App\Domain\CompensatoryLeaveAccount\Commands\AllocateUnallocatedCompensatoryLeaveUsages;
 use App\Domain\CompensatoryLeaveAccount\Commands\ConfirmCompensatoryLeaveUsage;
 use App\Domain\CompensatoryLeaveAccount\Commands\DesignateCompensatoryLeaveUsage;
 use App\Domain\CompensatoryLeaveAccount\Commands\GrantCompensatoryLeave;
@@ -253,6 +254,7 @@ use App\Domain\CompensatoryLeaveAccount\Commands\SyncCompensatoryLeaveAccountGra
 use App\Domain\CompensatoryLeaveAccount\Handlers\ApproveCompensatoryLeaveGrantCancellationHandler;
 use App\Domain\CompensatoryLeaveAccount\Handlers\CancelCompensatoryLeaveUsageHandler;
 use App\Domain\CompensatoryLeaveAccount\Handlers\ConfirmCompensatoryLeaveGrantsForPeriodHandler;
+use App\Domain\CompensatoryLeaveAccount\Handlers\AllocateUnallocatedCompensatoryLeaveUsagesHandler;
 use App\Domain\CompensatoryLeaveAccount\Handlers\ConfirmCompensatoryLeaveUsageHandler;
 use App\Domain\CompensatoryLeaveAccount\Handlers\DesignateCompensatoryLeaveUsageHandler;
 use App\Domain\CompensatoryLeaveAccount\Handlers\GrantCompensatoryLeaveHandler;
@@ -816,6 +818,7 @@ return [
         GrantCompensatoryLeave::class => GrantCompensatoryLeaveHandler::class,
         GrantCompensatoryLeaveToUsers::class => GrantCompensatoryLeaveToUsersHandler::class,
         ConfirmCompensatoryLeaveGrantsForPeriod::class => ConfirmCompensatoryLeaveGrantsForPeriodHandler::class,
+        AllocateUnallocatedCompensatoryLeaveUsages::class => AllocateUnallocatedCompensatoryLeaveUsagesHandler::class,
         RevokeCompensatoryLeaveAccountGrant::class => RevokeCompensatoryLeaveAccountGrantHandler::class,
         RequestCompensatoryLeaveGrantCancellation::class => RequestCompensatoryLeaveGrantCancellationHandler::class,
         ApproveCompensatoryLeaveGrantCancellation::class => ApproveCompensatoryLeaveGrantCancellationHandler::class,

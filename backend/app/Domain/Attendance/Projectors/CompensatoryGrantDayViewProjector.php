@@ -9,6 +9,7 @@ use App\Domain\CompensatoryLeaveAccount\Events\CompensatoryLeaveAccountGrantRemo
 use App\Domain\CompensatoryLeaveAccount\Events\CompensatoryLeaveAccountGrantSynced;
 use App\Domain\CompensatoryLeaveAccount\Events\CompensatoryLeaveAccountUsageCancelled;
 use App\Domain\CompensatoryLeaveAccount\Events\CompensatoryLeaveAccountUsageConfirmed;
+use App\Domain\CompensatoryLeaveAccount\Events\CompensatoryLeaveAccountUnallocatedUsageAllocated;
 use App\Models\CompensatoryGrantDayView;
 use App\Models\CompensatoryGrantDayViewAllocation;
 use Spatie\EventSourcing\EventHandlers\Projectors\Projector;
@@ -63,6 +64,41 @@ class CompensatoryGrantDayViewProjector extends Projector
         CompensatoryGrantDayViewAllocation::query()->where('usage_id', $event->usageId)->delete();
 
         $this->recalculateGrants($grantIds);
+    }
+
+    /**
+     * 付与の確定後の再計画の充当を、日付ビューの充当の表へ加算する(充当の表は(消化ID, 付与ID)が一意のため既存の組は加算する)。
+     */
+    public function onCompensatoryLeaveAccountUnallocatedUsageAllocated(CompensatoryLeaveAccountUnallocatedUsageAllocated $event): void
+    {
+        $grantIds = [];
+
+        foreach ($event->usages as $usage) {
+            foreach ($usage['allocations'] as $allocation) {
+                $row = CompensatoryGrantDayViewAllocation::query()
+                    ->where('usage_id', $usage['usageId'])
+                    ->where('grant_id', $allocation['grantId'])
+                    ->first();
+
+                if ($row === null) {
+                    CompensatoryGrantDayViewAllocation::query()->create([
+                        'usage_id' => $usage['usageId'],
+                        'grant_id' => $allocation['grantId'],
+                        'allocated_days' => $allocation['allocatedDays'],
+                        'allocated_minutes' => $allocation['allocatedMinutes'],
+                    ]);
+                } else {
+                    $row->update([
+                        'allocated_days' => (float) $row->allocated_days + (float) $allocation['allocatedDays'],
+                        'allocated_minutes' => (int) $row->allocated_minutes + (int) $allocation['allocatedMinutes'],
+                    ]);
+                }
+
+                $grantIds[] = (string) $allocation['grantId'];
+            }
+        }
+
+        $this->recalculateGrants(array_values(array_unique($grantIds)));
     }
 
     private function upsert(string $grantId, string $userId, string $workDate, float $grantedDays, ?int $grantedMinutes, string $status): void

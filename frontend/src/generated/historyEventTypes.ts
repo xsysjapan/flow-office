@@ -52,6 +52,7 @@ export const compensatoryLeaveHistoryEventTypes = [
   'compensatory_leave_account.usage_designated',
   'compensatory_leave_account.usage_confirmed',
   'compensatory_leave_account.usage_cancelled',
+  'compensatory_leave_account.unallocated_usage_allocated',
   'compensatory_leave.requested',
   'compensatory_leave.request_shared',
   'compensatory_leave.request_approved',

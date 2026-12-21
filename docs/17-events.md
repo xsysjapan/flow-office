@@ -436,6 +436,14 @@ AggregateIdは特別休暇の口座と同じく種類ごとの派生IDを使う�
   (userId, usageId, allocations, unallocatedDays, unallocatedMinutes)。承認時の充当。不足分は記録する(論点17)。
 - `compensatory_leave_account.usage_cancelled` → `CompensatoryLeaveAccountUsageCancelled`
   (userId, usageId, releasedAllocations, reason)。差戻し・取消で消化記録を取り消す。
+- `compensatory_leave_account.unallocated_usage_allocated` → `CompensatoryLeaveAccountUnallocatedUsageAllocated`
+  (userId, usages[usageId, allocations(grantId, allocatedDays, allocatedMinutes), unallocatedDays, unallocatedMinutes])。
+  付与の確定後の未充当の消化の再計画(口座単位で1回の再計画につき1件)。承認済み(confirmed)で未充当が残る消化へ、
+  確定済みの付与を利用日の昇順・同日は登録順・失効日の近い順(無期限は最後)に部分充当する。`usages`は充当できた消化ごとの内訳と、
+  再計画後の残りの未充当(代入で反映)。Reactor(`AllocateUnallocatedUsagesOnCompensatoryGrantConfirmedReactor`)が
+  `compensatory_leave_account.grant_confirmed`を購読して発行する(`viaReactor`・冪等)。運用コマンド
+  `compensatory-leave:allocate-unallocated-usages`(試し実行が既定)からも発行する。
+  `compensatory_leave_account.usage_designated`(申請時)・`usage_confirmed`(承認時)の項目は変更しない(申請中の消化は再計画の対象外)。
 - (`compensatory_leave_account.migrated`は削除。既存の付与・消化は作り直しで`compensatory_leave_account.*`に変換済み)
 
 ## 経費・振替休日・勤怠の申請との連携(購読関係、原則15)

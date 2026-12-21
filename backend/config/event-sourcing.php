@@ -110,6 +110,7 @@ use App\Domain\CompensatoryLeaveAccount\Events\CompensatoryLeaveAccountGrantManu
 use App\Domain\CompensatoryLeaveAccount\Events\CompensatoryLeaveAccountGrantRemoved;
 use App\Domain\CompensatoryLeaveAccount\Events\CompensatoryLeaveAccountGrantSynced;
 use App\Domain\CompensatoryLeaveAccount\Events\CompensatoryLeaveAccountUsageCancelled;
+use App\Domain\CompensatoryLeaveAccount\Events\CompensatoryLeaveAccountUnallocatedUsageAllocated;
 use App\Domain\CompensatoryLeaveAccount\Events\CompensatoryLeaveAccountUsageConfirmed;
 use App\Domain\CompensatoryLeaveAccount\Events\CompensatoryLeaveAccountUsageDesignated;
 use App\Domain\Device\Events\DeviceDeleted;
@@ -600,6 +601,7 @@ return [
         'compensatory_leave_account.usage_designated' => CompensatoryLeaveAccountUsageDesignated::class,
         'compensatory_leave_account.usage_confirmed' => CompensatoryLeaveAccountUsageConfirmed::class,
         'compensatory_leave_account.usage_cancelled' => CompensatoryLeaveAccountUsageCancelled::class,
+        'compensatory_leave_account.unallocated_usage_allocated' => CompensatoryLeaveAccountUnallocatedUsageAllocated::class,
 
         'compensatory_leave.requested' => CompensatoryLeaveRequested::class,
         'compensatory_leave.request_shared' => CompensatoryLeaveRequestShared::class,

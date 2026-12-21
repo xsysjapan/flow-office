@@ -807,7 +807,12 @@ class CompensatoryLeaveAccountAggregateTest extends TestCase
         $this->assertSame(['unallocatedDays' => 0.5, 'unallocatedMinutes' => 0], $unallocated);
     }
 
-    public function test_draft_grant_is_not_used_and_full_shortage_is_recorded(): void
+    /**
+     * 承認時点では下書き(draft)の付与は消化に使わず、全量を未充当として記録する。
+     * 月次提出で付与が確定した後の再計画による充当は CompensatoryUnallocatedReallocationTest で確かめる
+     * (draftには充当されず未充当で残り、確定後に充当される)。
+     */
+    public function test_draft_grant_is_not_used_at_approval_and_full_shortage_is_recorded(): void
     {
         CompensatoryLeaveAccountAggregate::fake(self::USER)->forUser(self::USER)
             ->given([

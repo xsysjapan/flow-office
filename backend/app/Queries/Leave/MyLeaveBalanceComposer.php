@@ -3,6 +3,7 @@
 namespace App\Queries\Leave;
 
 use App\Domain\CompensatoryLeave\Queries\MyCompensatoryLeaveGrantsQuery;
+use App\Domain\CompensatoryLeave\Queries\MyCompensatoryLeaveUnallocatedQuery;
 use App\Domain\PaidLeave\Queries\MyPaidLeaveGrantsQuery;
 use App\Domain\SpecialLeave\Queries\MySpecialLeaveBalanceQuery;
 use App\Models\CompensatoryLeaveGrant;
@@ -22,6 +23,7 @@ final class MyLeaveBalanceComposer
         private MyPaidLeaveGrantsQuery $paidGrants,
         private MySpecialLeaveBalanceQuery $specialBalance,
         private MyCompensatoryLeaveGrantsQuery $compensatoryGrants,
+        private MyCompensatoryLeaveUnallocatedQuery $compensatoryUnallocated,
     ) {}
 
     /**
@@ -52,6 +54,12 @@ final class MyLeaveBalanceComposer
         $compensatory = $this->compensatoryGrants->activeGrants($user);
         // 代休の仮付与(月次提出まで消化できない分)。合計には含めたまま、内訳として示す。
         $provisionalCompensatory = $compensatory->filter(fn (CompensatoryLeaveGrant $grant) => $grant->isProvisional());
+        // 代休の未充当の消化(申請中の全量・承認済みで充当できなかった分)。付与へ個別には割り当てず、口座全体で差し引く。
+        $unallocated = $this->compensatoryUnallocated->totalFor($user);
+        $compensatoryDays = $this->sumDays($compensatory, 'remaining_days');
+        $compensatoryMinutes = (int) $compensatory->sum(fn ($grant) => (int) $grant->remaining_minutes);
+        $provisionalDays = $this->sumDays($provisionalCompensatory, 'remaining_days');
+        $provisionalMinutes = (int) $provisionalCompensatory->sum(fn ($grant) => (int) $grant->remaining_minutes);
 
         return [
             'paid' => [
@@ -60,10 +68,12 @@ final class MyLeaveBalanceComposer
             ],
             'special' => $special,
             'compensatory' => [
-                'total_remaining_days' => $this->sumDays($compensatory, 'remaining_days'),
-                'total_remaining_minutes' => (int) $compensatory->sum(fn ($grant) => (int) $grant->remaining_minutes),
-                'provisional_remaining_days' => $this->sumDays($provisionalCompensatory, 'remaining_days'),
-                'provisional_remaining_minutes' => (int) $provisionalCompensatory->sum(fn ($grant) => (int) $grant->remaining_minutes),
+                // 残数 = 確定付与の残 + 仮付与の合計 − 未充当合計(日・分とも下限0)。
+                'total_remaining_days' => max(0.0, round($compensatoryDays - $unallocated['days'], 1)),
+                'total_remaining_minutes' => max(0, $compensatoryMinutes - $unallocated['minutes']),
+                // 仮付与の残数 = 仮付与の合計 − 未充当合計(下限0)。
+                'provisional_remaining_days' => max(0.0, round($provisionalDays - $unallocated['days'], 1)),
+                'provisional_remaining_minutes' => max(0, $provisionalMinutes - $unallocated['minutes']),
                 'grants' => $compensatory,
             ],
         ];
