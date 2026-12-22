@@ -175,6 +175,7 @@ export function AppLayout() {
     canManageAssets: Boolean(
       user?.effective_permissions?.includes("asset.manage"),
     ),
+    effectivePermissions: user?.effective_permissions,
   };
   const visibleGroups = buildNavGroups(user?.effective_features, navContext);
 

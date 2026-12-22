@@ -26,6 +26,7 @@ const mockUser: User = {
     'backoffice.expenses',
     'backoffice.tasks',
   ],
+  effective_permissions: ['approval.execute'],
 }
 
 const mockAuthValue: AuthContextValue = {

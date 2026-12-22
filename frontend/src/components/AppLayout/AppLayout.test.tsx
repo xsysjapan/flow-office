@@ -91,6 +91,25 @@ describe('AppLayout', () => {
     expect(sidebar().getByRole('link', { name: '承認一覧' })).toHaveAttribute('href', '/approvals')
   })
 
+  it('hides 承認一覧 from a feature holder without approval.execute', () => {
+    renderLayout(vi.fn(), { ...mockUser, effective_features: ['attendance.entry', 'workflow.requests'], effective_permissions: ['asset.manage'] })
+
+    expect(sidebar().queryByRole('link', { name: '承認一覧' })).not.toBeInTheDocument()
+    expect(sidebar().getByRole('link', { name: '申請一覧' })).toBeInTheDocument()
+  })
+
+  it('shows 承認一覧 when the user has approval.execute together with an approval feature', () => {
+    renderLayout(vi.fn(), { ...mockUser, effective_features: ['attendance.entry', 'workflow.requests'], effective_permissions: ['approval.execute'] })
+
+    expect(sidebar().getByRole('link', { name: '承認一覧' })).toHaveAttribute('href', '/approvals')
+  })
+
+  it('shows 承認一覧 while effective_permissions is not loaded yet', () => {
+    renderLayout(vi.fn(), { ...mockUser, effective_features: ['attendance.entry', 'workflow.requests'], effective_permissions: undefined })
+
+    expect(sidebar().getByRole('link', { name: '承認一覧' })).toHaveAttribute('href', '/approvals')
+  })
+
   it('shows タスク一覧 when its feature is effective', () => {
     renderLayout(vi.fn(), { ...mockUser, effective_features: ['attendance.entry', 'backoffice.tasks'] })
 
@@ -154,7 +173,7 @@ describe('AppLayout', () => {
   })
 
   it('opens a mobile menu drawer listing every group and its links', async () => {
-    renderLayout(vi.fn(), { ...mockUser, effective_features: ['attendance.entry', 'attendance.timesheet', 'workflow.requests', 'paid_leave.requests', 'backoffice.expenses', 'administration.users', 'backoffice.tasks'], effective_permissions: ['user.view'] })
+    renderLayout(vi.fn(), { ...mockUser, effective_features: ['attendance.entry', 'attendance.timesheet', 'workflow.requests', 'paid_leave.requests', 'backoffice.expenses', 'administration.users', 'backoffice.tasks'], effective_permissions: ['user.view', 'approval.execute'] })
 
     await userEvent.click(screen.getByRole('button', { name: 'メニューを開く' }))
 
