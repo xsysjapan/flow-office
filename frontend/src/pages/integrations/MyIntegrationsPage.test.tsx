@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError } from '../../api/client'
 import * as integrationsApi from '../../api/integrations'
 import type { ApplicationIntegration, User } from '../../api/types'
@@ -27,20 +27,6 @@ const integrations: ApplicationIntegration[] = [
     allows_write_scopes: false,
     revoked_reason: null,
     created_at: '2026-07-01T09:00:00+09:00',
-  },
-  {
-    id: 'integration-2',
-    owner_type: 'personal',
-    owner_user_id: 'user-1',
-    client_type: 'api_client',
-    client_name: '旧連携',
-    purpose: null,
-    status: 'revoked',
-    last_used_at: null,
-    scopes: ['profile:self:read'],
-    allows_write_scopes: false,
-    revoked_reason: null,
-    created_at: '2026-06-01T09:00:00+09:00',
   },
   {
     id: 'integration-3',
@@ -120,45 +106,29 @@ describe('MyIntegrationsPage', () => {
     vi.mocked(notify.success).mockClear()
   })
 
+  // API呼び出しのspyを毎テスト戻す(呼び出し回数・once指定が前のテストから持ち越されないように)
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
   it('lists integrations with type, status and connection date', async () => {
     renderPage()
 
     expect(await screen.findByText('Claude Desktop')).toBeInTheDocument()
-    expect(screen.getByText('旧連携')).toBeInTheDocument()
+    expect(screen.getByText('自作アプリ')).toBeInTheDocument()
     expect(screen.getAllByText('有効')).toHaveLength(2)
-    expect(screen.getByText('停止済み')).toBeInTheDocument()
     expect(screen.getByRole('columnheader', { name: '接続日' })).toBeInTheDocument()
     expect(screen.getByText(new Date('2026-07-01T09:00:00+09:00').toLocaleDateString('ja-JP'))).toBeInTheDocument()
   })
 
-  it('shows the reason note only under revoked rows with a known reason', async () => {
-    const reasonMessages: Array<[string, string]> = [
-      ['user', '停止しました。'],
-      ['admin', '管理者が停止しました。'],
-      ['account_inactive', 'アカウントが無効になったため停止しました。'],
-      ['mcp_token_revoked', '接続が無効になりました。AIアプリから接続し直すと再び使えます。'],
-      ['replaced', '新しい接続に置き換えられました。'],
-      ['unlinked', '接続が完了しなかったため停止しました。'],
-      ['revoke_all', '一括停止されました。'],
-    ]
-    const base = integrations[1]
-    const list: ApplicationIntegration[] = [
-      ...reasonMessages.map(([reason]) => ({ ...base, id: `revoked-${reason}`, client_name: `失効-${reason}`, revoked_reason: reason })),
-      { ...base, id: 'revoked-null', client_name: '理由なし', revoked_reason: null },
-      { ...base, id: 'revoked-unknown', client_name: '未知の理由', revoked_reason: 'future_reason' },
-      { ...integrations[0], id: 'active-with-reason', client_name: '有効な連携', revoked_reason: 'user' },
-    ]
-    renderPage([], list)
+  it('lets the 許可された操作 cell wrap instead of forcing the table wider', async () => {
+    renderPage()
 
-    await screen.findByText('失効-user')
-    const rowOf = (name: string) => screen.getByText(name).closest('tr') as HTMLElement
-
-    for (const [reason, message] of reasonMessages) {
-      expect(within(rowOf(`失効-${reason}`)).getByText(message)).toBeInTheDocument()
-    }
-    for (const name of ['理由なし', '未知の理由', '有効な連携']) {
-      expect(within(rowOf(name)).queryByText(/停止しました|接続が|置き換えられました|一括停止/)).not.toBeInTheDocument()
-    }
+    const row = (await screen.findByText('Claude Desktop')).closest('tr')
+    if (!row) throw new Error('row not found')
+    const scopeCell = within(row).getAllByRole('cell')[2]
+    expect(scopeCell).toHaveClass('whitespace-normal')
+    expect(scopeCell).not.toHaveClass('whitespace-nowrap')
   })
 
   it('shows the API・MCP連携 title and the two sections', async () => {
@@ -243,13 +213,12 @@ describe('MyIntegrationsPage', () => {
     expect(within(dialog).getByText('ステップ 2/2: 許可して完了')).toBeInTheDocument()
   })
 
-  it('only offers the reissue/stop menu for active integrations', async () => {
+  it('offers the menu on each listed integration and no reissue/stop item until it is opened', async () => {
     renderPage()
 
     await screen.findByText('Claude Desktop')
 
     expect(screen.getAllByRole('button', { name: /の操作$/ })).toHaveLength(2)
-    expect(screen.queryByRole('button', { name: '旧連携の操作' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'トークン再発行' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '停止する' })).not.toBeInTheDocument()
   })
@@ -388,7 +357,7 @@ describe('MyIntegrationsPage', () => {
   it('confirms before reissuing the token and shows a toast without replacing the issued token display', async () => {
     const user = userEvent.setup()
     const reissueSpy = vi.spyOn(integrationsApi, 'reissueIntegrationToken').mockResolvedValue({
-      integration: integrations[2],
+      integration: integrations[1],
       token: 'reissued-token-abc',
     })
     renderPage()
@@ -409,6 +378,40 @@ describe('MyIntegrationsPage', () => {
     await vi.waitFor(() => {
       expect(notify.success).toHaveBeenCalledWith('トークンを再発行しました')
     })
+  })
+
+  it('removes the integration from the list after stopping it, by refetching the list', async () => {
+    const user = userEvent.setup()
+    const listSpy = vi
+      .spyOn(integrationsApi, 'fetchMyIntegrations')
+      .mockResolvedValueOnce(integrations)
+      .mockResolvedValue(integrations.filter((integration) => integration.id !== 'integration-1'))
+    const revokeSpy = vi
+      .spyOn(integrationsApi, 'revokeIntegration')
+      .mockResolvedValue({ ...integrations[0], status: 'revoked', revoked_reason: 'user' })
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(
+      <QueryClientProvider client={queryClient}>
+        <AuthContext.Provider value={authValue()}>
+          <MemoryRouter>
+            <MyIntegrationsPage />
+          </MemoryRouter>
+        </AuthContext.Provider>
+      </QueryClientProvider>,
+    )
+
+    await screen.findByText('Claude Desktop')
+    await user.click(screen.getByRole('button', { name: 'Claude Desktopの操作' }))
+    await user.click(await screen.findByRole('menuitem', { name: '停止する' }))
+    const dialog = await screen.findByRole('dialog')
+    await user.click(within(dialog).getByRole('button', { name: '停止する' }))
+
+    expect(revokeSpy).toHaveBeenCalledWith('integration-1')
+    await vi.waitFor(() => {
+      expect(listSpy).toHaveBeenCalledTimes(2)
+      expect(screen.queryByText('Claude Desktop')).not.toBeInTheDocument()
+    })
+    expect(screen.getByText('自作アプリ')).toBeInTheDocument()
   })
 
   it('opens a confirmation dialog from the menu before stopping an integration and shows a toast', async () => {
@@ -460,12 +463,11 @@ describe('MyIntegrationsPage', () => {
     expect(wizardFinishButton(dialog)).toBeDisabled()
   })
 
-  it('offers 許可する操作を変更 only for active integrations and opens the scope dialog from the menu', async () => {
+  it('opens the scope dialog from the menu to 許可する操作を変更', async () => {
     const user = userEvent.setup()
     renderPage()
 
     await screen.findByText('Claude Desktop')
-    expect(screen.queryByRole('button', { name: '旧連携の操作' })).not.toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: 'Claude Desktopの操作' }))
     await user.click(await screen.findByRole('menuitem', { name: '許可する操作を変更' }))
@@ -473,14 +475,6 @@ describe('MyIntegrationsPage', () => {
     const dialog = await screen.findByRole('dialog')
     expect(within(dialog).getByText('許可する操作を変更')).toBeInTheDocument()
     expect(within(dialog).getByRole('button', { name: '保存' })).toBeDisabled()
-  })
-
-  it('hides 許可する操作を変更 for a stopped integration', async () => {
-    renderPage()
-
-    await screen.findByText('旧連携')
-    expect(screen.getAllByRole('button', { name: /の操作$/ })).toHaveLength(2)
-    expect(screen.queryByRole('menuitem', { name: '許可する操作を変更' })).not.toBeInTheDocument()
   })
 
   it('shows the empty state that points to the entry section', async () => {

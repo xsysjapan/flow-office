@@ -144,4 +144,4 @@
 | [20261223-mcp-revocation-policy](./20261223-mcp-revocation-policy/spec.md) | MCP連携の失効をMCP仕様どおり401のみにし、403の非破壊化・タイムアウト・監査・調査手順で再発を防ぐ | 完了 |
 | [20261223-mcp-resource-indicator](./20261223-mcp-resource-indicator/spec.md) | MCPの認可・トークン発行でresource(RFC 8707)を検証する | 完了 |
 | [20261223-integration-revocation-sync](./20261223-integration-revocation-sync/spec.md) | 連携の失効をbackendと同期する(退職時の失効・mcp失効の通知・再接続時の旧連携停止・利用者への表示) | 完了 |
-| [20261223-hide-revoked-integrations](./20261223-hide-revoked-integrations/spec.md) | 解除した連携を一覧から消す(終了した対象を一覧から消す基準の策定) | 実装中 |
+| [20261223-hide-revoked-integrations](./20261223-hide-revoked-integrations/spec.md) | 解除した連携を一覧から消す(終了した対象を一覧から消す基準の策定) | 完了 |

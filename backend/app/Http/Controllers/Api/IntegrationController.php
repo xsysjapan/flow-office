@@ -28,11 +28,20 @@ use OpenApi\Attributes as OA;
 #[OA\Tag(name: 'API・MCP連携', description: '個人API・MCP連携の登録・停止/削除')]
 class IntegrationController extends Controller
 {
-    #[OA\Get(path: '/users/me/integrations', operationId: 'integrations.indexMine', summary: '自分のAPI・MCP連携一覧を取得する', tags: ['API・MCP連携'], responses: [new OA\Response(response: 200, description: 'Successful response')])]
+    #[OA\Get(
+        path: '/users/me/integrations',
+        operationId: 'integrations.indexMine',
+        summary: '自分のAPI・MCP連携一覧を取得する',
+        description: '停止済み(status=revoked)の連携は返さない(一覧から消える。停止の行・イベントは残る。docs/changesets/20261223-hide-revoked-integrations 決定2)。停止した連携は再開できず、再接続は新規の連携として作る。',
+        tags: ['API・MCP連携'],
+        responses: [new OA\Response(response: 200, description: 'Successful response')],
+    )]
     public function indexMine(Request $request, IntegrationScopeChangePolicy $policy): AnonymousResourceCollection
     {
         $integrations = ApplicationIntegration::query()
             ->where('owner_user_id', $request->user()->id)
+            // 停止済みは一覧に出さない(20261223-hide-revoked-integrations)。Projectorは行を削除しないので、ここで除外する。
+            ->where('status', '!=', 'revoked')
             ->with(['scopes', 'personalAccessToken'])
             ->orderByDesc('created_at')
             ->get();

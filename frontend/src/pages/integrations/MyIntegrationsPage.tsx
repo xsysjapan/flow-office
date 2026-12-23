@@ -25,7 +25,6 @@ import { notify } from '../../lib/notify'
 import { fieldErrors } from '../../utils/fieldErrors'
 import { GUIDE_NOTICE, getEmployeeGuide, type GuideStep, type ServiceKey } from './aiConnectGuides'
 import { IntegrationScopeDialog } from './IntegrationScopeDialog'
-import { revokedReasonMessage } from './integrationRevocation'
 import { SCOPE_LABELS, SELECTABLE_SCOPES } from './integrationScopes'
 
 const CLIENT_TYPE_LABELS: Record<IntegrationClientType, string> = {
@@ -179,48 +178,37 @@ export function MyIntegrationsPage() {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {list.map((integration) => {
-                // 停止した連携にだけ、停止の理由の案内を名称の下に補足として出す(理由が無い・未知の値は出さない)
-                const revokedNote = integration.status === 'revoked' ? revokedReasonMessage(integration.revoked_reason) : null
-                return (
+              {list.map((integration) => (
                 <TableRow key={integration.id}>
-                  <TableCell className="whitespace-normal min-w-48 font-medium text-foreground">
-                    {integration.client_name}
-                    {revokedNote && <p className="mt-1 text-xs font-normal text-muted-foreground">{revokedNote}</p>}
-                  </TableCell>
+                  <TableCell className="whitespace-normal min-w-48 font-medium text-foreground">{integration.client_name}</TableCell>
                   <TableCell className="text-muted-foreground">{LIST_CLIENT_TYPE_LABELS[integration.client_type]}</TableCell>
-                  <TableCell className="text-muted-foreground">
+                  <TableCell className="whitespace-normal min-w-32 text-muted-foreground">
                     {(integration.scopes ?? []).map((scope) => SCOPE_LABELS[scope] ?? scope).join(' / ') || '-'}
                   </TableCell>
                   <TableCell>
-                    <Badge tone={integration.status === 'active' ? 'success' : 'neutral'}>
-                      {integration.status === 'active' ? '有効' : '停止済み'}
-                    </Badge>
+                    <Badge tone="success">有効</Badge>
                   </TableCell>
                   <TableCell className="text-muted-foreground">{formatConnectedDate(integration.created_at)}</TableCell>
                   <TableCell className="text-muted-foreground">
                     {integration.last_used_at ? new Date(integration.last_used_at).toLocaleString('ja-JP') : '未使用'}
                   </TableCell>
                   <TableCell>
-                    {integration.status === 'active' && (
-                      <IntegrationRowMenu
-                        integration={integration}
-                        canReissue={integration.client_type !== 'mcp_client'}
-                        onChangeScopes={() => setScopeTarget(integration)}
-                        onReissue={() => {
-                          reissueToken.reset()
-                          setReissueTarget(integration)
-                        }}
-                        onRevoke={() => {
-                          revokeIntegration.reset()
-                          setRevokeTarget(integration)
-                        }}
-                      />
-                    )}
+                    <IntegrationRowMenu
+                      integration={integration}
+                      canReissue={integration.client_type !== 'mcp_client'}
+                      onChangeScopes={() => setScopeTarget(integration)}
+                      onReissue={() => {
+                        reissueToken.reset()
+                        setReissueTarget(integration)
+                      }}
+                      onRevoke={() => {
+                        revokeIntegration.reset()
+                        setRevokeTarget(integration)
+                      }}
+                    />
                   </TableCell>
                 </TableRow>
-                )
-              })}
+              ))}
             </TableBody>
           </Table>
         )}

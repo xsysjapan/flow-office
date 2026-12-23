@@ -1734,7 +1734,7 @@ export interface ApplicationIntegration {
   client_name: string;
   purpose: string | null;
   status: IntegrationStatus;
-  /** 停止の理由(status='revoked'のときだけ意味がある。旧イベント由来・active・未知の値はnull相当)。案内文はpages/integrations/integrationRevocation.tsで出す。 */
+  /** 停止の理由(status='revoked'のときだけ意味がある。旧イベント由来・active・未知の値はnull相当)。画面では使わない(監査・運用用)。 */
   revoked_reason: string | null;
   last_used_at: string | null;
   scopes: IntegrationScopeType[];
