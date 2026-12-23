@@ -49,7 +49,29 @@ final class ContractRecorder
      */
     public function assertContract(string $name, array $request, array $response): void
     {
-        $actual = $this->render($name, $request, $response);
+        $this->writeOrAssert($name, $this->render($name, $request, $response));
+    }
+
+    /**
+     * リクエストを伴わないフィクスチャ(ルート定義の一覧など、実行時に機械的に作る値)を記録・照合する。
+     * 照合・更新の規則は assertContract と同じ。
+     *
+     * @param  array<mixed>  $document
+     */
+    public function assertFixture(string $name, array $document): void
+    {
+        if (preg_match(self::NAME_PATTERN, $name) !== 1) {
+            throw new InvalidArgumentException("契約フィクスチャ名が不正: {$name}");
+        }
+
+        $this->writeOrAssert($name, json_encode(
+            self::sortKeys($document),
+            JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR,
+        )."\n");
+    }
+
+    private function writeOrAssert(string $name, string $actual): void
+    {
         $file = $this->path($name);
 
         if ($this->update) {

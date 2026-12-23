@@ -2,6 +2,8 @@
 
 namespace Tests\Feature\McpContract;
 
+use App\Domain\UserManagement\Aggregates\UserAggregate;
+use App\Http\Middleware\EnsureRouteFeatureAccess;
 use App\Models\CompanyCalendar;
 use App\Models\EmployeeCalendarEntry;
 use App\Models\IntegrationClientType;
@@ -12,8 +14,11 @@ use App\Models\User;
 use App\Models\WorkStyle;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
+use ReflectionClass;
+use ReflectionMethod;
 use Tests\Feature\ShiftSwap\ShiftSwapScheduleHelpers;
 use Tests\Support\CreatesSpecialLeaveTypes;
 use Tests\Support\GrantsApprovalPermission;
@@ -297,6 +302,58 @@ class McpContractTest extends TestCase
         $this->record('access_me__limited_token', $request, $response);
     }
 
+    /**
+     * 退職などでアカウントが利用できなくなった利用者の連携トークン。backendはアカウント状態で403を返し、
+     * 本文に error_code=account_inactive を含める(MCPはこの403だけで連携を失効させる)。
+     */
+    public function test_access_me__account_inactive(): void
+    {
+        [, $applicant] = $this->approverAndApplicant();
+        $token = $this->issueToken($applicant, [IntegrationScopeType::PROFILE_SELF_READ]);
+        // 連携の発行後に退職させる(トークンは残るが、アカウントの状態で拒否される)。退職はユーザー管理のイベントで発行する。
+        UserAggregate::retrieve($applicant->id)
+            ->updateProfile(['account_status' => 'active'], ['account_status' => 'retired'], $applicant->id)
+            ->persist();
+
+        $request = ['method' => 'GET', 'path' => '/access/me', 'query' => [], 'body' => []];
+        $response = $this->send($token, $request);
+
+        $response->assertForbidden()->assertJsonPath('error_code', 'account_inactive');
+        $this->record('access_me__account_inactive', $request, $response);
+    }
+
+    /**
+     * MCPが呼ぶbackendルート。キーは "METHOD パステンプレート"(ルート定義の実際のパラメータ名で書く)。
+     * 要件はルート定義のミドルウェアとEnsureRouteFeatureAccess::featureForの実際の戻りから作る(手書きしない)。
+     */
+    private const MCP_CALLED_ROUTES = [
+        'GET /attendance/months/{yearMonth}',
+        'POST /attendance/months/{yearMonth}/submit',
+        'GET /attendance-punches',
+        'POST /attendance/clock-in',
+        'POST /attendance/clock-out',
+        'POST /attendance/break/start',
+        'POST /attendance/break/end',
+        'POST /attendance/days',
+        'PUT /attendance/days/{attendanceDay}',
+        'DELETE /attendance/days/{attendanceDay}',
+        'POST /attendance/import-preview',
+        'GET /users/search',
+        'GET /auth/me',
+        'GET /access/me',
+        'GET /me/overview',
+        'GET /employee-calendar-entries',
+        'GET /leave/balance/mine',
+    ];
+
+    /** MCPが呼ぶルートの要件(feature・permission・ability)を契約フィクスチャとして照合する(生成: UPDATE_CONTRACTS=1)。 */
+    public function test_tool_route_requirements(): void
+    {
+        $requirements = $this->toolRouteRequirements();
+        $this->assertCount(count(self::MCP_CALLED_ROUTES), $requirements);
+        $this->recorder()->assertFixture('tool_route_requirements', $requirements);
+    }
+
     public function test_clock_in__ok(): void
     {
         [, $applicant] = $this->approverAndApplicant();
@@ -578,5 +635,55 @@ class McpContractTest extends TestCase
             'is_legal_holiday' => false, 'is_company_holiday' => true,
             'planned_break_minutes' => 0,
         ]);
+    }
+
+    /**
+     * MCP_CALLED_ROUTESの各ルートの要件。feature はEnsureRouteFeatureAccess::featureFor(非公開・プロダクションの可視性は変えない)を
+     * リフレクションで呼んだ戻り。permissions・abilities はルートの実効ミドルウェア(グループ由来を含む)の引数。
+     * permission は引数の文字列を1要素にする(例: "attendance.read,self")。ability・abilities は引数をカンマで分けた配列。
+     *
+     * @return array<string, array{feature: ?string, permissions: array<int, string>, abilities: array<int, string>}>
+     */
+    private function toolRouteRequirements(): array
+    {
+        $featureFor = new ReflectionMethod(EnsureRouteFeatureAccess::class, 'featureFor');
+        $middleware = (new ReflectionClass(EnsureRouteFeatureAccess::class))->newInstanceWithoutConstructor();
+
+        $requirements = [];
+        foreach (self::MCP_CALLED_ROUTES as $key) {
+            [$method, $template] = explode(' ', $key, 2);
+            $route = $this->findRoute($method, 'api'.$template);
+
+            $permissions = [];
+            $abilities = [];
+            foreach ($route->gatherMiddleware() as $name) {
+                if (str_starts_with($name, 'permission:')) {
+                    $permissions[] = substr($name, strlen('permission:'));
+                } elseif (str_starts_with($name, 'ability:')) {
+                    array_push($abilities, ...explode(',', substr($name, strlen('ability:'))));
+                } elseif (str_starts_with($name, 'abilities:')) {
+                    array_push($abilities, ...explode(',', substr($name, strlen('abilities:'))));
+                }
+            }
+
+            $requirements[$key] = [
+                'feature' => $featureFor->invoke($middleware, substr($template, 1)),
+                'permissions' => $permissions,
+                'abilities' => $abilities,
+            ];
+        }
+
+        return $requirements;
+    }
+
+    private function findRoute(string $method, string $uri): \Illuminate\Routing\Route
+    {
+        foreach (Route::getRoutes() as $route) {
+            if ($route->uri() === $uri && in_array($method, $route->methods(), true)) {
+                return $route;
+            }
+        }
+
+        $this->fail("MCPが呼ぶルートが定義されていない: {$method} /{$uri}");
     }
 }
