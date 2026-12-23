@@ -798,7 +798,7 @@ UC-D006の管理者モード(社員証NFCの現地登録)専用のスコープ�
 - display_name (利用者が付けるラベル。例:「本社ICカード」「右手人差し指」)
 - key_hash (認証キーの生値は保存しない。`HMAC-SHA256(app_secret, normalize(input))`のハッシュ値
   のみを保存し、検索・照合はハッシュ値で行う。docs/24-usecases-authentication-keys.md参照)
-- status (`active` / `disabled`。無効化・有効化で切り替える。旧データの`suspended`は`disabled`として扱う)
+- status (`active` / `disabled`。無効化・有効化で切り替える)
 - valid_from / valid_until (nullable。有効期間)
 - metadata_json (nullable。生体認証端末が発行した外部利用者IDなど、`key_hash`とは別に
   保持したい付随情報。**指紋画像・顔画像・特徴量データ等の生体情報そのものは一切含めない**)

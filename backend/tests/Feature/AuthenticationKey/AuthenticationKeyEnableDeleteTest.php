@@ -212,15 +212,4 @@ class AuthenticationKeyEnableDeleteTest extends TestCase
         $this->deleteBy($id, $admin)->assertNoContent();
         $this->assertSame(1, $this->countEvents('authentication_key.deleted', $id));
     }
-
-    public function test_a_legacy_suspended_key_cannot_identify_and_can_be_disabled_without_error(): void
-    {
-        $owner = User::factory()->create();
-        $id = $this->registerFor($owner, 'LEGACY-USE-001');
-        AuthenticationKey::query()->whereKey($id)->update(['status' => 'suspended']);
-
-        $this->assertFalse($this->canIdentify('LEGACY-USE-001'));
-        $this->disableBy($id, $owner);
-        $this->assertSame('disabled', AuthenticationKey::query()->find($id)->status);
-    }
 }

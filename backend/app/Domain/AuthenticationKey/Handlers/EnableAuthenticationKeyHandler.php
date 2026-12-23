@@ -26,7 +26,7 @@ class EnableAuthenticationKeyHandler implements CommandHandler
         $key = AuthenticationKey::query()->findOrFail($command->authenticationKeyId);
 
         $isDisabledAndNotDeleted = $key->deleted_at === null
-            && AuthenticationKeyStatus::normalize($key->status) === AuthenticationKeyStatus::DISABLED;
+            && $key->status === AuthenticationKeyStatus::DISABLED;
 
         if ($isDisabledAndNotDeleted) {
             $duplicated = AuthenticationKey::query()

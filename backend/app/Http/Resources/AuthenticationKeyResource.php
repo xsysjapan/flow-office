@@ -3,7 +3,6 @@
 namespace App\Http\Resources;
 
 use Illuminate\Http\Request;
-use App\Models\AuthenticationKeyStatus;
 use Illuminate\Http\Resources\Json\JsonResource;
 
 /**
@@ -22,8 +21,7 @@ class AuthenticationKeyResource extends JsonResource
             'user_id' => $this->user_id,
             'key_type' => $this->key_type,
             'display_name' => $this->display_name,
-            // 旧データの'suspended'は無効(disabled)として返す(changeset 20261224-auth-key-disable-enable-delete 決定8)。
-            'status' => AuthenticationKeyStatus::normalize($this->status),
+            'status' => $this->status,
             'valid_from' => $this->valid_from?->toIso8601String(),
             'valid_until' => $this->valid_until?->toIso8601String(),
             'registered_by_user_id' => $this->registered_by_user_id,

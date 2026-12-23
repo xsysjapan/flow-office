@@ -41,3 +41,5 @@
 - [ ] Projectorのリビルドで同じ結果。`suspended`の行が来ても落ちない。
 - [ ] 権限: 本人・管理者は操作可、他人は不可(既存の無効化と同じ)。
 - [ ] frontend: バッジ・ボタンの出し分け、削除の確認、各操作後の再取得。全テスト・tsc・oxlint。
+
+> 訂正(2026-12-24): 決定8の「`suspended`を`disabled`として読み替える」は、旧コードに`suspended`の書き手が無く存在しえないため不要。読み替えは`20261224-remove-legacy-suspended-compat`で削除した。

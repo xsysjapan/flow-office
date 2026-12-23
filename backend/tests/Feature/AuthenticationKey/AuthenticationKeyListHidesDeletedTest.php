@@ -193,16 +193,4 @@ class AuthenticationKeyListHidesDeletedTest extends TestCase
         $this->assertNotSame($old, $new);
         $this->assertSame([$new], $this->listedIdsMine($owner));
     }
-
-    public function test_a_legacy_suspended_row_is_listed_as_disabled(): void
-    {
-        $owner = User::factory()->create();
-        $id = $this->registerFor($owner, 'LEGACY-SUSPENDED-001');
-        // 廃止済みの'suspended'が残っている旧データ(決定8)。無効(disabled)として一覧に返す。
-        AuthenticationKey::query()->whereKey($id)->update(['status' => 'suspended']);
-
-        $this->assertContains($id, $this->listedIdsMine($owner));
-        $row = collect($this->actingAs($owner)->getJson('/api/users/me/authentication-keys')->json())->firstWhere('id', $id);
-        $this->assertSame('disabled', $row['status']);
-    }
 }

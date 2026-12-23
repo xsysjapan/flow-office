@@ -150,3 +150,4 @@
 | [20261224-integration-disable-enable-delete](./20261224-integration-disable-enable-delete/spec.md) | 連携(API・MCP)を「無効化(有効化できる)」と「削除(一覧から消える)」に分ける | 完了 |
 | [20261224-admin-integration-delete](./20261224-admin-integration-delete/spec.md) | 管理者が全ての連携を削除できるようにする(連携管理画面) | 完了 |
 | [20261224-admin-oauth-client-management](./20261224-admin-oauth-client-management/spec.md) | 管理画面でOAuth2アプリ(クライアント)を登録・保守する | 完了 |
+| [20261224-remove-legacy-suspended-compat](./20261224-remove-legacy-suspended-compat/spec.md) | 認証キーの旧suspended読み替えの削除(過去データ移行ルールの見直し) | 完了 |

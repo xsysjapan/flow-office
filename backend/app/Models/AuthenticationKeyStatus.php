@@ -12,12 +12,4 @@ final class AuthenticationKeyStatus
     public const ACTIVE = 'active';
 
     public const DISABLED = 'disabled';
-
-    /**
-     * 旧データの'suspended'(廃止済みの一時停止)は無効(disabled)として扱う(決定8)。
-     */
-    public static function normalize(string $status): string
-    {
-        return $status === self::ACTIVE ? self::ACTIVE : self::DISABLED;
-    }
 }
