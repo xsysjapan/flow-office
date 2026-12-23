@@ -66,7 +66,7 @@ class GetMyLeaveRequestsTool extends FlowOfficeTool
     {
         [$path, $feature, $label] = self::KINDS[(string) ($request->get('kind') ?? 'paid')];
 
-        // 持たない機能のAPIを呼ぶとbackendが403を返し連携が失効するため、呼ぶ前に /access/me の Feature で判定する。
+        // 持たない機能のAPIを呼ぶとbackendが403を返す(403では連携は失効しないが、ツールのエラーになるため)。呼ぶ前に /access/me の Feature で判定する。
         if (! app(BackendSession::class)->hasFeature($feature)) {
             return ['message' => "この会社では{$label}を利用できません。"];
         }

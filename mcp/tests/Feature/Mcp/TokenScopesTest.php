@@ -14,7 +14,7 @@ use Tests\TestCase;
 
 /**
  * ツールの公開・実行の許可を、backendの連携トークンのability(`/access/me` の `token_scopes`)で決める。
- * 縮小・拡大は次のリクエストから反映され、縮小しても連携は失効しない(backendの403を受けないため)。
+ * 縮小・拡大は次のリクエストから反映され、縮小しても連携は失効しない(縮小した許可範囲のツールは一覧・実行から外すだけで、backendを呼ばないため)。
  */
 class TokenScopesTest extends TestCase
 {

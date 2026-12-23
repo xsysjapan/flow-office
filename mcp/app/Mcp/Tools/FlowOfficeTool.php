@@ -5,6 +5,7 @@ namespace App\Mcp\Tools;
 use App\Mcp\Support\BackendApiClient;
 use App\Mcp\Support\BackendApiException;
 use App\Mcp\Support\BackendSession;
+use App\Mcp\Support\BackendUnreachableException;
 use App\Mcp\Support\ToolFailure;
 use App\Models\McpAuditLog;
 use App\Models\McpUser;
@@ -21,8 +22,12 @@ use Throwable;
  * 1. backendの個人連携トークンを、認証ユーザー×現在のOAuthクライアントの組から解決する(BackendSession)。
  * 2. requiredScopes() を、backend `/access/me` の token_scopes(連携トークンのability。スコープの正)と照合する
  *    (shouldRegisterで一覧・ToolSearchの検索・実行から外し、実行時にも拒否する)。
- * 3. backend `/access/me` のFeature/Permissionを、requiredScopesについて毎回再確認する(hasEffectiveAccess)。
- * 4. backendが401/403を返したら、そのユーザー×クライアントのPassportトークンを失効し、レスポンスを401にする。
+ * 3. backend `/access/me` のFeature/Permissionを、requiredFeatures()・requiredPermissions()(ツールが呼ぶbackendルートの
+ *    要件の和集合。スコープ名からの推定はしない)について毎回再確認する(hasEffectiveAccess)。
+ * 4. backendが失効条件(401、または403+error_code=account_inactive、または/access/meの403)を返したら、そのユーザー×
+ *    クライアントのPassportトークンを失効し、レスポンスを401にする(BackendSession::needsRevocation)。それ以外の
+ *    403(機能停止・権限不足)はツールのエラーとして返し、連携は失効させない。タイムアウト・接続失敗は
+ *    BackendUnreachableExceptionとしてツールのエラーにする(失効しない)。
  * 5. 監査ログ(mcp_audit_logs。トークン・入力値の本文は保存しない)を記録する。
  */
 abstract class FlowOfficeTool extends Tool
@@ -33,6 +38,28 @@ abstract class FlowOfficeTool extends Tool
      * @return string[]
      */
     abstract public function requiredScopes(): array;
+
+    /**
+     * backendの機能(`/access/me` の features)。このツールが呼ぶbackendルートの feature の和集合(全て必要)。
+     * 宣言は tests/Feature/Mcp/ToolRouteRequirementsTest が契約フィクスチャ(tool_route_requirements.json)と照合する。
+     * 呼ばないツール・mcp自身のDBだけのツールは空配列。
+     *
+     * @return string[]
+     */
+    public function requiredFeatures(): array
+    {
+        return [];
+    }
+
+    /**
+     * backendの権限(`/access/me` の permissions)。このツールが呼ぶbackendルートの permission の先頭(カンマ前)の和集合(全て必要)。
+     *
+     * @return string[]
+     */
+    public function requiredPermissions(): array
+    {
+        return [];
+    }
 
     /**
      * 入力のバリデーションルール(型・必須。詳細な業務検証はbackend側)。
@@ -99,7 +126,7 @@ abstract class FlowOfficeTool extends Tool
         }
 
         $access = $session->access();
-        if ($session->revokeIfBackendRejected()) {
+        if ($session->revokeIfBackendRejected($session->listingToolName())) {
             return false;
         }
 
@@ -109,7 +136,7 @@ abstract class FlowOfficeTool extends Tool
         }
 
         return array_diff($this->requiredScopes(), $tokenScopes) === []
-            && $session->hasEffectiveAccess($this->requiredScopes(), $access);
+            && $session->hasEffectiveAccess($this->requiredFeatures(), $this->requiredPermissions(), $access);
     }
 
     public function handle(Request $request, BackendSession $session): Response
@@ -127,7 +154,11 @@ abstract class FlowOfficeTool extends Tool
 
             $access = $session->access();
             if ($access === null) {
-                $result = $session->authFailureStatus() !== null ? McpAuditLog::RESULT_FORBIDDEN : McpAuditLog::RESULT_BACKEND_ERROR;
+                $result = McpAuditLog::RESULT_BACKEND_ERROR;
+
+                if ($session->accessUnreachable()) {
+                    return Response::error(BackendUnreachableException::messageFor('GET', true));
+                }
 
                 return Response::error('flow-office APIに接続できないか、連携が無効です。');
             }
@@ -146,7 +177,7 @@ abstract class FlowOfficeTool extends Tool
                 return Response::error('この連携では許可されていない操作です。必要な許可: '.implode(', ', $missing));
             }
 
-            if (! $session->hasEffectiveAccess($this->requiredScopes(), $access)) {
+            if (! $session->hasEffectiveAccess($this->requiredFeatures(), $this->requiredPermissions(), $access)) {
                 $result = McpAuditLog::RESULT_FORBIDDEN;
 
                 return Response::error('現在のFeatureまたはPermissionではこのツールを利用できません。');
@@ -166,6 +197,10 @@ abstract class FlowOfficeTool extends Tool
             $result = in_array($e->status, [401, 403], true) ? McpAuditLog::RESULT_FORBIDDEN : McpAuditLog::RESULT_BACKEND_ERROR;
 
             return Response::error("flow-office APIエラー(HTTP {$e->status}): {$e->getMessage()}");
+        } catch (BackendUnreachableException $e) {
+            $result = McpAuditLog::RESULT_BACKEND_ERROR;
+
+            return Response::error($e->getMessage());
         } catch (ToolFailure $e) {
             $result = McpAuditLog::RESULT_INVALID_INPUT;
 
@@ -175,8 +210,9 @@ abstract class FlowOfficeTool extends Tool
 
             return Response::error('予期しないエラーが発生しました: '.$e->getMessage());
         } finally {
+            // 失効が起きたら revoked の1行に置き換わる(audit は何も書かない)。
+            $session->revokeIfBackendRejected($this->name());
             $session->audit($this->name(), $result);
-            $session->revokeIfBackendRejected();
         }
     }
 }

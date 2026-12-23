@@ -229,8 +229,22 @@ MCPサーバー(mcp/)はClaudeそのものを信用せず、mcp/自身が発行�
   値を入力したときは、その値だけを許可するオリジンとして設定する(例: `https://agent.meta.ai`)。
   未検証クライアントの同意画面は毎回表示される。
   事前登録クライアントはDCR有効時も併用できる。DCR無効時は`registration_endpoint`を広告しない(docs/27 7節の疎通確認)
-- 退職・無効化(backendが401/403)・連携停止・`MCP_ENABLED=false`で即時に拒否する。refreshはPassport内で完結するため、
+- 失効するのは次のいずれかのとき(`BackendSession::needsRevocation`。リフレッシュ時の確認も同じ判定): backendが**401**を返したとき
+  (連携の削除・停止、トークンの期限切れ・削除)、**403かつ本文の`error_code=account_inactive`**(退職・停止・無効化。`EnsureActiveAccount`)、
+  **`/access/me`が403**(連携トークンのability欠落・アカウント状態。時間では回復しないため再接続させる)。
+  これらで連携を失効させ、再接続(承認し直し)が必要になる。`MCP_ENABLED=false`・連携停止でも即時に拒否する。refreshはPassport内で完結するため、
   失効は次のツール呼び出し時になる場合がある(短いアクセストークンで影響を限定する)
+- **403で失効しない**: 機能の一時停止・権限不足・ルート固有のability不足など、上記以外の403は、そのツールのエラー(`isError`。
+  `flow-office APIエラー(HTTP 403): …`)として返し、連携・トークンは保持する(権限が戻れば次の呼び出しから使える)。
+  5xx・タイムアウトでも失効しない。機能・権限の宣言(`requiredFeatures`・`requiredPermissions`)どおり、持たない機能のツールは一覧・実行から外す
+  (`tests/Feature/Mcp/ToolRouteRequirementsTest`が宣言と契約フィクスチャのルート要件の一致を確かめる)
+- **タイムアウト**(`BackendUnreachableException`。失効しない。ツールエラーで返し、結果は`backend_error`): 確認(`/access/me`・リフレッシュ時)が到達不能なら
+  「flow-officeの応答がありません。操作は実行していません。時間をおいて再試行してください。」(この間はツールを一覧から外す)。
+  本体のGETは「操作は変更していません。再試行できます。」、本体のPOST/PUT/DELETEは「操作は実行済みの可能性があります。再実行する前に現在の状態を確認してください。」。
+  月次下書きへの一括反映(`bulk_update_attendance_days`等)で書き込みがタイムアウトした日は`UNKNOWN_RESULT`(`REJECTED`にはしない)とし、
+  以降の日は処理せず`NOT_ATTEMPTED`で返す。その下書きは要確認(`NEEDS_REVIEW`)。`UNKNOWN_RESULT`・`NOT_ATTEMPTED`を含む結果は冪等キーにキャッシュしない
+- 監査: 失効は`mcp_audit_logs`に`result='revoked'`の行(1リクエストにつき1行。`backend_status`・`backend_path`付き)を残し、365日保持する(他の行は90日)。
+  調査手順は`docs/27-release-runbook.md`の「MCP連携が401になったとき」
 - `/access/me`が`profile:self:read`の無い限定トークンを403で拒否していた期間(`ability:`が無かった期間)に失効した連携は、
   自動では戻らない。該当する連携は再接続が必要(「API・MCP連携」画面で再度連携する)
 - 同意は毎回UC-I004の許可画面で取得し、使い回さない
@@ -253,7 +267,7 @@ RFC 8707の`resource`検証(JWTの`aud`はクライアントID。`mcp/`専用の
 
 - `get_my_leave_balance`(`leave:self:read`): 自分の休暇の残数(有給・特別休暇(種別ごと)・代休)を、backendの`GET /leave/balance/mine`で取得する。有給は残日数の合計と付与ごとの残日数・有効期限、特別休暇は有効な種別ごとの合計と付与、代休は残日数・残分数の合計と付与を返す(代休の仮付与は`is_provisional=true`で示し、`provisional_remaining_days/minutes`が合計のうちの仮付与分。仮付与は月次勤怠を提出するまで使えない分)。合計はbackendで計算し、mcpでは計算しない。残数に算入するのは期限内(期限日当日は有効)の付与だけで、`GET /paid-leave/grants/mine`・`GET /special-leave/grants/mine`・`GET /compensatory-leave/grants/mine`と同じ条件。代休の残数は、未充当の消化(申請中の全量・承認済みで充当できなかった分)を差し引いた値(backendで計算。仮付与分は`provisional_remaining_*`で、仮付与の残数から未充当を差し引く)。backendの`compensatory`ブロックは未充当の合計を`compensatory.unallocated_days`・`compensatory.unallocated_minutes`(取消以外の消化の合計。申請中は全量)で返す(mcpは計算せず、そのまま示す)。残日数は`get_my_leave_requests`(申請一覧)では分からない。
   - 時間単位年休の扱い(`RequestPaidLeaveHandler`の調査結果、変更セット `20261221-my-overview-and-leave-coverage` §3.1(3)): 時間休は取得時間×60÷所定労働時間(日)を小数1桁に丸めて日数として付与から消化されるため、有給の残日数(日数)に含まれる。残数に時間(分)としては表示しない。
-  - 休暇の機能(`paid_leave.requests`)を持たない会社では`GET /leave/balance/mine`を呼ばず、「この会社では休暇の残数を利用できません。」の案内を返す(backendの403で連携を失効させないため。`/access/me`のfeaturesで判定)。
+  - 休暇の機能(`paid_leave.requests`)を持たない会社では`GET /leave/balance/mine`を呼ばず、「この会社では休暇の残数を利用できません。」の案内を返す(呼ぶ前に案内を返すため。`/access/me`のfeaturesで判定)。
 - `get_my_leave_requests`(`leave:self:read`): 休暇申請の一覧を`kind`で選ぶ(省略は`paid`)。`paid`は`GET /paid-leave/requests/mine`、`special`は`GET /special-leave/requests/mine`、`compensatory`は`GET /compensatory-leave/requests/mine`、`shift_swap`は`GET /shift-swap/requests/mine`を呼ぶ。`paid`・`special`・`compensatory`は新しい順(対象日の降順)に20件ずつ返し、応答のmetaにページ情報が入る。各申請は`dates`・`requested_days`・`target_date`・`cancellation`を持つ。`shift_swap`は全件を新しい順で返し、各申請は`status`・`target_date`・`substitute_date`・`return_comment`などを持つ(`dates`・`requested_days`は無い)。不正な`kind`は検証エラーでbackendを呼ばない。
   - 機能の判定(`/access/me`のfeatures): `paid`・`special`・`compensatory`は`paid_leave.requests`、`shift_swap`は`workflow.requests`が要る。持たない会社では一覧を呼ばず、「この会社では○○を利用できません。」の案内を返す(エラーにせず、連携も失効させない)。
 - 自分の情報の総合API(`GET /me/overview`、段階3): 今日の勤務・今月の残業・休暇残数・通知・タスクを1回で返す(`ability:profile:self:read`。副作用なし)。`?include=profile,today,month,leave,notifications,tasks`で絞り込み(省略=許可のある全ブロック、未知の値は422)。許可の無いブロックはキーを省略し、`blocks_unavailable`にブロック名を入れる(理由は区別しない)。ブロックの許可は、トークンのscope(`attendance:self:read`・`leave:self:read`・`notifications:self:read`・`tasks:self:read`)と本人のFeature・Permissionで決まる(`McpLinkScopePolicy`と同じ判定)。`tasks.approvals_pending_count`は承認権限(`approval.execute`)を持つときだけ、`tasks.backoffice_tasks_count`はバックオフィスのFeatureと権限を持つときだけ出す。承認待ちは申請と勤怠の月次承認の合計で、同じ月は1回だけ数える。期限超過は数えない。日付は利用者のタイムゾーン基準。mcpのツール`get_my_overview`(遅延ロード)は、必要スコープを`profile:self:read`のみとし、`include`(配列またはカンマ区切り。許可値以外は検証エラー)をbackendへカンマ区切りで送る。応答は加工せずそのまま返す。許可の無いブロックはbackendが省くため連携は失効しない。ブロックごとの追加の許可は次の別表のとおり(backendが判定)。
@@ -470,7 +484,7 @@ Passport v13の標準定義(`2026_12_21_000005`)。
 ### mcp_audit_logs(MCPツール呼び出しの技術的な監査ログ。モデル`McpAuditLog`)
 
 業務の正データではない(業務の変更はbackendのイベントが正)。トークン・入力値の本文・休暇理由等は保存しない。
-90日で削除する(`mcp:prune-audit-logs`)。
+90日で削除する(`result='revoked'`の行は365日。`mcp:prune-audit-logs`。設定`mcp.audit_revoked_retention_days`)。
 
 | カラム | 型 | 制約 | 用途 |
 |---|---|---|---|
@@ -478,11 +492,13 @@ Passport v13の標準定義(`2026_12_21_000005`)。
 | request_id | varchar(64) | nullable | リクエストID |
 | mcp_user_id | bigint unsigned | nullable、index(`mcp_user_id`・`created_at`の複合) | 利用者(`mcp_users.id`。FK制約なし) |
 | client_id | varchar(64) | nullable | 実行クライアントの識別子 |
-| tool_name | varchar(100) | | 実行したツール名(`execute_tools`経由でも実ツール名)。DCR拒否は`dcr_register` |
-| result | varchar(20) | | 結果区分 |
+| tool_name | varchar(100) | | 実行したツール名(`execute_tools`経由でも実ツール名)。DCR拒否は`dcr_register`。失効の記録は契機に応じ`tools/list`・`search_tools`(一覧・検索の判定)・`oauth/refresh`(リフレッシュ時)・実ツール名 |
+| result | varchar(20) | | 結果区分(`success`・`forbidden`・`invalid_input`・`backend_error`・`revoked`) |
 | protocol_version | varchar(20) | nullable | MCPプロトコル版 |
 | client_name | varchar | nullable | クライアント名 |
 | redirect_host | varchar | nullable | リダイレクト先のホスト |
+| backend_status | smallint unsigned | nullable | 最初にbackendが返した失敗のHTTPステータス(失効の記録では拒否したステータス) |
+| backend_path | varchar(255) | nullable | backendの呼び先パス。クエリ文字列を除き、数字・UUIDのセグメントは`{id}`に置換する(年月はそのまま) |
 | created_at | timestamp | 既定で現在時刻 | 記録日時(`updated_at`は無い) |
 
 - 索引: `created_at`(`mcp_audit_logs_created_at_index`)、`(mcp_user_id, created_at)`(`mcp_audit_logs_user_created_index`)

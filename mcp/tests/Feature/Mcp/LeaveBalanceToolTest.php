@@ -89,7 +89,7 @@ class LeaveBalanceToolTest extends TestCase
 
     public function test_balance_without_the_leave_feature_returns_a_notice_and_does_not_call_backend(): void
     {
-        // 許可(token_scopes)は全部あるが、この会社には休暇の機能(paid_leave.requests)が無い。403で連携を失効させないため呼ばない。
+        // 許可(token_scopes)は全部あるが、この会社には休暇の機能(paid_leave.requests)が無い。backendの403(ツールのエラー)を避けるため呼ばない。
         $this->fakeAccess(features: ['attendance', 'attendance.entry', 'attendance.timesheet', 'attendance.clock']);
         $this->fakeBackendFromContract(self::CONTRACT);
         $this->actingAsLinkedUser(array_keys(config('mcp.scopes')));

@@ -7,7 +7,8 @@ use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
- * ツール実行中にbackendが401/403を返し、Passportトークンを失効した場合(BackendSession::revokeIfBackendRejected)、
+ * ツール実行中にbackendが失効条件(401、または403+account_inactive、または/access/meの403)を返し、Passportトークンを
+ * 失効した場合(BackendSession::revokeIfBackendRejected)、
  * レスポンスを401(invalid_token)に差し替える。laravel/mcp の AddWwwAuthenticateHeader より内側に置くことで、
  * WWW-Authenticateヘッダー(resource_metadata)も付く。クライアントはリフレッシュを試み、失効済みのため
  * 再認可(承認ページ)に進む。

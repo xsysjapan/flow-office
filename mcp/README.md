@@ -44,9 +44,14 @@ backend/ (Sanctum Bearer。Feature/Permission/業務ルールの判断はすべ�
 - 許可項目(`config/mcp.php` の `scopes`)は backend の連携スコープ一覧と同じキーにする(backend
   `McpScopeCatalogMatchesTest` で一致を確かめる)。読み取りスコープ `notifications:self:read`(自分の通知を閲覧する)・
   `tasks:self:read`(自分の申請・タスクを閲覧する)は登録のみで、まだどのツールも要求しない(段階3の`get_my_overview`等で使う)。
-- backendが401/403を返したら、そのユーザー×クライアントのPassportトークンを失効し、
-  HTTP 401(`invalid_token`)を返す。5xx・タイムアウトはツールエラーにするだけで失効しない。
-  refresh時にもbackendへ確認する(401/403なら`invalid_grant`)。
+- 失効するのは、backendが**401**を返したとき、**403かつ`error_code=account_inactive`**(退職・停止・無効化)のとき、
+  または**`/access/me`が403**のとき(`BackendSession::needsRevocation`。1か所で判定する)。失効すると、そのユーザー×クライアントの
+  Passportトークンを失効し、HTTP 401(`invalid_token`)を返す。refresh時の確認(`BackendLinkChecker`)も同じ条件で`invalid_grant`にする。
+- それ以外の403(機能停止・権限不足・ルート固有のability不足)は、そのツールのエラー(`isError`)として返すだけで、連携は失効しない。
+  5xx・接続失敗・タイムアウトも失効しない。タイムアウトは`BackendUnreachableException`で、確認(`/access/me`)は接続3秒・全体8秒、
+  本体は接続5秒・全体20秒(`config/mcp.php`の`backend_*timeout*`)。文言は操作の種類で分ける(`docs/25`)。
+- 失効の記録は`mcp_audit_logs`に`result='revoked'`で1リクエスト1行残す(`backend_status`・`backend_path`付き。365日保持)。
+  調査手順は`docs/27-release-runbook.md`の「MCP連携が401になったとき」。
 - PKCEは`S256`のみ(`plain`・method省略は拒否)。デバイスコード・client_credentials・password
   グラントは無効。
 - DCR(動的クライアント登録)は既定で無効(`MCP_DCR_ENABLED=false`)。有効にする場合は
@@ -59,8 +64,8 @@ backend/ (Sanctum Bearer。Feature/Permission/業務ルールの判断はすべ�
   DCRで作られたクライアントは承認ページで「未検証」と表示され、同意は毎回表示される。`mcp:register-client`で作る
   事前登録クライアントは「検証済み」で、DCR有効時も併用できる。DCR無効時は`registration_endpoint`を広告しない。
 - `MCP_ENABLED=false`のとき、MCP・OAuthの全ルートが503。
-- 監査ログ`mcp_audit_logs`(ツール名・結果・プロトコルバージョン等。トークン・入力内容は記録しない)は
-  90日で削除(`mcp:prune-audit-logs`)。トークンが90日間未発行のDCRクライアントも削除(`mcp:prune-clients`)。
+- 監査ログ`mcp_audit_logs`(ツール名・結果・プロトコルバージョン・backendの失敗のステータスとパス等。トークン・入力内容は記録しない)は
+  90日で削除(`result='revoked'`の行は365日。`mcp:prune-audit-logs`)。トークンが90日間未発行のDCRクライアントも削除(`mcp:prune-clients`)。
   どちらも日次でスケジュールされる(`routes/console.php`。cronで`schedule:run`を実行する)。
 
 ## 作業報告書インポート・月次勤怠下書き(docs/26参照)のデータ保持
@@ -125,7 +130,7 @@ DCRに対応しないAIクライアントや、個人がアプリを登録して
    承認ページ(クライアント名・「未検証」表示の有無・許可項目のチェック。全て選択も可)へ遷移する。
 3. 「承認」でクライアントへ戻り、以後ツールが使える。「キャンセル」ならクライアントへ`access_denied`で戻る。
 4. 承認は接続のたびに必ず行う。許可項目を変えたい・接続を止めたい場合は、アプリ連携画面で
-   連携を無効化する(backend側が401/403を返すため、mcp/のトークンも次回の利用時に失効する)。
+   連携を無効化する(backend側が401を返すため、mcp/のトークンも次回の利用時に失効する)。
 
 旧来の「個人連携トークンを`/link`画面へ貼り付ける」手順は廃止した。
 
@@ -210,7 +215,8 @@ docs/25-usecases-integrations-mcp.md「MCPツール一覧」に対応する全32
 各ツールは、backend `/access/me` の`token_scopes`(連携トークンのability。許可範囲の正)を満たし、かつbackendの現在の
 Feature/Permissionで使える場合だけ一覧・検索に出て、実行できる。`token_scopes`が無い・`["*"]`・取得できない場合は
 一覧に出さず、実行は「一時的に確認できません」等のエラーになる(旧方式`granted_scopes`へのフォールバックは持たない)。
-許可範囲を縮小してもbackendの403で連携は失効しない(縮小したツールは一覧から消え、実行は拒否される)。
+許可範囲を縮小しても連携は失効しない(縮小したツールは一覧から消え、実行は拒否される)。backendの403(機能停止・権限不足)でも失効しない(上記の失効の条件を参照)。
+各ツールが呼ぶbackendルートの要件は、ツールの`requiredFeatures()`・`requiredPermissions()`で宣言し、`tests/Feature/Mcp/ToolRouteRequirementsTest`が契約フィクスチャ(`backend/tests/Contracts/mcp/tool_route_requirements.json`)と照合する。
 `ToolScopeCoverageTest`が、各ツールの`requiredScopes()`が呼び出すbackendエンドポイントの`ability:`を包含することを確かめる。
 AIクライアント側のツール一覧は再取得が必要な場合がある(`tools/list_changed`は送らない)。
 

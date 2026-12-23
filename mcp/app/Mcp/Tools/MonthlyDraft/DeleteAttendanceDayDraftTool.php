@@ -30,6 +30,26 @@ class DeleteAttendanceDayDraftTool extends FlowOfficeTool
         return ['attendance:self:update'];
     }
 
+    /**
+     * backendの機能(Feature)。このツールが呼ぶbackendルートの feature の和集合(全て必要)。
+     *
+     * @return string[]
+     */
+    public function requiredFeatures(): array
+    {
+        return ['attendance.entry'];
+    }
+
+    /**
+     * backendの権限(Permission)の先頭(カンマ前)。このツールが呼ぶbackendルートの permission の和集合(全て必要)。
+     *
+     * @return string[]
+     */
+    public function requiredPermissions(): array
+    {
+        return ['attendance.update'];
+    }
+
     protected function rules(): array
     {
         return [

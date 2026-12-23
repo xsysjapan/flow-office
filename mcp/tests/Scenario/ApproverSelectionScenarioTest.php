@@ -2,6 +2,7 @@
 
 namespace Tests\Scenario;
 
+use App\Models\McpAuditLog;
 use App\Models\McpUser;
 use App\Models\McpUserBackendToken;
 use App\Models\MonthlyDraftStatus;
@@ -104,12 +105,13 @@ class ApproverSelectionScenarioTest extends TestCase
     }
 
     /**
-     * docs/25「退職・無効化(backendが401/403)…で即時に拒否する」(144行)の仕様。
-     * backendが候補検索で403(契約 users_search__scope_denied。承認者候補の検索権限が無い)を返したら、
-     * そのユーザー×クライアントの連携(Passportトークン)を失効し、呼び出しはHTTP 401になる。
-     * 以降の同じトークンも401。同じクライアントの別ユーザー・同じユーザーの別クライアントは失効しない。
+     * backendが候補検索(/users/search)で403(契約 users_search__scope_denied。承認者候補の検索権限が無い)を返しても、
+     * 連携は失効させない(403は機能・権限の判定。時間や権限の変更で回復しうる)。呼び出しはツールのエラー(isError)になり、
+     * 連携(Passportトークン・mcp_user_backend_tokens)は残る。同じトークンで次の呼び出しも通る。
+     * 監査は forbidden の1行(backend_status=403・backend_path=/users/search)で、revoked の行は無い。
+     * 退職・無効化(account_inactive)と401の失効は TokenLifecycleTest で確かめる。
      */
-    public function test_a_403_from_the_candidate_search_backend_revokes_that_link_and_returns_401(): void
+    public function test_a_403_from_the_candidate_search_backend_is_a_tool_error_and_keeps_the_link(): void
     {
         $client = $this->createClient(['https://claude.example/callback'], 'Claude');
         $taro = $this->obtainTokens($client, ['approver:search'], 'taro@example.com', 'taro-backend-token');
@@ -131,17 +133,26 @@ class ApproverSelectionScenarioTest extends TestCase
             'params' => ['name' => 'execute_tools', 'arguments' => ['calls' => [['name' => 'list_approver_candidates', 'arguments' => ['query' => '太郎']]]]],
         ]);
 
-        $response->assertStatus(401);
+        // ツールのエラーとして返る(HTTP 200)。連携は失効しない。
+        $response->assertOk();
+        $inner = json_decode((string) $this->rpcBody($response)['result']['content'][0]['text'], true)['results'][0];
+        $this->assertTrue($inner['isError']);
+        $this->assertStringContainsString('flow-office APIエラー(HTTP 403)', (string) $inner['content'][0]['text']);
         $this->assertSentMatchesContract('users_search__scope_denied');
 
         $taroId = McpUser::query()->where('email', 'taro@example.com')->value('id');
-        $this->assertSame(0, Passport::token()->newQuery()->where('user_id', $taroId)->where('client_id', (string) $client->getKey())->where('revoked', false)->count());
-        $this->assertSame(0, McpUserBackendToken::query()->where('mcp_user_id', $taroId)->where('passport_client_id', (string) $client->getKey())->count());
+        $this->assertGreaterThan(0, Passport::token()->newQuery()->where('user_id', $taroId)->where('client_id', (string) $client->getKey())->where('revoked', false)->count());
+        $this->assertSame(1, McpUserBackendToken::query()->where('mcp_user_id', $taroId)->where('passport_client_id', (string) $client->getKey())->count());
+        $forbidden = McpAuditLog::query()->where('tool_name', 'list_approver_candidates')->where('result', McpAuditLog::RESULT_FORBIDDEN)->get();
+        $this->assertCount(1, $forbidden);
+        $this->assertSame(403, (int) $forbidden[0]->backend_status);
+        $this->assertSame('/users/search', $forbidden[0]->backend_path);
+        $this->assertSame(0, McpAuditLog::query()->where('result', McpAuditLog::RESULT_REVOKED)->count());
 
-        // 失効後は同じトークンで以降の呼び出しも401。
-        $this->mcpCall($taro['access_token'], ['jsonrpc' => '2.0', 'id' => 1, 'method' => 'tools/list'])->assertStatus(401);
+        // 失効していないので、同じトークンで以降の呼び出しも通る。
+        $this->mcpCall($taro['access_token'], ['jsonrpc' => '2.0', 'id' => 1, 'method' => 'tools/list'])->assertOk();
 
-        // 他のユーザー(同じクライアント)・同じユーザー(別クライアント)の連携は失効しない。
+        // 他のユーザー・同じユーザーの別クライアントの連携も残る。
         $this->mcpCall($hanako['access_token'], ['jsonrpc' => '2.0', 'id' => 1, 'method' => 'tools/list'])->assertOk();
         $this->mcpCall($taroOther['access_token'], ['jsonrpc' => '2.0', 'id' => 1, 'method' => 'tools/list'])->assertOk();
         $this->assertSame(1, McpUserBackendToken::query()->where('passport_client_id', (string) $otherClient->getKey())->where('mcp_user_id', $taroId)->count());

@@ -6,7 +6,8 @@ use App\Models\McpUserBackendToken;
 use Laravel\Passport\Passport;
 
 /**
- * backendが連携を拒否した(401/403)ユーザー×クライアントについて、Passportのaccess・refreshトークンを失効し、
+ * backendが失効条件を満たす形で連携を拒否した(BackendSession::needsRevocation。401・account_inactive・/access/meの403)
+ * ユーザー×クライアントについて、Passportのaccess・refreshトークンを失効し、
  * 使えなくなったbackend連携トークンの保存行を削除する。再接続(承認ページ経由)が必要になる。
  */
 class TokenRevoker

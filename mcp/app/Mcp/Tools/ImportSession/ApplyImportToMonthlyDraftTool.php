@@ -24,7 +24,8 @@ class ApplyImportToMonthlyDraftTool extends FlowOfficeTool
 
     protected string $description = '差異のない日を一括で月次勤怠下書きへ反映する。差異のある日も反映されるが、'.
         'ユーザー未確認のAI推定値として残る(docs/26「不明点の確認」)。'.
-        '反映は下書き段階のbackend/呼び出し(日次編集API)としてのみ行われ、正式申請ではない。';
+        '反映は下書き段階のbackend/呼び出し(日次編集API)としてのみ行われ、正式申請ではない。'.
+        '結果のresults[].statusは ACCEPTED・REJECTED・UNKNOWN_RESULT(応答がタイムアウト。反映済みの可能性があるため、再実行前に日次勤怠を確認する)・NOT_ATTEMPTED(前の日がUNKNOWN_RESULTのため未処理)。';
 
     public function schema(JsonSchema $schema): array
     {
@@ -38,6 +39,26 @@ class ApplyImportToMonthlyDraftTool extends FlowOfficeTool
     {
         // 反映はAttendanceDraftDayApplierで backend の月(GET)と日次(POST/PUT)を呼ぶため、両方も必要。
         return ['report:self:import', 'attendance:self:read', 'attendance:self:update'];
+    }
+
+    /**
+     * backendの機能(Feature)。このツールが呼ぶbackendルートの feature の和集合(全て必要)。
+     *
+     * @return string[]
+     */
+    public function requiredFeatures(): array
+    {
+        return ['attendance.timesheet', 'attendance.entry'];
+    }
+
+    /**
+     * backendの権限(Permission)の先頭(カンマ前)。このツールが呼ぶbackendルートの permission の和集合(全て必要)。
+     *
+     * @return string[]
+     */
+    public function requiredPermissions(): array
+    {
+        return ['attendance.read', 'attendance.update'];
     }
 
     protected function rules(): array

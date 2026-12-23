@@ -35,8 +35,11 @@ DCR(`MCP_DCR_ENABLED`)は既定で無効。有効にすると`/oauth/register`�
 app/
 ├── Mcp/Servers/         FlowOfficeServer(直接公開8ツール+ToolSearchで遅延ロード24ツール)
 ├── Mcp/Tools/           MCPツール本体(1ツール1クラス、FlowOfficeToolを継承)。中身はbackend/ APIへのHTTP呼び出し
-├── Mcp/Support/         BackendSession(backendトークン解決・スコープ/Feature確認・監査・失効)、
-│                        BackendApiClient、LinkRequestSigner(署名付きrequest)、BackendLinkExchange 等
+├── Mcp/Support/         BackendSession(backendトークン解決・ツール宣言のFeature/Permission確認・監査・失効判定
+│                        (needsRevocation: 401・403+account_inactive・/access/meの403のみ失効))、
+│                        BackendApiClient(タイムアウトは BackendUnreachableException)、
+│                        AttendanceDraftDayApplier(月次下書きへの一括反映。書き込みタイムアウトは UNKNOWN_RESULT)、
+│                        LinkRequestSigner(署名付きrequest)、BackendLinkExchange 等
 ├── OAuth/Grants/        PKCE S256限定の認可コードグラント、backend確認つきrefreshグラント
 ├── Http/Controllers/OAuth/  認可(/oauth/authorize)・login・link/callback・DCR・PRM
 ├── Http/Middleware/     EnsureMcpEnabled(503)、EnsureTokenNotRevoked(401)
@@ -66,6 +69,8 @@ mcp/固有のスキルは現状なし。
 
 ## ツールの追加・変更
 
+ツールが呼ぶbackendルートの要件は、`requiredFeatures()`・`requiredPermissions()`で宣言する(呼ぶルートの`feature`・`permissions`の和集合)。
+宣言し忘れ・表の追加漏れは`tests/Feature/Mcp/ToolRouteRequirementsTest`が失敗させる(表`TOOL_ROUTES`にもツールとルートを追加する)。
 直接公開か遅延ロードかを`FlowOfficeServer`で決める(破壊的操作は直接公開)。直接公開のツールを増やす・
 説明を長くすると`tools/list`が肥大するので、`LazyLoadingTest`で確認する。`LazyLoadingTest`は全ツール一覧を
 `tools/list`(直接公開)と`search_tools`(遅延)の出力から毎回組み立てて比較する。フィクスチャ(基準ファイル)は

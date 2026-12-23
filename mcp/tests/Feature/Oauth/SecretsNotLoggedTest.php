@@ -63,4 +63,38 @@ class SecretsNotLoggedTest extends TestCase
         }
         $this->assertGreaterThan(0, McpAuditLog::query()->count());
     }
+
+    public function test_no_secret_or_input_value_appears_in_the_revocation_audit_row_or_logs(): void
+    {
+        $secrets = ['backend-secret-token-REVOKE', self::LINK_SHARED_SECRET, self::LINK_REQUEST_KEY];
+        $client = $this->createClient();
+        $this->fakeExchange(token: 'backend-secret-token-REVOKE');
+        $this->fakeBackend([
+            '*/access/me' => Http::response(['features' => ['attendance.entry', 'attendance.timesheet'], 'permissions' => ['attendance.read'], 'token_scopes' => ['attendance:self:read', 'profile:self:read']], 200),
+            '*/attendance/months/*' => Http::response(['message' => 'Unauthenticated.'], 401),
+        ]);
+
+        $pkce = $this->pkce();
+        $params = $this->redirectParams($this->authorizeThroughApprovalPage($this->authorizeQuery($client, $pkce['challenge']), 'one-time-code-REVOKE'));
+        $token = $this->exchangeCode($client, $params['code'], $pkce['verifier']);
+        $token->assertOk();
+        $secrets[] = $token->json('access_token');
+        $secrets[] = $token->json('refresh_token');
+
+        // 入力値(日付)を含む呼び出しで、backendが401を返して失効する。
+        $this->mcpCall($token->json('access_token'), [
+            'jsonrpc' => '2.0', 'id' => 1, 'method' => 'tools/call',
+            'params' => ['name' => 'get_my_attendance_day', 'arguments' => ['date' => '2026-12-22']],
+        ])->assertStatus(401);
+
+        $revoked = McpAuditLog::query()->where('result', McpAuditLog::RESULT_REVOKED)->get();
+        $this->assertCount(1, $revoked);
+        $this->assertSame('/attendance/months/2026-12', $revoked[0]->backend_path);
+
+        $dump = (string) @file_get_contents($this->logFile).json_encode(McpAuditLog::query()->get()->toArray());
+        foreach ($secrets as $secret) {
+            $this->assertStringNotContainsString((string) $secret, $dump);
+        }
+        $this->assertStringNotContainsString('2026-12-22', $dump);
+    }
 }

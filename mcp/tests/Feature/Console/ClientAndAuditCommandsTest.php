@@ -36,6 +36,24 @@ class ClientAndAuditCommandsTest extends TestCase
         $this->assertSame(['recent'], McpAuditLog::query()->pluck('tool_name')->all());
     }
 
+    public function test_prune_audit_logs_keeps_revoked_rows_for_365_days_and_prunes_others_at_90(): void
+    {
+        $rows = [
+            ['tool_name' => 'revoked-200', 'result' => 'revoked', 'days' => 200],
+            ['tool_name' => 'revoked-400', 'result' => 'revoked', 'days' => 400],
+            ['tool_name' => 'forbidden-100', 'result' => 'forbidden', 'days' => 100],
+            ['tool_name' => 'forbidden-80', 'result' => 'forbidden', 'days' => 80],
+        ];
+        foreach ($rows as $row) {
+            $log = McpAuditLog::query()->create(['tool_name' => $row['tool_name'], 'result' => $row['result']]);
+            McpAuditLog::query()->whereKey($log->id)->update(['created_at' => now()->subDays($row['days'])]);
+        }
+
+        $this->artisan('mcp:prune-audit-logs')->assertSuccessful();
+
+        $this->assertSame(['revoked-200', 'forbidden-80'], McpAuditLog::query()->orderBy('id')->pluck('tool_name')->all());
+    }
+
     public function test_prune_clients_deletes_only_old_dcr_clients_without_tokens(): void
     {
         $oldDcr = $this->createClient(['https://1.example/cb'], 'old dcr', dynamic: true);

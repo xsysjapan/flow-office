@@ -80,7 +80,7 @@ class GetMyOverviewToolTest extends TestCase
         $this->assertSame(ContractFixtures::response(self::CONTRACT_PROFILE_ONLY)['body'], $payload);
         $this->assertSame(['today', 'month', 'leave', 'notifications', 'tasks'], $payload['data']['blocks_unavailable']);
 
-        // 403で連携が失効していない(2回目も同じ連携で呼べる)。
+        // 連携は失効していない(2回目も同じ連携で呼べる)。
         $second = $this->executeOne('get_my_overview', []);
         $this->assertFalse($second['isError'] ?? false, json_encode($second));
     }

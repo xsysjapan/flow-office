@@ -24,7 +24,16 @@ class AttendanceDraftDayApplier
 {
     private const IDEMPOTENCY_CACHE_PREFIX = 'mcp:bulk-update-attendance-days:';
 
+    private const RESULT_UNKNOWN_MESSAGE = 'flow-officeの応答がタイムアウトしました。この日の反映は実行済みの可能性があります。再実行する前に現在の日次勤怠を確認してください。';
+
+    private const NOT_ATTEMPTED_MESSAGE = '前の日の応答がなかったため処理していません。';
+
     /**
+     * 日ごとの結果の status は ACCEPTED(反映済み)・REJECTED(業務ルール等で拒否。反映されていない)・
+     * UNKNOWN_RESULT(書き込みの応答がタイムアウト。反映済みの可能性があり、再実行前に日次勤怠を確認する。以降の日は処理しない)・
+     * NOT_ATTEMPTED(前の日でUNKNOWN_RESULTが出たため未処理)。UNKNOWN_RESULT・NOT_ATTEMPTEDがあれば下書きはNEEDS_REVIEW。
+     * 読み取り(GET /auth/me・months)の到達不能は、日ごとの結果にせず例外として上へ投げる。
+     *
      * @param  array<int, array<string, mixed>>  $days
      * @return array{draft: MonthlyAttendanceDraft, results: array<int, array{date: string, status: string, errors: array<int, array{code: string, message: string}>}>}
      */
@@ -69,27 +78,39 @@ class AttendanceDraftDayApplier
             $existingDaysByDate = Collection::make($month['days'] ?? [])->keyBy('work_date');
 
             $results = [];
-            $acceptedCount = 0;
-            $rejectedCount = 0;
+            $unknownResult = false;
 
             foreach ($days as $dayInput) {
                 $date = $dayInput['date'];
 
+                // 書き込みの応答が無かった日の後は処理しない(結果が不明な日の次の日を書き込まない)。
+                if ($unknownResult) {
+                    $results[] = ['date' => $date, 'status' => 'NOT_ATTEMPTED', 'errors' => [['code' => 'NOT_ATTEMPTED', 'message' => self::NOT_ATTEMPTED_MESSAGE]]];
+
+                    continue;
+                }
+
                 try {
                     $this->applyDay($client, $date, $dayInput, $draft->id, $timezone, $profile['id'] ?? null, $existingDaysByDate->get($date), $actingMcpUserId);
                     $results[] = ['date' => $date, 'status' => 'ACCEPTED', 'errors' => []];
-                    $acceptedCount++;
+                } catch (BackendUnreachableException) {
+                    // 書き込み(POST/PUT)の応答がタイムアウト。実行済みかどうか分からないため REJECTED にしない。
+                    $results[] = ['date' => $date, 'status' => 'UNKNOWN_RESULT', 'errors' => [['code' => 'RESULT_UNKNOWN', 'message' => self::RESULT_UNKNOWN_MESSAGE]]];
+                    $unknownResult = true;
                 } catch (Throwable $e) {
                     $results[] = ['date' => $date, 'status' => 'REJECTED', 'errors' => [['code' => 'DOMAIN_RULE_VIOLATION', 'message' => $e->getMessage()]]];
-                    $rejectedCount++;
                 }
             }
 
+            $hasUnsettled = Collection::make($results)->contains(fn ($r) => $r['status'] !== 'ACCEPTED');
+
             $draft->version += 1;
-            $draft->status = $rejectedCount > 0 ? MonthlyDraftStatus::NEEDS_REVIEW : MonthlyDraftStatus::READY_TO_SUBMIT;
+            $draft->status = $hasUnsettled ? MonthlyDraftStatus::NEEDS_REVIEW : MonthlyDraftStatus::READY_TO_SUBMIT;
             $draft->save();
 
-            if ($cacheKey !== null) {
+            // 結果不明・未処理を含む結果は再実行で同じ結果を返さないよう、冪等キーにキャッシュしない。
+            $cacheable = Collection::make($results)->doesntContain(fn ($r) => in_array($r['status'], ['UNKNOWN_RESULT', 'NOT_ATTEMPTED'], true));
+            if ($cacheKey !== null && $cacheable) {
                 Cache::put($cacheKey, ['draft_id' => $draft->id, 'results' => $results], now()->addHours(24));
             }
 

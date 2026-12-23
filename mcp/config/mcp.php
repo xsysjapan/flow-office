@@ -8,6 +8,16 @@ return [
     'backend_api_base_url' => env('MCP_BACKEND_API_BASE_URL', 'http://localhost:8000/api/'),
 
     /*
+     * backend/ への呼び出しのタイムアウト(秒)。本体の呼び出し(ツール実行)は接続5秒・全体20秒。
+     * 確認(/access/me・リフレッシュ時のbackend確認)は probe の値(接続3秒・全体8秒)を使う。
+     * 接続失敗・タイムアウトは BackendUnreachableException になる(連携は失効させない)。
+     */
+    'backend_timeout_seconds' => (int) env('MCP_BACKEND_TIMEOUT_SECONDS', 20),
+    'backend_connect_timeout_seconds' => (int) env('MCP_BACKEND_CONNECT_TIMEOUT_SECONDS', 5),
+    'backend_probe_timeout_seconds' => (int) env('MCP_BACKEND_PROBE_TIMEOUT_SECONDS', 8),
+    'backend_probe_connect_timeout_seconds' => (int) env('MCP_BACKEND_PROBE_CONNECT_TIMEOUT_SECONDS', 3),
+
+    /*
      * MCPエンドポイント(Streamable HTTP)の内部パス。既定は'/'(サブパスにマウントした場合、
      * マウントパスそのものがMCPのURLになる。例: https://host/flow-office/mcp)。
      * '/'はサブパス配置+route:cacheの組み合わせでPOSTが405になる既知の問題があるため、
@@ -96,6 +106,7 @@ return [
      * 監査ログ(mcp_audit_logs)・未使用のDCRクライアントの保持日数。
      */
     'audit_log_retention_days' => 90,
+    'audit_revoked_retention_days' => 365,
     'unused_client_retention_days' => 90,
 
     /*

@@ -174,12 +174,27 @@ class ContractFixturesTest extends TestCase
         $this->assertTrue(true);
     }
 
-    /** @return list<string> backend/tests/Contracts/mcp の実フィクスチャ(全件) */
+    /**
+     * request/response を持たない表形式のフィクスチャ。ツールが呼ぶbackendルートの要件表(tool_route_requirements.json)で、
+     * request/response の正規化の対象外。形式は test_table_fixtures_have_route_requirements_in_the_expected_shape で検証する。
+     */
+    private const TABLE_FIXTURES = ['tool_route_requirements'];
+
+    /**
+     * backend/tests/Contracts/mcp の実フィクスチャ(全件)。件数は固定しない。backendが追加・削除しても壊れないように、
+     * 今回の変更で必要になったファイルが存在することだけを確かめる(件数の前提ではなく存在の前提)。
+     *
+     * @return list<string>
+     */
     private function realFixtureFiles(): array
     {
         ContractFixtures::$directory = null;
         $files = glob(ContractFixtures::directory().'/*.json') ?: [];
-        $this->assertCount(20, $files, '契約フィクスチャが20個ある前提が崩れている(backend/tests/Contracts/mcp)');
+        $names = array_map(fn (string $file) => basename($file, '.json'), $files);
+
+        $this->assertNotEmpty($files, '契約フィクスチャが1つも無い(backend/tests/Contracts/mcp)');
+        $this->assertContains('access_me__account_inactive', $names, 'backendの account_inactive の403の契約が無い');
+        $this->assertContains('tool_route_requirements', $names, 'ツールの要件表(tool_route_requirements.json)が無い');
 
         return $files;
     }
@@ -187,14 +202,39 @@ class ContractFixturesTest extends TestCase
     public function test_real_fixture_request_and_response_are_unchanged_by_normalize(): void
     {
         foreach ($this->realFixtureFiles() as $file) {
+            if (in_array(basename($file, '.json'), self::TABLE_FIXTURES, true)) {
+                continue;
+            }
+
             $fixture = json_decode((string) file_get_contents($file), true, 512, JSON_THROW_ON_ERROR);
 
             foreach (['request', 'response'] as $part) {
+                $this->assertArrayHasKey($part, $fixture, basename($file).' に '.$part.' が無い(表形式なら TABLE_FIXTURES に入れる)');
                 $this->assertSame(
                     $fixture[$part],
                     ContractFixtures::normalize($fixture[$part]),
                     basename($file).' の '.$part.' を正規化すると値が変わる(冪等でない)',
                 );
+            }
+        }
+    }
+
+    public function test_table_fixtures_have_route_requirements_in_the_expected_shape(): void
+    {
+        ContractFixtures::$directory = null;
+        foreach (self::TABLE_FIXTURES as $name) {
+            $table = json_decode((string) file_get_contents(ContractFixtures::directory().'/'.$name.'.json'), true, 512, JSON_THROW_ON_ERROR);
+            $this->assertNotEmpty($table, "{$name} が空");
+
+            foreach ($table as $route => $requirement) {
+                $this->assertMatchesRegularExpression('/^(GET|POST|PUT|PATCH|DELETE) \/\S*$/', (string) $route, "{$name} のキーが 'METHOD パス' の形式でない");
+                $this->assertIsArray($requirement, "{$name} {$route} の要件が配列でない");
+                $this->assertArrayHasKey('abilities', $requirement, "{$name} {$route} に abilities が無い");
+                $this->assertArrayHasKey('feature', $requirement, "{$name} {$route} に feature が無い");
+                $this->assertArrayHasKey('permissions', $requirement, "{$name} {$route} に permissions が無い");
+                $this->assertIsArray($requirement['abilities'], "{$name} {$route} の abilities が配列でない");
+                $this->assertTrue($requirement['feature'] === null || is_string($requirement['feature']), "{$name} {$route} の feature が文字列かnullでない");
+                $this->assertIsArray($requirement['permissions'], "{$name} {$route} の permissions が配列でない");
             }
         }
     }
