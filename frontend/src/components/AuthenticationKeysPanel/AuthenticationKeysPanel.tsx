@@ -177,7 +177,7 @@ export function AuthenticationKeysPanel({ userId }: AuthenticationKeysPanelProps
                   {key.registered_at ? new Date(key.registered_at).toLocaleDateString('ja-JP') : '-'}
                 </TableCell>
                 <TableCell>
-                  {key.status !== 'disabled' && <DisableAuthenticationKeyDialog authKey={key} userId={userId} />}
+                  <DisableAuthenticationKeyDialog authKey={key} userId={userId} />
                 </TableCell>
               </TableRow>
             ))}

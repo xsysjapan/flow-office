@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, waitFor } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError } from '../../api/client'
 import * as authenticationKeysApi from '../../api/authenticationKeys'
 import type { AuthenticationKey } from '../../api/types'
@@ -10,6 +10,7 @@ import { notify } from '../../lib/notify'
 
 vi.mock('../../lib/notify', () => ({ notify: { success: vi.fn() } }))
 
+// 無効化済み(disabled)のキーは一覧API(GET /users/{user}/authentication-keys)が返さないため、画面の前提にも含めない。
 const keys: AuthenticationKey[] = [
   {
     id: 'auth-key-1',
@@ -22,18 +23,6 @@ const keys: AuthenticationKey[] = [
     registered_by_user_id: '11111111-1111-1111-1111-111111111111',
     registered_at: '2026-07-01T09:00:00+09:00',
     disabled_at: null,
-  },
-  {
-    id: 'auth-key-2',
-    user_id: '11111111-1111-1111-1111-111111111111',
-    key_type: 'fingerprint_external_id',
-    display_name: '右手人差し指',
-    status: 'disabled',
-    valid_from: null,
-    valid_until: null,
-    registered_by_user_id: '11111111-1111-1111-1111-111111111111',
-    registered_at: '2026-06-01T09:00:00+09:00',
-    disabled_at: '2026-06-15T09:00:00+09:00',
   },
 ]
 
@@ -53,19 +42,22 @@ describe('AuthenticationKeysPanel', () => {
     vi.mocked(notify.success).mockClear()
   })
 
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
   it('lists authentication keys with type and status', async () => {
     renderPanel()
 
     expect(await screen.findByText('本社ICカード')).toBeInTheDocument()
-    expect(screen.getByText('右手人差し指')).toBeInTheDocument()
     expect(screen.getByText('有効')).toBeInTheDocument()
-    expect(screen.getByText('無効化済み')).toBeInTheDocument()
+    expect(screen.queryByText('無効化済み')).not.toBeInTheDocument()
   })
 
-  it('does not show a disable button for an already-disabled key', async () => {
+  it('shows a disable button for each listed key', async () => {
     renderPanel()
 
-    await screen.findByText('右手人差し指')
+    await screen.findByText('本社ICカード')
 
     expect(screen.getAllByRole('button', { name: '無効化する' })).toHaveLength(1)
   })
@@ -97,11 +89,42 @@ describe('AuthenticationKeysPanel', () => {
 
     await screen.findByText('本社ICカード')
     await user.click(screen.getByRole('button', { name: '無効化する' }))
-    const buttons = await screen.findAllByRole('button', { name: '無効化する' })
-    await user.click(buttons[buttons.length - 1])
+    const dialog = await screen.findByRole('dialog')
+    await user.click(within(dialog).getByRole('button', { name: '無効化する' }))
 
     expect(disableSpy).toHaveBeenCalledWith('auth-key-1')
     await waitFor(() => expect(notify.success).toHaveBeenCalledWith('認証キー「本社ICカード」を無効化しました'))
+  })
+
+  it('removes the key from the list after disabling it, by refetching the list', async () => {
+    const user = userEvent.setup()
+    const second: AuthenticationKey = { ...keys[0], id: 'auth-key-3', display_name: '来客用QR', key_type: 'qr_code' }
+    const listSpy = vi
+      .spyOn(authenticationKeysApi, 'fetchAuthenticationKeysForUser')
+      .mockResolvedValueOnce([keys[0], second])
+      .mockResolvedValue([second])
+    const disableSpy = vi.spyOn(authenticationKeysApi, 'disableAuthenticationKey').mockResolvedValue({
+      ...keys[0],
+      status: 'disabled',
+    })
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(
+      <QueryClientProvider client={queryClient}>
+        <AuthenticationKeysPanel userId="11111111-1111-1111-1111-111111111111" />
+      </QueryClientProvider>,
+    )
+
+    await screen.findByText('本社ICカード')
+    await user.click(screen.getAllByRole('button', { name: '無効化する' })[0])
+    const dialog = await screen.findByRole('dialog')
+    await user.click(within(dialog).getByRole('button', { name: '無効化する' }))
+
+    expect(disableSpy).toHaveBeenCalledWith('auth-key-1')
+    await vi.waitFor(() => {
+      expect(listSpy).toHaveBeenCalledTimes(2)
+      expect(screen.queryByText('本社ICカード')).not.toBeInTheDocument()
+    })
+    expect(screen.getByText('来客用QR')).toBeInTheDocument()
   })
 
   it('opens a confirmation dialog before disabling a key', async () => {
@@ -116,7 +139,7 @@ describe('AuthenticationKeysPanel', () => {
 
   it('shows 422 field errors of the issue form under each field exactly once', async () => {
     const user = userEvent.setup()
-    const issueSpy = vi.spyOn(authenticationKeysApi, 'issueAuthenticationKey').mockRejectedValueOnce(
+    vi.spyOn(authenticationKeysApi, 'issueAuthenticationKey').mockRejectedValueOnce(
       new ApiError(422, '種別エラー。', {
         key_type: ['種別エラー。'],
         display_name: ['表示名エラー。'],
@@ -136,6 +159,5 @@ describe('AuthenticationKeysPanel', () => {
       expect(await screen.findByText(message)).toBeInTheDocument()
     }
     expect(screen.getByText('入力内容を確認してください。')).toBeInTheDocument()
-    issueSpy.mockRestore()
   })
 })

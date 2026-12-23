@@ -9,6 +9,7 @@ use App\Domain\EventSourcing\CommandBus;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\AuthenticationKeyResource;
 use App\Models\AuthenticationKey;
+use App\Models\AuthenticationKeyStatus;
 use App\Models\AuthenticationKeyType;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -25,13 +26,13 @@ class AuthenticationKeyController extends Controller
 {
     public function __construct(private readonly EffectiveAccessResolver $access) {}
 
-    #[OA\Get(path: '/users/me/authentication-keys', operationId: 'authenticationKeys.indexMine', summary: '自分の認証キー一覧を取得する', tags: ['認証キー管理'], responses: [new OA\Response(response: 200, description: 'Successful response')])]
+    #[OA\Get(path: '/users/me/authentication-keys', operationId: 'authenticationKeys.indexMine', summary: '自分の認証キー一覧を取得する', description: '無効化済み(status=disabled)のキーは返さない(一覧から消える。行・イベントは残る。docs/changesets/20261224-hide-disabled-authentication-keys 決定1)。', tags: ['認証キー管理'], responses: [new OA\Response(response: 200, description: 'Successful response')])]
     public function indexMine(Request $request): AnonymousResourceCollection
     {
         return $this->indexForUser($request, $request->user()->id);
     }
 
-    #[OA\Get(path: '/users/{user}/authentication-keys', operationId: 'authenticationKeys.indexForUser', summary: '指定社員の認証キー一覧を取得する(管理者)', tags: ['認証キー管理'], responses: [new OA\Response(response: 200, description: 'Successful response')])]
+    #[OA\Get(path: '/users/{user}/authentication-keys', operationId: 'authenticationKeys.indexForUser', summary: '指定社員の認証キー一覧を取得する(管理者)', description: '無効化済み(status=disabled)のキーは返さない(一覧から消える。行・イベントは残る。docs/changesets/20261224-hide-disabled-authentication-keys 決定1)。', tags: ['認証キー管理'], responses: [new OA\Response(response: 200, description: 'Successful response')])]
     public function indexForUser(Request $request, string $userId): AnonymousResourceCollection
     {
         $targetUserId = $this->resolveTargetUserIdForPermission(
@@ -41,7 +42,12 @@ class AuthenticationKeyController extends Controller
             '他の社員の認証キーを閲覧する権限がありません。',
         );
 
-        $keys = AuthenticationKey::query()->where('user_id', $targetUserId)->orderByDesc('registered_at')->get();
+        $keys = AuthenticationKey::query()
+            ->where('user_id', $targetUserId)
+            // 無効化済みは一覧に出さない(20261224-hide-disabled-authentication-keys)。Projectorは行を削除しないので、ここで除外する。
+            ->where('status', '!=', AuthenticationKeyStatus::DISABLED)
+            ->orderByDesc('registered_at')
+            ->get();
 
         return AuthenticationKeyResource::collection($keys);
     }

@@ -62,6 +62,7 @@ QRコード、FIDOクレデンシャル等)を、NFCカード専用ではない�
 - 自分の認証キー一覧(表示名・種別・状態・有効期間・利用可能端末)
 - 認証キー追加、表示名変更、利用可能端末・有効期間の確認
 - 一時停止(`status=suspended`)、無効化(`status=disabled`)
+- 無効化したキーは一覧から消える(無効化の行・`disabled_at`・イベントは残る。再開はできず、同じ値は再登録できる。一覧の基準は`docs/changesets/20261224-hide-disabled-authentication-keys/spec.md`・ui-interaction-patterns §2.30)。一時停止中のキーは一覧に残る
 
 キーの生値は表示しない(上記セキュリティ要件参照)。
 

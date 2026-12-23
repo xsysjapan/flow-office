@@ -12,6 +12,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Resources\AuthenticationKeyResource;
 use App\Http\Resources\UserResource;
 use App\Models\AuthenticationKey;
+use App\Models\AuthenticationKeyStatus;
 use App\Models\AuthenticationKeyType;
 use App\Models\Device;
 use App\Models\DeviceAdminSession;
@@ -167,13 +168,17 @@ class DeviceAdminController extends Controller
     /**
      * UC-D006: 管理者モード中、対象社員の既存の認証キー(NFC等)一覧を取得する。
      */
-    #[OA\Get(path: '/devices/me/admin/users/{user}/authentication-keys', operationId: 'devices.admin.userAuthenticationKeys', summary: '管理者モード中に対象社員の認証キー一覧を取得する(UC-D006)', tags: ['端末管理者モード'], responses: [new OA\Response(response: 200, description: 'Successful response')])]
+    #[OA\Get(path: '/devices/me/admin/users/{user}/authentication-keys', operationId: 'devices.admin.userAuthenticationKeys', summary: '管理者モード中に対象社員の認証キー一覧を取得する(UC-D006)', description: '無効化済み(status=disabled)のキーは返さない(一覧から消える。行・イベントは残る。docs/changesets/20261224-hide-disabled-authentication-keys 決定1)。', tags: ['端末管理者モード'], responses: [new OA\Response(response: 200, description: 'Successful response')])]
     public function userAuthenticationKeys(Request $request, User $user): AnonymousResourceCollection
     {
         $device = $this->currentDevice($request);
         $this->requireActiveAdminSession($device);
 
-        $keys = $user->authenticationKeys()->orderByDesc('registered_at')->get();
+        $keys = $user->authenticationKeys()
+            // 無効化済みは一覧に出さない(20261224-hide-disabled-authentication-keys)。Projectorは行を削除しないので、ここで除外する。
+            ->where('status', '!=', AuthenticationKeyStatus::DISABLED)
+            ->orderByDesc('registered_at')
+            ->get();
 
         return AuthenticationKeyResource::collection($keys);
     }

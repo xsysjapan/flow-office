@@ -16,18 +16,6 @@ const keys: AuthenticationKey[] = [
     registered_at: '2026-07-01T09:00:00+09:00',
     disabled_at: null,
   },
-  {
-    id: 'auth-key-2',
-    user_id: '11111111-1111-1111-1111-111111111111',
-    key_type: 'fingerprint_external_id',
-    display_name: '右手人差し指',
-    status: 'disabled',
-    valid_from: null,
-    valid_until: null,
-    registered_by_user_id: '11111111-1111-1111-1111-111111111111',
-    registered_at: '2026-06-01T09:00:00+09:00',
-    disabled_at: '2026-06-15T09:00:00+09:00',
-  },
 ]
 
 function withSeeded() {
