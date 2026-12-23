@@ -146,3 +146,4 @@
 | [20261223-integration-revocation-sync](./20261223-integration-revocation-sync/spec.md) | 連携の失効をbackendと同期する(退職時の失効・mcp失効の通知・再接続時の旧連携停止・利用者への表示) | 完了 |
 | [20261223-hide-revoked-integrations](./20261223-hide-revoked-integrations/spec.md) | 解除した連携を一覧から消す(終了した対象を一覧から消す基準の策定) | 完了 |
 | [20261224-hide-disabled-authentication-keys](./20261224-hide-disabled-authentication-keys/spec.md) | 無効化した認証キーを一覧から消す | 完了 |
+| [20261224-auth-key-disable-enable-delete](./20261224-auth-key-disable-enable-delete/spec.md) | 認証キーを「無効化(有効化できる)」と「削除(一覧から消える)」に分ける。基準§2.30の改訂 | 実装中 |
