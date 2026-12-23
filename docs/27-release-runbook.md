@@ -1034,6 +1034,8 @@ SELECT id, owner_user_id, status, client_name, personal_access_token_id, last_us
 FROM application_integrations
 WHERE owner_user_id = ?
 ORDER BY updated_at DESC;
+-- 停止した連携は連携一覧には出ないが、application_integrations には status='revoked' で残る(revoked_reason に理由。20261223-hide-revoked-integrations)。
+-- 一覧に無い連携を確かめるときは、この SQL で status と revoked_reason を見る。
 
 -- 連携が使うbackendのトークン。行が無い・expires_at が過去なら401(personal_access_tokens に失効フラグは無く、削除で失効する)
 SELECT id, tokenable_id, name, abilities, last_used_at, expires_at, created_at

@@ -82,11 +82,15 @@ docs/33-usecases-attendance-external-api.md)とは別概念・別テーブルで
 
 ## UC-I003: 連携を停止・削除する
 
-1. ユーザー(または管理者、組織連携の場合)が連携一覧から対象を選ぶ
+1. 利用者が連携一覧(`GET /users/me/integrations`)から対象を選ぶ(管理者が他の社員の連携を一覧から選ぶ画面は実装していない)
 2. 「アクセストークン再発行」または「連携停止」「連携削除」を選ぶ
 3. 再発行の場合は既存トークンを失効させ、新しいトークンを発行し直す
 4. 停止・削除の場合は`$integration->personalAccessToken->delete()`し、
    `application_integration.revoked`イベントを記録する
+5. **停止した連携は連携一覧から消える**(20261223-hide-revoked-integrations 決定2)。「停止」と「削除」は同じ操作であり、
+   どちらも一覧から消す(停止=一覧から消える。論理削除・「停止済みも表示」のトグルは作らない)。行(`application_integrations`)・
+   `status='revoked'`・`revoked_reason`・イベントは残す(Projectorは行を削除しない)。停止した連携は再開できず、再接続は新しい連携として作る。
+   一覧は`status='revoked'`の行を返さない(`active`以外の値が将来増えても、再開できるものは出す)。
 
 関連イベント: `application_integration.revoked`(`reason`: 本人の停止は`user`、管理者は`admin`。理由の一覧は docs/17)
 関連テーブル: `application_integrations`
@@ -110,7 +114,7 @@ docs/33-usecases-attendance-external-api.md)とは別概念・別テーブルで
   バックオフは5分から最大60分、初回を含めて12回で破棄する。失効そのものは通知の成否に関係なく成立する(mcpの連携の削除と再接続の要求は変わらない)。
   既知の限界: 通知の欠落、リフレッシュトークンの自然失効、`PruneClients`・`cascadeOnDelete`で行が消えた場合は、backendの連携が`active`のまま残りうる(連携一覧から停止・再接続)。
 - **再接続**: mcpが再接続で新しい連携を受け取ったとき、同じ(利用者, クライアント)の旧連携の`integration_id`が新しいIDと異なれば、旧連携を`replaced`の通知で停止する(同一の持ち主の`mcp_client`だけ)。mcpは`replace_integration_id`を`exchange`に送らない(通知で置き換える)。
-- **利用者への表示**: 停止した連携の行に、`revoked_reason`に応じた案内を出す(`mcp_token_revoked`は「接続が無効になりました。AIアプリから接続し直すと再び使えます。」)。
+- **利用者への表示**: 廃止(20261223-hide-revoked-integrations)。停止した連携は一覧から消えるため、行にしか出ない失効理由の案内は作らない。`revoked_reason`は画面では使わず、監査・運用に使う(`mcp_token_revoked`の利用者への案内は、AIアプリ側の接続エラーと再接続の導線で行う)。
 
 ## UC-I004: AIクライアント(Claude・ChatGPT・Muse等)からSSO承認でMCP連携する
 
@@ -179,7 +183,7 @@ API(`McpLinkController`・`McpClientTrustController`):
 
 ## UC-I007: 連携の許可する操作を変更する(画面「API・MCP連携」)
 
-1. 「API・MCP連携」の行メニューから「許可する操作を変更」を選ぶ(管理画面の連携一覧からは縮小のみの操作を出さない。対象外)
+1. 「API・MCP連携」の行メニューから「許可する操作を変更」を選ぶ(管理画面の連携一覧は実装していない。対象外)
 2. 許可画面と同じチェックボックス群を表示する。必須の`profile:self:read`は固定。`allows_write_scopes=false`の更新系は「未検証のため選べません」
 3. 保存で`PATCH /users/me/integrations/{id}/scopes`を呼び、一覧を再取得する
 4. 注記: 「変更はすぐ反映されます。AIアプリ側の表示には再接続が必要な場合があります。」
