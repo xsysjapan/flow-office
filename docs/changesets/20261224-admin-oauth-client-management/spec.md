@@ -1,7 +1,7 @@
 # 管理画面でOAuth2アプリ(クライアント)を登録・保守できるようにする
 
 - 日付: 2026-12-24
-- ステータス: 実装中(独立レビュー反映済み=§2.1。ユーザー指示 2026-12-24「管理画面で任意のOAuth2アプリの設定もできるようにしてください」。補足の回答: 「MCPに限らないCLIで行なっている登録処理とメンテナンスです」「にん」(=認定と解釈。下の決定7))
+- ステータス: 実装中(独立レビュー反映済み=§2.1。ユーザー指示 2026-12-24「管理画面で任意のOAuth2アプリの設定もできるようにしてください」。補足の回答: 「MCPに限らないCLIで行なっている登録処理とメンテナンスです」「にん」→追加の指示「認定設定の他、任意のアプリのメンテ。目的が違うなら画面を分ける」。決定7・11)
 - 解釈と前提: 現在CLI(`php artisan mcp:register-client`・`mcp:prune-clients`)で行っているOAuth2クライアントの登録・保守を管理画面からできるようにする。登録するアプリはAIアプリに限らず任意(Claude・ChatGPT・Muse・自作アプリ等)。「にん」は、登録時に「認定アプリ」にできること、と解釈した(違っていれば決定7を直す)。
 
 ## 1. 事実
@@ -18,11 +18,11 @@
 | 4 | 登録できる種別 | **公開クライアント(PKCE・シークレットなし。既定)**と**機密クライアント(シークレットあり)**の両方。種別は登録時に決め、後から変えない。機密のシークレットは**登録直後の1回だけ表示**(再表示不可。再発行は対象外)。名前(1〜255文字)・redirect URI(1〜10件。`https`のURL、ただしローカル開発用の`http://localhost`・`http://127.0.0.1`は許可。ワイルドカード・フラグメント・`javascript:`等は不可。重複不可)。CLI`mcp:register-client`は残し、検証を同じサービス(`ClientRegistrar`)で共有する(CLIにも`https`ルール)。登録したクライアントは**検証済み**扱い(DCRではない) | 任意のアプリを登録できる。検証の抜けを防ぐ |
 | 5 | 変更 | 名前とredirect URIの変更ができる(`PATCH`)。種別・シークレットは変更不可 | |
 | 6 | 削除 | クライアントを削除できる(DCR由来も含む)。mcp側でそのクライアントのトークン(Passport)を全て失効・削除し、クライアントを削除する。backend側は`mcp_client.deleted`を受けるReactorが、そのクライアントの`active`・`disabled`の連携を全て削除(理由`client_deleted`を`IntegrationRevocationReason`に追加)し、認定(`mcp_trusted_clients`)を解除する(`UntrustMcpClient`の冪等なCommand)。同期Reactorの連鎖で1トランザクション | 原則15・17 |
-| 7 | 認定 | 登録時に「認定アプリにする」を選べる(既定オフ)。ONのとき、`mcp_client.registered`を受けるReactorが既存の`TrustMcpClient`を発行する(1回のAPI呼び出し=1つのCommand。連鎖はReactor)。認定の解除は既存の「認定アプリ」画面のまま。認定の選択には`mcp_client.trust`も必要 | 既存の認定と二重に作らない |
+| 7 | 認定 | (画面の役割分担は決定11。認定の操作は既存の「認定アプリ」画面) 登録時に「認定アプリにする」を選べる(既定オフ)。ONのとき、`mcp_client.registered`を受けるReactorが既存の`TrustMcpClient`を発行する(1回のAPI呼び出し=1つのCommand。連鎖はReactor)。認定の解除は既存の「認定アプリ」画面のまま。認定の選択には`mcp_client.trust`も必要 | 既存の認定と二重に作らない |
 | 8 | 権限 | 新しいPermission`mcp_client.manage`(名称「OAuthアプリ管理」、global)を`AccessControlCatalog`に追加し、管理者ロールに付与(`integration.manage`・`device.manage`と同じ扱い。参照箇所を洗う)。`administration` Feature配下 | |
 | 9 | backendのCommand/イベント | `RegisterMcpClient`(`mcp_client.registered`: clientId・clientName・redirectUris・isConfidential・certify(bool)・registeredByUserId・registeredAt)、`UpdateMcpClient`(`mcp_client.updated`: clientId・clientName・redirectUris・updatedByUserId)、`DeleteMcpClient`(`mcp_client.deleted`: clientId・clientName・deletedByUserId)。ハンドラは先にmcpのAPIを呼び、成功したらイベントを記録する(呼び出し後の記録失敗は、mcpの一覧に残るためそこから再確認できる=既知の限界としてdocsに記録)。シークレットはイベントに**含めない**。同じclientIdへの`registered`はmcpが発番するclient_idで冪等 | 原則1・17・18 |
 | 10 | backendの管理API | `GET /admin/oauth-clients`・`POST /admin/oauth-clients`・`PATCH /admin/oauth-clients/{id}`・`DELETE /admin/oauth-clients/{id}`(`permission:mcp_client.manage,any`)。一覧はmcpの`GET /internal/clients`の結果に、backendの認定状態(`is_certified`)と連携数(`integration_count`=`active`・`disabled`の連携で`client_id`が一致する件数)を付けて返す(mcpの結果は1回の呼び出し。N+1なし)。項目: client_id・name・redirect_uris・is_confidential・registration_type(`pre_registered`/`dynamic`)・is_certified・integration_count・created_at。登録のレスポンスは`client_id`と(機密のとき)`client_secret`を返す(この1回だけ) | |
-| 11 | 画面 | 管理メニュー「OAuthアプリ」(`/admin/oauth-clients`、`mcp_client.manage`で表示)。一覧(名前・client_id(コピー)・種別・登録方法・認定バッジ・連携数・redirect URI)・「登録する」ダイアログ(名前・redirect URI(複数行。1行1件)・種別・「認定アプリにする」)・登録直後にclient_id(と機密のシークレット。1回だけ。コピー操作つき)を表示・行の「編集」(名前・redirect URI)・「削除」(確認ダイアログに連携数と「利用中の連携も全て削除され、元に戻せません」を表示)。0件の空表示。MCP未設定のときの案内 | 端末管理・連携管理の流儀 |
+| 11 | 画面 | **画面は認定とアプリの保守で分ける**(ユーザー指示 2026-12-24「認定設定の他、任意のアプリのメンテ。目的が違うなら分けてください」。認定=組織として更新系スコープを許可するかの判断・承認の流れ(既存の「認定アプリ」画面)、保守=クライアントの登録・変更・削除(新設)で目的が違う)。既存の「認定アプリ」画面は変更しない(認定・解除はそこだけ)。新設の画面は認定状態のバッジ(と「認定アプリ」画面へのリンク)を出すだけで、認定・解除の操作は置かない(登録時の「認定アプリにする」は決定7のとおり残す)。管理メニュー「OAuthアプリ」(`/admin/oauth-clients`、`mcp_client.manage`で表示)。一覧(名前・client_id(コピー)・種別・登録方法・認定バッジ・連携数・redirect URI)・「登録する」ダイアログ(名前・redirect URI(複数行。1行1件)・種別・「認定アプリにする」)・登録直後にclient_id(と機密のシークレット。1回だけ。コピー操作つき)を表示・行の「編集」(名前・redirect URI)・「削除」(確認ダイアログに連携数と「利用中の連携も全て削除され、元に戻せません」を表示)。0件の空表示。MCP未設定のときの案内 | 端末管理・連携管理の流儀 |
 | 12 | mcpの監査 | mcpの`mcp_audit_logs`に管理APIの操作(`oauth/client_registered`・`oauth/client_updated`・`oauth/client_deleted`、client_id。シークレットは記録しない)を追記 | 運用で追えるように |
 | 13 | 対象外 | シークレットの再発行、クライアントごとのスコープ制限、DCRの有効化の画面設定、`MCP_REDIRECT_DOMAINS`の画面設定、トークン失効の個別操作、機密クライアントの`client_credentials`等の他のグラント | 範囲 |
 
