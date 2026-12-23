@@ -577,6 +577,13 @@ Route::middleware(['auth:sanctum', 'account.active', 'integration.enabled', 'fea
     // 許可する操作の変更(changesets/20261220-integration-scope-edit)。ability指定なし=限定トークンからは403(連携自身が広げられない)。
     Route::patch('/users/me/integrations/{integration}/scopes', [IntegrationController::class, 'updateScopes']);
 
+    // 管理者の全社員の連携の一覧・削除(changeset 20261224-admin-integration-delete)。権限 integration.manage。
+    // administration Featureの配下(端末管理と同じ)。通常ログインのトークンだけ(IntegrationController::canManageAllIntegrations)。
+    Route::middleware(['feature:administration', 'permission:integration.manage,any'])->group(function () {
+        Route::get('/integrations', [IntegrationController::class, 'index']);
+        Route::delete('/integrations/{integration}', [IntegrationController::class, 'destroy']);
+    });
+
     // Feature / Permission による動的な付与を許可するシステム管理機能。
     // 実効Feature・Permissionだけを認可境界にする。
     Route::prefix('admin')->middleware('feature:administration.settings')->group(function () {

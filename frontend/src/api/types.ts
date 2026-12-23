@@ -1743,6 +1743,17 @@ export interface ApplicationIntegration {
   created_at: string | null;
 }
 
+/** 管理者向けの連携一覧(`GET /integrations`)の1行。所有者が社員でない連携は`owner`がnull。 */
+export interface AdminIntegrationOwner {
+  id: string;
+  name: string;
+  employee_number: string | null;
+}
+
+export interface AdminIntegration extends ApplicationIntegration {
+  owner: AdminIntegrationOwner | null;
+}
+
 /** AIクライアントのMCP連携の許可画面(`/mcp-link`)が表示する、署名付きrequestの検証結果。 */
 export interface McpLinkRequestScope {
   key: string;

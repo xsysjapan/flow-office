@@ -1,5 +1,37 @@
 import { apiFetch } from './client'
-import type { ApplicationIntegration, IntegrationClientType, IntegrationScopeType, McpLinkRequest } from './types'
+import type {
+  AdminIntegration,
+  ApplicationIntegration,
+  IntegrationClientType,
+  IntegrationScopeType,
+  McpLinkRequest,
+  Paginated,
+} from './types'
+
+export interface FetchAdminIntegrationsOptions {
+  /** 所有者の氏名・社員番号・連携名の部分一致。 */
+  q?: string
+  clientType?: IntegrationClientType
+  status?: 'active' | 'disabled'
+  page?: number
+}
+
+/** 管理者: 全社員の有効・無効の連携を所有者つきで一覧する(`integration.manage`)。 */
+export function fetchAdminIntegrations({
+  q,
+  clientType,
+  status,
+  page,
+}: FetchAdminIntegrationsOptions = {}): Promise<Paginated<AdminIntegration>> {
+  return apiFetch('/integrations', {
+    query: { q: q || undefined, client_type: clientType, status, page },
+  })
+}
+
+/** 管理者: 連携を削除する(内部の失効。元に戻せず、一覧から消える)。 */
+export function deleteAdminIntegration(id: string): Promise<void> {
+  return apiFetch(`/integrations/${id}`, { method: 'DELETE' })
+}
 
 export function getMcpLinkRequest(request: string): Promise<{ data: McpLinkRequest }> {
   return apiFetch('/users/me/integrations/mcp-link-requests', { query: { request } })

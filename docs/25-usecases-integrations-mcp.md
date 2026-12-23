@@ -85,7 +85,7 @@ docs/33-usecases-attendance-external-api.md)とは別概念・別テーブルで
 (changeset `20261224-integration-disable-enable-delete`。画面の文言は「無効化」「有効化」「削除」。
 内部名(イベント`application_integration.revoked`・状態`revoked`・API `POST …/revoke`)は変えない。下の対応表を参照)
 
-1. 利用者が連携一覧(`GET /users/me/integrations`)から対象を選ぶ(管理者が他の社員の連携を一覧から選ぶ画面は実装していない。
+1. 利用者が連携一覧(`GET /users/me/integrations`)から対象を選ぶ(管理者が全社員の連携を一覧して削除する経路は UC-I008。
    管理者による他人の連携の無効化・有効化は対象外)
 2. 操作を選ぶ(有効な行は「無効化」「削除」、無効な行は「有効化」「削除」。再発行・許可する操作の変更は有効な行だけ)
 3. 再発行の場合は既存トークンを失効させ、新しいトークンを発行し直す(無効化中の連携は拒否する=422)
@@ -101,7 +101,8 @@ docs/33-usecases-attendance-external-api.md)とは別概念・別テーブルで
    `status='revoked'`・`revoked_reason`・イベントは残す(Projectorは行を削除しない)。削除した連携は再開できず、再接続は新しい連携として作る。
    一覧は`status='revoked'`の行を返さない。**無効化中(`disabled`)の連携は一覧に返す**(有効化で戻せるため)。
 8. **既に削除済みの連携への無効化・有効化は422**。同じ状態への無効化・有効化は冪等(何も記録せず200)。
-   無効化・有効化・削除の権限は本人のみ(他人の連携は403)。
+   無効化・有効化は本人のみ(他人の連携は403)。削除は本人、または権限`integration.manage`を持つ管理者(UC-I008)。
+   `administration` Featureだけでは他人の連携を削除できない。
 
 **状態**: `active`(有効)・`disabled`(無効化中)・`revoked`(削除済み)。
 遷移: `active`⇄`disabled`(無効化・有効化)、`active`または`disabled`→`revoked`(削除)。`revoked`からは戻らない。
@@ -211,7 +212,7 @@ API(`McpLinkController`・`McpClientTrustController`):
 
 ## UC-I007: 連携の許可する操作を変更する(画面「API・MCP連携」)
 
-1. 「API・MCP連携」の行メニューから「許可する操作を変更」を選ぶ(管理画面の連携一覧は実装していない。対象外)
+1. 「API・MCP連携」の行メニューから「許可する操作を変更」を選ぶ(管理者が全社員の連携を一覧する画面は UC-I008。許可する操作の変更は本人のみ)
 2. 許可画面と同じチェックボックス群を表示する。必須の`profile:self:read`は固定。`allows_write_scopes=false`の更新系は「未検証のため選べません」
 3. 保存で`PATCH /users/me/integrations/{id}/scopes`を呼び、一覧を再取得する
 4. 注記: 「変更はすぐ反映されます。AIアプリ側の表示には再接続が必要な場合があります。」
@@ -219,6 +220,30 @@ API(`McpLinkController`・`McpClientTrustController`):
 **権限の二重防御**: トークンの`abilities`は入口の粗い制限であり、権限そのものではない。`feature.route`・`permission`は毎リクエストで所有者の実効Feature・Permissionを再判定するため、abilityを広げても権限を超えられない(両方を満たす必要がある)。逆に、abilityを縮小すれば即座にその操作は拒否される。
 
 **原則1の扱い**: Sanctumトークンは認証情報(外部作用)で、イベント再生で再現する派生物ではない(Registered・Reissuedと同じ扱い)。`integration_scopes`(Projection)とトークンの`abilities`は、補正・作り直しで乖離しうる。本変更では両者を揃える運用コマンドは作らない(対象外)。
+
+## UC-I008: 管理者が全社員の連携を一覧して削除する
+
+(changeset `20261224-admin-integration-delete`。管理者ができるのは削除だけ。無効化・有効化・再発行・許可する操作の変更は管理者の画面に出さない)
+
+1. 管理者は `GET /integrations`(権限`integration.manage`(global)・`administration` Feature。通常ログインのトークンだけ。ability限定トークンは403)で、全社員の`active`・`disabled`の連携を一覧する。`revoked`は返さない。
+2. 各行は本人用の連携の項目(`ApplicationIntegrationResource`)に、所有者`owner`(`id`・`name`・`employee_number`。所有者が社員でなければ`null`)を加える。
+   管理者一覧では`allows_write_scopes`を付けない。
+3. 絞り込み: `q`(所有者の氏名・社員番号・連携名の部分一致)・`client_type`・`status`(`active`/`disabled`)。ページングは`GET /devices`と同じ(20件ごと。応答は`data`・`links`・`meta`)。
+4. 並び: 最終利用の新しい順(未利用は最後)、同順は接続日の新しい順。最終利用は連携トークンの`last_used_at`が正。
+5. 削除(`DELETE /integrations/{integration}`): 1回の呼び出し=1つの`RevokeIntegration`。理由は常に`admin`。有効・無効化中のどちらからでも可。
+   連携トークンを削除し、`application_integration.revoked`(`reason`=`admin`・`revokedByUserId`=管理者)を記録する。応答は204。
+   削除済みへの再実行は冪等(イベントを増やさず204)。
+6. 削除した連携は所有者の「API・MCP連携」一覧から消える(UC-I003 の決定7)。所有者への通知は作らない。
+   AIアプリ側はトークンが削除済みのため401になる。
+7. 本人用の削除(`POST /users/me/integrations/{id}/revoke`)で他人の連携を削除できるのは、`integration.manage`を持つ通常ログインのトークンの管理者だけ。
+   `administration` Featureだけでは削除できない(旧来の管理者許可は置き換えた)。本人の削除は従来どおり(理由`user`)。
+   再発行(`reissue`)と許可する操作の変更(`scopes`)の管理者許可は変更せず、従来どおり`administration`で判定する。
+8. 権限: `integration.manage`(連携管理。global)は管理者ロールに付与する。新規環境は`AccessControlSeeder`がカタログの全権限を管理者ロールへ付与する。
+   既存環境の管理者ロールへの付与は運用上の作業が必要(未作成。`device.manage`と同じ扱い)。
+
+関連イベント: `application_integration.revoked`(新しいイベントは追加しない。理由の一覧は docs/17)
+関連テーブル: `application_integrations`(所有者は`owner_user_id`で`users`を参照)、`personal_access_tokens`(最終利用の並べ替え)
+関連権限: `integration.manage`(全社。管理者ロールに付与)
 
 ## アプリ・MCP連携管理画面(UI)
 
