@@ -17,7 +17,10 @@ class EffectiveAccessController extends Controller
         summary: '自分の実効Feature・Permission・現在のトークンのスコープを取得する',
         description: '`token_scopes`は現在のトークンのability。通常のログイン(フルアクセス)は`["*"]`、連携の限定トークンはその許可する操作の配列。MCPは実行時にこれで許可を照合する。',
         tags: ['認証'],
-        responses: [new OA\Response(response: 200, description: 'features・permissions・global_permissions・explanation・token_scopes')],
+        responses: [
+            new OA\Response(response: 200, description: 'features・permissions・global_permissions・explanation・token_scopes'),
+            new OA\Response(response: 403, description: 'アカウントが利用できない(退職・無効化・停止・承認待ち)。本文に`error_code: "account_inactive"`を含む。機能・権限不足の403には`error_code`は付かない'),
+        ],
     )]
     public function __invoke(Request $request, EffectiveAccessResolver $resolver): JsonResponse
     {

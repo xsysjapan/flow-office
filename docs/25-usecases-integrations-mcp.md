@@ -39,7 +39,13 @@ docs/33-usecases-attendance-external-api.md)とは別概念・別テーブルで
 - `leave:self:read` / `leave:self:create`
 - `schedule:self:read`
 - `report:self:import`
-- `approver:search`(承認者候補の検索。表示名「承認者候補の検索」。参照系で、更新系ではない。
+- `notifications:self:read`(自分の通知を閲覧する。表示名「自分の通知を閲覧する」。参照系で、更新系ではない。
+  Feature・Permissionは要求せず全員が許可できる。既存の連携は持たず、許可範囲の変更(本人のみ拡大)で付与する。
+  申請・タスクの読み取りは`tasks:self:read`。段階3の`GET /me/overview`の`notifications`ブロックの条件)
+- `tasks:self:read`(自分の申請・タスクを閲覧する。表示名「自分の申請・タスクを閲覧する」。自分の申請の状況・承認待ちの件数・
+  担当バックオフィスタスクの件数が対象。参照系で、更新系ではない。スコープ自体のFeature・Permissionは要求せず、
+  項目ごとの判定はブロック側で行う(段階3)。既存の連携は持たず、許可範囲の変更(本人のみ拡大)で付与する)
+- `approver:search`(承認者候補(氏名・所属)を検索する。表示名「承認者候補(氏名・所属)を検索する」。参照系で、更新系ではない。
   `GET /users/search`だけに使える。必須のFeature・Permissionは設けない。個人の勤怠・休暇の閲覧権限は含まない。
   この限定トークン(`*`能力を持たないトークン)では、backendが次を強制する(20261220-approver-search-hardening)。
   `permission=approval.execute`かつ`matches_any_scope=1`に固定し、`permission`・`matches_any_scope`・`ids`の指定は無視する。
@@ -64,26 +70,80 @@ docs/33-usecases-attendance-external-api.md)とは別概念・別テーブルで
 
 - 再発行はしない(トークン文字列は変えない。mcpの保存トークンが無効にならない)。`ChangeIntegrationScopes`→
   `application_integration.scopes_changed`を記録し、同じトランザクションでトークンの`abilities`を更新する。次のリクエストから反映される。
-- `profile:self:read`は常に含める(欠落しても422にしない)。既知のスコープ以外・停止済みは422(項目`scopes`)。差分が無ければ200で何も記録しない。
+- `profile:self:read`は常に含める(欠落しても422にしない)。既知のスコープ以外・削除済み・無効化中は422(項目`scopes`。無効化中は`integration_disabled`とは別の判定)。差分が無ければ200で何も記録しない。
 - **縮小は常に可**(本人・管理者)。**拡大は本人のみ**。管理者が拡大を含む変更(混在含む)を行うと全体を403にする(他人の連携の権限を広げられない)。
 - 個人トークンの拡大は列挙値のみ(登録時と同じ)。`mcp_client`の拡大は、追加するスコープだけを検査する(既存の保有分は再検査しない):
   (a) クライアントが要求した範囲(`claim_scopes`)の内であること。旧連携(`claim_scopes`がnull)は拡大できず、再接続を案内する。
   (b) 更新系(`McpLinkScopePolicy::WRITE_SCOPES`)は、mcpが検証済みと署名した(`is_client_verified`)か、編集時点で組織が認定している(`McpClientTrustPolicy`)こと。認定解除後は更新系の拡大はできないが、縮小はできる。
   (c) Feature・Permissionは所有者について検査する(操作者ではない。`McpLinkScopePolicy::accessViolations`)。
-- 判定順は 404(連携なし)→403(他人・管理者の拡大)→422(停止済み・未知のスコープ・検査違反)。
+- 判定順は 404(連携なし)→403(他人・管理者の拡大)→422(削除済み・無効化中・未知のスコープ・検査違反)。
 - 限定トークン(連携自身)からは呼べない。このルートには`ability:`を付けず、`EnsureFullAccessOrExplicitAbility`で403になる(連携自身が自分の権限を広げられない)。
 - 一覧(`GET /users/me/integrations`)の各連携に`scopes`と`allows_write_scopes`(その連携で更新系を拡大できるか。個人トークンは常にtrue)を返す。
 
-## UC-I003: 連携を停止・削除する
+## UC-I003: 連携を無効化・有効化・削除する
 
-1. ユーザー(または管理者、組織連携の場合)が連携一覧から対象を選ぶ
-2. 「アクセストークン再発行」または「連携停止」「連携削除」を選ぶ
-3. 再発行の場合は既存トークンを失効させ、新しいトークンを発行し直す
-4. 停止・削除の場合は`$integration->personalAccessToken->delete()`し、
-   `application_integration.revoked`イベントを記録する
+(changeset `20261224-integration-disable-enable-delete`。画面の文言は「無効化」「有効化」「削除」。
+内部名(イベント`application_integration.revoked`・状態`revoked`・API `POST …/revoke`)は変えない。下の対応表を参照)
 
-関連イベント: `application_integration.revoked`
+1. 利用者が連携一覧(`GET /users/me/integrations`)から対象を選ぶ(管理者が全社員の連携を一覧して削除する経路は UC-I008。
+   管理者による他人の連携の無効化・有効化は対象外)
+2. 操作を選ぶ(有効な行は「無効化」「削除」、無効な行は「有効化」「削除」。再発行・許可する操作の変更は有効な行だけ)
+3. 再発行の場合は既存トークンを失効させ、新しいトークンを発行し直す(無効化中の連携は拒否する=422)
+4. **無効化**(`POST /users/me/integrations/{id}/disable`): 状態を`disabled`にする(`application_integration.disabled`)。
+   **トークンは削除しない**。無効な間、その連携のトークンで行う呼び出しは HTTP 403 `{message:'この連携は無効化されています。', error_code:'integration_disabled'}` で拒否する。
+   確認ダイアログは出さない(元に戻せる)。成功表示は「〇〇を無効化しました」
+5. **有効化**(`POST /users/me/integrations/{id}/enable`): 状態を`active`に戻す(`application_integration.enabled`)。
+   同じトークンでそのまま使える(再発行・再接続は不要)。成功表示は「〇〇を有効化しました」
+6. **削除**(`POST /users/me/integrations/{id}/revoke`): `active`・`disabled`のどちらからでもできる。
+   `$integration->personalAccessToken->delete()`し、`application_integration.revoked`イベントを記録する(`reason`: 本人の削除は`user`、管理者は`admin`)。
+   削除は元に戻せない。確認ダイアログを出し、「削除すると元に戻せません。必要なら新しく連携し直してください。」の趣旨を示す
+7. **削除した連携は連携一覧から消える**(20261223-hide-revoked-integrations 決定2)。行(`application_integrations`)・
+   `status='revoked'`・`revoked_reason`・イベントは残す(Projectorは行を削除しない)。削除した連携は再開できず、再接続は新しい連携として作る。
+   一覧は`status='revoked'`の行を返さない。**無効化中(`disabled`)の連携は一覧に返す**(有効化で戻せるため)。
+8. **既に削除済みの連携への無効化・有効化は422**。同じ状態への無効化・有効化は冪等(何も記録せず200)。
+   無効化・有効化は本人のみ(他人の連携は403)。削除は本人、または権限`integration.manage`を持つ管理者(UC-I008)。
+   `administration` Featureだけでは他人の連携を削除できない。
+
+**状態**: `active`(有効)・`disabled`(無効化中)・`revoked`(削除済み)。
+遷移: `active`⇄`disabled`(無効化・有効化)、`active`または`disabled`→`revoked`(削除)。`revoked`からは戻らない。
+
+**画面の「削除」=内部の失効**(対応表。決定1)
+
+| 画面・文書の語 | 操作(API) | 内部の状態・イベント | 元に戻せるか |
+|---|---|---|---|
+| 無効化 | `POST …/disable` | `disabled`・`application_integration.disabled` | 有効化で戻せる |
+| 有効化 | `POST …/enable` | `active`・`application_integration.enabled` | (無効化の取り消し) |
+| 削除 | `POST …/revoke` | `revoked`・`application_integration.revoked`(`reason`) | 戻せない |
+
+**無効化中の拒否**(決定5): ミドルウェア`EnsureIntegrationEnabled`(`auth:sanctum`・`account.active`の後ろ。認証済みグループ全体)が、
+連携トークンで認証されたリクエストの連携が`disabled`のとき403を返す。判定は現在のトークンの`personal_access_tokens.id`が
+`status='disabled'`の連携に紐づくかの1クエリで行う。通常のログイン(連携でないトークン)には影響しない。
+公開エンドポイント(`POST /integrations/mcp-link/exchange`・`POST /integrations/mcp-link/revoke`)は対象外。
+mcpは、この403(`integration_disabled`)では連携を失効させない(`docs/changesets/20261224-integration-disable-enable-delete` 決定6)。
+
+関連イベント: `application_integration.disabled`・`application_integration.enabled`・`application_integration.revoked`(`reason`: 本人の削除は`user`、管理者は`admin`。理由の一覧は docs/17)
 関連テーブル: `application_integrations`
+
+### 退職・無効化・mcpの失効との同期(changesets/20261223-integration-revocation-sync)
+
+- **利用者の退職・無効化**: `account_status`が`active`・`leave`以外へ変わったら(`user.profile_updated`・`external_hr.import_applied`)、
+  その利用者の`status != 'revoked'`(有効・無効化中)の連携を全て削除(失効)する(同期Reactor `RevokeIntegrationsOnAccountDeactivatedReactor`。
+  `reason=account_inactive`。同じトランザクション)。復帰(`active`・`leave`へ戻す)では連携を復活させず、再接続が必要。
+- **既存データ**: 導入前に退職・無効化された利用者の残っている連携は、管理画面の運用コマンド
+  `integrations:revoke-for-inactive-accounts`(試し実行が既定。`--execute`で実行。冪等。無効化中の連携も対象)で停止する。
+- **mcpの失効の通知**: mcpが`TokenRevoker`で連携を失効させたら、backendへ`POST /integrations/mcp-link/revoke`で通知する
+  (`X-Mcp-Link-Secret`の共有シークレット。本文 `integration_id`・`reason`(`token_revoked`|`replaced`)・`owner_email`・
+  `replaced_by`(`replaced`のとき必須)。`reason`は`mcp_token_revoked`・`replaced`へ写像して保存する)。
+  backendは、該当する連携(`mcp_client`・`active`・持ち主のメールが大文字小文字を無視して一致。`replaced`は新しい連携も同じ持ち主の`mcp_client`)
+  だけを停止し、該当しない通知(存在しない・失効済み・別の持ち主・メール不一致など)は204で何も変えない。
+  1回の呼び出しで`RevokeIntegrationOnMcpNotice`を1つdispatchする。レートリミッタは`mcp-link-revoke`(1分600回。exchangeとは別のバケット)。
+  メールはログ・イベントに出さない。
+- **mcp側の送信と再送**(mcp/): 通知は利用者の応答を遅らせないよう、レスポンス送出後に送る。接続3秒・全体5秒。2xxで完了、422は再送しない(破棄してreport)。
+  それ以外(401・404・429・5xx・タイムアウト・共有シークレット未設定)は`pending_integration_revocations`に残し、`mcp:retry-revocation-notices`(5分ごと)が再送する。
+  バックオフは5分から最大60分、初回を含めて12回で破棄する。失効そのものは通知の成否に関係なく成立する(mcpの連携の削除と再接続の要求は変わらない)。
+  既知の限界: 通知の欠落、リフレッシュトークンの自然失効、`PruneClients`・`cascadeOnDelete`で行が消えた場合は、backendの連携が`active`のまま残りうる(連携一覧から停止・再接続)。
+- **再接続**: mcpが再接続で新しい連携を受け取ったとき、同じ(利用者, クライアント)の旧連携の`integration_id`が新しいIDと異なれば、旧連携を`replaced`の通知で停止する(同一の持ち主の`mcp_client`だけ)。mcpは`replace_integration_id`を`exchange`に送らない(通知で置き換える)。
+- **利用者への表示**: 廃止(20261223-hide-revoked-integrations)。停止した連携は一覧から消えるため、行にしか出ない失効理由の案内は作らない。`revoked_reason`は画面では使わず、監査・運用に使う(`mcp_token_revoked`の利用者への案内は、AIアプリ側の接続エラーと再接続の導線で行う)。
 
 ## UC-I004: AIクライアント(Claude・ChatGPT・Muse等)からSSO承認でMCP連携する
 
@@ -152,7 +212,7 @@ API(`McpLinkController`・`McpClientTrustController`):
 
 ## UC-I007: 連携の許可する操作を変更する(画面「API・MCP連携」)
 
-1. 「API・MCP連携」の行メニューから「許可する操作を変更」を選ぶ(管理画面の連携一覧からは縮小のみの操作を出さない。対象外)
+1. 「API・MCP連携」の行メニューから「許可する操作を変更」を選ぶ(管理者が全社員の連携を一覧する画面は UC-I008。許可する操作の変更は本人のみ)
 2. 許可画面と同じチェックボックス群を表示する。必須の`profile:self:read`は固定。`allows_write_scopes=false`の更新系は「未検証のため選べません」
 3. 保存で`PATCH /users/me/integrations/{id}/scopes`を呼び、一覧を再取得する
 4. 注記: 「変更はすぐ反映されます。AIアプリ側の表示には再接続が必要な場合があります。」
@@ -160,6 +220,70 @@ API(`McpLinkController`・`McpClientTrustController`):
 **権限の二重防御**: トークンの`abilities`は入口の粗い制限であり、権限そのものではない。`feature.route`・`permission`は毎リクエストで所有者の実効Feature・Permissionを再判定するため、abilityを広げても権限を超えられない(両方を満たす必要がある)。逆に、abilityを縮小すれば即座にその操作は拒否される。
 
 **原則1の扱い**: Sanctumトークンは認証情報(外部作用)で、イベント再生で再現する派生物ではない(Registered・Reissuedと同じ扱い)。`integration_scopes`(Projection)とトークンの`abilities`は、補正・作り直しで乖離しうる。本変更では両者を揃える運用コマンドは作らない(対象外)。
+
+## UC-I008: 管理者が全社員の連携を一覧して削除する
+
+(changeset `20261224-admin-integration-delete`。管理者ができるのは削除だけ。無効化・有効化・再発行・許可する操作の変更は管理者の画面に出さない)
+
+1. 管理者は `GET /integrations`(権限`integration.manage`(global)・`administration` Feature。通常ログインのトークンだけ。ability限定トークンは403)で、全社員の`active`・`disabled`の連携を一覧する。`revoked`は返さない。
+2. 各行は本人用の連携の項目(`ApplicationIntegrationResource`)に、所有者`owner`(`id`・`name`・`employee_number`。所有者が社員でなければ`null`)を加える。
+   管理者一覧では`allows_write_scopes`を付けない。
+3. 絞り込み: `q`(所有者の氏名・社員番号・連携名の部分一致)・`client_type`・`status`(`active`/`disabled`)。ページングは`GET /devices`と同じ(20件ごと。応答は`data`・`links`・`meta`)。
+4. 並び: 最終利用の新しい順(未利用は最後)、同順は接続日の新しい順。最終利用は連携トークンの`last_used_at`が正。
+5. 削除(`DELETE /integrations/{integration}`): 1回の呼び出し=1つの`RevokeIntegration`。理由は常に`admin`。有効・無効化中のどちらからでも可。
+   連携トークンを削除し、`application_integration.revoked`(`reason`=`admin`・`revokedByUserId`=管理者)を記録する。応答は204。
+   削除済みへの再実行は冪等(イベントを増やさず204)。
+6. 削除した連携は所有者の「API・MCP連携」一覧から消える(UC-I003 の決定7)。所有者への通知は作らない。
+   AIアプリ側はトークンが削除済みのため401になる。
+7. 本人用の削除(`POST /users/me/integrations/{id}/revoke`)で他人の連携を削除できるのは、`integration.manage`を持つ通常ログインのトークンの管理者だけ。
+   `administration` Featureだけでは削除できない(旧来の管理者許可は置き換えた)。本人の削除は従来どおり(理由`user`)。
+   再発行(`reissue`)と許可する操作の変更(`scopes`)の管理者許可は変更せず、従来どおり`administration`で判定する。
+8. 権限: `integration.manage`(連携管理。global)は管理者ロールに付与する。新規環境は`AccessControlSeeder`がカタログの全権限を管理者ロールへ付与する。
+   既存環境の管理者ロールへの付与は運用上の作業が必要(未作成。`device.manage`と同じ扱い)。
+
+関連イベント: `application_integration.revoked`(新しいイベントは追加しない。理由の一覧は docs/17)
+関連テーブル: `application_integrations`(所有者は`owner_user_id`で`users`を参照)、`personal_access_tokens`(最終利用の並べ替え)
+関連権限: `integration.manage`(全社。管理者ロールに付与)
+
+## UC-I009: 管理者がOAuthアプリを登録・変更・削除する(画面「OAuthアプリ」)
+
+(変更セット `20261224-admin-oauth-client-management`。認定の操作は既存の「認定アプリ」画面のまま(UC-I005)。
+この画面は認定の状態をバッジで表示し、リンクで「認定アプリ」へ行けるだけで、認定・解除の操作は置かない)
+
+1. 管理者は `GET /admin/oauth-clients`(権限`mcp_client.manage`(global)・`administration` Feature)で、OAuth2クライアント(MCPクライアント)の一覧を見る。
+   項目: client_id・name・redirect_uris・is_confidential・registration_type(`pre_registered`=管理画面・CLIで登録 / `dynamic`=DCR)・
+   is_certified(認定中か)・integration_count(有効・無効化中の連携の件数)・created_at・is_orphan。名前昇順。ページングなし。
+   クライアントの正はmcp側(Passport)で、backendはmcpの内部管理API(`GET /internal/clients`)の結果に認定と連携数を付けて返す。
+2. 登録(`POST /admin/oauth-clients`): 名前(1〜255文字)・redirect URI(1〜10件)・種別(`is_confidential`。既定は公開=PKCE・シークレット無し。機密は
+   シークレットを発行する)・「認定アプリにする」(`is_certified`。既定オフ)。
+   backendは検証のあと、mcpの内部APIで登録し(client_idが発番される)、成功後に`mcp_client.registered`を記録する。
+   `is_certified`が真なら、同じ連鎖で既存の`TrustMcpClient`が認定する(`mcp_client.trusted`)。認定には`mcp_client.trust`も必要。
+   応答は201で、`client_id`と(機密のとき)`client_secret`を返す。**`client_secret`は登録の応答にこの1回だけ**(再表示不可。再発行は対象外)。
+3. 変更(`PATCH /admin/oauth-clients/{clientId}`): 名前とredirect URIだけ変えられる(種別・シークレットは変えられない)。
+   DCR由来(`dynamic`)のアプリは編集できない(422)。存在しなければ404。mcpのPATCHの成功後に`mcp_client.updated`を記録する。
+4. 削除(`DELETE /admin/oauth-clients/{clientId}`): mcpの内部APIで削除し(トークン・クライアントを削除)、成功後に`mcp_client.deleted`を記録する。
+   同じ連鎖で、そのclient_idの有効・無効化中の連携を理由`client_deleted`で削除し(トークンも削除)、認定を解除する。
+   削除は`mcp_client.manage`だけで行える(認定の権限は要らない)。冪等(存在しなくても204)。
+   mcpに無くても、backendに連携・認定が残っていれば掃除する(一覧では`is_orphan`=true で出る)。
+5. 検証(登録・変更で同じ規則。mcpも同じ規則で検査する): `https`のURLのみ。`http`はホストが完全一致で`localhost`・`127.0.0.1`・`[::1]`のときだけ許可。
+   userinfo(`user@`)・フラグメント・ワイルドカード(`*`)・`\`・パスの`..`・カスタムスキーム(ネイティブアプリ)は不可。
+   1件2048文字以内、1〜10件、正規化後(スキーム・ホストを小文字にした値)の重複は不可。管理者の登録は`MCP_REDIRECT_DOMAINS`(DCRの許可オリジン)を受けない。
+   同じ名前の登録は許可し、登録ダイアログで警告する。「検証済み」の意味は、承認ページで未検証の警告が出ないこと。
+6. 権限: 一覧・登録・変更・削除は`mcp_client.manage`(global)が必要(`administration`だけでは403)。能力限定トークンは403。
+   登録で「認定アプリにする」を選ぶには、さらに`mcp_client.trust`が必要(無ければmcpを呼ぶ前に422)。
+7. mcpの未設定・無効・到達不能・タイムアウト・非2xxは、422 `OAuthアプリの管理サーバー(MCP)に接続できませんでした。`(操作は未完了。何も記録しない)。
+   未設定は422「MCPが設定されていません」(docs/27)。
+
+既知の限界(docs/03-architecture.md 3.10「外部副作用を持つCommand」):
+- mcpの成功後に`mcp_client.registered`の記録が失敗したら、mcpの登録を取り消す補償をbest effortで試みる。補償も失敗したら、
+  mcpの一覧に残るので、管理画面の一覧で確認して削除する(このとき一覧には連携・認定が無いので孤児にはならない)。
+- mcpの削除の成功後に記録が失敗したら、mcpには無いがbackendに連携・認定が残る(孤児)。一覧に`is_orphan`で出るので、削除で掃除する。
+- OAuthアプリの名前は登録・変更時点の値。認定の名前・接続先(`mcp_trusted_clients`)と既存の連携の`client_name`は、名前の変更に追随しない。
+  redirect URIを変えても発行済みのトークンは有効で、新しい認可から新しいURIを使う。
+- 同じ名前のアプリは登録できる(client_idで区別する)。
+
+関連イベント: `mcp_client.registered`・`mcp_client.updated`・`mcp_client.deleted`(docs/17)、`application_integration.revoked`(理由`client_deleted`)、`mcp_client.trusted`・`mcp_client.untrusted`
+関連権限: `mcp_client.manage`(OAuthアプリ管理。全社)、`mcp_client.trust`(認定。登録時の「認定アプリにする」と認定の解除画面で必要)
 
 ## アプリ・MCP連携管理画面(UI)
 
@@ -210,7 +334,7 @@ MCPサーバー(mcp/)はClaudeそのものを信用せず、mcp/自身が発行�
   (`mcp_user_backend_tokens.granted_scopes`。ユーザー×クライアントごと)と、backendのFeature・Permission
   (`/access/me`)で制御する。各ツールは一覧(`shouldRegister`)と実行時の両方で確認する
 - 認可コード+PKCEは`S256`のみ(`plain`・省略は拒否)。アクセストークン15分、リフレッシュトークン30日(設定可)
-- クライアント登録は事前登録(`php artisan mcp:register-client`等)が正。DCRは`MCP_DCR_ENABLED`で有効にした場合のみで、
+- クライアント登録は管理画面「OAuthアプリ」(UC-I009)が正。CLI(`php artisan mcp:register-client`)は補助で、同じredirect URIの検証を使う。DCRは`MCP_DCR_ENABLED`で有効にした場合のみで、
   `mcp.redirect_domains`は前方一致(末尾`/`付与)で許可するオリジンに限定する(`laravel/mcp`の既定の`*`は全開放のため禁止)。
   許可オリジンの既定値(`MCP_REDIRECT_DOMAINS`が**未設定**のとき): `https://claude.ai`・`https://claude.com`・`https://chatgpt.com`・`https://agent.meta.ai`
   (定数は`mcp/config/mcp.php`)。`MCP_REDIRECT_DOMAINS`を**設定すると既定は使われず**その値だけになる。**空文字(`MCP_REDIRECT_DOMAINS=`)は許可なし**で、
@@ -223,28 +347,79 @@ MCPサーバー(mcp/)はClaudeそのものを信用せず、mcp/自身が発行�
   値を入力したときは、その値だけを許可するオリジンとして設定する(例: `https://agent.meta.ai`)。
   未検証クライアントの同意画面は毎回表示される。
   事前登録クライアントはDCR有効時も併用できる。DCR無効時は`registration_endpoint`を広告しない(docs/27 7節の疎通確認)
-- 退職・無効化(backendが401/403)・連携停止・`MCP_ENABLED=false`で即時に拒否する。refreshはPassport内で完結するため、
+- 失効するのは次のいずれかのとき(`BackendSession::needsRevocation`。リフレッシュ時の確認も同じ判定): backendが**401**を返したとき
+  (連携の削除・停止、トークンの期限切れ・削除)、**403かつ本文の`error_code=account_inactive`**(退職・停止・無効化。`EnsureActiveAccount`)、
+  **`/access/me`が403**(連携トークンのability欠落・アカウント状態。時間では回復しないため再接続させる)。
+  これらで連携を失効させ、再接続(承認し直し)が必要になる。`MCP_ENABLED=false`・連携停止でも即時に拒否する。refreshはPassport内で完結するため、
   失効は次のツール呼び出し時になる場合がある(短いアクセストークンで影響を限定する)
+- **403で失効しない**: 機能の一時停止・権限不足・ルート固有のability不足など、上記以外の403は、そのツールのエラー(`isError`。
+  `flow-office APIエラー(HTTP 403): …`)として返し、連携・トークンは保持する(権限が戻れば次の呼び出しから使える)。
+  無効化中の403(`error_code=integration_disabled`)は、`/access/me`の403でも失効しない(利用者が有効化すれば同じトークンで再開できる)。このとき業務ツールは一覧・検索に全て出し、呼び出しは専用の文言(「この連携は無効化されています。…」)のツールエラーで止める(backendへ送らない)。一括反映の書き込み中に無効化されたときは、その日を`REJECTED`(`INTEGRATION_DISABLED`)にして以降を止める。
+  5xx・タイムアウトでも失効しない。機能・権限の宣言(`requiredFeatures`・`requiredPermissions`)どおり、持たない機能のツールは一覧・実行から外す
+  (`tests/Feature/Mcp/ToolRouteRequirementsTest`が宣言と契約フィクスチャのルート要件の一致を確かめる)
+- **タイムアウト**(`BackendUnreachableException`。失効しない。ツールエラーで返し、結果は`backend_error`): 確認(`/access/me`・リフレッシュ時)が到達不能なら
+  「flow-officeの応答がありません。操作は実行していません。時間をおいて再試行してください。」(この間はツールを一覧から外す)。
+  本体のGETは「操作は変更していません。再試行できます。」、本体のPOST/PUT/DELETEは「操作は実行済みの可能性があります。再実行する前に現在の状態を確認してください。」。
+  月次下書きへの一括反映(`bulk_update_attendance_days`等)で書き込みがタイムアウトした日は`UNKNOWN_RESULT`(`REJECTED`にはしない)とし、
+  以降の日は処理せず`NOT_ATTEMPTED`で返す。その下書きは要確認(`NEEDS_REVIEW`)。`UNKNOWN_RESULT`・`NOT_ATTEMPTED`を含む結果は冪等キーにキャッシュしない
+- 監査: 失効は`mcp_audit_logs`に`result='revoked'`の行(1リクエストにつき1行。`backend_status`・`backend_path`付き)を残し、365日保持する(他の行は90日)。
+  調査手順は`docs/27-release-runbook.md`の「MCP連携が401になったとき」
 - `/access/me`が`profile:self:read`の無い限定トークンを403で拒否していた期間(`ability:`が無かった期間)に失効した連携は、
   自動では戻らない。該当する連携は再接続が必要(「API・MCP連携」画面で再度連携する)
 - 同意は毎回UC-I004の許可画面で取得し、使い回さない
 
+#### resourceの扱い(RFC 8707。変更セット `20261223-mcp-resource-indicator`)
+
+- **段階導入**: 設定`MCP_RESOURCE_ENFORCEMENT`(`mcp.resource_enforcement`)で`off`・`log`・`enforce`を切り替える。**既定は`log`**
+  (不正値も`log`として扱い、警告しない)。
+  - `off`: 何もしない。
+  - `log`: 拒否せず、`resource`が送られた認可・トークン(authorization_code・refresh_token)の要求を`mcp_audit_logs`に記録する
+    (`tool_name='oauth/resource'`、`result='match'|'mismatch'`、`client_id`、`request_id`、受信した値を`detail`へ。制御文字を除き255文字まで)。
+  - `enforce`: 認可と`authorization_code`の発行で不一致を拒否する(`invalid_target`)。**`refresh_token`は`enforce`でも拒否せず記録のみ**
+    (既発行のトークンの更新で、開通済みの接続を壊さないため)。
+  - 実機(Claude・ChatGPT・Muse)が実際に送る値を`log`で確認してから`enforce`にする(手順は`docs/27-release-runbook.md`のMCP節)。
+- **正規リソースURI**: `ResourceIndicator::resourceUri()`(`url('/'.trim(mcp.path,'/'))`)。PRMの`resource`と同じ値を使う。
+- **未送信は通す**: `resource`が送られない要求は検査せず、記録もしない(実クライアントが送るかは接続検証表で確認する)。
+- **拒否の位置**: 認可は`client_id`・`redirect_uri`の検証の後、承認ページ(backend)へ進む前。`redirect_uri`が検証済みなら`state`付きで
+  `error=invalid_target`をリダイレクトし、無ければJSON 400。トークンは`/oauth/token`の前段(`ValidateTokenResource`)で検査し、
+  認可コードの消費・backendへの確認・失効より前に拒否する(HTTP 400 `{"error":"invalid_target","error_description":"..."}`)。
+- **正規化**: scheme・hostは小文字、既定ポート(https:443・http:80)の明示は除く、パーセントエンコードの16進は大文字、
+  パスの末尾スラッシュは除く(`/flow-office/mcp`と`/flow-office/mcp/`は同一)。クエリ・フラグメント・ユーザー情報があれば不一致。
+  同名の`resource`が複数あれば全てが一致する必要がある(`resource[]`形式・空文字・非文字列は不一致)。同名キーは生のクエリ文字列・
+  フォーム本文から全て列挙して検査する(後勝ちに頼らない)。
+
 #### 既知の制約(標準のPassport・`laravel/mcp`が未対応のもの)
 
-RFC 8707の`resource`検証(JWTの`aud`はクライアントID。`mcp/`専用の認可サーバーとして運用して限定する)、RFC 7009のrevoke
+RFC 8707の`resource`の保存・照合(トークンへの埋め込みは行わず、発行の時点で検査する方式。上記「resourceの扱い」)、RFC 7009のrevoke
 エンドポイント(失効は連携の停止・backendの401判定)、CIMD、RFC 9207、MCP用の細かいOAuthスコープ。
 いずれも標準が対応した時点で再検討する。
 
 ### MCPツール一覧(最低限)
 
-(下記は全31ツール。`tools/list`に出るのはうち10個(入口2+直接公開8)で、残り23個は遅延ロード。「ツールの遅延ロード」参照)
+(下記は全32ツール。`tools/list`に出るのはうち10個(入口2+直接公開8)で、残りは遅延ロード。「ツールの遅延ロード」参照)
 
 **読み取り系**
 
 `get_my_profile` / `get_my_attendance_month` / `get_my_attendance_day` /
 `get_my_attendance_events` / `get_my_work_schedule` / `get_my_calendar` /
-`get_my_leave_requests` / `get_my_monthly_summary` / `get_my_monthly_attendance_status`
+`get_my_leave_requests` / `get_my_leave_balance` / `get_my_overview` / `get_my_monthly_summary` / `get_my_monthly_attendance_status`
 
+- `get_my_leave_balance`(`leave:self:read`): 自分の休暇の残数(有給・特別休暇(種別ごと)・代休)を、backendの`GET /leave/balance/mine`で取得する。有給は残日数の合計と付与ごとの残日数・有効期限、特別休暇は有効な種別ごとの合計と付与、代休は残日数・残分数の合計と付与を返す(代休の仮付与は`is_provisional=true`で示し、`provisional_remaining_days/minutes`が合計のうちの仮付与分。仮付与は月次勤怠を提出するまで使えない分)。合計はbackendで計算し、mcpでは計算しない。残数に算入するのは期限内(期限日当日は有効)の付与だけで、`GET /paid-leave/grants/mine`・`GET /special-leave/grants/mine`・`GET /compensatory-leave/grants/mine`と同じ条件。代休の残数は、未充当の消化(申請中の全量・承認済みで充当できなかった分)を差し引いた値(backendで計算。仮付与分は`provisional_remaining_*`で、仮付与の残数から未充当を差し引く)。backendの`compensatory`ブロックは未充当の合計を`compensatory.unallocated_days`・`compensatory.unallocated_minutes`(取消以外の消化の合計。申請中は全量)で返す(mcpは計算せず、そのまま示す)。残日数は`get_my_leave_requests`(申請一覧)では分からない。
+  - 時間単位年休の扱い(`RequestPaidLeaveHandler`の調査結果、変更セット `20261221-my-overview-and-leave-coverage` §3.1(3)): 時間休は取得時間×60÷所定労働時間(日)を小数1桁に丸めて日数として付与から消化されるため、有給の残日数(日数)に含まれる。残数に時間(分)としては表示しない。
+  - 休暇の機能(`paid_leave.requests`)を持たない会社では`GET /leave/balance/mine`を呼ばず、「この会社では休暇の残数を利用できません。」の案内を返す(呼ぶ前に案内を返すため。`/access/me`のfeaturesで判定)。
+- `get_my_leave_requests`(`leave:self:read`): 休暇申請の一覧を`kind`で選ぶ(省略は`paid`)。`paid`は`GET /paid-leave/requests/mine`、`special`は`GET /special-leave/requests/mine`、`compensatory`は`GET /compensatory-leave/requests/mine`、`shift_swap`は`GET /shift-swap/requests/mine`を呼ぶ。`paid`・`special`・`compensatory`は新しい順(対象日の降順)に20件ずつ返し、応答のmetaにページ情報が入る。各申請は`dates`・`requested_days`・`target_date`・`cancellation`を持つ。`shift_swap`は全件を新しい順で返し、各申請は`status`・`target_date`・`substitute_date`・`return_comment`などを持つ(`dates`・`requested_days`は無い)。不正な`kind`は検証エラーでbackendを呼ばない。
+  - 機能の判定(`/access/me`のfeatures): `paid`・`special`・`compensatory`は`paid_leave.requests`、`shift_swap`は`workflow.requests`が要る。持たない会社では一覧を呼ばず、「この会社では○○を利用できません。」の案内を返す(エラーにせず、連携も失効させない)。
+- 自分の情報の総合API(`GET /me/overview`、段階3): 今日の勤務・今月の残業・休暇残数・通知・タスクを1回で返す(`ability:profile:self:read`。副作用なし)。`?include=profile,today,month,leave,notifications,tasks`で絞り込み(省略=許可のある全ブロック、未知の値は422)。許可の無いブロックはキーを省略し、`blocks_unavailable`にブロック名を入れる(理由は区別しない)。ブロックの許可は、トークンのscope(`attendance:self:read`・`leave:self:read`・`notifications:self:read`・`tasks:self:read`)と本人のFeature・Permissionで決まる(`McpLinkScopePolicy`と同じ判定)。`tasks.approvals_pending_count`は承認権限(`approval.execute`)を持つときだけ、`tasks.backoffice_tasks_count`はバックオフィスのFeatureと権限を持つときだけ出す。承認待ちは申請と勤怠の月次承認の合計で、同じ月は1回だけ数える。期限超過は数えない。日付は利用者のタイムゾーン基準。mcpのツール`get_my_overview`(遅延ロード)は、必要スコープを`profile:self:read`のみとし、`include`(配列またはカンマ区切り。許可値以外は検証エラー)をbackendへカンマ区切りで送る。応答は加工せずそのまま返す。許可の無いブロックはbackendが省くため連携は失効しない。ブロックごとの追加の許可は次の別表のとおり(backendが判定)。
+
+  | ブロック | 追加の必要スコープ | Feature・Permission |
+  |---|---|---|
+  | profile | (なし) | (なし) |
+  | today | `attendance:self:read` | 勤怠の本人閲覧(`attendance.read,self`) |
+  | month | `attendance:self:read` | 勤怠の本人閲覧(`attendance.read,self`)・`attendance.timesheet`のFeature |
+  | leave | `leave:self:read` | `paid_leave.requests`のFeature |
+  | notifications | `notifications:self:read` | (なし) |
+  | tasks | `tasks:self:read` | 承認待ち件数は承認権限(`approval.execute`)。バックオフィス件数は`backoffice.tasks`のFeatureと`backoffice_task.execute` |
+  - 申請の一覧は残日数を返さない。残日数は`get_my_leave_balance`。
 - `get_my_work_schedule`(`schedule:self:read`): 指定期間(`from`・`to`)の自分の勤務予定を、backendの`GET /employee-calendar-entries`(`user_id`=自分・`from`・`to`)で取得する。日別の勤務区分・休日区分を返す。
 - `get_my_calendar`(`schedule:self:read`): 対象年(`year`・任意の4桁。省略は今年)の自分の勤務カレンダー(所定休日・法定休日等)を、同じ`GET /employee-calendar-entries`で年の1/1〜12/31を指定して取得する。会社カレンダー全体は返さない(限定トークンでは読めないため)。
 - 日次勤怠の削除(`delete_attendance_day_draft`)は、backendの`DELETE /attendance/days/{id}`を`attendance:self:update`で呼ぶ(本人の日次のみ。他人の日次は403)。
@@ -335,18 +510,21 @@ MCP経由でファイルそのものを送れない構成の場合、Claudeが�
 
 エラー対応: 「許可する」が出ずログインに戻る→セッション切れ(「接続」からやり直す)。許可したのに拒否される→外したスコープまたは本人の
 権限・Featureの範囲外。切断は「API・MCP連携」画面の「停止」(即時)またはAI側のDisconnect。全体を止めるには`MCP_ENABLED=false`、または
-運用コマンド`integrations:revoke-all-mcp`で全MCP連携を停止する。ツール定義を変えたときは、ChatGPTは管理者の再スキャン・承認・再公開、
+運用コマンド`integrations:revoke-all-mcp`で未削除の全MCP連携(有効・無効化中)を削除(失効)する。ツール定義を変えたときは、ChatGPTは管理者の再スキャン・承認・再公開、
 Claudeは再接続で反映する。
 
 ### 接続の検証状況
 
 自動テスト(`mcp/tests`)でプロトコル・OAuthの動作を確認している。外部サービスでの実機検証は**未実施**(完了したと記載しない)。
 
-| サービス | 対象プラン | 登録方式 | プロトコル版 | 認証 | refresh | 参照 | 更新 | 失効 | 実機検証 |
-|---|---|---|---|---|---|---|---|---|---|
-| Claude | Team/Enterprise(個人検証はFree/Pro/Max) | 事前登録(DCRは既定無効) | 未検証 | OAuth(S256) | 未検証 | 未検証 | 未検証 | 未検証 | 未実施 |
-| ChatGPT | Business/Enterprise/Edu | 事前登録 | 未検証 | OAuth(S256) | 未検証 | 未検証 | 未検証 | 未検証 | 未実施 |
-| Muse | 不明(日本での提供含め未確認) | 実測後に決定 | 未検証 | OAuth(S256) | 未検証 | 未検証 | 未検証 | 未検証 | 未実施 |
+| サービス | 対象プラン | 登録方式 | プロトコル版 | 認証 | refresh | 参照 | 更新 | 失効 | 実機検証 | 送ったresourceの実値 |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Claude | Team/Enterprise(個人検証はFree/Pro/Max) | 事前登録(DCRは既定無効) | 未検証 | OAuth(S256) | 未検証 | 未検証 | 未検証 | 未検証 | 未実施 | 未検証(`oauth/resource`の記録で確認) |
+| ChatGPT | Business/Enterprise/Edu | 事前登録 | 未検証 | OAuth(S256) | 未検証 | 未検証 | 未検証 | 未検証 | 未実施 | 未検証(`oauth/resource`の記録で確認) |
+| Muse | 不明(日本での提供含め未確認) | 実測後に決定 | 未検証 | OAuth(S256) | 未検証 | 未検証 | 未検証 | 未検証 | 未実施 | 未検証(Museの報告の`resource https://xsys.co.jp/flow-office/mcp`は実送信か未確認) |
+
+「送ったresourceの実値」は、`mcp_audit_logs`の`tool_name='oauth/resource'`の`detail`(受信値)で確認する(`log`モードで記録される)。
+送らないサービスは`resource`未送信として記録されない(その旨を表に書く)。
 
 既定の許可オリジン(DCR)の実コールバックURIの確認状況: Claude(`https://claude.ai/api/mcp/auth_callback`)・ChatGPT(`https://chatgpt.com/connector_platform_oauth_redirect`)は
 ドキュメントの記載に基づく想定で**実機未確認**。Museの`https://agent.meta.ai/api/hatch/oauth/callback`はユーザー提示の値(2026-12-20)。
@@ -386,6 +564,23 @@ UC-I004のSSO承認で発行されたbackendの個人連携Sanctumトークン�
 | created_at・updated_at | timestamp | nullable | |
 
 - 一意制約: `(mcp_user_id, passport_client_id)`(索引名`mcp_ubt_user_client_unique`)
+
+### pending_integration_revocations(backendへ送れなかった連携の失効通知の再送待ち。モデル`PendingIntegrationRevocation`)
+
+backendの`POST /integrations/mcp-link/revoke`へ送れなかった通知(`token_revoked`・`replaced`)を保持する。送れた行・12回で破棄した行は削除する。
+用途と再送の規則は上の「mcp側の送信と再送」・`mcp:retry-revocation-notices`(5分ごと)。
+
+| カラム | 型 | 制約 | 用途 |
+|---|---|---|---|
+| id | bigint unsigned | PK | |
+| integration_id | varchar(64) | | 失効させるbackendの連携ID |
+| owner_email | varchar(320) | | 持ち主のメール(backendの照合に使う。ログには出さない) |
+| reason | varchar(32) | | `token_revoked`または`replaced` |
+| replaced_by | varchar(64) | nullable | `replaced`のとき、新しい連携のID |
+| attempts | smallint unsigned | 既定0 | 送信の失敗回数(初回を含む。12で破棄) |
+| next_attempt_at | timestamp | 索引(`pending_integration_revocations_next_attempt_idx`) | 次に再送する時刻 |
+| last_status | smallint | nullable | 最後の失敗のHTTPステータス(タイムアウト・接続失敗はnull) |
+| created_at・updated_at | timestamp | | |
 
 ### oauth_clients(MCPクライアント。モデル`McpClient`)
 
@@ -448,7 +643,7 @@ Passport v13の標準定義(`2026_12_21_000005`)。
 ### mcp_audit_logs(MCPツール呼び出しの技術的な監査ログ。モデル`McpAuditLog`)
 
 業務の正データではない(業務の変更はbackendのイベントが正)。トークン・入力値の本文・休暇理由等は保存しない。
-90日で削除する(`mcp:prune-audit-logs`)。
+90日で削除する(`result='revoked'`の行は365日。`mcp:prune-audit-logs`。設定`mcp.audit_revoked_retention_days`)。
 
 | カラム | 型 | 制約 | 用途 |
 |---|---|---|---|
@@ -456,11 +651,14 @@ Passport v13の標準定義(`2026_12_21_000005`)。
 | request_id | varchar(64) | nullable | リクエストID |
 | mcp_user_id | bigint unsigned | nullable、index(`mcp_user_id`・`created_at`の複合) | 利用者(`mcp_users.id`。FK制約なし) |
 | client_id | varchar(64) | nullable | 実行クライアントの識別子 |
-| tool_name | varchar(100) | | 実行したツール名(`execute_tools`経由でも実ツール名)。DCR拒否は`dcr_register` |
-| result | varchar(20) | | 結果区分 |
+| tool_name | varchar(100) | | 実行したツール名(`execute_tools`経由でも実ツール名)。DCR拒否は`dcr_register`。失効の記録は契機に応じ`tools/list`・`search_tools`(一覧・検索の判定)・`oauth/refresh`(リフレッシュ時)・実ツール名。resource検査は`oauth/resource` |
+| result | varchar(20) | | 結果区分(`success`・`forbidden`・`invalid_input`・`backend_error`・`revoked`。resource検査は`match`・`mismatch`) |
 | protocol_version | varchar(20) | nullable | MCPプロトコル版 |
 | client_name | varchar | nullable | クライアント名 |
 | redirect_host | varchar | nullable | リダイレクト先のホスト |
+| backend_status | smallint unsigned | nullable | 最初にbackendが返した失敗のHTTPステータス(失効の記録では拒否したステータス) |
+| backend_path | varchar(255) | nullable | backendの呼び先パス。クエリ文字列を除き、数字・UUIDのセグメントは`{id}`に置換する(年月はそのまま) |
+| detail | varchar(255) | nullable | resource検査(`oauth/resource`)で受信した`resource`の値(制御文字除去・255文字まで)。複数あれば最初の不一致値、無ければ最初の値。他の行では使わない |
 | created_at | timestamp | 既定で現在時刻 | 記録日時(`updated_at`は無い) |
 
 - 索引: `created_at`(`mcp_audit_logs_created_at_index`)、`(mcp_user_id, created_at)`(`mcp_audit_logs_user_created_index`)

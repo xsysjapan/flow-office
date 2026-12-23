@@ -19,6 +19,8 @@ class CompensatoryLeaveGrantResource extends JsonResource
             'attendance_day_id' => $this->attendance_day_id,
             'work_date' => $this->work_date?->toDateString(),
             'status' => $this->status,
+            // 仮付与(status=draft。月次提出まで消化できない)。判定は CompensatoryLeaveGrant::isProvisional() に1か所だけ置く。
+            'is_provisional' => $this->resource->isProvisional(),
             'granted_days' => (float) $this->granted_days,
             'granted_minutes' => $this->granted_minutes,
             'used_days' => (float) $this->used_days,

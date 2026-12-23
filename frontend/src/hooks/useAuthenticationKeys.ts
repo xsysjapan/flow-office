@@ -1,6 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
+  deleteAuthenticationKey,
   disableAuthenticationKey,
+  enableAuthenticationKey,
   fetchAuthenticationKeysForUser,
   issueAuthenticationKey,
   type IssueAuthenticationKeyInput,
@@ -30,6 +32,28 @@ export function useDisableAuthenticationKey() {
 
   return useMutation({
     mutationFn: ({ id }: { id: string; userId: string }) => disableAuthenticationKey(id),
+    onSuccess: (_, variables) => {
+      void queryClient.invalidateQueries({ queryKey: ['authentication-keys', variables.userId] })
+    },
+  })
+}
+
+export function useEnableAuthenticationKey() {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: ({ id }: { id: string; userId: string }) => enableAuthenticationKey(id),
+    onSuccess: (_, variables) => {
+      void queryClient.invalidateQueries({ queryKey: ['authentication-keys', variables.userId] })
+    },
+  })
+}
+
+export function useDeleteAuthenticationKey() {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: ({ id }: { id: string; userId: string }) => deleteAuthenticationKey(id),
     onSuccess: (_, variables) => {
       void queryClient.invalidateQueries({ queryKey: ['authentication-keys', variables.userId] })
     },

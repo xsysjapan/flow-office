@@ -1,5 +1,37 @@
 import { describe, expect, it } from 'vitest'
-import { selectActiveNavItems } from './routeManifest'
+import { buildNavGroups, selectActiveNavItems, type NavContext } from './routeManifest'
+
+const navContext = (effectivePermissions: string[] | undefined): NavContext => ({
+  currentYearMonth: '2026-12',
+  todayDate: '2026-12-22',
+  hasSpecialLeaveTypes: false,
+  canSeeBackOfficeTasks: false,
+  canAccessAdmin: false,
+  canManageAssets: false,
+  effectivePermissions,
+})
+const approvalLabels = (effectiveFeatures: string[] | undefined, permissions: string[] | undefined) =>
+  (buildNavGroups(effectiveFeatures, navContext(permissions)).find((group) => group.key === 'approvals')?.items ?? []).map((item) => item.label)
+
+describe('buildNavGroups (承認一覧の出し分け)', () => {
+  const features = ['attendance.entry', 'workflow.requests']
+
+  it('hides 承認一覧 from a feature holder without approval.execute', () => {
+    expect(approvalLabels(features, ['asset.manage'])).toEqual([])
+  })
+
+  it('shows 承認一覧 when the user has approval.execute and an approval feature', () => {
+    expect(approvalLabels(features, ['approval.execute'])).toEqual(['承認一覧'])
+  })
+
+  it('shows 承認一覧 while effective_permissions is not loaded', () => {
+    expect(approvalLabels(features, undefined)).toEqual(['承認一覧'])
+  })
+
+  it('still hides 承認一覧 without an approval feature even with approval.execute', () => {
+    expect(approvalLabels(['attendance.entry'], ['approval.execute'])).toEqual([])
+  })
+})
 
 const lending = { id: 'lending', matchPath: '/assets', matchQuery: { management_type: 'lending', lending_status: 'available' } }
 const manage = { id: 'manage', matchPath: '/assets' }

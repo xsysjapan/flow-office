@@ -21,3 +21,11 @@ export function issueAuthenticationKey(input: IssueAuthenticationKeyInput): Prom
 export function disableAuthenticationKey(id: string): Promise<AuthenticationKey> {
   return apiFetch(`/authentication-keys/${id}/disable`, { method: 'POST' })
 }
+
+export function enableAuthenticationKey(id: string): Promise<AuthenticationKey> {
+  return apiFetch(`/authentication-keys/${id}/enable`, { method: 'POST' })
+}
+
+export function deleteAuthenticationKey(id: string): Promise<void> {
+  return apiFetch(`/authentication-keys/${id}`, { method: 'DELETE' })
+}

@@ -395,6 +395,8 @@ const leaveEventSuffixMeta: Record<
   usage_cancelled: { label: '消化取消', tone: 'warning' },
   usage_allocated: { label: '充当', tone: 'info' },
   usage_allocation_released: { label: '充当取消', tone: 'warning' },
+  /** 代休固有: 付与の確定後に、未充当の消化を確定した付与へ充当した(口座単位の再計画)。 */
+  unallocated_usage_allocated: { label: '未充当の充当', tone: 'info' },
 }
 
 /** 取消の申請の終わりの詳細文(outcome: approved=承認、returned=差戻し、cancelled=取下げ等)。 */
@@ -579,6 +581,11 @@ export function compensatoryLeaveEventDetail(event: StoredEvent): string {
       return '代休の取消を申請しました'
     case 'cancellation_ended':
       return cancellationEndedDetail('代休', payload.outcome)
+    case 'unallocated_usage_allocated': {
+      // 再計画の対象は未充当の消化記録の一覧(usages)。件数で示す(充当の内訳は付与の画面で確認する)。
+      const count = Array.isArray(payload.usages) ? payload.usages.length : 0
+      return `未充当の消化${count}件を付与へ充当`
+    }
     default: {
       // 生成された種別の全件を扱っていれば never になる。種別を足して詳細文を足し忘れると tsc が失敗する。
       const unhandled: never = suffix

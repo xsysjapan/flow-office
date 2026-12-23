@@ -4,6 +4,7 @@ namespace App\Mcp\Support;
 
 use App\UseCases\Ports\BackendPort;
 use Closure;
+use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\Http;
 
 /**
@@ -16,13 +17,20 @@ use Illuminate\Support\Facades\Http;
  * FlowOfficeApiClient(TS版)と異なり、複数の人間ユーザーを同時に捌く必要があるため、
  * トークンはコンストラクタで1回だけ受け取り、呼び出し単位のインスタンスとして使う
  * (BackendSessionが認証ユーザー×現在のクライアントのトークンを解決して注入する)。
- * backendが401/403を返したときは$onAuthFailureを呼ぶ(連携の停止・退職・無効化。呼び出し元が
- * PassportトークンをTx外で失効するための記録だけを行う)。
+ *
+ * backendが非2xxを返したら $onFailure(ステータス・呼び先パス・本文)を呼んでから BackendApiException を投げる。
+ * 失効するかどうかの判定は呼び出し元(BackendSession::needsRevocation)が行う。
+ * 接続失敗・タイムアウトは BackendUnreachableException にする。$probe=true(/access/me等の確認)は
+ * 確認用のタイムアウト値を使う(config/mcp.php の backend_probe_*)。
  */
 class BackendApiClient implements BackendPort
 {
-    /** @param  (Closure(int): void)|null  $onAuthFailure */
-    public function __construct(private readonly string $token, private readonly ?Closure $onAuthFailure = null) {}
+    /** @param  (Closure(int, string, mixed): void)|null  $onFailure */
+    public function __construct(
+        private readonly string $token,
+        private readonly ?Closure $onFailure = null,
+        private readonly bool $probe = false,
+    ) {}
 
     public function get(string $path, array $query = []): mixed
     {
@@ -49,24 +57,40 @@ class BackendApiClient implements BackendPort
         $baseUrl = rtrim(config('mcp.backend_api_base_url'), '/').'/';
         $url = $baseUrl.ltrim($path, '/');
 
+        [$timeout, $connectTimeout] = $this->probe
+            ? [config('mcp.backend_probe_timeout_seconds'), config('mcp.backend_probe_connect_timeout_seconds')]
+            : [config('mcp.backend_timeout_seconds'), config('mcp.backend_connect_timeout_seconds')];
+
         $request = Http::baseUrl($baseUrl)
             ->withToken($this->token)
             ->acceptJson()
-            ->withHeaders($options['headers'] ?? []);
+            ->withHeaders($options['headers'] ?? [])
+            ->timeout((int) $timeout)
+            ->connectTimeout((int) $connectTimeout);
 
-        $response = match ($method) {
-            'get' => $request->get($url, $options['query'] ?? []),
-            'post' => $request->post($url, $options['json'] ?? []),
-            'put' => $request->put($url, $options['json'] ?? []),
-            'delete' => $request->send('DELETE', $url, ['json' => $options['json'] ?? []]),
-        };
+        try {
+            $response = match ($method) {
+                'get' => $request->get($url, $options['query'] ?? []),
+                'post' => $request->post($url, $options['json'] ?? []),
+                'put' => $request->put($url, $options['json'] ?? []),
+                'delete' => $request->send('DELETE', $url, ['json' => $options['json'] ?? []]),
+            };
+        } catch (ConnectionException $e) {
+            throw new BackendUnreachableException(strtoupper($method), $this->probe, $e);
+        }
 
         if ($response->failed()) {
-            if (in_array($response->status(), [401, 403], true) && $this->onAuthFailure !== null) {
-                ($this->onAuthFailure)($response->status());
+            $body = $response->json();
+
+            if ($this->onFailure !== null) {
+                ($this->onFailure)($response->status(), '/'.ltrim($path, '/'), $body);
             }
 
-            $body = $response->json();
+            // 無効化中の連携は専用の例外にする(文言・失効させない扱いはツール側と BackendSession で行う)。
+            if (BackendSession::isIntegrationDisabled($response->status(), $body)) {
+                throw new BackendIntegrationDisabledException($response->status(), $body);
+            }
+
             $message = is_array($body) && isset($body['message'])
                 ? (string) $body['message']
                 : sprintf('flow-office API がエラーを返しました(HTTP %d)', $response->status());

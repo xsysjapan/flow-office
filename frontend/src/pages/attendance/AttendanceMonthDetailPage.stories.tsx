@@ -84,6 +84,7 @@ const month: AttendanceMonth = {
   closed_at: null,
   snapshot: null,
   legal_holiday_warnings: [],
+  compensatory_leave_warnings: [],
 }
 
 const monthlyCalculationTotals: AttendanceMonthlyCalculationTotals = {
@@ -161,4 +162,14 @@ export const NotSubmitted: Story = {
 
 export const Approved: Story = {
   render: withSeeded({ days, month: { ...month, status: 'approved' } }),
+}
+
+export const WithCompensatoryLeaveWarning: Story = {
+  render: withSeeded({
+    days,
+    month: {
+      ...month,
+      compensatory_leave_warnings: ['2026-08-02 の休日出勤の実績が取り消されたため、既に使用した代休との整合性を確認してください。'],
+    },
+  }),
 }

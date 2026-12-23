@@ -1,0 +1,16 @@
+{
+    "name": "access_me__account_inactive",
+    "request": {
+        "body": {},
+        "method": "GET",
+        "path": "/access/me",
+        "query": {}
+    },
+    "response": {
+        "body": {
+            "error_code": "account_inactive",
+            "message": "このアカウントは現在利用できません。"
+        },
+        "status": 403
+    }
+}

@@ -947,13 +947,229 @@ backend/の`.env`にも`MCP_LINK_REQUEST_KEY`・`MCP_LINK_SHARED_SECRET`(mcp/と
    (ローカルのngrok構成は`scripts/tunnel/Caddyfile`)。転送後に下記の疎通確認で`resource`がMCP URL(`.../flow-office/mcp`)と一致することを確認する
 5. **共有シークレット・署名鍵**: `MCP_LINK_SHARED_SECRET`と`MCP_LINK_REQUEST_KEY`は別の値にし、本番はHTTPSのみで使う。
    ローテーションは、backend・mcp両方の`.env`を同時に更新し(承認の途中のリクエストは10分で失効するため、更新直後の接続を再試行すればよい)、`config:cache`し直す。初回の値の設定・ローテーションはGitHub Actionsの`setup-mcp-env.yml`(手動実行。`overwrite=true`で再生成)でも行える(docs/28 2.3.1節)
-6. **cron**: `schedule:run`が`mcp:prune-audit-logs`・`mcp:prune-clients`(mcp)と`integrations:prune-unlinked-mcp`(backend。1分ごと)を動かす
+6. **cron**: `schedule:run`が`mcp:prune-audit-logs`・`mcp:prune-clients`・`mcp:retry-revocation-notices`(mcp。失効通知の再送は5分ごと)と`integrations:prune-unlinked-mcp`(backend。1分ごと)を動かす。mcpのcronは§6の1行(毎分の`schedule:run`)で足りる
 7. **全体OFFと一括停止**: `MCP_ENABLED=false`(mcp)で全エンドポイントが503。連携を全て停止する場合は管理画面の運用コマンド`integrations:revoke-all-mcp`(試し実行あり)
 8. **ルートのマウントパス**: 既定は`MCP_PATH=/`で、これまでどおり`route:cache`を使わない。`route:cache`を使う運用にする場合は`MCP_PATH=/mcp`に
    する必要がある(その場合の外部URLは`.../flow-office/mcp/mcp`になる)
+9. **resourceの検査(`MCP_RESOURCE_ENFORCEMENT`)**: 既定は`log`(拒否せず記録のみ)。`enforce`にする前に、Claude・ChatGPT・Muse の実際の送信値を確認する。
+   `enforce`にする前に下の確認SQLで実値を見る。`log`のままでは既存の接続は拒否されない。
+   確認SQL(mcp の DB):
+   ```sql
+   -- 送られた resource の値と一致・不一致(client_id は oauth_clients.id)
+   SELECT created_at, client_id, result, detail FROM mcp_audit_logs
+    WHERE tool_name = 'oauth/resource' ORDER BY created_at DESC LIMIT 100;
+   -- 区分ごとの件数
+   SELECT result, COUNT(*) AS n FROM mcp_audit_logs WHERE tool_name = 'oauth/resource' GROUP BY result;
+   ```
+   `mismatch`が無く、`match`の値が正規リソースURI(`.../flow-office/mcp`)と一致することを確認してから`MCP_RESOURCE_ENFORCEMENT=enforce`にし、`config:cache`し直す。
+   `enforce`は認可と`authorization_code`を拒否し、`refresh_token`は拒否しない。送らないサービスは記録されないため、接続後に記録が無いことも確認する。
+10. **連携の失効の同期(changesets `20261223-integration-revocation-sync`・`20261223-mcp-resource-indicator`)**:
+    - **デプロイ順序は backend を先**にする。mcpの失効通知(`POST /integrations/mcp-link/revoke`)は、backendが未デプロイだと404になるが、
+      mcp側は404を再送対象として`pending_integration_revocations`に残すため失効自体は止まらない。ただし通知が届くまで連携一覧は「有効」のままになる。
+      backendのデプロイ後にmcpをデプロイし、§7の疎通確認で通知が届くことを確かめる。
+    - **backendの運用コマンド(初回のみ・管理画面の運用コマンドから実行)**: `integrations:revoke-for-inactive-accounts`。既定は試し実行(何も変えない)。
+      内容を確認してから`--execute`で実行する。退職・無効化済みで連携が`active`のまま残るものだけを停止する。再実行しても変化しない(冪等)。
+    - **mcpの再送コマンド**: `mcp:retry-revocation-notices`(5分ごとにスケジュール)。送れなかった通知は12回まで再送し、上限で破棄してログに残す。
+    - **既知の限界**: (a) 通知の欠落(mcpのDBの消失・破棄後)、(b) リフレッシュトークンの自然失効(失効の判定をしないまま期限が切れた連携は通知されない)、
+      (c) `PruneClients`・`cascadeOnDelete`で`mcp_user_backend_tokens`の行が消えた場合は、backendの連携が`active`のまま残りうる。
+      いずれも連携一覧で「停止」し、利用者に再接続を案内する(恒久対応は別件)。
+    - 通知の確認(mcp DB): 下記「連携の失効通知の再送待ち」の確認SQL。行が増え続けるときはbackendの`mcp-link/revoke`の応答(404・429・5xx)を確認する。
 
 mcp/はbackend/とは別データベースを使う(独立したLaravelアプリ)。DB作成・ユーザー作成を
 別途行うこと。
+
+### OAuthアプリの管理(管理画面からの登録・変更・削除。変更セット `20261224-admin-oauth-client-management`)のリリース手順
+
+1. **環境変数**: backendとmcpに、同じ値の`MCP_ADMIN_SHARED_SECRET`(内部管理APIの共有シークレット。`MCP_LINK_SHARED_SECRET`とは別の値)を設定する。
+   - backend: `MCP_ADMIN_BASE_URL`(mcpのベースURL。例 `https://example.com/flow-office/mcp`。未設定なら`$APP_URL/mcp`と同じ導出に揃える)と`MCP_ADMIN_SHARED_SECRET`。
+   - mcp: `MCP_ADMIN_SHARED_SECRET`(backendと一致させる)。`MCP_ENABLED=false`のときは内部APIも503になる。
+   - 本番では`setup-mcp-env`ワークフローの`set_shared_secret`が`MCP_ADMIN_SHARED_SECRET`を生成・両方へ配り、一致を検査する。
+     **デプロイ前に`setup-mcp-env`を1回実行する**(実行しないと管理画面からのOAuthアプリの操作は「MCPが設定されていません」になる)。
+2. **未設定・未到達のときの挙動**: backendは「MCPが設定されていません」(未設定)または「OAuthアプリの管理サーバー(MCP)に接続できませんでした。」(到達不能・非2xx)を422で返し、
+   何も記録しない。mcpの内部APIは未設定なら404・無効なら503・シークレットの誤りは401。既存の認定・連携の機能には影響しない。
+3. **権限の付与(既存環境)**: 既存環境では、デプロイ後に管理画面のロール権限設定で管理者ロール(admin)へ`integration.manage`(連携管理)と`mcp_client.manage`(OAuthアプリ管理)を付与する(新規環境はシーダーが付与)。
+4. **既存のCLIクライアント**: `php artisan mcp:register-client`で作ったクライアントは、そのまま一覧に出る(`registration_type`=`pre_registered`)。
+   管理画面からの変更・削除の対象になる。CLIは補助として残る。
+5. **確認**: 管理者で「OAuthアプリ」を開き、一覧が出ること(未設定ならMCP未設定の案内)、試しに公開クライアントを登録して削除できること。
+
+#### 既知の限界(運用で知っておくこと)
+- 登録の記録が失敗すると、mcpの登録を取り消す補償を試みる。補償も失敗すると、mcpの一覧にクライアントが残る(ログに`client_id`が出る)。一覧で確認して削除する。
+- 削除の記録が失敗すると、mcpには無いがbackendに連携・認定が残る(孤児)。一覧に「孤児」として出るので、削除で掃除する。
+- 認定の名前・接続先は認定時点の値で、名前を変えても追随しない。mcpの監査ログ(`mcp_audit_logs`)には操作者が残らない(backendの`stored_events`が正)。
+
+### MCP連携が401になったとき(失効の調査手順。変更セット `20261223-mcp-revocation-policy`)
+
+AIサービス(Claude・Muse等)のツール呼び出しやリフレッシュが`HTTP 401`になったら、次の順で確認する。
+ログが無い場合でも、下記のDBの記録だけで原因の候補を絞れる。
+
+**① 401の本文の意味を区別する**
+- 本文が`{"message":"Unauthenticated."}`: mcpのauth:apiが、Passportのトークンを拒否した(トークンの失効・期限切れ・クライアントの削除)。
+  失効の記録を残す経路ではなく、そのトークンが既に使えない状態。
+- 本文が`{"error":"invalid_token", ...}`(`WWW-Authenticate: Bearer ... resource_metadata=...`付き): そのリクエストの中で、
+  backendの拒否によりmcpがトークンを失効した(`EnsureTokenNotRevoked`)。このときだけ`mcp_audit_logs`に`result='revoked'`の行が残る。
+
+**② 確認するテーブルと SQL**(mcp と backend は別のDB。それぞれで実行する)
+
+mcp(`mcp_audit_logs`・`oauth_*`・`mcp_user_backend_tokens`・`oauth_clients`):
+
+```sql
+-- 失効の記録(新しい順)。backend_status・backend_path が拒否したbackend呼び出し。tool_name は契機
+-- (tools/list・search_tools は一覧の判定、oauth/refresh はリフレッシュ時の確認、それ以外は実ツール名)
+SELECT created_at, tool_name, backend_status, backend_path, mcp_user_id, client_id, request_id
+FROM mcp_audit_logs
+WHERE result = 'revoked'
+ORDER BY created_at DESC
+LIMIT 50;
+
+-- 該当利用者(mcp_users.id)のPassportトークン。revoked=1 かつ expires_at が過去なら失効・期限切れ
+SELECT id, client_id, revoked, expires_at, created_at
+FROM oauth_access_tokens
+WHERE user_id = ?
+ORDER BY created_at DESC
+LIMIT 20;
+
+-- そのトークンのリフレッシュトークン
+SELECT r.id, r.access_token_id, r.revoked, r.expires_at
+FROM oauth_refresh_tokens r
+JOIN oauth_access_tokens t ON t.id = r.access_token_id
+WHERE t.user_id = ?;
+
+-- backend連携トークンの行。失効時に削除されるため、行が無ければ再接続(承認)が必要
+SELECT id, passport_client_id, integration_id, last_used_at, updated_at
+FROM mcp_user_backend_tokens
+WHERE mcp_user_id = ?;
+
+-- クライアント(事前登録・DCR)。revoked=1 なら使えない
+SELECT id, name, revoked, dynamically_registered, created_at
+FROM oauth_clients
+WHERE id = ?;
+```
+
+backend(`application_integrations`・`personal_access_tokens`・`users.account_status`・`user_feature_suspensions`・`role_assignments`):
+
+```sql
+-- 連携(利用者ID=backendの users.id)。status が revoked(削除)なら401、disabled(無効化中)なら403 integration_disabled で拒否される(失効ではない。下の③)。personal_access_token_id が無いと拒否される
+SELECT id, owner_user_id, status, client_name, personal_access_token_id, last_used_at, expires_at, updated_at
+FROM application_integrations
+WHERE owner_user_id = ?
+ORDER BY updated_at DESC;
+-- 停止した連携は連携一覧には出ないが、application_integrations には status='revoked' で残る(revoked_reason に理由。20261223-hide-revoked-integrations)。
+-- 一覧に無い連携を確かめるときは、この SQL で status と revoked_reason を見る。
+
+-- 連携が使うbackendのトークン。行が無い・expires_at が過去なら401(personal_access_tokens に失効フラグは無く、削除で失効する)
+SELECT id, tokenable_id, name, abilities, last_used_at, expires_at, created_at
+FROM personal_access_tokens
+WHERE id = ?;   -- application_integrations.personal_access_token_id の値
+
+-- アカウント状態(退職・停止・無効化は account_status が active 以外。403 + error_code=account_inactive になる)
+SELECT id, email, account_status, updated_at FROM users WHERE id = ?;
+
+-- 機能の一時停止(終了していないもの)。該当機能のルートが403になる(連携は失効しない)
+SELECT user_id, feature_id, reason, starts_at, ends_at
+FROM user_feature_suspensions
+WHERE user_id = ? AND (ends_at IS NULL OR ends_at > NOW());
+
+-- ロールの割当(ability・権限の判断の元)
+SELECT id, role_id, scope_type, status, starts_at, ends_at, updated_at
+FROM role_assignments
+WHERE subject_id = ?;
+```
+
+**③ `revoked`行の見方**
+
+| backend_status | backend_path | 意味 | 次に確認すること |
+|---|---|---|---|
+| 401 | (任意) | backendが連携トークンを拒否(連携の削除・停止、トークン期限切れ・削除)。または backend の設定ミスで一時的に401を返した | `application_integrations.status`・`personal_access_tokens`の行。同時刻に他の利用者も`revoked`か(⑦) |
+| 403 | `/access/me` | 連携トークンのability欠落、またはアカウント状態(`account.active`・`ability:profile:self:read`) | `users.account_status`・連携の`personal_access_tokens.abilities` |
+| 403 | 任意 + 本文 error_code=account_inactive | 退職・停止・無効化(`EnsureActiveAccount`) | `users.account_status`。退職処理(⑥) |
+
+| 403 | 任意 + 本文 error_code=integration_disabled | 利用者が連携を**無効化**した(changeset 20261224-integration-disable-enable-delete)。**失効ではない**。トークン・連携の行は残っている。`EnsureIntegrationEnabled` | `application_integrations.status='disabled'`。利用者が「API・MCP連携」画面で有効化すれば、同じトークンで再び使える(再接続は不要) |
+
+`/access/me`以外の403(機能停止・権限不足のルート)では失効しない(ツールのエラーになるだけ)。5xx・タイムアウトでも失効しない。
+**無効化中の403(`integration_disabled`)は失効させない**(mcpは`mcp_audit_logs`に`revoked`の行を残さず、連携とトークンも残す)。
+401の失効と取り違えて再接続させないため、まず下のSQLで`status`を確かめる。`disabled`なら利用者が無効化した状態で、有効化すれば戻る(作り直しは不要)。
+
+```sql
+-- backend: 無効化中の連携か(disabled なら、利用者が無効化した。有効化で戻せる。revoked なら削除済み)
+SELECT id, owner_user_id, status, client_name, personal_access_token_id, updated_at
+FROM application_integrations
+WHERE owner_user_id = ? AND status IN ('disabled', 'revoked')
+ORDER BY updated_at DESC;
+```
+
+**④ 再接続の案内**
+
+失効した連携は、利用者がAIサービスで再接続(承認ページで承認し直す)しない限り使えない。`mcp_user_backend_tokens`の行は失効時に削除されているため、
+再承認で新しい連携が作られる。原因が`/access/me`の403・`account_inactive`の場合は、backend側の状態(能力・アカウント)を直してから再接続させる。
+直さずに再接続すると、同じ判定で再び失効する。
+
+**⑤ デプロイの順序は backend を先にする**
+
+退職者・無効化されたアカウントの判定(`account_inactive`の403)は、backendが`error_code`を返すようになってからmcpが失効を判断する。
+mcpを先に上げると、backendがまだ`error_code`を返さず、退職者の連携が失効しない(安全側に働かない)。`backend/`のデプロイ後に`mcp/`をデプロイする。
+
+**⑥ 退職処理後の手順(失効は backend が行う)**
+
+退職・無効化(`account_status`が`active`・`leave`以外)は、backendのReactor(`RevokeIntegrationsOnAccountDeactivatedReactor`)が
+その利用者の連携を`account_inactive`で停止する(同じトランザクション)。mcp側は`mcp_user_backend_tokens`を、失効時の通知と合わせて削除する。
+以前の暫定手順(mcp側の`mcp_user_backend_tokens`とトークンを手で削除する)は、通常は不要になった。
+backendの連携が残っている場合だけ、§10の`integrations:revoke-for-inactive-accounts`(試し実行→`--execute`)で整理する。
+mcpのDBを手で直す必要がある場合は、トークンの失効だけを行う(連携の停止はbackendの画面・運用コマンドで行う)。
+
+```sql
+-- mcp DB。対象の利用者(mcp_users.id)。通常は不要(手動で行う場合のみ)
+UPDATE oauth_access_tokens SET revoked = 1 WHERE user_id = ?;
+UPDATE oauth_refresh_tokens SET revoked = 1
+WHERE access_token_id IN (SELECT id FROM oauth_access_tokens WHERE user_id = ?);
+```
+
+削除後は連携が無いためツールは「連携が見つかりません」を返し、backendを呼ばない。
+
+**⑦ 401の失効が全連携に広がるときの切り分け**
+
+backendが一時的に401を返す設定ミス(認証ミドルウェア・APP_KEY・トークン検証の設定の変更など)でも、401を受けた連携は全て失効しうる(受容している。`docs/changesets/20261223-mcp-revocation-policy` 決定10)。
+同じ時刻に複数の利用者の`revoked`行が並ぶ場合は、利用者側の問題ではなくbackendの応答の問題を疑う。
+backendの設定(`.env`・キャッシュ・デプロイ直後の変更)を確認し、直した後は利用者に再接続を案内する。
+
+**⑧ タイムアウト後の二重実行の確認**
+
+ツールが「flow-officeの応答がタイムアウトしました。操作は実行済みの可能性があります」を返した場合、打刻・日次勤怠が実際に反映されたかを先に確認する。
+再実行は、確認してから行う。
+
+```sql
+-- 打刻(出勤・退勤・休憩)。タイムアウトした時刻の前後を見る
+SELECT punch_type, punched_at, source, created_at
+FROM attendance_punches
+WHERE user_id = ? AND created_at BETWEEN ? AND ?
+ORDER BY punched_at;
+
+-- 日次勤怠(月次下書きの一括反映・日次編集の結果)
+SELECT work_date, actual_start_at, actual_end_at, updated_at
+FROM attendance_days
+WHERE user_id = ? AND work_date BETWEEN ? AND ?;
+```
+
+打刻が2件に増えている場合は、画面の打刻履歴から誤りの打刻を確認して修正する(打刻は削除・上書きしない原則。docs/03-architecture.md 3.6)。
+
+**⑨ `/access/me`が到達不能・5xxのあいだは、ツールが一覧から消える**
+
+mcpは、ツールを出す前にbackendの`/access/me`を確認する。この確認が到達不能・5xxのあいだは安全側に倒し、ツールを一覧から外す
+(呼び出すと`Tool not found`になる)。これは仕様どおりで、連携は失効しない。backendの復旧後、次の一覧取得から戻る。
+
+**⑩ 連携失効の通知の再送待ち(mcp)**
+
+mcpがbackendへ失効・再接続の通知を送れなかった行は、`pending_integration_revocations`に残り、`mcp:retry-revocation-notices`が再送する。
+送れた行は削除され、12回失敗した行は破棄されてログに残る。持ち主のメールは行にのみ入り、ログには出ない。
+
+```sql
+-- mcp DB。再送待ち(next_attempt_at が来ていれば次の再送で送られる)
+SELECT id, integration_id, reason, replaced_by, attempts, last_status, next_attempt_at, created_at
+FROM pending_integration_revocations
+ORDER BY next_attempt_at;
+```
+
+`last_status`が404なら、backendが`/integrations/mcp-link/revoke`を未デプロイ。429なら`mcp-link-revoke`のレート制限、5xxはbackendのログを確認する。
+`last_status`がnullならタイムアウト・接続失敗(ネットワーク)。
 
 ## 6. cron設定
 

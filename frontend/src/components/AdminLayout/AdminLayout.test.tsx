@@ -142,6 +142,18 @@ describe("AdminLayout", () => {
     expect(screen.queryByRole("link", { name: "AI連携の設定" })).not.toBeInTheDocument();
   });
 
+  it("shows 連携管理 for a user with the integration.manage permission", () => {
+    renderLayout({ ...mockUser, effective_features: ["administration.settings"], effective_permissions: ["integration.manage"] });
+
+    expect(screen.getByRole("link", { name: "連携管理" })).toBeInTheDocument();
+  });
+
+  it("hides 連携管理 without the integration.manage permission", () => {
+    renderLayout({ ...mockUser, effective_features: ["administration.settings"], effective_permissions: ["device.manage"] });
+
+    expect(screen.queryByRole("link", { name: "連携管理" })).not.toBeInTheDocument();
+  });
+
   it("hides 採番ルール設定 without the asset.manage permission", () => {
     renderLayout({ ...mockUser, effective_features: ["attendance.entry"], effective_permissions: ["user.view"] });
 

@@ -1,0 +1,109 @@
+{
+    "name": "leave_requests_compensatory__limited_token",
+    "request": {
+        "body": {},
+        "method": "GET",
+        "path": "/compensatory-leave/requests/mine",
+        "query": {}
+    },
+    "response": {
+        "body": {
+            "data": [
+                {
+                    "approved_at": null,
+                    "approver": {
+                        "account_status": "active",
+                        "department": "経理部",
+                        "email": "taro.approver@example.test",
+                        "employee_number": null,
+                        "employment_status": "active",
+                        "hire_date": null,
+                        "id": "{uuid:1}",
+                        "job_title": "課長",
+                        "last_login_at": null,
+                        "name": "承認 太郎",
+                        "paid_leave_auto_grant_enabled": true,
+                        "source_type": "local",
+                        "special_leave_auto_grant_enabled": true,
+                        "sso_linked": true,
+                        "termination_date": null,
+                        "timezone": "Asia/Tokyo",
+                        "usage_start_date": null
+                    },
+                    "cancellation": null,
+                    "cancelled_at": null,
+                    "dates": [
+                        "2026-11-24"
+                    ],
+                    "hours": null,
+                    "id": "{uuid:2}",
+                    "leave_type": "full",
+                    "reason": "代休消化",
+                    "requested_days": 1,
+                    "requested_minutes": null,
+                    "returned_at": null,
+                    "status": "submitted",
+                    "submitted_at": "{datetime}",
+                    "target_date": "2026-11-24",
+                    "user": {
+                        "account_status": "active",
+                        "department": "営業部",
+                        "email": "hanako.applicant@example.test",
+                        "employee_number": null,
+                        "employment_status": "active",
+                        "hire_date": null,
+                        "id": "{uuid:3}",
+                        "job_title": "主任",
+                        "last_login_at": null,
+                        "name": "申請 花子",
+                        "paid_leave_auto_grant_enabled": true,
+                        "source_type": "local",
+                        "special_leave_auto_grant_enabled": true,
+                        "sso_linked": true,
+                        "termination_date": null,
+                        "timezone": "Asia/Tokyo",
+                        "usage_start_date": null
+                    },
+                    "user_id": "{uuid:3}",
+                    "workflow_request_id": "{uuid:4}"
+                }
+            ],
+            "links": {
+                "first": "{base_url}/api/compensatory-leave/requests/mine?page=1",
+                "last": "{base_url}/api/compensatory-leave/requests/mine?page=1",
+                "next": null,
+                "prev": null
+            },
+            "meta": {
+                "current_page": 1,
+                "from": 1,
+                "last_page": 1,
+                "links": [
+                    {
+                        "active": false,
+                        "label": "&laquo; Previous",
+                        "page": null,
+                        "url": null
+                    },
+                    {
+                        "active": true,
+                        "label": "1",
+                        "page": 1,
+                        "url": "{base_url}/api/compensatory-leave/requests/mine?page=1"
+                    },
+                    {
+                        "active": false,
+                        "label": "Next &raquo;",
+                        "page": null,
+                        "url": null
+                    }
+                ],
+                "path": "{base_url}/api/compensatory-leave/requests/mine",
+                "per_page": 20,
+                "to": 1,
+                "total": 1
+            }
+        },
+        "status": 200
+    }
+}

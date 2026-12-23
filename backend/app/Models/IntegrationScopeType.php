@@ -42,6 +42,15 @@ final class IntegrationScopeType
      */
     public const APPROVER_SEARCH = 'approver:search';
 
+    /** 自分の通知の参照(Feature・Permissionの要求は無し=全員)。更新系ではない。 */
+    public const NOTIFICATIONS_SELF_READ = 'notifications:self:read';
+
+    /**
+     * 自分の申請・タスクの参照(自分の申請の状況・承認待ちの件数・担当バックオフィスタスクの件数)。
+     * スコープ自体のFeature・Permissionは要求しない(項目ごとの判定は各ブロックで行う)。更新系ではない。
+     */
+    public const TASKS_SELF_READ = 'tasks:self:read';
+
     /**
      * @return array<int, string>
      */
@@ -53,6 +62,7 @@ final class IntegrationScopeType
             self::ATTENDANCE_SELF_UPDATE, self::ATTENDANCE_SELF_VALIDATE, self::ATTENDANCE_SELF_SUBMIT,
             self::LEAVE_SELF_READ, self::LEAVE_SELF_CREATE, self::SCHEDULE_SELF_READ, self::REPORT_SELF_IMPORT,
             self::APPROVER_SEARCH,
+            self::NOTIFICATIONS_SELF_READ, self::TASKS_SELF_READ,
         ];
     }
 }

@@ -143,11 +143,16 @@ export function AttendanceMonthsPage() {
                   >
                     <span className="text-sm font-semibold text-foreground">{year_month}</span>
                     <Badge tone={status.tone}>{status.label}</Badge>
-                    {month && month.legal_holiday_warnings.length > 0 && (
+                    {month && (month.legal_holiday_warnings.length > 0 || month.compensatory_leave_warnings.length > 0) && (
                       <div className="flex flex-wrap gap-2">
                         {month.legal_holiday_warnings.map((warning) => (
                           <Badge key={`${warning.rule}-${warning.period_start}`} tone="warning">
                             {legalHolidayWarningLabel(warning)}
+                          </Badge>
+                        ))}
+                        {month.compensatory_leave_warnings.map((warning, index) => (
+                          <Badge key={`compensatory-${index}`} tone="warning" className="whitespace-normal">
+                            {warning}
                           </Badge>
                         ))}
                       </div>

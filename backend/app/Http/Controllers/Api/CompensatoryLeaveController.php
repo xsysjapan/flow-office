@@ -4,6 +4,8 @@ namespace App\Http\Controllers\Api;
 
 use App\Domain\CompensatoryLeave\Commands\CancelCompensatoryLeaveRequest;
 use App\Domain\CompensatoryLeave\Commands\RequestCompensatoryLeave;
+use App\Domain\CompensatoryLeave\Queries\CompensatoryLeaveRequestWarningQuery;
+use App\Domain\CompensatoryLeave\Queries\MyCompensatoryLeaveGrantsQuery;
 use App\Domain\CompensatoryLeaveAccount\Aggregates\CompensatoryLeaveAccountAggregate;
 use App\Domain\CompensatoryLeaveAccount\Commands\ApproveCompensatoryLeaveGrantCancellation;
 use App\Domain\CompensatoryLeaveAccount\Commands\GrantCompensatoryLeave;
@@ -26,7 +28,6 @@ use App\Http\Resources\CompensatoryLeaveUsageResource;
 use App\Http\Resources\StoredEventResource;
 use App\Models\CompensatoryLeaveGrant;
 use App\Models\CompensatoryLeaveGrantCancellation;
-use App\Models\CompensatoryLeaveGrantStatus;
 use App\Models\CompensatoryLeaveRequest;
 use App\Models\CompensatoryLeaveUsage;
 use App\Models\LeaveRequestWorkflowLink;
@@ -51,21 +52,13 @@ class CompensatoryLeaveController extends Controller
         path: '/compensatory-leave/grants/mine',
         operationId: 'compensatoryLeave.grants.mine',
         summary: '自分の代休残数を取得する(取り消した付与・残りの無い付与は含めない)',
-        description: '本人の残りのある(残日数または残分数が0より大きい)代休付与を返す。取消(status=cancelled)された付与は含めない。仮(draft)と確定(confirmed)の付与は返す。取消の記録は代休履歴で確認する。',
+        description: '本人の残りのある(残日数または残分数が0より大きい)代休付与を返す。取消(status=cancelled)された付与は含めない。仮(draft)と確定(confirmed)の付与は返す。仮の付与は `is_provisional` が true(月次勤怠を提出するまで消化できない分)。取消の記録は代休履歴で確認する。',
         tags: ['代休'],
         responses: [new OA\Response(response: 200, description: 'Successful response'), new OA\Response(response: 401, description: 'Unauthenticated')],
     )]
-    public function myGrants(Request $request): AnonymousResourceCollection
+    public function myGrants(Request $request, MyCompensatoryLeaveGrantsQuery $query): AnonymousResourceCollection
     {
-        $grants = CompensatoryLeaveGrant::query()
-            ->where('user_id', $request->user()->id)
-            ->where('status', '!=', CompensatoryLeaveGrantStatus::CANCELLED)
-            ->where(fn ($query) => $query->where('remaining_days', '>', 0)->orWhere('remaining_minutes', '>', 0))
-            ->orderByRaw('expires_on is null')
-            ->orderBy('expires_on')
-            ->get();
-
-        return CompensatoryLeaveGrantResource::collection($grants);
+        return CompensatoryLeaveGrantResource::collection($query->activeGrants($request->user()));
     }
 
     #[OA\Get(
@@ -209,17 +202,18 @@ class CompensatoryLeaveController extends Controller
         description: '承認不要の設定(公開設定のcompensatory_leave_requires_approval=false)のときに使う。承認が必要な設定では422(承認が必要です)になるため、POST /compensatory-leave/requests/workflow を使う。',
         tags: ['代休'],
         requestBody: new OA\RequestBody(required: true, content: new OA\JsonContent(required: ['leave_type'], properties: [new OA\Property(property: 'dates', type: 'array', items: new OA\Items(type: 'string', format: 'date'), description: '申請する日(Y-m-d、1日以上。2日以上は全日のみ。勤務予定日でない日・重複した日は422。1つでも拒否されると全体が申請されない)'), new OA\Property(property: 'target_date', type: 'string', format: 'date', description: '互換用(1日)。datesがあればdatesを使う'), new OA\Property(property: 'leave_type', type: 'string'), new OA\Property(property: 'hours', type: 'number', nullable: true), new OA\Property(property: 'approver_user_id', type: 'string', format: 'uuid', nullable: true), new OA\Property(property: 'reason', type: 'string', nullable: true), new OA\Property(property: 'request_group_id', type: 'string', format: 'uuid', nullable: true, description: '無視される(互換のために受け付ける。期間・複数日はdatesで1つの申請にする)')])),
-        responses: [new OA\Response(response: 201, description: 'Created'), new OA\Response(response: 401, description: 'Unauthenticated'), new OA\Response(response: 422, description: 'Validation error')],
+        responses: [new OA\Response(response: 201, description: 'Created。同階層の warnings(文字列配列。無ければ空配列)は、利用日に使える確定済みの付与が足りず未充当になる見込みの警告(申請は拒否せず成立している)'), new OA\Response(response: 401, description: 'Unauthenticated'), new OA\Response(response: 422, description: 'Validation error')],
     )]
-    public function storeRequest(Request $request, CommandBus $commandBus, LeaveRequestWorkflowLinks $links): JsonResponse
+    public function storeRequest(Request $request, CommandBus $commandBus, LeaveRequestWorkflowLinks $links, CompensatoryLeaveRequestWarningQuery $warningQuery): JsonResponse
     {
         $data = $this->validateStoreRequest($request, approverRequired: false);
 
         $requestId = (string) Str::uuid();
+        $dates = LeaveRequestDates::fromInput($data);
 
         $commandBus->dispatch(new RequestCompensatoryLeave(
             userId: $request->user()->id,
-            dates: LeaveRequestDates::fromInput($data),
+            dates: $dates,
             leaveType: $data['leave_type'],
             hours: $data['hours'] ?? null,
             approverUserId: $data['approver_user_id'] ?? null,
@@ -231,7 +225,10 @@ class CompensatoryLeaveController extends Controller
         $compensatoryLeaveRequest = CompensatoryLeaveRequest::query()->findOrFail($requestId);
         $links->attachWorkflowRequestIds(LeaveRequestWorkflowLink::KIND_COMPENSATORY, [$compensatoryLeaveRequest]);
 
-        return (new CompensatoryLeaveRequestResource($compensatoryLeaveRequest->load('user', 'approver')))->response()->setStatusCode(201);
+        // 申請の保存後に判定する(申請は拒否しない。未充当の見込みの警告のみ)。
+        $warnings = $warningQuery->warningsFor($request->user(), $dates, $data['leave_type']);
+
+        return $this->createdWithWarnings(new CompensatoryLeaveRequestResource($compensatoryLeaveRequest->load('user', 'approver')), $warnings);
     }
 
     /**
@@ -245,9 +242,9 @@ class CompensatoryLeaveController extends Controller
         description: '承認が必要な設定(公開設定のcompensatory_leave_requires_approval=true)のときに使う。承認不要の設定では422(承認が不要です)になるため、POST /compensatory-leave/requests を使う。',
         tags: ['代休'],
         requestBody: new OA\RequestBody(required: true, content: new OA\JsonContent(required: ['leave_type', 'approver_user_id'], properties: [new OA\Property(property: 'dates', type: 'array', items: new OA\Items(type: 'string', format: 'date'), description: '申請する日(Y-m-d、1日以上。2日以上は全日のみ。勤務予定日でない日・重複した日は422。1つでも拒否されると全体が申請されない)'), new OA\Property(property: 'target_date', type: 'string', format: 'date', description: '互換用(1日)。datesがあればdatesを使う'), new OA\Property(property: 'leave_type', type: 'string'), new OA\Property(property: 'hours', type: 'number', nullable: true), new OA\Property(property: 'approver_user_id', type: 'string', format: 'uuid'), new OA\Property(property: 'reason', type: 'string', nullable: true), new OA\Property(property: 'request_group_id', type: 'string', format: 'uuid', nullable: true, description: '無視される(互換のために受け付ける。期間・複数日はdatesで1つの申請にする)'), new OA\Property(property: 'resubmission_of', type: 'string', format: 'uuid', nullable: true, description: '「申請し直す」の元の(差戻しされた)申請のワークフローID')])),
-        responses: [new OA\Response(response: 201, description: 'Created'), new OA\Response(response: 401, description: 'Unauthenticated'), new OA\Response(response: 422, description: 'Validation error')],
+        responses: [new OA\Response(response: 201, description: 'Created。同階層の warnings(文字列配列。無ければ空配列)は、利用日に使える確定済みの付与が足りず未充当になる見込みの警告(申請は拒否せず成立している)'), new OA\Response(response: 401, description: 'Unauthenticated'), new OA\Response(response: 422, description: 'Validation error')],
     )]
-    public function storeWorkflowRequest(Request $request, CommandBus $commandBus, LeaveRequestWorkflowLinks $links): JsonResponse
+    public function storeWorkflowRequest(Request $request, CommandBus $commandBus, LeaveRequestWorkflowLinks $links, CompensatoryLeaveRequestWarningQuery $warningQuery): JsonResponse
     {
         $data = $this->validateStoreRequest($request, approverRequired: true);
 
@@ -279,7 +276,23 @@ class CompensatoryLeaveController extends Controller
         $compensatoryLeaveRequest = CompensatoryLeaveRequest::query()->findOrFail($requestId);
         $links->attachWorkflowRequestIds(LeaveRequestWorkflowLink::KIND_COMPENSATORY, [$compensatoryLeaveRequest]);
 
-        return (new CompensatoryLeaveRequestResource($compensatoryLeaveRequest->load('user', 'approver')))->response()->setStatusCode(201);
+        // 申請の保存後に判定する(申請は拒否しない。未充当の見込みの警告のみ)。
+        $warnings = $warningQuery->warningsFor($request->user(), $dates, $data['leave_type']);
+
+        return $this->createdWithWarnings(new CompensatoryLeaveRequestResource($compensatoryLeaveRequest->load('user', 'approver')), $warnings);
+    }
+
+    /**
+     * 申請の作成応答。現行の応答(JsonResource::withoutWrappingによりラップなし)の同階層に`warnings`(文字列配列)を足す。
+     * `JsonResource::additional()`は`data`で包んでしまい既存の受け取りを壊すため使わない。
+     *
+     * @param  list<string>  $warnings
+     */
+    private function createdWithWarnings(CompensatoryLeaveRequestResource $resource, array $warnings): JsonResponse
+    {
+        $body = $resource->response()->getData(true);
+
+        return response()->json([...$body, 'warnings' => $warnings], 201);
     }
 
     /**

@@ -3,7 +3,9 @@
 namespace App\Http\Controllers\Api;
 
 use App\Domain\AccessControl\Services\EffectiveAccessResolver;
+use App\Domain\AuthenticationKey\Commands\DeleteAuthenticationKey;
 use App\Domain\AuthenticationKey\Commands\DisableAuthenticationKey;
+use App\Domain\AuthenticationKey\Commands\EnableAuthenticationKey;
 use App\Domain\AuthenticationKey\Commands\IssueAuthenticationKey;
 use App\Domain\EventSourcing\CommandBus;
 use App\Http\Controllers\Controller;
@@ -13,6 +15,7 @@ use App\Models\AuthenticationKeyType;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
+use Illuminate\Http\Response;
 use Illuminate\Validation\Rule;
 use OpenApi\Attributes as OA;
 
@@ -25,13 +28,13 @@ class AuthenticationKeyController extends Controller
 {
     public function __construct(private readonly EffectiveAccessResolver $access) {}
 
-    #[OA\Get(path: '/users/me/authentication-keys', operationId: 'authenticationKeys.indexMine', summary: '自分の認証キー一覧を取得する', tags: ['認証キー管理'], responses: [new OA\Response(response: 200, description: 'Successful response')])]
+    #[OA\Get(path: '/users/me/authentication-keys', operationId: 'authenticationKeys.indexMine', summary: '自分の認証キー一覧を取得する', description: '削除済み(deleted_at)のキーは返さない(一覧から消える。行・イベントは残る)。無効化済み(status=disabled)のキーは返す(有効化できる)。docs/changesets/20261224-auth-key-disable-enable-delete 決定5。', tags: ['認証キー管理'], responses: [new OA\Response(response: 200, description: 'Successful response')])]
     public function indexMine(Request $request): AnonymousResourceCollection
     {
         return $this->indexForUser($request, $request->user()->id);
     }
 
-    #[OA\Get(path: '/users/{user}/authentication-keys', operationId: 'authenticationKeys.indexForUser', summary: '指定社員の認証キー一覧を取得する(管理者)', tags: ['認証キー管理'], responses: [new OA\Response(response: 200, description: 'Successful response')])]
+    #[OA\Get(path: '/users/{user}/authentication-keys', operationId: 'authenticationKeys.indexForUser', summary: '指定社員の認証キー一覧を取得する(管理者)', description: '削除済み(deleted_at)のキーは返さない(一覧から消える。行・イベントは残る)。無効化済み(status=disabled)のキーは返す(有効化できる)。docs/changesets/20261224-auth-key-disable-enable-delete 決定5。', tags: ['認証キー管理'], responses: [new OA\Response(response: 200, description: 'Successful response')])]
     public function indexForUser(Request $request, string $userId): AnonymousResourceCollection
     {
         $targetUserId = $this->resolveTargetUserIdForPermission(
@@ -41,7 +44,12 @@ class AuthenticationKeyController extends Controller
             '他の社員の認証キーを閲覧する権限がありません。',
         );
 
-        $keys = AuthenticationKey::query()->where('user_id', $targetUserId)->orderByDesc('registered_at')->get();
+        $keys = AuthenticationKey::query()
+            ->where('user_id', $targetUserId)
+            // 削除済みは一覧に出さない(20261224-auth-key-disable-enable-delete 決定5)。Projectorは行を削除しないので、ここで除外する。
+            ->whereNull('deleted_at')
+            ->orderByDesc('registered_at')
+            ->get();
 
         return AuthenticationKeyResource::collection($keys);
     }
@@ -93,7 +101,7 @@ class AuthenticationKeyController extends Controller
     /**
      * UC-K003: 認証キーを無効化する。
      */
-    #[OA\Post(path: '/authentication-keys/{authenticationKey}/disable', operationId: 'authenticationKeys.disable', summary: '認証キーを無効化する(UC-K003)', tags: ['認証キー管理'], responses: [new OA\Response(response: 200, description: 'Successful response')])]
+    #[OA\Post(path: '/authentication-keys/{authenticationKey}/disable', operationId: 'authenticationKeys.disable', summary: '認証キーを無効化する(UC-K003)。有効化で戻せる', tags: ['認証キー管理'], responses: [new OA\Response(response: 200, description: 'Successful response'), new OA\Response(response: 422, description: '削除済みの認証キー')])]
     public function disable(Request $request, AuthenticationKey $authenticationKey, CommandBus $commandBus): AuthenticationKeyResource
     {
         $this->resolveTargetUserIdForPermission(
@@ -109,6 +117,48 @@ class AuthenticationKeyController extends Controller
         ));
 
         return new AuthenticationKeyResource($key);
+    }
+
+    /**
+     * 無効化した認証キーを有効に戻す。同じ(key_type, key_hash)の有効な行が他にあれば422。
+     */
+    #[OA\Post(path: '/authentication-keys/{authenticationKey}/enable', operationId: 'authenticationKeys.enable', summary: '無効化した認証キーを有効化する', description: '同じ認証キーの有効な行が他にあれば422(「同じ認証キーが既に有効です。」)。削除済みの認証キーは有効化できない。', tags: ['認証キー管理'], responses: [new OA\Response(response: 200, description: 'Successful response'), new OA\Response(response: 422, description: '削除済み、または同じ認証キーが既に有効')])]
+    public function enable(Request $request, AuthenticationKey $authenticationKey, CommandBus $commandBus): AuthenticationKeyResource
+    {
+        $this->resolveTargetUserIdForPermission(
+            $request,
+            $authenticationKey->user_id,
+            'authentication_key.manage',
+            '他の社員の認証キーを有効化する権限がありません。',
+        );
+
+        $key = $commandBus->dispatch(new EnableAuthenticationKey(
+            authenticationKeyId: $authenticationKey->id,
+            enabledByUserId: $request->user()->id,
+        ));
+
+        return new AuthenticationKeyResource($key);
+    }
+
+    /**
+     * 認証キーを一覧から削除する(論理削除。行・イベントは残す。削除後は有効化できず、同じ値を新しく登録できる)。
+     */
+    #[OA\Delete(path: '/authentication-keys/{authenticationKey}', operationId: 'authenticationKeys.destroy', summary: '認証キーを削除する(一覧から消える。論理削除)', tags: ['認証キー管理'], responses: [new OA\Response(response: 204, description: 'No Content'), new OA\Response(response: 422, description: '削除済みの認証キー')])]
+    public function destroy(Request $request, AuthenticationKey $authenticationKey, CommandBus $commandBus): Response
+    {
+        $this->resolveTargetUserIdForPermission(
+            $request,
+            $authenticationKey->user_id,
+            'authentication_key.manage',
+            '他の社員の認証キーを削除する権限がありません。',
+        );
+
+        $commandBus->dispatch(new DeleteAuthenticationKey(
+            authenticationKeyId: $authenticationKey->id,
+            deletedByUserId: $request->user()->id,
+        ));
+
+        return response()->noContent();
     }
 
     private function resolveTargetUserIdForPermission(

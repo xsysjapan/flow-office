@@ -1,0 +1,143 @@
+<?php
+
+namespace App\Domain\Integration\Services;
+
+use App\Models\ApplicationIntegration;
+use App\Models\McpTrustedClient;
+
+/**
+ * 管理画面の「OAuthアプリ」一覧・登録/変更の応答の項目を作る(docs/changesets/20261224-admin-oauth-client-management 決定10・R10・R12)。
+ *
+ * クライアントの一覧はmcpの内部APIの結果を正とし、backendの認定状態(`is_certified`)と連携数(`integration_count`=
+ * `active`・`disabled`の連携でclient_idが一致する件数)を付ける。件数はまとめて1クエリで数える(N+1なし)。
+ * mcpに無く、backendに連携または認定だけが残るclient_idは孤児(`is_orphan`=true)として出す(削除で掃除できる)。
+ */
+class OAuthClientDirectory
+{
+    public function __construct(private readonly McpAdminClient $mcp) {}
+
+    /**
+     * 名前昇順(同名はclient_id順)。ページングなし。mcpに接続できなければMcpAdminException(422)。
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    public function list(): array
+    {
+        $clients = $this->mcp->list();
+
+        $known = [];
+        foreach ($clients as $client) {
+            $known[(string) $client['client_id']] = true;
+        }
+
+        $counts = $this->integrationCounts();
+        $trustedNames = McpTrustedClient::query()->pluck('client_name', 'client_id')->all();
+        $integrationNames = $this->integrationNames();
+        $certified = array_fill_keys(array_keys($trustedNames), true);
+
+        $items = [];
+        foreach ($clients as $client) {
+            $clientId = (string) $client['client_id'];
+            $items[] = $this->item($client, isset($certified[$clientId]), $counts[$clientId] ?? 0);
+        }
+
+        // mcpに無く、backendに連携・認定だけが残るclient_id(孤児)。
+        $orphanIds = array_unique(array_merge(array_keys($trustedNames), array_keys($counts)));
+        foreach ($orphanIds as $clientId) {
+            if (isset($known[$clientId])) {
+                continue;
+            }
+
+            $items[] = [
+                'client_id' => (string) $clientId,
+                'name' => (string) ($trustedNames[$clientId] ?? $integrationNames[$clientId] ?? ''),
+                'redirect_uris' => [],
+                'is_confidential' => false,
+                'registration_type' => 'unknown',
+                'is_certified' => isset($certified[$clientId]),
+                'integration_count' => $counts[$clientId] ?? 0,
+                'created_at' => null,
+                'is_orphan' => true,
+            ];
+        }
+
+        usort($items, fn (array $a, array $b) => [$a['name'], $a['client_id']] <=> [$b['name'], $b['client_id']]);
+
+        return $items;
+    }
+
+    /**
+     * mcpのクライアント1件(登録・変更の応答)を一覧の項目にする。`client_secret`は含めない(呼び出し側が登録の応答にだけ付ける)。
+     *
+     * @param  array<string, mixed>  $client
+     * @return array<string, mixed>
+     */
+    public function describe(array $client): array
+    {
+        $clientId = (string) $client['client_id'];
+        $certified = McpTrustedClient::query()->whereKey($clientId)->exists();
+        $count = ApplicationIntegration::query()
+            ->where('client_id', $clientId)
+            ->whereIn('status', ['active', 'disabled'])
+            ->count();
+
+        return $this->item($client, $certified, $count);
+    }
+
+    /**
+     * @param  array<string, mixed>  $client
+     * @return array<string, mixed>
+     */
+    private function item(array $client, bool $certified, int $integrationCount): array
+    {
+        return [
+            'client_id' => (string) $client['client_id'],
+            'name' => (string) ($client['name'] ?? ''),
+            'redirect_uris' => array_values((array) ($client['redirect_uris'] ?? [])),
+            'is_confidential' => (bool) ($client['is_confidential'] ?? false),
+            'registration_type' => (string) ($client['registration_type'] ?? 'unknown'),
+            'is_certified' => $certified,
+            'integration_count' => $integrationCount,
+            'created_at' => isset($client['created_at']) ? (string) $client['created_at'] : null,
+            'is_orphan' => false,
+        ];
+    }
+
+    /**
+     * client_idごとの連携数(有効・無効化中のみ)。
+     *
+     * @return array<string, int>
+     */
+    private function integrationCounts(): array
+    {
+        return ApplicationIntegration::query()
+            ->whereNotNull('client_id')
+            ->whereIn('status', ['active', 'disabled'])
+            ->selectRaw('client_id, count(*) as integration_count')
+            ->groupBy('client_id')
+            ->pluck('integration_count', 'client_id')
+            ->map(fn ($count) => (int) $count)
+            ->all();
+    }
+
+    /**
+     * client_idごとの連携の名前(孤児の表示名に使う。最初の連携の名前)。
+     *
+     * @return array<string, string>
+     */
+    private function integrationNames(): array
+    {
+        $names = [];
+        $rows = ApplicationIntegration::query()
+            ->whereNotNull('client_id')
+            ->whereIn('status', ['active', 'disabled'])
+            ->orderBy('id')
+            ->get(['client_id', 'client_name']);
+
+        foreach ($rows as $row) {
+            $names[(string) $row->client_id] ??= (string) $row->client_name;
+        }
+
+        return $names;
+    }
+}

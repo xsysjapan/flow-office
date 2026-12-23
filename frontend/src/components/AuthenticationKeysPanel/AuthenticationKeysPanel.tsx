@@ -2,7 +2,9 @@ import { useState } from 'react'
 import type { AuthenticationKey, AuthenticationKeyStatus, AuthenticationKeyType } from '../../api/types'
 import {
   useAuthenticationKeysForUser,
+  useDeleteAuthenticationKey,
   useDisableAuthenticationKey,
+  useEnableAuthenticationKey,
   useIssueAuthenticationKey,
 } from '../../hooks/useAuthenticationKeys'
 import { notify } from '../../lib/notify'
@@ -31,16 +33,14 @@ const KEY_TYPE_LABELS: Record<AuthenticationKeyType, string> = {
   custom: 'その他',
 }
 
-const KEY_STATUS_TONE: Record<AuthenticationKeyStatus, 'success' | 'warning' | 'neutral'> = {
+const KEY_STATUS_TONE: Record<AuthenticationKeyStatus, 'success' | 'neutral'> = {
   active: 'success',
-  suspended: 'warning',
   disabled: 'neutral',
 }
 
 const KEY_STATUS_LABELS: Record<AuthenticationKeyStatus, string> = {
   active: '有効',
-  suspended: '一時停止',
-  disabled: '無効化済み',
+  disabled: '無効',
 }
 
 export interface AuthenticationKeysPanelProps {
@@ -48,7 +48,7 @@ export interface AuthenticationKeysPanelProps {
 }
 
 /**
- * UC-K001〜UC-K003: ICカード・指紋等の認証キーを本人または管理者代理で登録・無効化する。
+ * UC-K001〜UC-K003: ICカード・指紋等の認証キーを本人または管理者代理で登録・無効化・有効化・削除する。
  * カードの生UID・指紋テンプレート自体はサーバーに保存せず、外部認証端末から読み取った
  * 値(raw_key_value)をサーバー側でハッシュ化して保持する(docs/24-usecases-authentication-keys.md)。
  */
@@ -140,7 +140,7 @@ export function AuthenticationKeysPanel({ userId }: AuthenticationKeysPanelProps
             />
           </FormField>
           <p className="mb-3 text-xs text-muted-foreground">
-            この値はサーバーに生のまま保存されず、ハッシュ化されます。登録後は無効化のみ可能で、値の変更はできません。
+            この値はサーバーに生のまま保存されず、ハッシュ化されます。登録後は値を変更できません。不要になったキーは削除します(削除後も同じ値は新しく登録できます)。
           </p>
           <Button
             isLoading={issueKey.isPending}
@@ -177,7 +177,14 @@ export function AuthenticationKeysPanel({ userId }: AuthenticationKeysPanelProps
                   {key.registered_at ? new Date(key.registered_at).toLocaleDateString('ja-JP') : '-'}
                 </TableCell>
                 <TableCell>
-                  {key.status !== 'disabled' && <DisableAuthenticationKeyDialog authKey={key} userId={userId} />}
+                  <div className="flex flex-wrap items-center gap-2">
+                    {key.status === 'active' ? (
+                      <DisableAuthenticationKeyDialog authKey={key} userId={userId} />
+                    ) : (
+                      <EnableAuthenticationKeyButton authKey={key} userId={userId} />
+                    )}
+                    <DeleteAuthenticationKeyDialog authKey={key} userId={userId} />
+                  </div>
                 </TableCell>
               </TableRow>
             ))}
@@ -194,8 +201,9 @@ function DisableAuthenticationKeyDialog({ authKey, userId }: { authKey: Authenti
   return (
     <ConfirmActionDialog
       triggerLabel="無効化する"
+      triggerVariant="secondary"
       title="認証キーを無効化しますか?"
-      description={`「${authKey.display_name}」を無効化します。この操作は取り消せません。`}
+      description={`「${authKey.display_name}」を無効化します。無効化中はこのキーで打刻・認証できません。「有効化する」で元に戻せます。`}
       confirmLabel="無効化する"
       isPending={disableKey.isPending}
       error={disableKey.error}
@@ -206,6 +214,55 @@ function DisableAuthenticationKeyDialog({ authKey, userId }: { authKey: Authenti
         disableKey.mutate(
           { id: authKey.id, userId },
           { onSuccess: () => notify.success(`認証キー「${authKey.display_name}」を無効化しました`) },
+        )
+      }
+    />
+  )
+}
+
+function EnableAuthenticationKeyButton({ authKey, userId }: { authKey: AuthenticationKey; userId: string }) {
+  const enableKey = useEnableAuthenticationKey()
+
+  return (
+    <>
+      <Button
+        size="sm"
+        variant="secondary"
+        isLoading={enableKey.isPending}
+        onClick={() =>
+          enableKey.mutate(
+            { id: authKey.id, userId },
+            { onSuccess: () => notify.success(`認証キー「${authKey.display_name}」を有効化しました`) },
+          )
+        }
+      >
+        有効化する
+      </Button>
+      {enableKey.error && <ErrorMessage error={enableKey.error} />}
+    </>
+  )
+}
+
+function DeleteAuthenticationKeyDialog({ authKey, userId }: { authKey: AuthenticationKey; userId: string }) {
+  const deleteKey = useDeleteAuthenticationKey()
+
+  return (
+    <ConfirmActionDialog
+      triggerLabel="削除する"
+      triggerVariant="danger"
+      title="認証キーを削除しますか?"
+      description={`「${authKey.display_name}」を一覧から削除します。削除すると打刻・認証に使えず、有効化もできません。監査記録として操作履歴は残ります。同じ値は新しく登録し直せます。`}
+      confirmLabel="削除する"
+      confirmVariant="danger"
+      isPending={deleteKey.isPending}
+      error={deleteKey.error}
+      onOpenChange={(open) => {
+        if (open) deleteKey.reset()
+      }}
+      onConfirm={() =>
+        deleteKey.mutate(
+          { id: authKey.id, userId },
+          { onSuccess: () => notify.success(`認証キー「${authKey.display_name}」を削除しました`) },
         )
       }
     />

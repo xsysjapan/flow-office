@@ -18,6 +18,7 @@ const integrations: ApplicationIntegration[] = [
     last_used_at: '2026-07-18T09:00:00+09:00',
     scopes: ['profile:self:read', 'attendance:self:read', 'attendance:self:draft'],
     allows_write_scopes: false,
+    revoked_reason: null,
     created_at: '2026-07-01T09:00:00+09:00',
   },
   {
@@ -25,13 +26,14 @@ const integrations: ApplicationIntegration[] = [
     owner_type: 'personal',
     owner_user_id: 'user-1',
     client_type: 'api_client',
-    client_name: '旧連携',
+    client_name: '検証用ツール',
     purpose: null,
-    status: 'revoked',
+    status: 'disabled',
     last_used_at: null,
-    scopes: ['profile:self:read'],
+    scopes: ['attendance:self:read'],
     allows_write_scopes: false,
-    created_at: '2026-06-01T09:00:00+09:00',
+    revoked_reason: null,
+    created_at: '2026-07-03T09:00:00+09:00',
   },
 ]
 

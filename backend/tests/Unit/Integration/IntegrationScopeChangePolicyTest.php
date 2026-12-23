@@ -4,6 +4,7 @@ namespace Tests\Unit\Integration;
 
 use App\Domain\Integration\Aggregates\ApplicationIntegrationAggregate;
 use App\Domain\Integration\Services\IntegrationScopeChangePolicy;
+use App\Domain\Integration\Support\IntegrationRevocationReason;
 use App\Models\IntegrationClientType;
 use App\Models\IntegrationScopeType;
 use App\Models\McpTrustedClient;
@@ -109,7 +110,7 @@ class IntegrationScopeChangePolicyTest extends TestCase
         ApplicationIntegrationAggregate::retrieve($uuid)->register(
             ownerType: 'personal', ownerUserId: $owner->id, clientType: IntegrationClientType::API_CLIENT,
             clientName: 'API', purpose: null, personalAccessTokenId: $owner->createToken("連携")->accessToken->id, scopes: [self::PROFILE], registeredByUserId: $owner->id,
-        )->revoke($owner->id)->persist();
+        )->revoke($owner->id, IntegrationRevocationReason::USER)->persist();
         $integration = ApplicationIntegrationAggregate::retrieve($uuid);
 
         $this->assertSame(['停止済みの連携は変更できません。'], $this->policy->violations($integration, $owner, [self::PROFILE]));

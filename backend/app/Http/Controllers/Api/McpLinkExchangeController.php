@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Domain\EventSourcing\CommandBus;
 use App\Domain\Integration\Commands\RevokeIntegration;
+use App\Domain\Integration\Support\IntegrationRevocationReason;
 use App\Http\Controllers\Controller;
 use App\Models\ApplicationIntegration;
 use App\Models\McpLinkCode;
@@ -88,6 +89,7 @@ class McpLinkExchangeController extends Controller
                 $commandBus->dispatch(new RevokeIntegration(
                     integrationId: $replace->id,
                     revokedByUserId: $integration->owner_user_id,
+                    reason: IntegrationRevocationReason::REPLACED,
                 ));
             }
 

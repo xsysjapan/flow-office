@@ -74,11 +74,16 @@ export function HomeDashboardPage() {
   const canSeeAttendance = has('attendance.entry')
   const canSeeWorkflow = has('workflow.requests')
   const canSeeExpense = has('backoffice.expenses')
+  // 承認一覧の取得API(to-approve)は approval.execute を要求するため、Featureに加えて権限も見る。
+  // 権限が未取得(undefined)の間はFeatureと同じく暫定的に許可する。
+  const permissions = user?.effective_permissions
+  const canApprove = permissions === undefined || permissions.includes('approval.execute')
   const canSeeApprovals =
-    has('attendance.timesheet') ||
-    has('paid_leave.requests') ||
-    has('workflow.requests') ||
-    has('backoffice.expenses')
+    canApprove &&
+    (has('attendance.timesheet') ||
+      has('paid_leave.requests') ||
+      has('workflow.requests') ||
+      has('backoffice.expenses'))
   const canSeeBackOfficeTasks = has('backoffice.tasks')
 
   const { data: myRequests, isLoading: isRequestsLoading } = useMyWorkflowRequests({}, canSeeWorkflow)

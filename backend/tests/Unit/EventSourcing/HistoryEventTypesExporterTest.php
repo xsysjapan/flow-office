@@ -71,7 +71,8 @@ class HistoryEventTypesExporterTest extends TestCase
 
         $this->assertSame(19, $this->countEntries($content, 'paidLeaveHistoryEventTypes'));
         $this->assertSame(14, $this->countEntries($content, 'specialLeaveHistoryEventTypes'));
-        $this->assertSame(16, $this->countEntries($content, 'compensatoryLeaveHistoryEventTypes'));
+        // 代休口座の未充当の再計画(compensatory_leave_account.unallocated_usage_allocated)を加えて17件。
+        $this->assertSame(17, $this->countEntries($content, 'compensatoryLeaveHistoryEventTypes'));
         $this->assertSame(17, $this->countEntries($content, 'assetHistoryEventTypes'));
     }
 

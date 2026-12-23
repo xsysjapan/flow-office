@@ -5,6 +5,7 @@ namespace App\Http\Controllers\OAuth;
 use App\Http\Controllers\Controller;
 use App\Mcp\Support\AuthorizeIntent;
 use App\Mcp\Support\BackendLinkExchange;
+use App\Mcp\Support\IntegrationRevocationNotifier;
 use App\Mcp\Support\LinkSession;
 use App\Models\McpUser;
 use App\Models\McpUserBackendToken;
@@ -34,6 +35,7 @@ class LinkCallbackController extends Controller
         private readonly AuthorizationServer $server,
         private readonly LinkSession $link,
         private readonly BackendLinkExchange $exchange,
+        private readonly IntegrationRevocationNotifier $notifier,
     ) {}
 
     public function __invoke(Request $request): Response
@@ -69,6 +71,12 @@ class LinkCallbackController extends Controller
             ['display_name' => $result['name'] !== '' ? $result['name'] : null],
         );
 
+        // 上書きの前に、同じ(利用者, クライアント)の旧連携IDを退避する(再接続で旧連携を置き換えたことを通知する)。
+        $previousIntegrationId = McpUserBackendToken::query()
+            ->where('mcp_user_id', $user->getKey())
+            ->where('passport_client_id', (string) $intent->client->getKey())
+            ->value('integration_id');
+
         $backendToken = McpUserBackendToken::query()->firstOrNew([
             'mcp_user_id' => $user->getKey(),
             'passport_client_id' => (string) $intent->client->getKey(),
@@ -76,6 +84,15 @@ class LinkCallbackController extends Controller
         $backendToken->setPlainToken($result['token']);
         $backendToken->integration_id = $result['integration_id'];
         $backendToken->save();
+
+        if ($previousIntegrationId !== null && (string) $previousIntegrationId !== $result['integration_id']) {
+            $this->notifier->notify(
+                (string) $previousIntegrationId,
+                IntegrationRevocationNotifier::REASON_REPLACED,
+                (string) $user->email,
+                $result['integration_id'],
+            );
+        }
 
         // 承認ページを通った直後の、このクライアント・ユーザーに対する1回限りの同意。
         $request->session()->regenerate();

@@ -14,10 +14,13 @@ use App\Models\ExpenseClaim;
 use App\Models\ExpenseItem;
 use App\Models\WorkflowRequest;
 use App\Support\OperationContextHolder;
+use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Database\Eloquent\Relations\Relation;
+use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 use Illuminate\Pagination\Paginator;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\URL;
 use Illuminate\Support\ServiceProvider;
 use SocialiteProviders\Manager\SocialiteWasCalled;
@@ -40,6 +43,10 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
+        // mcpの連携の失効の通知(POST /integrations/mcp-link/revoke)。exchangeの'throttle:60,1'とは別のバケット。
+        // 失効の通知は再送を含むため、交換より多めに許す(1分600回)。
+        RateLimiter::for('mcp-link-revoke', fn (Request $request) => Limit::perMinute(600)->by($request->ip()));
+
         // 初回オンボーディング中にもm365_mock_enabledが更新されるため、実Entra IDと
         // mock-oidcを実行時に切り替えられるProviderを常に登録する。
         Event::listen(

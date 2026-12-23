@@ -1,5 +1,5 @@
 import { apiFetch } from './client'
-import type { CompensatoryLeaveGrant, CompensatoryLeaveRequest, ManualBulkGrantResponse, CompensatoryLeaveUsage, Paginated, PaidLeaveType, RequestLeaveCancellationInput, StoredEvent } from './types'
+import type { CompensatoryLeaveBalance, CompensatoryLeaveGrant, CompensatoryLeaveRequest, CompensatoryLeaveRequestResponse, ManualBulkGrantResponse, CompensatoryLeaveUsage, Paginated, PaidLeaveType, RequestLeaveCancellationInput, StoredEvent } from './types'
 
 /** UC相当: 自分の代休残数(付与)を取得する。付与は休日出勤の勤怠実績から自動導出されるため、付与のCRUDは無い。 */
 export function fetchMyCompensatoryLeaveGrants(): Promise<CompensatoryLeaveGrant[]> {
@@ -34,13 +34,18 @@ export interface CreateCompensatoryLeaveRequestInput {
   resubmission_of?: string
 }
 
+/** UC相当: 自分の代休残数(仮付与・未充当を含む)を取得する。残数はバックエンドで計算した値をそのまま使う。 */
+export function fetchMyCompensatoryLeaveBalance(): Promise<CompensatoryLeaveBalance> {
+  return apiFetch<{ data: { compensatory: CompensatoryLeaveBalance } }>('/leave/balance/mine').then((res) => res.data.compensatory)
+}
+
 /** 承認不要の設定(compensatory_leave_requires_approval=false)の直接の申請。承認が必要な設定では422になる。 */
-export function createCompensatoryLeaveRequest(input: CreateCompensatoryLeaveRequestInput): Promise<CompensatoryLeaveRequest> {
+export function createCompensatoryLeaveRequest(input: CreateCompensatoryLeaveRequestInput): Promise<CompensatoryLeaveRequestResponse> {
   return apiFetch('/compensatory-leave/requests', { method: 'POST', body: input })
 }
 
 /** 承認が必要な設定(compensatory_leave_requires_approval=true)の申請(承認者を指定してワークフローを作る)。承認不要の設定では422になる。 */
-export function createCompensatoryLeaveWorkflowRequest(input: CreateCompensatoryLeaveRequestInput): Promise<CompensatoryLeaveRequest> {
+export function createCompensatoryLeaveWorkflowRequest(input: CreateCompensatoryLeaveRequestInput): Promise<CompensatoryLeaveRequestResponse> {
   return apiFetch('/compensatory-leave/requests/workflow', { method: 'POST', body: input })
 }
 

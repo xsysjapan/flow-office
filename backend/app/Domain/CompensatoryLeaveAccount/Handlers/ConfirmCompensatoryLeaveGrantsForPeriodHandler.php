@@ -30,6 +30,13 @@ class ConfirmCompensatoryLeaveGrantsForPeriodHandler implements CommandHandler
             )
             ->persist();
 
+        // 付与の確定と同期Reactorによる再計画(AllocateUnallocatedUsagesOnCompensatoryGrantConfirmedReactor)は
+        // persist()の中で完了している。確定した結果を口座から読み直し、提出月の消化で未充当が残れば拒否する
+        // (仕様 決定10)。例外は提出のCommandのトランザクション全体をロールバックする。
+        CompensatoryLeaveAccountAggregate::retrieve(CompensatoryLeaveAccountAggregate::streamIdFor($command->userId))
+            ->forUser($command->userId)
+            ->assertNoUnallocatedUsagesInPeriod($command->periodStart, $command->periodEnd);
+
         return null;
     }
 }

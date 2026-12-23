@@ -9,8 +9,8 @@ use Tests\TestCase;
  * 決定7(縮小で連携が失効しない)の監査。
  *
  * ツールが実際に叩くbackendエンドポイントに必要な `ability:`(backend/routes/api.php)を、ツールの
- * requiredScopes() が包含していること。包含していないと、縮小したtokenでbackendが403を返し、mcpが
- * 連携ごと失効させる(TokenRevoker)。失効条件(401/403)自体は変えず、requiredScopesの側を正す。
+ * requiredScopes() が包含していること。包含していないと、縮小したtokenでbackendが403を返し、ツールがエラーになる
+ * (403では連携は失効しない)。requiredScopesの側を正す。
  *
  * 下の表は各ツールの run()・ユースケース・applier を読んで作った(backendの呼び出し先とability)。
  * ツールを追加・変更したら、この表も合わせて更新する。表に無いツールがあれば失敗させる(監査漏れ防止)。
@@ -20,7 +20,7 @@ class ToolScopeCoverageTest extends TestCase
 {
     /**
      * ツール => backendの呼び出し [HTTP, パス, 必要なability]。ability は null にしない(test_no_call_has_a_null_ability で確かめる)。
-     * 存在しないAPI・ability指定の無いAPIを呼ぶツールは、限定トークンで403を受けて連携が失効するため入れない。
+     * 存在しないAPI・ability指定の無いAPIを呼ぶツールは、限定トークンで403を受けてツールがエラーになるため入れない。
      *
      * @var array<string, array<int, array{0: string, 1: string, 2: string}>>
      */
@@ -31,7 +31,16 @@ class ToolScopeCoverageTest extends TestCase
         'Attendance/GetMyMonthlySummaryTool' => [['GET', '/attendance/months/{yearMonth}', 'attendance:self:read']],
         'Attendance/GetMyMonthlyAttendanceStatusTool' => [['GET', '/attendance/months/{yearMonth}', 'attendance:self:read']],
         'Attendance/GetMyAttendanceEventsTool' => [['GET', '/attendance-punches', 'attendance:self:read']],
-        'Attendance/GetMyLeaveRequestsTool' => [['GET', '/paid-leave/requests/mine', 'leave:self:read']],
+        // kind別の呼び先。shift_swap は backend の Feature workflow.requests が無い会社では呼ばない(ツール側で /access/me を見て案内を返す)。
+        'Attendance/GetMyLeaveRequestsTool' => [
+            ['GET', '/paid-leave/requests/mine', 'leave:self:read'],
+            ['GET', '/special-leave/requests/mine', 'leave:self:read'],
+            ['GET', '/compensatory-leave/requests/mine', 'leave:self:read'],
+            ['GET', '/shift-swap/requests/mine', 'leave:self:read'],
+        ],
+        'Attendance/GetMyLeaveBalanceTool' => [['GET', '/leave/balance/mine', 'leave:self:read']],
+        // 必要スコープは profile:self:read のみ。ブロック単位の追加許可(attendance・leave・notifications・tasks)は backend が判定し、許可が無いブロックは省かれる(403にならない)。
+        'Attendance/GetMyOverviewTool' => [['GET', '/me/overview', 'profile:self:read']],
         'Attendance/GetMyCalendarTool' => [
             ['GET', '/auth/me', 'profile:self:read'],
             ['GET', '/employee-calendar-entries', 'schedule:self:read'],
@@ -128,7 +137,7 @@ class ToolScopeCoverageTest extends TestCase
                 $this->assertContains(
                     $ability,
                     $required,
-                    "{$tool->name()} ({$method} {$path}) は {$ability} を必要とするが、requiredScopes() に無い。縮小された連携が403で失効するため。"
+                    "{$tool->name()} ({$method} {$path}) は {$ability} を必要とするが、requiredScopes() に無い。縮小された連携が403でツールのエラーになるため。"
                 );
             }
         }

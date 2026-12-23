@@ -10,6 +10,7 @@ use App\Domain\CompensatoryLeaveAccount\Events\CompensatoryLeaveAccountGrantSync
 use App\Domain\CompensatoryLeaveAccount\Events\CompensatoryLeaveAccountUsageCancelled;
 use App\Domain\CompensatoryLeaveAccount\Events\CompensatoryLeaveAccountUsageConfirmed;
 use App\Domain\CompensatoryLeaveAccount\Events\CompensatoryLeaveAccountUsageDesignated;
+use App\Domain\CompensatoryLeaveAccount\Events\CompensatoryLeaveAccountUnallocatedUsageAllocated;
 use App\Models\CompensatoryLeaveGrant;
 use App\Models\CompensatoryLeaveGrantStatus;
 use App\Models\CompensatoryLeaveUsage;
@@ -143,6 +144,62 @@ class CompensatoryLeaveAccountProjector extends Projector
         CompensatoryLeaveUsage::query()->where('usage_id', $event->usageId)->delete();
 
         $this->recalculateGrants($grantIds);
+    }
+
+    /**
+     * 付与の確定後の再計画。充当の表へ内訳を加算し、消化記録の未充当量を再計画後の残りで置き換える。
+     * 充当の表は(消化ID, 付与ID)が一意のため、既にある組は加算する(加減算は残数の再計算に任せる)。
+     */
+    public function onCompensatoryLeaveAccountUnallocatedUsageAllocated(CompensatoryLeaveAccountUnallocatedUsageAllocated $event): void
+    {
+        $grantIds = [];
+
+        foreach ($event->usages as $usage) {
+            $usageRow = CompensatoryLeaveUsage::query()->where('usage_id', $usage['usageId'])->first();
+
+            if ($usageRow === null) {
+                continue;
+            }
+
+            foreach ($usage['allocations'] as $allocation) {
+                $row = CompensatoryLeaveUsageAllocation::query()
+                    ->where('usage_id', $usage['usageId'])
+                    ->where('grant_id', $allocation['grantId'])
+                    ->first();
+
+                if ($row === null) {
+                    CompensatoryLeaveUsageAllocation::query()->create([
+                        'usage_id' => $usage['usageId'],
+                        'grant_id' => $allocation['grantId'],
+                        'allocated_days' => $allocation['allocatedDays'],
+                        'allocated_minutes' => $allocation['allocatedMinutes'],
+                    ]);
+                } else {
+                    $row->update([
+                        'allocated_days' => (float) $row->allocated_days + (float) $allocation['allocatedDays'],
+                        'allocated_minutes' => (int) $row->allocated_minutes + (int) $allocation['allocatedMinutes'],
+                    ]);
+                }
+
+                $grantIds[] = (string) $allocation['grantId'];
+            }
+
+            $allGrantIds = CompensatoryLeaveUsageAllocation::query()
+                ->where('usage_id', $usage['usageId'])
+                ->pluck('grant_id')
+                ->map(fn ($grantId) => (string) $grantId)
+                ->unique()
+                ->values()
+                ->all();
+
+            $usageRow->update([
+                'unallocated_days' => $usage['unallocatedDays'],
+                'unallocated_minutes' => $usage['unallocatedMinutes'],
+                'compensatory_leave_grant_id' => count($allGrantIds) === 1 ? $allGrantIds[0] : null,
+            ]);
+        }
+
+        $this->recalculateGrants(array_values(array_unique($grantIds)));
     }
 
     /**

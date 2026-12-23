@@ -135,3 +135,20 @@
 | [20261220-access-me-limited-token](./20261220-access-me-limited-token/spec.md) | 限定トークンで `/access/me` が403になる不具合の修正 | 完了 |
 | [20261220-integration-scope-edit](./20261220-integration-scope-edit/spec.md) | 連携済みの許可範囲(スコープ)を後から変更できるようにする | 完了 |
 | [20261220-mcp-tool-endpoint-fixes](./20261220-mcp-tool-endpoint-fixes/spec.md) | MCPツール3本の呼び先の不具合修正(存在しないAPI・ability欠落による連携の失効) | 完了 |
+| [20261221-mcp-leave-balance-tool](./20261221-mcp-leave-balance-tool/spec.md) | MCPで有給の残日数を確認できるようにする | 完了 |
+| [20261221-my-overview-and-leave-coverage](./20261221-my-overview-and-leave-coverage/spec.md) | 自分の情報の総合API(`GET /me/overview`)と、全休暇種別(特別休暇・代休・振替休日)のMCP対応 | 完了 |
+| [20261221-compensatory-draft-consumption](./20261221-compensatory-draft-consumption/spec.md) | 代休の仮付与の消化(予約→確定時に後から充当) | 完了 |
+| [20261221-ui-polish-wizard-warnings-labels](./20261221-ui-polish-wizard-warnings-labels/spec.md) | AI連携ウィザードのURL手順整理・月次勤怠の代休警告の表示・スコープ表示名の統一・実画面確認 | 完了 |
+| [20261221-live-verification-fixes](./20261221-live-verification-fixes/spec.md) | 実画面確認で見つかった不具合の修正(users/me の403・月次の代休警告の偽陽性・代休画面のモバイル崩れ) | 完了 |
+| [20261222-approvals-card-permission](./20261222-approvals-card-permission/spec.md) | ホームの承認待ちカード・ナビの承認一覧を承認権限で判定する | 完了 |
+| [20261223-mcp-revocation-policy](./20261223-mcp-revocation-policy/spec.md) | MCP連携の失効をMCP仕様どおり401のみにし、403の非破壊化・タイムアウト・監査・調査手順で再発を防ぐ | 完了 |
+| [20261223-mcp-resource-indicator](./20261223-mcp-resource-indicator/spec.md) | MCPの認可・トークン発行でresource(RFC 8707)を検証する | 完了 |
+| [20261223-integration-revocation-sync](./20261223-integration-revocation-sync/spec.md) | 連携の失効をbackendと同期する(退職時の失効・mcp失効の通知・再接続時の旧連携停止・利用者への表示) | 完了 |
+| [20261223-hide-revoked-integrations](./20261223-hide-revoked-integrations/spec.md) | 解除した連携を一覧から消す(終了した対象を一覧から消す基準の策定) | 完了 |
+| [20261224-hide-disabled-authentication-keys](./20261224-hide-disabled-authentication-keys/spec.md) | 無効化した認証キーを一覧から消す | 完了 |
+| [20261224-auth-key-disable-enable-delete](./20261224-auth-key-disable-enable-delete/spec.md) | 認証キーを「無効化(有効化できる)」と「削除(一覧から消える)」に分ける。基準§2.30の改訂 | 完了 |
+| [20261224-integration-disable-enable-delete](./20261224-integration-disable-enable-delete/spec.md) | 連携(API・MCP)を「無効化(有効化できる)」と「削除(一覧から消える)」に分ける | 完了 |
+| [20261224-admin-integration-delete](./20261224-admin-integration-delete/spec.md) | 管理者が全ての連携を削除できるようにする(連携管理画面) | 完了 |
+| [20261224-admin-oauth-client-management](./20261224-admin-oauth-client-management/spec.md) | 管理画面でOAuth2アプリ(クライアント)を登録・保守する | 完了 |
+| [20261224-remove-legacy-suspended-compat](./20261224-remove-legacy-suspended-compat/spec.md) | 認証キーの旧suspended読み替えの削除(過去データ移行ルールの見直し) | 完了 |
+| [20261224-fix-ci-cache-store](./20261224-fix-ci-cache-store/spec.md) | CIの並列テストで.envのCACHE_STOREがphpunit.xmlを上書きする不具合 | 完了 |

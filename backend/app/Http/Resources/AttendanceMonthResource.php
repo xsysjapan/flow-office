@@ -80,9 +80,10 @@ class AttendanceMonthResource extends JsonResource
             return [];
         }
 
+        // 日付はDBの保存表現(SQLiteは日時文字列)に依らず、月の範囲で取得してPHP側で日付文字列をキーにして突き合わせる。
         $attendanceDays = AttendanceDay::query()
             ->where('user_id', $this->user_id)
-            ->whereIn('work_date', $usedGrants->map(fn ($grant) => $grant->work_date->toDateString())->unique()->values()->all())
+            ->where('work_date', 'like', "{$this->year_month}%")
             ->get()
             ->keyBy(fn (AttendanceDay $day) => $day->work_date->toDateString());
 

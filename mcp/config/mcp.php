@@ -8,6 +8,23 @@ return [
     'backend_api_base_url' => env('MCP_BACKEND_API_BASE_URL', 'http://localhost:8000/api/'),
 
     /*
+     * backend/ への呼び出しのタイムアウト(秒)。本体の呼び出し(ツール実行)は接続5秒・全体20秒。
+     * 確認(/access/me・リフレッシュ時のbackend確認)は probe の値(接続3秒・全体8秒)を使う。
+     * 接続失敗・タイムアウトは BackendUnreachableException になる(連携は失効させない)。
+     */
+    'backend_timeout_seconds' => (int) env('MCP_BACKEND_TIMEOUT_SECONDS', 20),
+    'backend_connect_timeout_seconds' => (int) env('MCP_BACKEND_CONNECT_TIMEOUT_SECONDS', 5),
+    'backend_probe_timeout_seconds' => (int) env('MCP_BACKEND_PROBE_TIMEOUT_SECONDS', 8),
+    'backend_probe_connect_timeout_seconds' => (int) env('MCP_BACKEND_PROBE_CONNECT_TIMEOUT_SECONDS', 3),
+
+    /*
+     * backendへの連携の失効通知(POST /integrations/mcp-link/revoke)の接続・全体のタイムアウト(秒)。
+     * 通知はレスポンス送出後に送る。失敗した通知は pending_integration_revocations に残り mcp:retry-revocation-notices で再送する。
+     */
+    'revocation_notice_connect_timeout_seconds' => (int) env('MCP_REVOCATION_NOTICE_CONNECT_TIMEOUT_SECONDS', 3),
+    'revocation_notice_timeout_seconds' => (int) env('MCP_REVOCATION_NOTICE_TIMEOUT_SECONDS', 5),
+
+    /*
      * MCPエンドポイント(Streamable HTTP)の内部パス。既定は'/'(サブパスにマウントした場合、
      * マウントパスそのものがMCPのURLになる。例: https://host/flow-office/mcp)。
      * '/'はサブパス配置+route:cacheの組み合わせでPOSTが405になる既知の問題があるため、
@@ -31,6 +48,14 @@ return [
     'link_shared_secret' => env('MCP_LINK_SHARED_SECRET'),
     'link_nonce_ttl_minutes' => 10,
     'link_request_ttl_minutes' => 10,
+
+    /*
+     * OAuthクライアントの管理内部API(/internal/clients。backendの管理画面から呼ぶ。
+     * docs/changesets/20261224-admin-oauth-client-management)の共有シークレット(ヘッダ X-Mcp-Admin-Secret)。
+     * MCP_LINK_SHARED_SECRET とは別の値にする。未設定のときは内部APIが404(admin_api_disabled)を返す。
+     * 比較は hash_equals。値をログ・監査・例外メッセージに出さない。
+     */
+    'admin_shared_secret' => env('MCP_ADMIN_SHARED_SECRET'),
 
     'oauth' => [
         'access_token_ttl_minutes' => (int) env('MCP_OAUTH_ACCESS_TOKEN_TTL_MINUTES', 15),
@@ -76,6 +101,15 @@ return [
     'authorization_server' => env('MCP_AUTHORIZATION_SERVER'),
 
     /*
+     * RFC 8707 の resource の検査(認可・トークンの要求)。off は何もしない。log は拒否せず、resource が送られた
+     * 要求の受信値と一致・不一致を mcp_audit_logs(tool_name='oauth/resource')に記録する。enforce は認可と
+     * authorization_code の発行で不一致を invalid_target で拒否する(refresh_token は enforce でも拒否せず記録のみ)。
+     * 既定は log。不正値は log として扱う(App\OAuth\ResourceIndicatorValidator)。
+     * 実機の実値を log で確認してから enforce にする(docs/27-release-runbook.md)。
+     */
+    'resource_enforcement' => env('MCP_RESOURCE_ENFORCEMENT', 'log'),
+
+    /*
      * 遅延ロード(ToolSearch)の上限。1回のexecute_toolsで実行できる呼び出し数は3まで。
      */
     'tool_search' => [
@@ -96,6 +130,7 @@ return [
      * 監査ログ(mcp_audit_logs)・未使用のDCRクライアントの保持日数。
      */
     'audit_log_retention_days' => 90,
+    'audit_revoked_retention_days' => 365,
     'unused_client_retention_days' => 90,
 
     /*
@@ -110,17 +145,19 @@ return [
      * ability(`/access/me` の `token_scopes`)で、ツールごとの認可(FlowOfficeTool)はそれと照合する。
      */
     'scopes' => [
-        'profile:self:read' => '自分のプロフィール情報の閲覧',
-        'attendance:self:read' => '自分の勤怠情報の閲覧',
-        'attendance:self:clock' => '自分の打刻(出勤・休憩・退勤)',
-        'attendance:self:draft' => '自分の月次勤怠下書きの作成',
-        'attendance:self:update' => '自分の日次勤怠の編集',
-        'attendance:self:validate' => '自分の月次勤怠の検証',
-        'attendance:self:submit' => '自分の月次勤怠の申請',
-        'leave:self:read' => '自分の有給申請の閲覧',
-        'leave:self:create' => '自分の有給申請の作成',
-        'schedule:self:read' => '自分の勤務予定の閲覧',
-        'report:self:import' => '作業報告書のインポート',
-        'approver:search' => '承認者候補の検索(氏名・所属)',
+        'profile:self:read' => '自分のプロフィールを閲覧する',
+        'attendance:self:read' => '自分の勤怠を閲覧する',
+        'attendance:self:clock' => '自分の打刻を行う',
+        'attendance:self:draft' => '自分の月次勤怠下書きを作成・編集する',
+        'attendance:self:update' => '自分の日次勤怠を編集する',
+        'attendance:self:validate' => '自分の月次勤怠下書きを検証する',
+        'attendance:self:submit' => '自分の月次勤怠を提出する',
+        'leave:self:read' => '自分の休暇(有給・特別休暇・代休)を閲覧する',
+        'leave:self:create' => '自分の有給・特別休暇を申請する',
+        'schedule:self:read' => '自分の勤務予定を閲覧する',
+        'report:self:import' => '作業報告書を取り込む',
+        'approver:search' => '承認者候補(氏名・所属)を検索する',
+        'notifications:self:read' => '自分の通知を閲覧する',
+        'tasks:self:read' => '自分の申請・タスクを閲覧する',
     ],
 ];

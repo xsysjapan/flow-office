@@ -7,6 +7,7 @@ use App\Http\Middleware\BlockDuringReadModelRebuild;
 use App\Http\Middleware\CheckAbilitiesOrFullSession;
 use App\Http\Middleware\CheckForAnyAbilityOrFullSession;
 use App\Http\Middleware\EnsureActiveAccount;
+use App\Http\Middleware\EnsureIntegrationEnabled;
 use App\Http\Middleware\EnsureEffectiveFeature;
 use App\Http\Middleware\EnsureEffectivePermission;
 use App\Http\Middleware\EnsureFullAccessOrExplicitAbility;
@@ -50,6 +51,7 @@ return Application::configure(basePath: dirname(__DIR__))
             'permission' => EnsureEffectivePermission::class,
             'feature.route' => EnsureRouteFeatureAccess::class,
             'account.active' => EnsureActiveAccount::class,
+            'integration.enabled' => EnsureIntegrationEnabled::class,
             // 端末(devices)・認証キー発行トークン等、限定abilityのSanctumトークン用。
             // docs/23-usecases-devices.md UC-D002参照。Sanctum標準のCheckAbilities/
             // CheckForAnyAbilityではなく、解決可能なトークンが無い場合(通常のログイン

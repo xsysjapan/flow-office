@@ -191,25 +191,29 @@ describe("AiConnectSetupPage", () => {
     expect(screen.getByRole("button", { name: "次へ" })).toBeEnabled();
   });
 
-  it("opens a 4-step wizard for Claude with the guide notice first", async () => {
+  it("opens a 3-step wizard for Claude with the guide notice first and the URL in the connector step", async () => {
     const user = userEvent.setup();
     renderPage();
 
     const dialog = await openWizard(user, "Claude");
 
     expect(within(dialog).getByText(GUIDE_NOTICE)).toBeInTheDocument();
-    expect(stepItems(dialog)).toHaveLength(4);
-    expect(within(dialog).getByText("ステップ 1/4: 接続用URLをコピー")).toBeInTheDocument();
+    expect(stepItems(dialog)).toHaveLength(3);
+    expect(within(dialog).getByText("ステップ 1/3: Claudeにコネクターを追加する")).toBeInTheDocument();
+    expect(within(dialog).queryByText("ステップ 1/3: 接続用URLをコピー")).not.toBeInTheDocument();
+    expect(within(dialog).getByRole("group", { name: "接続用URL" })).toHaveTextContent(getMcpEndpointUrl());
   });
 
-  it("opens a 4-step wizard for ChatGPT", async () => {
+  it("opens a 3-step wizard for ChatGPT with the URL in the MCP server step", async () => {
     const user = userEvent.setup();
     renderPage();
 
     const dialog = await openWizard(user, "ChatGPT");
 
     expect(within(dialog).getByText(GUIDE_NOTICE)).toBeInTheDocument();
-    expect(stepItems(dialog)).toHaveLength(4);
+    expect(stepItems(dialog)).toHaveLength(3);
+    expect(within(dialog).getByText("ステップ 1/3: ChatGPTにMCPサーバーを追加する")).toBeInTheDocument();
+    expect(within(dialog).getByRole("group", { name: "接続用URL" })).toHaveTextContent(getMcpEndpointUrl());
   });
 
   it("opens a 3-step wizard for Muse", async () => {

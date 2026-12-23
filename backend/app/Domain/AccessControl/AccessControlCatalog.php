@@ -51,6 +51,8 @@ class AccessControlCatalog
         'expense_category.manage' => ['name' => '経費区分管理', 'scopes' => ['global']],
         'attendance_reminder_exclusion.manage' => ['name' => '勤怠未提出督促除外管理', 'scopes' => ['global']],
         'device.manage' => ['name' => '共有端末管理', 'scopes' => ['global']],
+        // 全社員の連携の一覧・削除(changeset 20261224-admin-integration-delete)。管理者ロールに付与する。
+        'integration.manage' => ['name' => '連携管理', 'scopes' => ['global']],
         'external_integration_connection.manage' => ['name' => '外部連携設定管理', 'scopes' => ['global']],
         'audit_log.view' => ['name' => '監査ログ閲覧', 'scopes' => ['global']],
         'audit_log.export' => ['name' => '監査ログ出力', 'scopes' => ['global']],
@@ -73,6 +75,8 @@ class AccessControlCatalog
         'asset.manage' => ['name' => '備品管理', 'scopes' => ['global']],
         // MCPクライアントの認定(組織として利用を認める。docs/changesets/20261220-trusted-mcp-clients)。管理者ロールだけに付与する。
         'mcp_client.trust' => ['name' => 'MCPクライアントの認定', 'scopes' => ['global']],
+        // OAuth2クライアント(MCPクライアント)の登録・変更・削除(docs/changesets/20261224-admin-oauth-client-management 決定8)。管理者ロールに付与する。
+        'mcp_client.manage' => ['name' => 'OAuthアプリ管理', 'scopes' => ['global']],
     ];
 
     /** @var array<string, array{0: string, 1: int}> code => [name, display_order] */

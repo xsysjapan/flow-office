@@ -277,6 +277,11 @@ describe('statusLabels', () => {
     expect(paidLeaveEventTypeLabel('paid_leave_account.grant_expiry_changed')).toEqual({ label: '有効期限の変更', tone: 'info' })
   })
 
+  it('labels the compensatory unallocated usage allocation event', () => {
+    expect(compensatoryLeaveEventTypeLabel('compensatory_leave_account.unallocated_usage_allocated')).toEqual({ label: '未充当の充当', tone: 'info' })
+    expect(compensatoryLeaveEventDetail(buildEvent('compensatory_leave_account.unallocated_usage_allocated', { usages: [{}, {}] }))).toBe('未充当の消化2件を付与へ充当')
+  })
+
   it('formats each paid leave history event type using its own payload shape', () => {
     expect(paidLeaveEventDetail(buildEvent('paid_leave_account.grant_created', { granted_days: 10, expires_on: '2027-06-30' }))).toBe(
       '10日を付与(有効期限 2027-06-30)',

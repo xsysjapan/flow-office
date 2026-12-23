@@ -807,7 +807,12 @@ class CompensatoryLeaveAccountAggregateTest extends TestCase
         $this->assertSame(['unallocatedDays' => 0.5, 'unallocatedMinutes' => 0], $unallocated);
     }
 
-    public function test_draft_grant_is_not_used_and_full_shortage_is_recorded(): void
+    /**
+     * 承認時点では下書き(draft)の付与は消化に使わず、全量を未充当として記録する。
+     * 月次提出で付与が確定した後の再計画による充当は CompensatoryUnallocatedReallocationTest で確かめる
+     * (draftには充当されず未充当で残り、確定後に充当される)。
+     */
+    public function test_draft_grant_is_not_used_at_approval_and_full_shortage_is_recorded(): void
     {
         CompensatoryLeaveAccountAggregate::fake(self::USER)->forUser(self::USER)
             ->given([
@@ -1134,5 +1139,72 @@ class CompensatoryLeaveAccountAggregateTest extends TestCase
         // 取消済みの消化記録も申請からは引けるまま(最後に作成された消化記録)。
         $this->assertSame('u1', $results['request_r1_after_cancel']);
         $this->assertSame('cancelled', $results['status_u1_after_cancel']);
+    }
+
+    // ---- 提出月の未充当の判定(仕様 決定10。assertNoUnallocatedUsagesInPeriod) ----
+
+    /** 確定済みの消化で未充当が残る状態(付与なし)。利用日は designated() の 2026-10-10。 */
+    private function unallocatedDailyUsage(string $usageId, string $requestId, float $days): array
+    {
+        return [
+            $this->designated($usageId, $requestId, 'full', $days, null),
+            new CompensatoryLeaveAccountUsageConfirmed(self::USER, $usageId, [], $days, 0),
+        ];
+    }
+
+    public function test_assert_no_unallocated_usages_in_period_throws_when_a_confirmed_usage_in_the_period_is_unallocated(): void
+    {
+        // 利用日 2026-10-10 の承認済み消化(付与なし)は未充当1.0日。期間(2026-10)内なので拒否する。
+        $aggregate = CompensatoryLeaveAccountAggregate::fake(self::USER)->forUser(self::USER)
+            ->given($this->unallocatedDailyUsage('u1', 'r1', 1.0));
+
+        $this->expectException(DomainRuleException::class);
+        $this->expectExceptionMessage('代休(10月10日 1日)を充当できる付与がありません。');
+
+        $aggregate->assertNoUnallocatedUsagesInPeriod('2026-10-01', '2026-10-31');
+    }
+
+    public function test_assert_no_unallocated_usages_in_period_is_silent_when_the_unallocated_usage_is_outside_the_period(): void
+    {
+        // 未充当は提出月(2026-11)の外の利用日(2026-10-10)。提出月の判定では止めない(決定10)。
+        CompensatoryLeaveAccountAggregate::fake(self::USER)->forUser(self::USER)
+            ->given($this->unallocatedDailyUsage('u1', 'r1', 1.0))
+            ->when(fn (CompensatoryLeaveAccountAggregate $aggregate) => $aggregate->assertNoUnallocatedUsagesInPeriod('2026-11-01', '2026-11-30'));
+
+        $this->assertTrue(true);
+    }
+
+    public function test_assert_no_unallocated_usages_in_period_ignores_designated_and_fully_allocated_and_cancelled_usages(): void
+    {
+        $aggregate = CompensatoryLeaveAccountAggregate::fake(self::USER)->forUser(self::USER)
+            ->given([
+                // 申請中(designated)は対象外。
+                $this->designated('u-pending', 'r-pending', 'full', 1.0, null),
+                // 付与で全量充当された承認済み(未充当0)は対象外。
+                $this->manualDailyGrant('g1', 2.0, null),
+                $this->designated('u-full', 'r-full', 'full', 1.0, null),
+                new CompensatoryLeaveAccountUsageConfirmed(self::USER, 'u-full', [$this->allocDaily('g1', 1.0)]),
+                // 未充当でも取消済みは対象外。
+                ...$this->unallocatedDailyUsage('u-cancelled', 'r-cancelled', 1.0),
+                new CompensatoryLeaveAccountUsageCancelled(self::USER, 'u-cancelled', [], null),
+            ]);
+
+        $aggregate->assertNoUnallocatedUsagesInPeriod('2026-10-01', '2026-10-31');
+
+        $this->assertTrue(true);
+    }
+
+    public function test_assert_no_unallocated_usages_in_period_reports_hourly_unallocated_minutes(): void
+    {
+        $aggregate = CompensatoryLeaveAccountAggregate::fake(self::USER)->forUser(self::USER)
+            ->given([
+                $this->designated('u-h', 'r-h', 'hourly', 0.0, 60),
+                new CompensatoryLeaveAccountUsageConfirmed(self::USER, 'u-h', [], 0.0, 60),
+            ]);
+
+        $this->expectException(DomainRuleException::class);
+        $this->expectExceptionMessage('代休(10月10日 60分)を充当できる付与がありません。');
+
+        $aggregate->assertNoUnallocatedUsagesInPeriod('2026-10-01', '2026-10-31');
     }
 }

@@ -15,7 +15,7 @@ QRコード、FIDOクレデンシャル等)を、NFCカード専用ではない�
 7. 有効期間(`valid_from`/`valid_until`)を任意で設定する
 8. サーバーが `key_hash = HMAC-SHA256(app_secret, normalize(input))` を計算し、
    生値を保存せずハッシュ値のみを保存する(下記「セキュリティ要件」参照)
-9. サーバーが、同じ`key_type`+`key_hash`の組で、有効な(`status=active`かつ有効期間内の)
+9. サーバーが、同じ`key_type`+`key_hash`の組で、有効な(`status=active`・削除されていない・有効期間内の)
    行が他ユーザーに存在しないことを検証する(`AUTHENTICATION_KEY_DUPLICATED`エラー)
 10. `authentication_key.issued`イベントを記録し、`status=active`にする
 
@@ -28,15 +28,41 @@ QRコード、FIDOクレデンシャル等)を、NFCカード専用ではない�
 対象社員を指定して実行する)。登録主体がユーザー本人か管理者かを、`authentication_key.issued`
 イベントの`registeredByUserId`として監査ログへ残す。
 
-## UC-K003: 認証キーを無効化する
+## UC-K003: 認証キーを無効化・有効化・削除する
+
+認証キーの停止は「無効化」と「削除」に分ける(ui-interaction-patterns §2.30。changeset 20261224-auth-key-disable-enable-delete)。
+
+### 無効化
 
 1. 本人または管理者が対象の認証キーを選ぶ(紛失・退職・交換等を想定)
-2. 「無効化」を実行する
+2. 「無効化」を実行する(確認ダイアログを出す)
 3. `authentication_key.disabled`イベントを記録し、`status=disabled`にする
 4. 無効化以降、このキーでは打刻(docs/07-usecases-attendance.md UC-A012の身元解決)が
-   一切成立しなくなる
+   一切成立しなくなる。行は一覧に残る(「無効」・「有効化する」を出す)
+5. 既に無効化されているキーへの操作は何もしない(イベントを重ねない)
 
 関連イベント: `authentication_key.disabled`
+関連テーブル: `authentication_keys`
+
+### 有効化
+
+1. 無効化したキーを選び、「有効化する」を実行する(元に戻せる操作のため確認は出さない)
+2. 同じ`key_type`+`key_hash`で有効かつ削除されていない行が他にあれば、拒否する(「同じ認証キーが既に有効です。」。422)
+3. `authentication_key.enabled`イベントを記録し、`status=active`・`disabled_at`を空にする
+4. 有効化以降、このキーで打刻が再び成立する。既に有効なキーへの操作は何もしない(冪等)
+
+関連イベント: `authentication_key.enabled`
+関連テーブル: `authentication_keys`
+
+### 削除
+
+1. 有効または無効のキーを選び、「削除する」を実行する(確認ダイアログを出す)
+2. `authentication_key.deleted`イベントを記録し、`authentication_keys.deleted_at`を設定する(論理削除)
+3. 削除したキーは一覧(本人・管理者)から消え、打刻の身元解決に使えない。有効化はできない
+   (同じ値は新しく登録し直す)。行・`deleted_at`・イベントは残す(物理削除しない)
+4. 削除済みのキーへの無効化・有効化・削除は拒否する(422)
+
+関連イベント: `authentication_key.deleted`
 関連テーブル: `authentication_keys`
 
 退職者の認証キーは、退職処理(`termination_date`の設定)のオフボーディング手順に本UCの
@@ -61,7 +87,8 @@ QRコード、FIDOクレデンシャル等)を、NFCカード専用ではない�
 
 - 自分の認証キー一覧(表示名・種別・状態・有効期間・利用可能端末)
 - 認証キー追加、表示名変更、利用可能端末・有効期間の確認
-- 一時停止(`status=suspended`)、無効化(`status=disabled`)
+- 無効化(`status=disabled`。「無効」バッジと「有効化する」を出す)・有効化・削除。一覧に出すのは削除されていないキーだけ
+- 削除したキーは一覧から消える(行・`deleted_at`・イベントは残る。有効化はできず、同じ値は再登録できる。一覧の基準は`docs/changesets/20261224-auth-key-disable-enable-delete/spec.md`・ui-interaction-patterns §2.30)。無効化したキーは一覧に残る(有効化できるため)
 
 キーの生値は表示しない(上記セキュリティ要件参照)。
 
@@ -72,7 +99,7 @@ docs/07-usecases-attendance.md UC-A012「打刻ログを記録する」の手順
 参照する。
 
 1. 端末(`devices`)から送信された認証キーの値を正規化し、`HMAC-SHA256`でハッシュ化する
-2. `authentication_keys`で`key_hash`が一致し、`status=active`かつ有効期間内の行を検索する
+2. `authentication_keys`で`key_hash`が一致し、`status=active`・削除されていない(`deleted_at`が空)・有効期間内の行を検索する
 3. `authentication_key_device_rules`が設定されている場合、打刻に使われた端末・事業所が
    許可されているか確認する(`USER_NOT_ALLOWED_ON_DEVICE`エラー)
 4. 見つからない・条件を満たさない場合は`AUTHENTICATION_KEY_NOT_FOUND`

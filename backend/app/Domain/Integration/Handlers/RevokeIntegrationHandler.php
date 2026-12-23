@@ -21,7 +21,7 @@ class RevokeIntegrationHandler implements CommandHandler
         $integration->personalAccessToken?->delete();
 
         ApplicationIntegrationAggregate::retrieve($integration->id)
-            ->revoke($command->revokedByUserId)
+            ->revoke($command->revokedByUserId, $command->reason)
             ->persist();
 
         return $integration->refresh();

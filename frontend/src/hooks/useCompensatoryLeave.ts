@@ -9,6 +9,7 @@ import {
   fetchCompensatoryLeaveGrantsForUser,
   fetchCompensatoryLeaveHistoryForUser,
   fetchCompensatoryLeaveUsagesForUser,
+  fetchMyCompensatoryLeaveBalance,
   fetchMyCompensatoryLeaveGrants,
   fetchMyCompensatoryLeaveHistory,
   fetchMyCompensatoryLeaveRequests,
@@ -23,9 +24,15 @@ import {
 
 const MY_GRANTS_KEY = ['compensatory-leave', 'grants', 'mine']
 const MY_REQUESTS_KEY = ['compensatory-leave', 'requests', 'mine']
+const MY_BALANCE_KEY = ['compensatory-leave', 'balance', 'mine']
 
 export function useMyCompensatoryLeaveGrants() {
   return useQuery({ queryKey: MY_GRANTS_KEY, queryFn: fetchMyCompensatoryLeaveGrants })
+}
+
+/** 本人の代休残数(仮付与・未充当を含む。画面は値をそのまま表示する)。申請・取消で無効化する。 */
+export function useMyCompensatoryLeaveBalance() {
+  return useQuery({ queryKey: MY_BALANCE_KEY, queryFn: fetchMyCompensatoryLeaveBalance })
 }
 
 export function useCompensatoryLeaveGrantsForUser(userId: string) {
@@ -80,6 +87,7 @@ function useInvalidateCompensatoryLeaveRequests() {
   return () => {
     void queryClient.invalidateQueries({ queryKey: MY_REQUESTS_KEY })
     void queryClient.invalidateQueries({ queryKey: MY_GRANTS_KEY })
+    void queryClient.invalidateQueries({ queryKey: MY_BALANCE_KEY })
   }
 }
 

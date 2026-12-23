@@ -2,13 +2,18 @@
 
 namespace App\Mcp\Support;
 
+use App\Models\McpAuditLog;
 use App\Models\McpUserBackendToken;
+use Illuminate\Support\Str;
 use Throwable;
 
 /**
  * リフレッシュ時の確認: そのユーザー×クライアントのbackend連携が今も有効か。
- * backendが401/403を返したら失効して false。保存行が無い場合も false(再接続が必要)。
- * 5xx・タイムアウトなど判断できないときは true(次のツール呼び出し時に再確認される)。
+ * 判定は BackendSession::needsRevocation と同じ(401、または/access/meの403、または403+account_inactive)。
+ * その場合は失効して false(監査 oauth/refresh の revoked 行を記録)。保存行が無い場合も false(再接続が必要)。
+ * 403(機能停止・権限不足のルート)・5xx・タイムアウトに加え、無効化中の403(integration_disabled)も
+ * 失効条件を満たさないため true(リフレッシュを通す。次のツール呼び出し時に再確認される。
+ * 利用者が有効化すれば、同じ連携のまま使える)。
  */
 class BackendLinkChecker
 {
@@ -26,10 +31,11 @@ class BackendLinkChecker
         }
 
         try {
-            (new BackendApiClient($link->getPlainToken()))->get('/access/me');
+            (new BackendApiClient($link->getPlainToken(), null, true))->get('/access/me');
         } catch (BackendApiException $e) {
-            if (in_array($e->status, [401, 403], true)) {
+            if (BackendSession::needsRevocation($e->status, '/access/me', $e->body)) {
                 $this->revoker->revoke($mcpUserId, $passportClientId);
+                McpAuditLog::recordRevocation($mcpUserId, $passportClientId, 'oauth/refresh', (string) Str::uuid(), $e->status, '/access/me');
 
                 return false;
             }

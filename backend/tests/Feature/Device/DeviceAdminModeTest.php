@@ -2,6 +2,10 @@
 
 namespace Tests\Feature\Device;
 
+use App\Domain\AuthenticationKey\Commands\DeleteAuthenticationKey;
+use App\Domain\AuthenticationKey\Commands\DisableAuthenticationKey;
+use App\Domain\EventSourcing\CommandBus;
+use App\Models\AuthenticationKey;
 use App\Models\Device;
 use App\Models\DeviceRoleType;
 use App\Models\DeviceScopeType;
@@ -160,6 +164,127 @@ class DeviceAdminModeTest extends TestCase
         $keys = $this->withToken($token)->getJson("/api/devices/me/admin/users/{$employee->id}/authentication-keys");
         $keys->assertSuccessful();
         $this->assertCount(1, $keys->json());
+    }
+
+    /**
+     * 管理者カードで管理者モードを開始した状態にする(test_tapping... と同じ手順)。
+     */
+    private function enterAdminModeWithCard(string $token, string $rawKeyValue): void
+    {
+        $this->withToken($token)->postJson('/api/devices/me/admin-bootstrap/authentication-keys', [
+            'key_type' => 'nfc_uid',
+            'display_name' => '管理者ICカード',
+            'raw_key_value' => $rawKeyValue,
+        ])->assertCreated();
+
+        $this->withToken($token)->postJson('/api/devices/me/admin-sessions/current/end')->assertSuccessful();
+
+        $this->withToken($token)->postJson('/api/devices/me/admin-sessions', [
+            'raw_key_value' => $rawKeyValue,
+        ])->assertCreated();
+    }
+
+    /**
+     * @return array<int, string>
+     */
+    private function listedAdminModeKeyIds(string $token, User $employee): array
+    {
+        return collect($this->withToken($token)->getJson("/api/devices/me/admin/users/{$employee->id}/authentication-keys")
+            ->assertSuccessful()
+            ->json())
+            ->pluck('id')
+            ->all();
+    }
+
+    /**
+     * UC-D006の一覧は無効化済み(status=disabled)を返し(有効化できるため)、削除済み(deleted_at)は返さない
+     * (docs/changesets/20261224-auth-key-disable-enable-delete 決定5)。行・イベントは残る。
+     */
+    public function test_admin_mode_user_keys_list_keeps_disabled_and_hides_deleted(): void
+    {
+        $admin = $this->admin();
+        $employee = User::factory()->create();
+        $token = $this->activateDevice($admin);
+        $this->enterAdminModeWithCard($token, 'nfc-admin-hide-001');
+
+        $active = $this->withToken($token)->postJson("/api/devices/me/admin/users/{$employee->id}/authentication-keys", [
+            'key_type' => 'nfc_uid',
+            'display_name' => '社員証(有効)',
+            'raw_key_value' => 'nfc-employee-active-001',
+        ])->assertCreated()->json('id');
+        $disabled = $this->withToken($token)->postJson("/api/devices/me/admin/users/{$employee->id}/authentication-keys", [
+            'key_type' => 'nfc_uid',
+            'display_name' => '社員証(無効)',
+            'raw_key_value' => 'nfc-employee-disabled-001',
+        ])->assertCreated()->json('id');
+        $deleted = $this->withToken($token)->postJson("/api/devices/me/admin/users/{$employee->id}/authentication-keys", [
+            'key_type' => 'nfc_uid',
+            'display_name' => '社員証(削除)',
+            'raw_key_value' => 'nfc-employee-deleted-001',
+        ])->assertCreated()->json('id');
+
+        app(CommandBus::class)->dispatch(new DisableAuthenticationKey(
+            authenticationKeyId: $disabled,
+            disabledByUserId: $admin->id,
+        ));
+        app(CommandBus::class)->dispatch(new DeleteAuthenticationKey(
+            authenticationKeyId: $deleted,
+            deletedByUserId: $admin->id,
+        ));
+
+        $this->assertEqualsCanonicalizing([$active, $disabled], $this->listedAdminModeKeyIds($token, $employee));
+
+        // 無効化・削除済みの行は残る(Projectorは削除しない)。
+        $row = AuthenticationKey::query()->find($disabled);
+        $this->assertNotNull($row);
+        $this->assertSame('disabled', $row->status);
+        $this->assertNotNull($row->disabled_at);
+        $deletedRow = AuthenticationKey::query()->find($deleted);
+        $this->assertNotNull($deletedRow);
+        $this->assertNotNull($deletedRow->deleted_at);
+    }
+
+    /**
+     * 削除は一覧に即時に反映され、同じ社員の他の行・他の社員の行には影響しない(無効化は一覧に残る)。
+     */
+    public function test_admin_mode_user_keys_list_removes_a_deleted_key_at_once_and_only_shows_the_target_users_rows(): void
+    {
+        $admin = $this->admin();
+        $employee = User::factory()->create();
+        $other = User::factory()->create();
+        $token = $this->activateDevice($admin);
+        $this->enterAdminModeWithCard($token, 'nfc-admin-hide-002');
+
+        $target = $this->withToken($token)->postJson("/api/devices/me/admin/users/{$employee->id}/authentication-keys", [
+            'key_type' => 'nfc_uid',
+            'display_name' => '社員証A',
+            'raw_key_value' => 'nfc-employee-target-001',
+        ])->assertCreated()->json('id');
+        $kept = $this->withToken($token)->postJson("/api/devices/me/admin/users/{$employee->id}/authentication-keys", [
+            'key_type' => 'nfc_uid',
+            'display_name' => '社員証B',
+            'raw_key_value' => 'nfc-employee-kept-001',
+        ])->assertCreated()->json('id');
+        $otherKey = $this->withToken($token)->postJson("/api/devices/me/admin/users/{$other->id}/authentication-keys", [
+            'key_type' => 'nfc_uid',
+            'display_name' => '別社員の社員証',
+            'raw_key_value' => 'nfc-other-001',
+        ])->assertCreated()->json('id');
+        $this->assertEqualsCanonicalizing([$target, $kept], $this->listedAdminModeKeyIds($token, $employee));
+
+        app(CommandBus::class)->dispatch(new DisableAuthenticationKey(
+            authenticationKeyId: $target,
+            disabledByUserId: $admin->id,
+        ));
+        $this->assertEqualsCanonicalizing([$target, $kept], $this->listedAdminModeKeyIds($token, $employee), '無効化した行は残る');
+
+        app(CommandBus::class)->dispatch(new DeleteAuthenticationKey(
+            authenticationKeyId: $target,
+            deletedByUserId: $admin->id,
+        ));
+
+        $this->assertSame([$kept], $this->listedAdminModeKeyIds($token, $employee));
+        $this->assertSame([$otherKey], $this->listedAdminModeKeyIds($token, $other));
     }
 
     public function test_admin_endpoints_require_an_active_admin_session(): void

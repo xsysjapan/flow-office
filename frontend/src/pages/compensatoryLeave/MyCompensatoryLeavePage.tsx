@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { BackLink } from '../../components/BackLink/BackLink'
 import { useSearchParamsKeepingBackState } from '../../navigation/backState'
+import { Alert, AlertDescription } from '../../components/ui/alert'
 import { Badge } from '../../components/Badge/Badge'
 import { Button } from '../../components/Button/Button'
 import { Card } from '../../components/Card/Card'
@@ -24,11 +25,12 @@ import { Input } from '../../components/ui/input'
 import { NativeSelect } from '../../components/ui/native-select'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../components/ui/table'
 import { ApproverPicker } from '../../components/ApproverPicker/ApproverPicker'
-import type { PaidLeaveType } from '../../api/types'
+import type { CompensatoryLeaveBalance, CompensatoryLeaveRequestResponse, PaidLeaveType } from '../../api/types'
 import { useAppSettings } from '../../contexts/useAppSettings'
 import {
   useCancelCompensatoryLeaveRequest,
   useCreateCompensatoryLeaveRequest,
+  useMyCompensatoryLeaveBalance,
   useMyCompensatoryLeaveGrants,
   useMyCompensatoryLeaveRequests,
 } from '../../hooks/useCompensatoryLeave'
@@ -36,6 +38,7 @@ import { isValidPageParam } from '../../utils/searchParamValidators'
 import { useLeaveNonWorkingDates } from '../../hooks/useLeaveNonWorkingDates'
 import { notify } from '../../lib/notify'
 import { paidLeaveRequestStatusLabel, paidLeaveTypeLabel } from '../../utils/statusLabels'
+import { formatCompensatoryAmount, formatMinutesAsDuration } from '../../utils/compensatoryLeaveAmount'
 import {
   LEAVE_REQUEST_MAX_DATES,
   enumerateDates,
@@ -58,6 +61,9 @@ const ISO_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/
 function formatMinutes(minutes: number | null): string {
   return minutes === null ? '-' : String(minutes)
 }
+
+/** 注意の表示(警告バナー・申請後の警告)。既存の警告の箱(承認差戻しの注記)と同じ配色。 */
+const WARNING_ALERT_CLASS = 'border-warning/40 bg-warning/10 text-foreground'
 
 const PAID_LEAVE_TYPE_VALUES: readonly PaidLeaveType[] = ['full', 'am_half', 'pm_half', 'hourly']
 
@@ -103,6 +109,8 @@ function CompensatoryLeaveRequestForm() {
   )
 
   const createRequest = useCreateCompensatoryLeaveRequest(approvalRequired)
+  // 送信成功後の応答のwarnings(申請は成功扱い。次の送信まで表示する)。
+  const [submitWarnings, setSubmitWarnings] = useState<string[]>([])
 
   const targetDates = targetMode === 'range' ? enumerateRange(range) : selectedDates
   const nonWorkingDates = useLeaveNonWorkingDates(targetDates)
@@ -167,8 +175,10 @@ function CompensatoryLeaveRequestForm() {
     if (exceedsLeaveDateLimit(targetDates, nonWorkingDates)) return
 
     // 選んだ日は1回の送信(dates)で1つの申請にする。どれか1日でも拒否されると全体が拒否される(何も申請されない)。
+    setSubmitWarnings([])
+    let response: CompensatoryLeaveRequestResponse
     try {
-      await createRequest.mutateAsync({
+      response = await createRequest.mutateAsync({
         dates: targetDates,
         leave_type: effectiveLeaveType,
         hours: effectiveLeaveType === 'hourly' ? Number(hours) : undefined,
@@ -181,6 +191,7 @@ function CompensatoryLeaveRequestForm() {
     }
 
     notify.success(`${targetDates.length}日分の代休申請を送信しました`)
+    setSubmitWarnings(response.warnings)
     resetForm()
   }
 
@@ -188,6 +199,15 @@ function CompensatoryLeaveRequestForm() {
     <div className="flex flex-col gap-4">
       {resubmissionOf && <ResubmissionBanner originId={resubmissionOf} />}
       {rest != null && <ErrorMessage error={rest} />}
+      {submitWarnings.length > 0 && (
+        <Alert className={WARNING_ALERT_CLASS}>
+          <AlertDescription>
+            {submitWarnings.map((warning) => (
+              <p key={warning}>{warning}</p>
+            ))}
+          </AlertDescription>
+        </Alert>
+      )}
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <FormField label="対象日の指定方法" htmlFor="compensatory-leave-target-mode">
@@ -275,6 +295,37 @@ function CompensatoryLeaveRequestForm() {
   )
 }
 
+/** 残数の表示。数値はバックエンドの残数(未充当の控除後)をそのまま使い、画面では計算しない。 */
+function CompensatoryLeaveBalanceSummary({ balance }: { balance: CompensatoryLeaveBalance }) {
+  const hasProvisional = balance.provisional_remaining_days > 0 || balance.provisional_remaining_minutes > 0
+  const hasUnallocated = balance.unallocated_days > 0 || balance.unallocated_minutes > 0
+
+  return (
+    <div className="mb-4 flex flex-col gap-3">
+      <p className="text-sm text-foreground">
+        残り<strong className="mx-1 text-lg font-semibold">{balance.total_remaining_days}</strong>日
+        {balance.total_remaining_minutes > 0 && (
+          <span>
+            ・<strong className="mx-1 text-lg font-semibold">{formatMinutesAsDuration(balance.total_remaining_minutes)}</strong>
+          </span>
+        )}
+        {hasProvisional && (
+          <span className="ml-2 text-sm text-muted-foreground">
+            {`(うち仮付与 ${formatCompensatoryAmount(balance.provisional_remaining_days, balance.provisional_remaining_minutes)})`}
+          </span>
+        )}
+      </p>
+      {hasUnallocated && (
+        <Alert className={WARNING_ALERT_CLASS}>
+          <AlertDescription>
+            {`付与の確定を待っている代休が ${formatCompensatoryAmount(balance.unallocated_days, balance.unallocated_minutes)}あります。休日出勤した月の月次勤怠を提出すると充当されます。`}
+          </AlertDescription>
+        </Alert>
+      )}
+    </div>
+  )
+}
+
 function MyCompensatoryLeaveRequestList() {
   const { systemSettings } = useAppSettings()
   const approvalRequired = systemSettings.compensatory_leave_requires_approval
@@ -323,11 +374,12 @@ function MyCompensatoryLeaveRequestList() {
         {requests.map((req) => {
           const { label, tone } = paidLeaveRequestStatusLabel(req.status)
           return (
-            <li key={req.id} className="flex items-center justify-between gap-3 py-3">
-              <div className="flex items-center gap-4 text-sm">
-                <span className="text-foreground">{formatLeavePeriod(leaveDatesOf(req))}</span>
-                <span className="text-muted-foreground">{paidLeaveTypeLabel(req.leave_type)}</span>
-                <span className="text-muted-foreground">{req.requested_days}日</span>
+            <li key={req.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
+              {/* 狭い幅(390)では行全体を縦に回し、日付・種別・量は単語の途中で折り返さない(whitespace-nowrap)。 */}
+              <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1 text-sm">
+                <span className="whitespace-nowrap text-foreground">{formatLeavePeriod(leaveDatesOf(req))}</span>
+                <span className="whitespace-nowrap text-muted-foreground">{paidLeaveTypeLabel(req.leave_type)}</span>
+                <span className="whitespace-nowrap text-muted-foreground">{req.requested_days}日</span>
                 <Badge tone={tone}>{label}</Badge>
               </div>
               <div className="flex flex-col items-end gap-2">
@@ -387,12 +439,15 @@ function MyCompensatoryLeaveRequestList() {
 export function MyCompensatoryLeavePage() {
   const { systemSettings } = useAppSettings()
   const { data, isLoading, error } = useMyCompensatoryLeaveGrants()
+  const balanceQuery = useMyCompensatoryLeaveBalance()
 
-  if (isLoading) return <LoadingState />
+  if (isLoading || balanceQuery.isLoading) return <LoadingState />
   if (error) return <ErrorMessage error={error} fallback="代休情報の取得に失敗しました。" />
+  if (balanceQuery.error) return <ErrorMessage error={balanceQuery.error} fallback="代休残数の取得に失敗しました。" />
 
   const grants = data ?? []
-  const totalRemaining = grants.reduce((sum, grant) => sum + grant.remaining_days, 0)
+  const balance = balanceQuery.data
+  if (!balance) return <LoadingState />
 
   return (
     <div className="flex flex-col gap-6">
@@ -403,9 +458,7 @@ export function MyCompensatoryLeavePage() {
         approvalRequired={systemSettings.compensatory_leave_requires_approval}
       />
       <Card title="代休">
-        <p className="mb-4 text-sm text-foreground">
-          残り<strong className="mx-1 text-lg font-semibold">{totalRemaining}</strong>日
-        </p>
+        <CompensatoryLeaveBalanceSummary balance={balance} />
 
         {grants.length === 0 ? (
           <EmptyState title="代休の付与はまだありません。" description="休日出勤の勤怠実績が確定すると、ここに一覧が表示されます。" />
@@ -419,6 +472,7 @@ export function MyCompensatoryLeavePage() {
                 <TableHead>使用日数</TableHead>
                 <TableHead>残日数</TableHead>
                 <TableHead>残分</TableHead>
+                <TableHead>状態</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -430,10 +484,14 @@ export function MyCompensatoryLeavePage() {
                   <TableCell>{grant.used_days}</TableCell>
                   <TableCell>{grant.remaining_days}</TableCell>
                   <TableCell>{formatMinutes(grant.remaining_minutes)}</TableCell>
+                  <TableCell>{grant.is_provisional && <Badge tone="warning">仮</Badge>}</TableCell>
                 </TableRow>
               ))}
             </TableBody>
           </Table>
+        )}
+        {grants.some((grant) => grant.is_provisional) && (
+          <p className="mt-2 text-xs text-muted-foreground">「仮」の付与は月次勤怠の提出で確定します。</p>
         )}
       </Card>
 

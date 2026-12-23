@@ -50,6 +50,8 @@ class IssueAuthenticationKeyHandler implements CommandHandler
             ->where('key_type', $command->keyType)
             ->where('key_hash', $keyHash)
             ->where('status', AuthenticationKeyStatus::ACTIVE)
+            // 削除済みの行は一覧に無く、同じ値を再登録できる(changeset 20261224-auth-key-disable-enable-delete 決定5・6)。
+            ->whereNull('deleted_at')
             ->exists();
 
         if ($duplicated) {

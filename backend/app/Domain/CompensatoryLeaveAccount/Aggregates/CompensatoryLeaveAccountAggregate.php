@@ -9,9 +9,11 @@ use App\Domain\CompensatoryLeaveAccount\Events\CompensatoryLeaveAccountGrantRemo
 use App\Domain\CompensatoryLeaveAccount\Events\CompensatoryLeaveAccountGrantSynced;
 use App\Domain\CompensatoryLeaveAccount\Events\CompensatoryLeaveAccountUsageCancelled;
 use App\Domain\CompensatoryLeaveAccount\Events\CompensatoryLeaveAccountUsageConfirmed;
+use App\Domain\CompensatoryLeaveAccount\Events\CompensatoryLeaveAccountUnallocatedUsageAllocated;
 use App\Domain\CompensatoryLeaveAccount\Events\CompensatoryLeaveAccountUsageDesignated;
 use App\Domain\CompensatoryLeaveAccount\Support\CompensatoryLeaveAllocationPlanner;
 use App\Domain\CompensatoryLeaveAccount\Support\CompensatoryLeaveGrantConversion;
+use App\Domain\CompensatoryLeaveAccount\Support\CompensatoryLeaveUnallocatedTotal;
 use App\Domain\EventSourcing\Exceptions\DomainRuleException;
 use App\Domain\UserManagement\Support\UserManagementStreamId;
 use Illuminate\Support\Carbon;
@@ -391,6 +393,103 @@ class CompensatoryLeaveAccountAggregate extends AggregateRoot
     }
 
     /**
+     * 承認済みの消化記録の未充当を、その時点の確定済み付与へ再計画して充当する(付与が確定した後の充当。
+     * 仕様 決定2・3)。対象は承認済み(confirmed)で未充当量>0の消化記録のみ。申請中(designated)は承認
+     * (`confirmUsage`)の時点で充当するため対象外。取消済みも対象外。
+     *
+     * 順序は利用日の昇順、同日は登録順。各消化記録は利用日時点で失効していない確定済み付与のうち同じ単位のものへ、
+     * 既に充当済みの分と、この再計画で先に充当した分を差し引いた残りから`CompensatoryLeaveAllocationPlanner`で
+     * 部分充当する(失効日の近い順・無期限は最後)。残りは未充当のまま残す。
+     *
+     * 充当が1件もできなければ何も記録しない(冪等)。できた場合は口座単位で1件のイベントを記録する。
+     */
+    public function allocateUnallocatedUsages(): self
+    {
+        $candidates = [];
+
+        foreach ($this->usages as $usageId => $usage) {
+            if ($usage['status'] !== self::USAGE_CONFIRMED) {
+                continue;
+            }
+
+            $hourly = $usage['usageType'] === self::USAGE_TYPE_HOURLY;
+            $required = $hourly ? (float) $usage['unallocatedMinutes'] : (float) $usage['unallocatedDays'];
+
+            if ($required <= 0) {
+                continue;
+            }
+
+            $candidates[] = [
+                'usageId' => (string) $usageId,
+                'usedOn' => $usage['usedOn'],
+                'hourly' => $hourly,
+                'required' => $required,
+                'order' => count($candidates),
+            ];
+        }
+
+        // 利用日の昇順、同日は登録順(消化記録の登録順を`order`で保つ)。
+        usort($candidates, fn (array $a, array $b) => [substr($a['usedOn'], 0, 10), $a['order']] <=> [substr($b['usedOn'], 0, 10), $b['order']]);
+
+        // この再計画の中で既に充当を決めた量(付与ID => 付与の単位での量)。付与の残りを先の消化記録に二重に使わないため。
+        $plannedByGrant = [];
+        $entries = [];
+
+        foreach ($candidates as $candidate) {
+            $grants = [];
+
+            foreach ($this->grantsSnapshot($candidate['hourly']) as $grant) {
+                $grants[] = [
+                    'grantId' => $grant['grantId'],
+                    'expiresOn' => $grant['expiresOn'],
+                    'available' => $grant['available'] - ($plannedByGrant[$grant['grantId']] ?? 0.0),
+                ];
+            }
+
+            $plan = (new CompensatoryLeaveAllocationPlanner)->plan(
+                usedOn: $this->usages[$candidate['usageId']]['usedOn'],
+                requiredAmount: $candidate['required'],
+                grants: $grants,
+            );
+
+            $allocations = [];
+            $allocatedAmount = 0.0;
+
+            foreach ($plan as $item) {
+                $amount = (float) $item['allocatedAmount'];
+                $allocatedAmount += $amount;
+                $plannedByGrant[$item['grantId']] = ($plannedByGrant[$item['grantId']] ?? 0.0) + $amount;
+
+                $allocations[] = $candidate['hourly']
+                    ? ['grantId' => $item['grantId'], 'allocatedDays' => 0.0, 'allocatedMinutes' => (int) round($amount)]
+                    : ['grantId' => $item['grantId'], 'allocatedDays' => $amount, 'allocatedMinutes' => 0];
+            }
+
+            if ($allocations === []) {
+                continue;
+            }
+
+            $remaining = max(0.0, $candidate['required'] - $allocatedAmount);
+
+            $entries[] = [
+                'usageId' => $candidate['usageId'],
+                'allocations' => $allocations,
+                'unallocatedDays' => $candidate['hourly'] ? 0.0 : $remaining,
+                'unallocatedMinutes' => $candidate['hourly'] ? (int) round($remaining) : 0,
+            ];
+        }
+
+        if ($entries !== []) {
+            $this->recordThat(new CompensatoryLeaveAccountUnallocatedUsageAllocated(
+                userId: $this->requireUserId(),
+                usages: $entries,
+            ));
+        }
+
+        return $this;
+    }
+
+    /**
      * 消化記録を取り消す(差戻し・取消)。確定済みなら充当を全て解除して残数を戻す。
      * 移植元: `CancelCompensatoryLeaveRequestHandler`(承認済みの取消のみ消化を取り消す。
      * 未承認の取消は確定前の消化記録を取り消すのみ)。
@@ -423,6 +522,45 @@ class CompensatoryLeaveAccountAggregate extends AggregateRoot
         ));
 
         return $this;
+    }
+
+    /**
+     * 期間内(両端を含む)の利用日の消化のうち、承認済み(confirmed)で未充当が残るものがあれば拒否する(仕様 決定10)。
+     * 月次提出の判定に使う(付与の確定と再計画の後に、口座を読み直して呼ぶ)。
+     * 申請中(designated)は対象外(提出月の申請中は勤怠側の承認ガードが提出を止める)。取消済みも対象外。
+     *
+     * @throws DomainRuleException 期間内の利用日に未充当の承認済み消化が残っている
+     */
+    public function assertNoUnallocatedUsagesInPeriod(string $periodStart, string $periodEnd): self
+    {
+        $unallocated = [];
+
+        foreach ($this->usages as $usage) {
+            $usedOn = substr($usage['usedOn'], 0, 10);
+
+            if ($usage['status'] !== self::USAGE_CONFIRMED || $usedOn < $periodStart || $usedOn > $periodEnd) {
+                continue;
+            }
+
+            if ($usage['usageType'] === self::USAGE_TYPE_HOURLY && $usage['unallocatedMinutes'] > 0) {
+                $unallocated[] = ['usedOn' => $usedOn, 'amount' => $usage['unallocatedMinutes'].'分'];
+            } elseif ($usage['usageType'] !== self::USAGE_TYPE_HOURLY && $usage['unallocatedDays'] > 0) {
+                $unallocated[] = ['usedOn' => $usedOn, 'amount' => rtrim(rtrim(sprintf('%.2f', $usage['unallocatedDays']), '0'), '.').'日'];
+            }
+        }
+
+        if ($unallocated === []) {
+            return $this;
+        }
+
+        usort($unallocated, fn (array $a, array $b) => $a['usedOn'] <=> $b['usedOn']);
+
+        $list = implode('、', array_map(
+            fn (array $item) => Carbon::parse($item['usedOn'])->format('n月j日').' '.$item['amount'],
+            $unallocated,
+        ));
+
+        throw new DomainRuleException("代休({$list})を充当できる付与がありません。休日出勤した月の月次勤怠を先に提出するか、代休の申請を取り消してください。");
     }
 
     // ---- 引き継ぎ ----
@@ -542,6 +680,34 @@ class CompensatoryLeaveAccountAggregate extends AggregateRoot
         return $total;
     }
 
+    /**
+     * 口座の未充当合計(日・分を別々に。取消以外の消化記録。申請中は全量、承認済みは記録された未充当量)。
+     * 残数の計算で使う。計算は`CompensatoryLeaveUnallocatedTotal`に置く(ReadModelから求める経路と同じ規則)。
+     *
+     * @return array{days: float, minutes: int}
+     */
+    public function unallocatedTotal(): array
+    {
+        $items = [];
+
+        foreach ($this->usages as $usage) {
+            if ($usage['status'] === self::USAGE_CANCELLED) {
+                continue;
+            }
+
+            $items[] = [
+                'confirmed' => $usage['status'] === self::USAGE_CONFIRMED,
+                'hourly' => $usage['usageType'] === self::USAGE_TYPE_HOURLY,
+                'usedDays' => $usage['usedDays'],
+                'usedMinutes' => $usage['usedMinutes'],
+                'unallocatedDays' => $usage['unallocatedDays'],
+                'unallocatedMinutes' => $usage['unallocatedMinutes'],
+            ];
+        }
+
+        return CompensatoryLeaveUnallocatedTotal::of($items);
+    }
+
     // ---- replay(状態の反映) ----
 
     protected function applyCompensatoryLeaveAccountGrantSynced(CompensatoryLeaveAccountGrantSynced $event): void
@@ -639,6 +805,21 @@ class CompensatoryLeaveAccountAggregate extends AggregateRoot
         foreach ($event->releasedAllocations as $released) {
             unset($this->usages[$event->usageId]['allocations'][$released['grantId']]);
             unset($this->grants[$released['grantId']]['allocations'][$event->usageId]);
+        }
+    }
+
+    protected function applyCompensatoryLeaveAccountUnallocatedUsageAllocated(CompensatoryLeaveAccountUnallocatedUsageAllocated $event): void
+    {
+        $this->userId = $event->userId;
+
+        foreach ($event->usages as $usage) {
+            // 未充当量は再計画後の残りで置き換える(加減算しない)。
+            $this->usages[$usage['usageId']]['unallocatedDays'] = (float) $usage['unallocatedDays'];
+            $this->usages[$usage['usageId']]['unallocatedMinutes'] = (int) $usage['unallocatedMinutes'];
+
+            foreach ($usage['allocations'] as $allocation) {
+                $this->addAllocation($usage['usageId'], (string) $allocation['grantId'], (float) $allocation['allocatedDays'], (int) $allocation['allocatedMinutes']);
+            }
         }
     }
 

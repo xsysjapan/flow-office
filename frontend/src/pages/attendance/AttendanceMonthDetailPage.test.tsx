@@ -111,6 +111,7 @@ const notSubmittedMonth: AttendanceMonth = {
   closed_at: null,
   snapshot: null,
   legal_holiday_warnings: [],
+  compensatory_leave_warnings: [],
 }
 
 const dayRecord: AttendanceDay = {
@@ -417,6 +418,34 @@ describe('AttendanceMonthDetailPage', () => {
     renderPage()
 
     expect(await screen.findByText(/法定休日不足/)).toBeInTheDocument()
+  })
+
+  it('shows compensatory leave warnings as warning badges with the backend message', async () => {
+    const message = '2026-08-02 の休日出勤の実績が取り消されたため、既に使用した代休との整合性を確認してください。'
+    vi.spyOn(attendanceApi, 'fetchMonth').mockResolvedValue({
+      days: [],
+      month: { ...notSubmittedMonth, compensatory_leave_warnings: [message] },
+      flex_settlement_summary: null,
+      monthly_calculation_totals: zeroMonthlyCalculationTotals,
+    })
+
+    renderPage()
+
+    expect(await screen.findByText(message)).toBeInTheDocument()
+  })
+
+  it('does not show compensatory leave warnings when there are none', async () => {
+    vi.spyOn(attendanceApi, 'fetchMonth').mockResolvedValue({
+      days: [],
+      month: notSubmittedMonth,
+      flex_settlement_summary: null,
+      monthly_calculation_totals: zeroMonthlyCalculationTotals,
+    })
+
+    renderPage()
+
+    expect(await screen.findByRole('button', { name: '提出する' })).toBeInTheDocument()
+    expect(screen.queryByText(/休日出勤の実績が取り消されたため/)).not.toBeInTheDocument()
   })
 
   it('shows the return comment for a returned month', async () => {

@@ -22,11 +22,13 @@ export const SELECTABLE_SCOPES: Array<{ value: IntegrationScopeType; label: stri
   { value: 'attendance:self:update', label: '自分の日次勤怠を編集する' },
   { value: 'attendance:self:validate', label: '自分の月次勤怠下書きを検証する' },
   { value: 'attendance:self:submit', label: '自分の月次勤怠を提出する' },
-  { value: 'leave:self:read', label: '自分の有給・特別休暇を閲覧する' },
+  { value: 'leave:self:read', label: '自分の休暇(有給・特別休暇・代休)を閲覧する' },
   { value: 'leave:self:create', label: '自分の有給・特別休暇を申請する' },
   { value: 'schedule:self:read', label: '自分の勤務予定を閲覧する' },
   { value: 'approver:search', label: '承認者候補(氏名・所属)を検索する' },
   { value: 'report:self:import', label: '作業報告書を取り込む' },
+  { value: 'notifications:self:read', label: '自分の通知を閲覧する' },
+  { value: 'tasks:self:read', label: '自分の申請・タスクを閲覧する' },
 ]
 
 export const SCOPE_LABELS: Record<IntegrationScopeType, string> = {

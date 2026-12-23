@@ -1,0 +1,16 @@
+{
+    "name": "access_me__integration_disabled",
+    "request": {
+        "body": {},
+        "method": "GET",
+        "path": "/access/me",
+        "query": {}
+    },
+    "response": {
+        "body": {
+            "error_code": "integration_disabled",
+            "message": "この連携は無効化されています。"
+        },
+        "status": 403
+    }
+}

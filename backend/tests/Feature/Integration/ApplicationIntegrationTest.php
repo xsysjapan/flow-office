@@ -112,4 +112,23 @@ class ApplicationIntegrationTest extends TestCase
             'scopes' => ['attendance:admin:close_month'],
         ])->assertStatus(422);
     }
+
+    /** 個人トークン登録の選択肢に新しい読み取りスコープ(notifications:self:read・tasks:self:read)が入り、トークンのabilityになる。 */
+    public function test_personal_registration_accepts_the_new_read_scopes(): void
+    {
+        $employee = User::factory()->create();
+
+        $response = $this->actingAs($employee)->postJson('/api/users/me/integrations', [
+            'client_type' => IntegrationClientType::API_CLIENT,
+            'client_name' => '通知・タスク連携',
+            'scopes' => [IntegrationScopeType::NOTIFICATIONS_SELF_READ, IntegrationScopeType::TASKS_SELF_READ],
+        ]);
+
+        $response->assertCreated();
+        $integration = ApplicationIntegration::query()->firstOrFail();
+        $this->assertEqualsCanonicalizing(
+            ['profile:self:read', 'notifications:self:read', 'tasks:self:read'],
+            \Laravel\Sanctum\PersonalAccessToken::query()->findOrFail($integration->personal_access_token_id)->abilities,
+        );
+    }
 }

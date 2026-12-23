@@ -266,7 +266,11 @@ Handlerは勤怠の勤務予定を読んで拒否せず、休暇の申請・再�
 (提出中・承認済みが既にある場合)も拒否する。これらの重複申請チェックはPaidLeaveドメインの
 外側(Workflow・申請入口側)の判定として残る(CLAUDE.md原則14、spec.md「Command/Handler」節)。
 
-本人向けの付与一覧(`GET /paid-leave/grants/mine`)は、使える残りがある付与だけを返す(取り消した付与(status=revoked)と残日数0の付与は表示しない)。
+本人向けの付与一覧(`GET /paid-leave/grants/mine`)は、使える残りがある付与だけを返す(取り消した付与(status=revoked)と残日数0の付与は表示しない)。期限切れ(`expires_on`が今日より前)の付与も残数に算入せず表示しない(期限日当日は有効。今日は利用者のタイムゾーン基準)。
+応答は配列のまま(トップレベルに`data`で包まない)。
+休暇の残数をまとめて返すのは`GET /leave/balance/mine`(有給・特別休暇・代休。読み取り専用)。`GET /me/overview`の`leave`ブロックも同じ内容を返す(同じ合成クラスと応答の形を使う。段階3)。応答は`{"data": {"paid": {"total_remaining_days": 合計, "grants": [付与…]}, "special": [{"type_id", "type_name", "unit", "total_remaining_days", "grants"}…], "compensatory": {"total_remaining_days", "total_remaining_minutes", "provisional_remaining_days", "provisional_remaining_minutes", "unallocated_days", "unallocated_minutes", "grants"}}}`。代休の各付与の`is_provisional`(仮付与=`true`)で仮の付与を示し、`total_remaining_*`は仮付与を含む合計、`provisional_remaining_days`・`provisional_remaining_minutes`はその合計のうちの仮付与分(月次勤怠を提出するまで消化できない分)。`unallocated_days`・`unallocated_minutes`は代休の未充当の消化の合計(取消以外。申請中は全量、承認済みで充当できなかった分)で、`total_remaining_*`はこの分を差し引いた値(下限0)。
+`paid.grants`は`grants/mine`と同じ条件(本人の有効な付与で残日数のあるもの・期限内・期限の昇順)で、`total_remaining_days`はその残日数の合計(付与が無ければ0)をバックエンドで計算する。特別休暇は本人に適用される有効な種別を付与が無くても0・空配列で返し、無効化された種別は含めない。代休は日と分の両方を返す(換算はバックエンド)。MCPの`get_my_leave_balance`はこれを呼ぶ(旧`GET /paid-leave/balance/mine`は`GET /leave/balance/mine`に置き換えて削除)。
+残数の集計は休暇文脈の読み取りQuery(`App\Domain\PaidLeave\Queries\MyPaidLeaveGrantsQuery`・`SpecialLeave\Queries\MySpecialLeaveBalanceQuery`・`CompensatoryLeave\Queries\MyCompensatoryLeaveGrantsQuery`)と、休暇横断の合成`App\Queries\Leave\MyLeaveBalanceComposer`が行う。期限の判定は`App\Domain\Leave\Support\LeaveGrantExpiry`の1か所に置く。
 管理者向けの一覧(`GET /paid-leave/grants/user/{userId}`)は取消済みを含む。
 
 ### 申請の入口は承認の要否の設定で分かれる(変更セット`20261128-single-command-entrypoints`論点5)
@@ -938,7 +942,7 @@ UC-P003で説明した申請者本人による取消(`POST /paid-leave/requests/
   (`special_leave_account.*`)が持つ。申請時に消化記録を作り、承認時に付与へ充当し、差戻し・取消で消化記録を
   取り消す(Reactor: `SpecialLeaveUsageOnSpecialLeaveRequestReactor`)。
 - 付与は`special_leave_account.grant_registered`で登録し、取消は`special_leave_account.grant_revoked`で記録する。
-  本人向けの付与一覧(`GET /special-leave/grants/mine`)は取り消した付与(status=revoked)と残日数0の付与を表示しない。管理者向けの一覧は取消済みを「取消済み」として含む。
+  本人向けの付与一覧(`GET /special-leave/grants/mine`)は取り消した付与(status=revoked)と残日数0の付与を表示しない。期限切れ(`expires_on`が今日より前)の付与も残数に算入しない(充当判定の`SpecialLeaveAllocationPlanner`と同じ境界。期限日当日は有効)。管理者向けの一覧は取消済みを「取消済み」として含む。特別休暇の本人向けGET(`grants/mine`・`requests/mine`・`history/mine`・`types`)は`leave:self:read`の連携から使える。
   自分の申請一覧(`GET /special-leave/requests/mine`)も有給と同じく、対象日の降順・20件ずつのページング(`page`・`target_date`)。
   既存の付与・消化は、`stored_events`の作り直し(`leave:rebuild-event-store`)で口座のイベントに変換する(`docs/27-release-runbook.md` 3.1)。
 - 承認時に残数が不足していても承認は拒否せず、充当できた分だけ充当し、充当できなかった分は
@@ -975,7 +979,7 @@ UC-P003で説明した申請者本人による取消(`POST /paid-leave/requests/
 代休は今回の有給ドメイン再設計の対象外で、引き続き従来通りの独立ドメインとして実装されている。
 付与の残数と消化記録(申請→作成、承認→充当、差戻し・取消→解除)は代休の口座集約が持つ。
 申請の状態は`compensatory_leave.*`(休暇申請文脈)が持つ。
-本人向けの付与一覧(`GET /compensatory-leave/grants/mine`)は取り消した付与(status=cancelled)と残りの無い付与(残日数・残分数とも0)を表示しない。仮(draft)・確定(confirmed)の付与は残りがあれば表示する(時間単位は日数0・分数ありでも表示)。管理者向けの一覧は取消済みを含む。
+本人向けの付与一覧(`GET /compensatory-leave/grants/mine`)は取り消した付与(status=cancelled)と残りの無い付与(残日数・残分数とも0)を表示しない。期限切れ(`expires_on`が今日より前)の付与も残数に算入しない。仮(draft)・確定(confirmed)の付与は残りがあれば表示する(時間単位は日数0・分数ありでも表示)。仮の付与には`is_provisional: true`を付ける(確定の付与は`false`。判定は`CompensatoryLeaveGrant::isProvisional()`の1か所)。仮の付与は残数に含めたまま、月次勤怠を提出するまで消化できない分として表示する。当月中に代休を取りたい場合、仮の付与しか無く消化できないことが業務の実態と合わない可能性があり、消化の可否は別変更で判断する(変更セット`20261221-my-overview-and-leave-coverage`の§11)。管理者向けの一覧は取消済みを含む。代休の本人向けGET(`grants/mine`・`requests/mine`・`history/mine`)は`leave:self:read`の連携から使える。
 自分の申請一覧(`GET /compensatory-leave/requests/mine`)も有給と同じく、対象日の降順・20件ずつのページング(`page`・`target_date`)。
 
 月次勤怠の提出(`AttendanceMonthSubmitted`)を受けて、対象月のdraft Grantを一括で
@@ -984,6 +988,12 @@ UC-P003で説明した申請者本人による取消(`POST /paid-leave/requests/
 提出時点からのN日後を`expires_on`とし、未設定なら無期限)。確定後のGrantのみが消化申請
 (`compensatory_leave_requests`、特別休暇と同じ申請・承認・消化のフロー)の対象になる。
 申請の差戻しでは未確定の消化記録を取り消し、「申請し直す」の新しい申請では新しい消化記録を作る(「差戻し・再申請・取消」参照。差戻しは終わり)。
+
+仮付与(draft。休日出勤した月の月次提出前)の間の消化は、申請時には付与へ充当されず、承認時に確定付与が無ければ未充当として記録される(申請・承認は残数が無くても拒否しない)。未充当の消化は、付与が確定した時点(月次提出)で口座単位に再計画され、確定した付与へ利用日の昇順(同日は登録順)・失効日の近い順(無期限は最後)に部分充当される(期限切れの付与は使わない。単位の違う付与へは充当しない。`compensatory_leave_account.unallocated_usage_allocated`)。申請中の消化は残数の計算で全量を未充当として数えるため、仮付与の残数から差し引かれる(承認・確定後は充当分と未充当分に置き換わり二重に引かない)。休日出勤の取消などで付与が消えた場合、未充当の消化は残り、自動では取り消さない。残数は `確定付与の残 + 仮付与の合計 − 未充当合計`(下限0)。既存の未充当は運用コマンド `compensatory-leave:allocate-unallocated-usages`(試し実行が既定)で確定済みの付与へ再計画する。
+
+**申請時の警告**(`POST /compensatory-leave/requests`・`POST /compensatory-leave/requests/workflow`): 申請の保存後に、利用日に使える確定付与の残(申請の各日のうち最も少ない値。期限内の確定済みで、同じ単位)が取消以外の消化の未充当合計(申請中は全量・今回の申請を含む)より少なければ、警告を1件`warnings`(文字列配列)で返す。申請は拒否しない(201)。判定は`CompensatoryLeaveRequestWarningQuery`。
+
+**月次提出時のエラー**: 月次勤怠を提出するとき、提出月の日付の代休の消化で充当しきれない分が残れば提出を422で拒否する(提出で確定する付与と既存の確定付与を合わせた充当計画で判定する。充当元の休日出勤が未提出の別の月にある場合も含む)。判定は付与の確定と同期Reactorによる再計画の後に口座を読み直して行い、提出は全体がロールバックされる(月次は提出されない)。提出月以外の日付の未充当は、その月の提出時に判定する。申請中の消化は対象外(提出月の申請中は承認ガードが提出を止める)。
 取得単位(全休/半休/時間単位)は`system_settings.compensatory_leave_unit`
 (`daily`/`half_day`/`hourly`)で制限し、半休判定の閾値は
 `compensatory_leave_half_day_threshold_minutes`で設定する。未使用の確定済みGrantは

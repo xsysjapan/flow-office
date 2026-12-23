@@ -22,7 +22,7 @@ class AdminCommandTest extends TestCase
 
         $commands = collect($response->json('data'))->keyBy('name');
         $this->assertSame(
-            ['access-control:grant-mcp-client-trust-permission', 'access-control:resync-group-features', 'attendance:rebuild-calculation-projections', 'attendance:recalculate-days', 'attendance:recalculate-month-snapshots', 'events:migrate-request-types', 'integrations:revoke-all-mcp', 'paid-leave:schedule:reapply-policy', 'paid-leave:schedule:rebuild', 'read-models:rebuild'],
+            ['access-control:grant-mcp-client-trust-permission', 'access-control:resync-group-features', 'attendance:rebuild-calculation-projections', 'attendance:recalculate-days', 'attendance:recalculate-month-snapshots', 'compensatory-leave:allocate-unallocated-usages', 'events:migrate-request-types', 'integrations:revoke-all-mcp', 'integrations:revoke-for-inactive-accounts', 'paid-leave:schedule:reapply-policy', 'paid-leave:schedule:rebuild', 'read-models:rebuild'],
             $commands->keys()->sort()->values()->all(),
         );
         $this->assertSame('year-month', $commands['attendance:recalculate-month-snapshots']['parameters'][0]['name']);

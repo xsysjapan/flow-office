@@ -249,7 +249,9 @@
 ## AuthenticationKey (docs/24-usecases-authentication-keys.md)
 
 - `authentication_key.issued` (本人または管理者代理による認証キー登録。`key_hash`の発行を含む)
-- `authentication_key.disabled` (紛失・退職・交換時の無効化)
+- `authentication_key.disabled` (紛失・退職・交換時の無効化。`disabledByUserId`・`disabledAt`)
+- `authentication_key.enabled` (無効化したキーの有効化。`enabledByUserId`・`enabledAt`。同じ値の有効な行が他にあれば拒否する)
+- `authentication_key.deleted` (認証キーの削除。論理削除で`deleted_at`を設定する。`deletedByUserId`・`deletedAt`)
 
 ## Integration (docs/25-usecases-integrations-mcp.md)
 
@@ -264,7 +266,20 @@
   `changedByUserId`(本人または管理者)・`operationRoute`(nullable)。差分が無ければ記録しない。トークンの`abilities`を同じトランザクションで更新する。
   docs/25 UC-I002・UC-I007)
 - `application_integration.token_reissued` (アクセストークンの再発行)
-- `application_integration.revoked`
+- `application_integration.revoked` (連携の停止。`revokedByUserId`(操作者)と`reason`(nullable。停止の理由。
+  `IntegrationRevocationReason`の許可値: `user`(本人)・`admin`(管理者)・`account_inactive`(利用者の退職・無効化。Reactor
+  `RevokeIntegrationsOnAccountDeactivatedReactor`と運用コマンド`integrations:revoke-for-inactive-accounts`)・`mcp_token_revoked`
+  (mcpが連携を失効したことの通知)・`replaced`(再接続で旧連携を置き換え)・`unlinked`(期限切れまで交換されなかった)・
+  `revoke_all`(運用コマンド`integrations:revoke-all-mcp`)・`client_deleted`(OAuthアプリの削除。`mcp_client.deleted`のReactor。
+  変更セット 20261224-admin-oauth-client-management 決定6・R4)。以前のイベントにはこの項目が無くnullとして扱う。
+  既に停止済みの連携は記録しない(冪等)。changesets/20261223-integration-revocation-sync 決定6)。
+  画面では「削除」と呼ぶ(内部名は失効のまま。docs/25 UC-I003の対応表。changeset 20261224-integration-disable-enable-delete 決定1)。
+  `disabled`(無効化中)の連携にも効く。
+- `application_integration.disabled` (連携の無効化。`disabledByUserId`(本人)と`disabledAt`(`Y-m-d H:i:s`)。トークンは残し、
+  無効な間は連携トークンでの呼び出しを403`integration_disabled`で拒否する。既に無効なら記録しない(冪等)。削除済みへの無効化は拒否。
+  changeset 20261224-integration-disable-enable-delete 決定3)
+- `application_integration.enabled` (連携の有効化(無効化の取り消し)。`enabledByUserId`と`enabledAt`。同じトークンで再び使える。
+  既に有効なら記録しない(冪等)。削除済みへの有効化は拒否。changeset 20261224-integration-disable-enable-delete 決定3)
 
 ### MCPクライアントの認定(UC-I005。docs/25 UC-I005、docs/changesets/20261220-trusted-mcp-clients)
 
@@ -278,6 +293,15 @@
 - `mcp_client.untrusted` (認定を解除した。管理画面「認定アプリ」から)
   - `clientId`・`clientName`・`redirectHost`(認定時の値を引き継ぐ)
   - `untrustedByUserId`・`untrustedByUserName`(解除した管理者。認定時の`trustedBy*`とは別の操作主体)
+- `mcp_client.registered` (管理者がOAuth2クライアント(公開・機密)を登録した。mcpが発番した`client_id`が集約のキー。変更セット 20261224-admin-oauth-client-management)
+  - `clientId`・`clientName`・`redirectUris`(配列)・`isConfidential`・`certify`(登録と同時に認定するか。真なら`mcp_client.trusted`を同じ連鎖で記録)
+  - `registeredByUserId`・`registeredAt`(`Y-m-d H:i:s`)
+  - クライアントシークレットは含めない(登録の応答にだけ返す。再表示不可)
+- `mcp_client.updated` (OAuthアプリの名前・redirect URIを変えた。種別・シークレットは変えられない)
+  - `clientId`・`clientName`・`redirectUris`・`updatedByUserId`
+- `mcp_client.deleted` (OAuthアプリを削除した。mcp側のトークン・クライアントは削除済み。同じ連鎖で、そのclient_idの有効・無効化中の
+  連携を`client_deleted`で削除し、認定を解除する(`mcp_client.untrusted`)。削除の2回目は記録しない)
+  - `clientId`・`clientName`(分かっている最後の名前。不明なら空文字)・`deletedByUserId`
 
 ## AttendanceImport / MonthlyAttendanceDraft (docs/26-usecases-monthly-import.md)
 
@@ -436,6 +460,14 @@ AggregateIdは特別休暇の口座と同じく種類ごとの派生IDを使う�
   (userId, usageId, allocations, unallocatedDays, unallocatedMinutes)。承認時の充当。不足分は記録する(論点17)。
 - `compensatory_leave_account.usage_cancelled` → `CompensatoryLeaveAccountUsageCancelled`
   (userId, usageId, releasedAllocations, reason)。差戻し・取消で消化記録を取り消す。
+- `compensatory_leave_account.unallocated_usage_allocated` → `CompensatoryLeaveAccountUnallocatedUsageAllocated`
+  (userId, usages[usageId, allocations(grantId, allocatedDays, allocatedMinutes), unallocatedDays, unallocatedMinutes])。
+  付与の確定後の未充当の消化の再計画(口座単位で1回の再計画につき1件)。承認済み(confirmed)で未充当が残る消化へ、
+  確定済みの付与を利用日の昇順・同日は登録順・失効日の近い順(無期限は最後)に部分充当する。`usages`は充当できた消化ごとの内訳と、
+  再計画後の残りの未充当(代入で反映)。Reactor(`AllocateUnallocatedUsagesOnCompensatoryGrantConfirmedReactor`)が
+  `compensatory_leave_account.grant_confirmed`を購読して発行する(`viaReactor`・冪等)。運用コマンド
+  `compensatory-leave:allocate-unallocated-usages`(試し実行が既定)からも発行する。
+  `compensatory_leave_account.usage_designated`(申請時)・`usage_confirmed`(承認時)の項目は変更しない(申請中の消化は再計画の対象外)。
 - (`compensatory_leave_account.migrated`は削除。既存の付与・消化は作り直しで`compensatory_leave_account.*`に変換済み)
 
 ## 経費・振替休日・勤怠の申請との連携(購読関係、原則15)

@@ -1,0 +1,66 @@
+{
+    "name": "leave_requests_shift_swap__limited_token",
+    "request": {
+        "body": {},
+        "method": "GET",
+        "path": "/shift-swap/requests/mine",
+        "query": {}
+    },
+    "response": {
+        "body": [
+            {
+                "approved_at": null,
+                "approver": {
+                    "account_status": "active",
+                    "department": "経理部",
+                    "email": "taro.approver@example.test",
+                    "employee_number": null,
+                    "employment_status": "active",
+                    "hire_date": null,
+                    "id": "{uuid:1}",
+                    "job_title": "課長",
+                    "last_login_at": null,
+                    "name": "承認 太郎",
+                    "paid_leave_auto_grant_enabled": true,
+                    "source_type": "local",
+                    "special_leave_auto_grant_enabled": true,
+                    "sso_linked": true,
+                    "termination_date": null,
+                    "timezone": "Asia/Tokyo",
+                    "usage_start_date": null
+                },
+                "cancelled_at": null,
+                "id": "{uuid:2}",
+                "reason": null,
+                "return_comment": null,
+                "returned_at": null,
+                "status": "submitted",
+                "submitted_at": "{datetime}",
+                "substitute_date": "2026-08-16",
+                "target_date": "2026-08-12",
+                "user": {
+                    "account_status": "active",
+                    "department": "営業部",
+                    "email": "hanako.applicant@example.test",
+                    "employee_number": null,
+                    "employment_status": "active",
+                    "hire_date": null,
+                    "id": "{uuid:3}",
+                    "job_title": "主任",
+                    "last_login_at": null,
+                    "name": "申請 花子",
+                    "paid_leave_auto_grant_enabled": true,
+                    "source_type": "local",
+                    "special_leave_auto_grant_enabled": true,
+                    "sso_linked": true,
+                    "termination_date": null,
+                    "timezone": "Asia/Tokyo",
+                    "usage_start_date": null
+                },
+                "user_id": "{uuid:3}",
+                "workflow_request_id": "{uuid:4}"
+            }
+        ],
+        "status": 200
+    }
+}

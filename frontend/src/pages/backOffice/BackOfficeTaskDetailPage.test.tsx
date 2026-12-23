@@ -323,6 +323,7 @@ describe('BackOfficeTaskDetailPage', () => {
       closed_at: null,
       snapshot: null,
       legal_holiday_warnings: [],
+      compensatory_leave_warnings: [],
     }
 
     it('shows a 締める button when the attendance month is not closed', async () => {

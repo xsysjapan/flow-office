@@ -1,0 +1,83 @@
+{
+    "name": "leave_balance__limited_token",
+    "request": {
+        "body": {},
+        "method": "GET",
+        "path": "/leave/balance/mine",
+        "query": {}
+    },
+    "response": {
+        "body": {
+            "data": {
+                "compensatory": {
+                    "grants": [
+                        {
+                            "attendance_day_id": null,
+                            "confirmed_at": "{datetime}",
+                            "expires_on": null,
+                            "grant_reason": null,
+                            "granted_days": 1,
+                            "granted_minutes": null,
+                            "id": "{uuid:1}",
+                            "is_provisional": false,
+                            "remaining_days": 1,
+                            "remaining_minutes": null,
+                            "source": "attendance",
+                            "status": "confirmed",
+                            "used_days": 0,
+                            "used_minutes": null,
+                            "user_id": "{uuid:2}",
+                            "work_date": "2026-10-10"
+                        },
+                        {
+                            "attendance_day_id": null,
+                            "confirmed_at": null,
+                            "expires_on": null,
+                            "grant_reason": null,
+                            "granted_days": 1,
+                            "granted_minutes": null,
+                            "id": "{uuid:3}",
+                            "is_provisional": true,
+                            "remaining_days": 1,
+                            "remaining_minutes": null,
+                            "source": "attendance",
+                            "status": "draft",
+                            "used_days": 0,
+                            "used_minutes": null,
+                            "user_id": "{uuid:2}",
+                            "work_date": "2026-11-08"
+                        }
+                    ],
+                    "provisional_remaining_days": 1,
+                    "provisional_remaining_minutes": 0,
+                    "total_remaining_days": 2,
+                    "total_remaining_minutes": 0,
+                    "unallocated_days": 0,
+                    "unallocated_minutes": 0
+                },
+                "paid": {
+                    "grants": [
+                        {
+                            "expires_on": "2028-06-30",
+                            "grant_reason": "契約テスト",
+                            "granted_days": 10,
+                            "granted_on": "2026-07-01",
+                            "id": "{uuid:4}",
+                            "remaining_days": 10,
+                            "revoke_reason": null,
+                            "revoked_at": null,
+                            "revoked_by_user_id": null,
+                            "source": "manual",
+                            "status": "active",
+                            "used_days": 0,
+                            "user_id": "{uuid:2}"
+                        }
+                    ],
+                    "total_remaining_days": 10
+                },
+                "special": []
+            }
+        },
+        "status": 200
+    }
+}

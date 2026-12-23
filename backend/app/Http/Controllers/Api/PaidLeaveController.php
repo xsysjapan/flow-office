@@ -10,6 +10,7 @@ use App\Domain\Leave\Support\LeaveHistoryQuery;
 use App\Domain\LeaveRequestLink\LeaveRequestWorkflowLinks;
 use App\Domain\PaidLeave\Commands\CancelPaidLeaveRequest;
 use App\Domain\PaidLeave\Commands\RequestPaidLeave;
+use App\Domain\PaidLeave\Queries\MyPaidLeaveGrantsQuery;
 use App\Domain\PaidLeaveSchedule\Commands\CreatePaidLeaveGrantRule;
 use App\Domain\PaidLeaveSchedule\Commands\DeletePaidLeaveGrantRule;
 use App\Domain\PaidLeaveSchedule\Commands\PublishPaidLeaveGrantPolicyVersion;
@@ -36,7 +37,6 @@ use App\Models\PaidLeaveGrant;
 use App\Models\PaidLeaveGrantPolicy;
 use App\Models\PaidLeaveGrantRule;
 use App\Models\PaidLeaveGrantRuleStep;
-use App\Models\PaidLeaveGrantStatus;
 use App\Models\PaidLeaveProportionalGrantPolicy;
 use App\Models\PaidLeaveRequest;
 use App\Models\PaidLeaveType;
@@ -351,20 +351,13 @@ class PaidLeaveController extends Controller
         path: '/paid-leave/grants/mine',
         operationId: 'paidLeave.grants.mine',
         summary: '自分の有給残数を取得する(取り消した付与・残りの無い付与は含めない)',
-        description: '本人の有効な(status=active)で残日数のある有給付与を返す。管理者により取り消された付与(status=revoked)は含めない。取消の記録は有給履歴で確認する。',
+        description: '本人の有効な(status=active)で残日数のある有給付与を返す。残数に算入するのは期限内(expires_on が今日以降。今日は利用者のタイムゾーン基準)の付与のみ。管理者により取り消された付与(status=revoked)は含めない。取消の記録は有給履歴で確認する。残日数の合計は `GET /leave/balance/mine` で取得する。',
         tags: ['有給休暇'],
         responses: [new OA\Response(response: 200, description: 'Successful response'), new OA\Response(response: 401, description: 'Unauthenticated')],
     )]
-    public function myGrants(Request $request): AnonymousResourceCollection
+    public function myGrants(Request $request, MyPaidLeaveGrantsQuery $query): AnonymousResourceCollection
     {
-        $grants = PaidLeaveGrant::query()
-            ->where('user_id', $request->user()->id)
-            ->where('status', PaidLeaveGrantStatus::ACTIVE)
-            ->where('remaining_days', '>', 0)
-            ->orderBy('expires_on')
-            ->get();
-
-        return PaidLeaveGrantResource::collection($grants);
+        return PaidLeaveGrantResource::collection($query->activeGrants($request->user()));
     }
 
     #[OA\Get(

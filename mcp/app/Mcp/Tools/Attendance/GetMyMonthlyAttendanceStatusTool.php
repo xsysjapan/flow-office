@@ -30,6 +30,26 @@ class GetMyMonthlyAttendanceStatusTool extends FlowOfficeTool
         return ['attendance:self:read'];
     }
 
+    /**
+     * backendの機能(Feature)。このツールが呼ぶbackendルートの feature の和集合(全て必要)。
+     *
+     * @return string[]
+     */
+    public function requiredFeatures(): array
+    {
+        return ['attendance.timesheet'];
+    }
+
+    /**
+     * backendの権限(Permission)の先頭(カンマ前)。このツールが呼ぶbackendルートの permission の和集合(全て必要)。
+     *
+     * @return string[]
+     */
+    public function requiredPermissions(): array
+    {
+        return ['attendance.read'];
+    }
+
     protected function rules(): array
     {
         return [

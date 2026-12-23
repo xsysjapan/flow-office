@@ -810,6 +810,8 @@ export interface AttendanceMonth {
   closed_at: string | null;
   snapshot: Record<string, number> | null;
   legal_holiday_warnings: LegalHolidayWarning[];
+  /** 休日出勤の実績が取り消されたが既に代休を使用している場合の整合性警告(文言はbackendの文字列をそのまま表示)。無ければ空配列。 */
+  compensatory_leave_warnings: string[];
 }
 
 /** フレックスタイム制の清算期間ダッシュボード(指示書 7.6節)。参考情報であり、表示のたびに都度計算する。 */
@@ -1007,6 +1009,22 @@ export interface CompensatoryLeaveGrant {
   confirmed_at: string | null;
   expires_on: string | null;
   grant_reason: string | null;
+  /** 仮付与(status=draft。月次勤怠を提出するまで消化の充当先にならない)かどうか。 */
+  is_provisional: boolean;
+}
+
+/** 本人の代休残数(`GET /leave/balance/mine` の `data.compensatory`)。残数はバックエンドで計算済みで、画面では計算しない。 */
+export interface CompensatoryLeaveBalance {
+  /** 仮付与を含む残数の合計(未充当の控除後)。 */
+  total_remaining_days: number;
+  total_remaining_minutes: number;
+  /** 合計のうち仮付与の内訳(未充当の控除後)。 */
+  provisional_remaining_days: number;
+  provisional_remaining_minutes: number;
+  /** 付与の確定を待っている代休(取消以外の消化のうち未充当の合計)。 */
+  unallocated_days: number;
+  unallocated_minutes: number;
+  grants: CompensatoryLeaveGrant[];
 }
 
 /** 代休の消化申請。ステータス・取得単位は有給申請と同じ概念のため型を再利用する。 */
@@ -1033,6 +1051,9 @@ export interface CompensatoryLeaveRequest {
   /** 取消の申請(承認が必要な休暇の承認済みの取消)。無ければnull。 */
   cancellation?: LeaveCancellation | null;
 }
+
+/** 代休の消化申請の応答(`POST /compensatory-leave/requests`・`/compensatory-leave/workflow-requests`)。ラップなしで申請の項目がトップレベルにあり、warnings は無ければ空配列。申請は成功しているが注意が必要な内容(例: 使える確定済みの付与が足りず未充当として申請される)を含む。 */
+export type CompensatoryLeaveRequestResponse = CompensatoryLeaveRequest & { warnings: string[] };
 
 export type PaidLeaveType = "full" | "am_half" | "pm_half" | "hourly";
 
@@ -1669,7 +1690,7 @@ export type AuthenticationKeyType =
   | "external_system_user_id"
   | "custom";
 
-export type AuthenticationKeyStatus = "active" | "suspended" | "disabled";
+export type AuthenticationKeyStatus = "active" | "disabled";
 
 export interface AuthenticationKey {
   id: string;
@@ -1687,7 +1708,7 @@ export interface AuthenticationKey {
 export type IntegrationClientType =
   "api_client" | "mcp_client" | "ai_application" | "external_application";
 
-export type IntegrationStatus = "active" | "revoked";
+export type IntegrationStatus = "active" | "disabled" | "revoked";
 
 export type IntegrationScopeType =
   | "profile:self:read"
@@ -1701,6 +1722,8 @@ export type IntegrationScopeType =
   | "leave:self:create"
   | "schedule:self:read"
   | "approver:search"
+  | "notifications:self:read"
+  | "tasks:self:read"
   | "report:self:import";
 
 export interface ApplicationIntegration {
@@ -1711,11 +1734,24 @@ export interface ApplicationIntegration {
   client_name: string;
   purpose: string | null;
   status: IntegrationStatus;
+  /** 停止の理由(status='revoked'のときだけ意味がある。旧イベント由来・active・未知の値はnull相当)。画面では使わない(監査・運用用)。 */
+  revoked_reason: string | null;
   last_used_at: string | null;
   scopes: IntegrationScopeType[];
   /** その連携で更新系スコープを新たに許可できるか(未検証のmcp_clientはfalse。個人トークンはtrue)。許可する操作の変更に使う。 */
   allows_write_scopes: boolean;
   created_at: string | null;
+}
+
+/** 管理者向けの連携一覧(`GET /integrations`)の1行。所有者が社員でない連携は`owner`がnull。 */
+export interface AdminIntegrationOwner {
+  id: string;
+  name: string;
+  employee_number: string | null;
+}
+
+export interface AdminIntegration extends ApplicationIntegration {
+  owner: AdminIntegrationOwner | null;
 }
 
 /** AIクライアントのMCP連携の許可画面(`/mcp-link`)が表示する、署名付きrequestの検証結果。 */
@@ -1749,6 +1785,30 @@ export interface CertifiedMcpClient {
   trusted_by_user_id: string;
   trusted_by_user_name: string;
   trusted_at: string;
+}
+
+/** 管理者向けOAuthアプリ(OAuth2クライアント)の登録方法。`unknown`は管理側に残っていて(孤児)登録情報が無いもの。 */
+export type OAuthClientRegistrationType = 'pre_registered' | 'dynamic' | 'unknown';
+
+/** 管理者向けOAuthアプリの一覧の1件(`GET /admin/oauth-clients`)。 */
+export interface OAuthClient {
+  client_id: string;
+  name: string;
+  redirect_uris: string[];
+  /** true=機密クライアント(シークレットあり)、false=公開クライアント(PKCE)。 */
+  is_confidential: boolean;
+  registration_type: OAuthClientRegistrationType;
+  is_certified: boolean;
+  /** このアプリで連携中(有効・無効)の連携数。 */
+  integration_count: number;
+  created_at: string | null;
+  /** MCP側に存在せず、連携・認定だけが残っている(孤児)。 */
+  is_orphan: boolean;
+}
+
+/** OAuthアプリの登録結果(`POST /admin/oauth-clients`)。`client_secret`は登録直後のこの1回だけ返る(機密のみ。公開はnull)。 */
+export interface OAuthClientCreated extends OAuthClient {
+  client_secret: string | null;
 }
 
 /** UC-N001: 自分宛て通知。confirmed_atがnullなら未読。 */

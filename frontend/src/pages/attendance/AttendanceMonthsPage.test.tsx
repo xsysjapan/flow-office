@@ -36,6 +36,7 @@ const notSubmittedMonth: AttendanceMonth = {
   closed_at: null,
   snapshot: null,
   legal_holiday_warnings: [],
+  compensatory_leave_warnings: [],
 }
 
 function LocationProbe() {
@@ -142,6 +143,24 @@ describe('AttendanceMonthsPage', () => {
     renderPage()
 
     expect(await screen.findByText(/法定休日不足/)).toBeInTheDocument()
+  })
+
+  it('shows compensatory leave warnings as warning badges with the backend message', async () => {
+    const message = '2026-08-02 の休日出勤の実績が取り消されたため、既に使用した代休との整合性を確認してください。'
+    vi.spyOn(attendanceApi, 'fetchMyMonths').mockResolvedValue([{ ...notSubmittedMonth, compensatory_leave_warnings: [message] }])
+
+    renderPage()
+
+    expect(await screen.findByText(message)).toBeInTheDocument()
+  })
+
+  it('does not show compensatory leave warnings when there are none', async () => {
+    vi.spyOn(attendanceApi, 'fetchMyMonths').mockResolvedValue([notSubmittedMonth])
+
+    renderPage()
+
+    expect(await screen.findByText('2026-07')).toBeInTheDocument()
+    expect(screen.queryByText(/休日出勤の実績が取り消されたため/)).not.toBeInTheDocument()
   })
 
   it('shows an error message when the initial fetch fails', async () => {

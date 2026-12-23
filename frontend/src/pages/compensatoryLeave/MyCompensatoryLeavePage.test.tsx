@@ -7,7 +7,15 @@ import { ApiError } from '../../api/client'
 import * as compensatoryLeaveApi from '../../api/compensatoryLeave'
 import * as shiftApi from '../../api/employeeShiftAssignments'
 import * as usersApi from '../../api/users'
-import type { CompensatoryLeaveGrant, CompensatoryLeaveRequest, Paginated, User, EmployeeShiftAssignment } from '../../api/types'
+import type {
+  CompensatoryLeaveBalance,
+  CompensatoryLeaveGrant,
+  CompensatoryLeaveRequest,
+  CompensatoryLeaveRequestResponse,
+  Paginated,
+  User,
+  EmployeeShiftAssignment,
+} from '../../api/types'
 import { AppSettingsContext } from '../../contexts/AppSettingsContext'
 import { pickDate } from '../../test-support/pickerInteractions'
 import { MyCompensatoryLeavePage } from './MyCompensatoryLeavePage'
@@ -47,6 +55,47 @@ const submittedRequest: CompensatoryLeaveRequest = {
   workflow_request_id: null,
 }
 
+const submittedResponse: CompensatoryLeaveRequestResponse = { ...submittedRequest, warnings: [] }
+
+const PARTIAL_WARNING = '使える確定済みの付与が足りないため、未充当として申請されます。休日出勤した月の月次勤怠を提出すると充当されます。'
+
+/** 残数APIの応答(compensatory)。指定しない項目は0・空。 */
+function balanceOf(overrides: Partial<CompensatoryLeaveBalance> = {}): CompensatoryLeaveBalance {
+  return {
+    total_remaining_days: 0,
+    total_remaining_minutes: 0,
+    provisional_remaining_days: 0,
+    provisional_remaining_minutes: 0,
+    unallocated_days: 0,
+    unallocated_minutes: 0,
+    grants: [],
+    ...overrides,
+  }
+}
+
+/** 付与の1件(既定は確定済み・1日)。 */
+function grantOf(overrides: Partial<CompensatoryLeaveGrant> = {}): CompensatoryLeaveGrant {
+  return {
+    id: 'grant-1',
+    user_id: 'user-1',
+    source: 'attendance',
+    attendance_day_id: 'day-1',
+    work_date: '2026-07-05',
+    status: 'confirmed',
+    granted_days: 1,
+    granted_minutes: null,
+    used_days: 0,
+    used_minutes: null,
+    remaining_days: 1,
+    remaining_minutes: null,
+    confirmed_at: '2026-07-06T00:00:00+09:00',
+    expires_on: '2026-12-31',
+    grant_reason: null,
+    is_provisional: false,
+    ...overrides,
+  }
+}
+
 function LocationProbe() {
   const location = useLocation()
   return <div data-testid="location-search">{location.search}</div>
@@ -61,6 +110,7 @@ function renderPage(
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   vi.spyOn(shiftApi, 'fetchShiftAssignments').mockImplementation(async () => scheduleDays)
   vi.spyOn(usersApi, 'searchUsers').mockResolvedValue(approverSearchResult)
+  vi.spyOn(compensatoryLeaveApi, 'fetchMyCompensatoryLeaveBalance').mockImplementation(async () => balance)
   vi.spyOn(compensatoryLeaveApi, 'fetchMyCompensatoryLeaveRequests').mockImplementation(async (params) => ({
     data: requests,
     meta: { current_page: params?.page ?? 1, ...requestsPaging },
@@ -148,11 +198,14 @@ function offDay(date: string): EmployeeShiftAssignment {
 
 // fetchShiftAssignmentsが返す勤務予定(テストごとに差し替える。空なら全日が申請できる)。
 let scheduleDays: EmployeeShiftAssignment[] = []
+// fetchMyCompensatoryLeaveBalanceが返す残数(テストごとに差し替える)。
+let balance: CompensatoryLeaveBalance = balanceOf()
 
 describe('MyCompensatoryLeavePage', () => {
   beforeEach(() => {
     vi.restoreAllMocks()
     scheduleDays = []
+    balance = balanceOf()
   })
 
   it('shows an empty state when there are no grants', async () => {
@@ -181,6 +234,7 @@ describe('MyCompensatoryLeavePage', () => {
         confirmed_at: '2026-07-06T00:00:00+09:00',
         expires_on: '2026-12-31',
         grant_reason: null,
+        is_provisional: false,
       },
       {
         id: 'grant-2',
@@ -198,9 +252,11 @@ describe('MyCompensatoryLeavePage', () => {
         confirmed_at: '2026-07-21T00:00:00+09:00',
         expires_on: '2026-12-31',
         grant_reason: null,
+        is_provisional: false,
       },
     ]
     vi.spyOn(compensatoryLeaveApi, 'fetchMyCompensatoryLeaveGrants').mockResolvedValue(grants)
+    balance = balanceOf({ total_remaining_days: 1.25 })
 
     renderPage()
 
@@ -209,6 +265,124 @@ describe('MyCompensatoryLeavePage', () => {
     expect(screen.getByText('2026-07-20')).toBeInTheDocument()
     expect(screen.getByText('120')).toBeInTheDocument()
     expect(screen.getByText('-')).toBeInTheDocument()
+  })
+
+  it('shows the remaining days from the balance API as is, not summed from the grants', async () => {
+    vi.spyOn(compensatoryLeaveApi, 'fetchMyCompensatoryLeaveGrants').mockResolvedValue([grantOf({ remaining_days: 0.5 })])
+    balance = balanceOf({ total_remaining_days: 3 })
+
+    renderPage()
+
+    expect(await screen.findByText('3')).toBeInTheDocument()
+    expect(screen.queryByText('0.5')).toBeInTheDocument()
+  })
+
+  it('shows the provisional breakdown in days when it is above 0', async () => {
+    vi.spyOn(compensatoryLeaveApi, 'fetchMyCompensatoryLeaveGrants').mockResolvedValue([])
+    balance = balanceOf({ total_remaining_days: 3, provisional_remaining_days: 1 })
+
+    renderPage()
+
+    expect(await screen.findByText('(うち仮付与 1日)')).toBeInTheDocument()
+  })
+
+  it('shows the provisional breakdown in time notation when only minutes are provisional', async () => {
+    vi.spyOn(compensatoryLeaveApi, 'fetchMyCompensatoryLeaveGrants').mockResolvedValue([])
+    balance = balanceOf({ total_remaining_minutes: 120, provisional_remaining_minutes: 120 })
+
+    renderPage()
+
+    expect(await screen.findByText('(うち仮付与 2時間)')).toBeInTheDocument()
+  })
+
+  it('hides the provisional breakdown when the provisional remaining is 0', async () => {
+    vi.spyOn(compensatoryLeaveApi, 'fetchMyCompensatoryLeaveGrants').mockResolvedValue([])
+    balance = balanceOf({ total_remaining_days: 1 })
+
+    renderPage()
+
+    await screen.findByText('1')
+    expect(screen.queryByText(/うち仮付与/)).not.toBeInTheDocument()
+  })
+
+  it('marks provisional grants with 仮 and explains when they are confirmed', async () => {
+    vi.spyOn(compensatoryLeaveApi, 'fetchMyCompensatoryLeaveGrants').mockResolvedValue([
+      grantOf({ id: 'grant-p', work_date: '2026-08-02', status: 'draft', expires_on: null, is_provisional: true }),
+      grantOf({ id: 'grant-c', work_date: '2026-07-05' }),
+    ])
+
+    renderPage()
+
+    expect(await screen.findByText('2026-08-02')).toBeInTheDocument()
+    expect(screen.getAllByRole('status', { name: '仮' })).toHaveLength(1)
+    expect(screen.getByText('「仮」の付与は月次勤怠の提出で確定します。')).toBeInTheDocument()
+  })
+
+  it('shows the unallocated banner in days when unallocated days are above 0', async () => {
+    vi.spyOn(compensatoryLeaveApi, 'fetchMyCompensatoryLeaveGrants').mockResolvedValue([])
+    balance = balanceOf({ unallocated_days: 1 })
+
+    renderPage()
+
+    expect(
+      await screen.findByText(
+        '付与の確定を待っている代休が 1日あります。休日出勤した月の月次勤怠を提出すると充当されます。',
+      ),
+    ).toBeInTheDocument()
+  })
+
+  it('shows the unallocated banner in time notation when only unallocated minutes are above 0', async () => {
+    vi.spyOn(compensatoryLeaveApi, 'fetchMyCompensatoryLeaveGrants').mockResolvedValue([])
+    balance = balanceOf({ unallocated_minutes: 120 })
+
+    renderPage()
+
+    expect(await screen.findByText(/付与の確定を待っている代休が 2時間あります。/)).toBeInTheDocument()
+  })
+
+  it('hides the unallocated banner when both unallocated values are 0', async () => {
+    vi.spyOn(compensatoryLeaveApi, 'fetchMyCompensatoryLeaveGrants').mockResolvedValue([])
+    balance = balanceOf({ total_remaining_days: 1 })
+
+    renderPage()
+
+    await screen.findByText('1')
+    expect(screen.queryByText(/付与の確定を待っている代休/)).not.toBeInTheDocument()
+  })
+
+  it('shows the warnings from a successful workflow request as an alert after the submission', async () => {
+    vi.spyOn(compensatoryLeaveApi, 'fetchMyCompensatoryLeaveGrants').mockResolvedValue([])
+    vi.spyOn(compensatoryLeaveApi, 'createCompensatoryLeaveWorkflowRequest').mockResolvedValue({
+      ...submittedRequest,
+      warnings: [PARTIAL_WARNING],
+    })
+
+    renderPage()
+    await screen.findByText('代休申請はまだありません。')
+
+    const user = userEvent.setup()
+    await pickDate(user, '対象日', '2026-08-10')
+    await fillApprover(user)
+    await user.click(screen.getByRole('button', { name: '申請する' }))
+
+    await waitFor(() => expect(notify.success).toHaveBeenCalledWith('1日分の代休申請を送信しました'))
+    expect(screen.getByText(PARTIAL_WARNING)).toBeInTheDocument()
+  })
+
+  it('shows no warning alert when the submitted request has no warnings', async () => {
+    vi.spyOn(compensatoryLeaveApi, 'fetchMyCompensatoryLeaveGrants').mockResolvedValue([])
+    vi.spyOn(compensatoryLeaveApi, 'createCompensatoryLeaveWorkflowRequest').mockResolvedValue(submittedResponse)
+
+    renderPage()
+    await screen.findByText('代休申請はまだありません。')
+
+    const user = userEvent.setup()
+    await pickDate(user, '対象日', '2026-08-10')
+    await fillApprover(user)
+    await user.click(screen.getByRole('button', { name: '申請する' }))
+
+    await waitFor(() => expect(notify.success).toHaveBeenCalledWith('1日分の代休申請を送信しました'))
+    expect(screen.queryByText(PARTIAL_WARNING)).not.toBeInTheDocument()
   })
 
   it('shows an empty state when there are no requests', async () => {
@@ -221,7 +395,7 @@ describe('MyCompensatoryLeavePage', () => {
 
   it('submits a full-day leave request with the entered values', async () => {
     vi.spyOn(compensatoryLeaveApi, 'fetchMyCompensatoryLeaveGrants').mockResolvedValue([])
-    vi.spyOn(compensatoryLeaveApi, 'createCompensatoryLeaveWorkflowRequest').mockResolvedValue(submittedRequest)
+    vi.spyOn(compensatoryLeaveApi, 'createCompensatoryLeaveWorkflowRequest').mockResolvedValue(submittedResponse)
 
     renderPage()
     await screen.findByText('代休申請はまだありません。')
@@ -283,7 +457,7 @@ describe('MyCompensatoryLeavePage', () => {
 
   it('allows submitting without an approver when approval is not required', async () => {
     vi.spyOn(compensatoryLeaveApi, 'fetchMyCompensatoryLeaveGrants').mockResolvedValue([])
-    vi.spyOn(compensatoryLeaveApi, 'createCompensatoryLeaveRequest').mockResolvedValue(submittedRequest)
+    vi.spyOn(compensatoryLeaveApi, 'createCompensatoryLeaveRequest').mockResolvedValue(submittedResponse)
     vi.spyOn(compensatoryLeaveApi, 'createCompensatoryLeaveWorkflowRequest')
 
     renderPage([], false)
@@ -316,7 +490,7 @@ describe('MyCompensatoryLeavePage', () => {
 
   it('sends a date range once as one request with the expanded dates', async () => {
     vi.spyOn(compensatoryLeaveApi, 'fetchMyCompensatoryLeaveGrants').mockResolvedValue([])
-    vi.spyOn(compensatoryLeaveApi, 'createCompensatoryLeaveWorkflowRequest').mockResolvedValue(submittedRequest)
+    vi.spyOn(compensatoryLeaveApi, 'createCompensatoryLeaveWorkflowRequest').mockResolvedValue(submittedResponse)
 
     renderPage()
     await screen.findByText('代休申請はまだありません。')
@@ -341,7 +515,7 @@ describe('MyCompensatoryLeavePage', () => {
 
   it('sends individually selected (non-consecutive) dates once as one request', async () => {
     vi.spyOn(compensatoryLeaveApi, 'fetchMyCompensatoryLeaveGrants').mockResolvedValue([])
-    vi.spyOn(compensatoryLeaveApi, 'createCompensatoryLeaveWorkflowRequest').mockResolvedValue(submittedRequest)
+    vi.spyOn(compensatoryLeaveApi, 'createCompensatoryLeaveWorkflowRequest').mockResolvedValue(submittedResponse)
 
     renderPage()
     await screen.findByText('代休申請はまだありません。')
@@ -364,7 +538,7 @@ describe('MyCompensatoryLeavePage', () => {
 
   it('shows a date without a work schedule on the spot and blocks submitting', async () => {
     vi.spyOn(compensatoryLeaveApi, 'fetchMyCompensatoryLeaveGrants').mockResolvedValue([])
-    vi.spyOn(compensatoryLeaveApi, 'createCompensatoryLeaveWorkflowRequest').mockResolvedValue(submittedRequest)
+    vi.spyOn(compensatoryLeaveApi, 'createCompensatoryLeaveWorkflowRequest').mockResolvedValue(submittedResponse)
     scheduleDays = [offDay('2026-08-11')]
 
     renderPage()

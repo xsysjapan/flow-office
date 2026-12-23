@@ -2,7 +2,9 @@
 
 namespace App\Domain\AuthenticationKey\Projectors;
 
+use App\Domain\AuthenticationKey\Events\AuthenticationKeyDeleted;
 use App\Domain\AuthenticationKey\Events\AuthenticationKeyDisabled;
+use App\Domain\AuthenticationKey\Events\AuthenticationKeyEnabled;
 use App\Domain\AuthenticationKey\Events\AuthenticationKeyIssued;
 use App\Models\AuthenticationKey;
 use App\Models\AuthenticationKeyStatus;
@@ -42,5 +44,23 @@ class AuthenticationKeyProjector extends Projector
                 'status' => AuthenticationKeyStatus::DISABLED,
                 'disabled_at' => $event->disabledAt,
             ]);
+    }
+
+    public function onAuthenticationKeyEnabled(AuthenticationKeyEnabled $event): void
+    {
+        AuthenticationKey::query()
+            ->whereKey($event->aggregateRootUuid())
+            ->update([
+                'status' => AuthenticationKeyStatus::ACTIVE,
+                'disabled_at' => null,
+            ]);
+    }
+
+    public function onAuthenticationKeyDeleted(AuthenticationKeyDeleted $event): void
+    {
+        // 監査証跡(stored_events)は残すため物理削除はせず、論理削除のみ行う。
+        AuthenticationKey::query()
+            ->whereKey($event->aggregateRootUuid())
+            ->update(['deleted_at' => $event->deletedAt]);
     }
 }

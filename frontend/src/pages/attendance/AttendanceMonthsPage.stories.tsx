@@ -58,6 +58,7 @@ const months: AttendanceMonth[] = [
     closed_at: '2026-06-05T00:00:00+09:00',
     snapshot: { work_minutes: 9600 },
     legal_holiday_warnings: [],
+    compensatory_leave_warnings: [],
   },
   {
     workflow_request_id: null,
@@ -74,6 +75,7 @@ const months: AttendanceMonth[] = [
     closed_at: null,
     snapshot: null,
     legal_holiday_warnings: [],
+    compensatory_leave_warnings: [],
   },
   {
     workflow_request_id: null,
@@ -89,6 +91,7 @@ const months: AttendanceMonth[] = [
     closed_at: null,
     snapshot: null,
     legal_holiday_warnings: [],
+    compensatory_leave_warnings: [],
   },
 ]
 
@@ -124,4 +127,14 @@ export const WithMonths: Story = {
 
 export const Empty: Story = {
   render: withSeeded([]),
+}
+
+export const WithCompensatoryLeaveWarning: Story = {
+  render: withSeeded([
+    {
+      ...months[0],
+      compensatory_leave_warnings: ['2026-08-02 の休日出勤の実績が取り消されたため、既に使用した代休との整合性を確認してください。'],
+    },
+    ...months.slice(1),
+  ]),
 }

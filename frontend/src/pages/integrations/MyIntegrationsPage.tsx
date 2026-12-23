@@ -19,7 +19,14 @@ import { NativeSelect } from '../../components/ui/native-select'
 import { RadioGroup, RadioGroupItem } from '../../components/ui/radio-group'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../components/ui/table'
 import type { ApplicationIntegration, IntegrationClientType, IntegrationScopeType } from '../../api/types'
-import { useMyIntegrations, useReissueIntegrationToken, useRegisterIntegration, useRevokeIntegration } from '../../hooks/useIntegrations'
+import {
+  useDisableIntegration,
+  useEnableIntegration,
+  useMyIntegrations,
+  useReissueIntegrationToken,
+  useRegisterIntegration,
+  useRevokeIntegration,
+} from '../../hooks/useIntegrations'
 import { getMcpEndpointUrl } from '../../lib/mcpEndpoint'
 import { notify } from '../../lib/notify'
 import { fieldErrors } from '../../utils/fieldErrors'
@@ -56,6 +63,16 @@ const MULTILINE_COPY_LABELS: readonly string[] = ['Museに送る依頼文']
 /** 管理者向け「AI連携の設定」を開ける権限。 */
 const ADMIN_SETTINGS_PERMISSION = 'system_settings.read'
 
+const INTEGRATION_STATUS_TONE: Record<'active' | 'disabled', 'success' | 'neutral'> = {
+  active: 'success',
+  disabled: 'neutral',
+}
+
+const INTEGRATION_STATUS_LABELS: Record<'active' | 'disabled', string> = {
+  active: '有効',
+  disabled: '無効',
+}
+
 /** 一覧の接続日(created_at)を日付で表示する。値が無いときは「-」。 */
 function formatConnectedDate(value: string | null): string {
   return value ? new Date(value).toLocaleDateString('ja-JP') : '-'
@@ -63,23 +80,27 @@ function formatConnectedDate(value: string | null): string {
 
 /**
  * UC-I001〜UC-I003: 本人が自分専用のAPI・MCP連携(Claude等のAIアプリやAPIからの操作用)を
- * 入口から選んで開通させ、連携中の一覧から停止する。個人トークンの発行・再発行・停止も含む。
- * 連携の登録・再発行・停止自体は連携トークンではなく本人の通常ログインセッションで行う
+ * 入口から選んで開通させ、連携中の一覧から無効化・有効化・削除する。個人トークンの発行・再発行も含む。
+ * 連携の登録・再発行・無効化・削除自体は連携トークンではなく本人の通常ログインセッションで行う
  * (docs/25-usecases-integrations-mcp.md)。
+ * 「削除」は内部の失効(revoke)で、元に戻せず一覧から消える。「無効」は有効化で元に戻せる。
  */
 export function MyIntegrationsPage() {
   const { user } = useAuth()
   const { data: integrations, isLoading, error } = useMyIntegrations()
   const reissueToken = useReissueIntegrationToken()
-  const revokeIntegration = useRevokeIntegration()
+  // 削除(画面上の名称)= 内部の失効(revoke)。hook名は内部名のまま。
+  const deleteIntegration = useRevokeIntegration()
+  const disableIntegration = useDisableIntegration()
+  const enableIntegration = useEnableIntegration()
 
   const [entry, setEntry] = useState<EntryKey | null>(null)
   // 「次へ」で開いた入口。null のときは開通ウィザードを閉じている。
   const [wizardEntry, setWizardEntry] = useState<EntryKey | null>(null)
   const [issuedToken, setIssuedToken] = useState<{ integrationId: string; token: string } | null>(null)
-  // 行内の「⋯」メニューから開く再発行・停止の確認ダイアログの対象
+  // 行内の「⋯」メニューから開く再発行・削除の確認ダイアログの対象
   const [reissueTarget, setReissueTarget] = useState<ApplicationIntegration | null>(null)
-  const [revokeTarget, setRevokeTarget] = useState<ApplicationIntegration | null>(null)
+  const [deleteTarget, setDeleteTarget] = useState<ApplicationIntegration | null>(null)
   // 行内の「⋯」メニューから開く「許可する操作を変更」ダイアログの対象
   const [scopeTarget, setScopeTarget] = useState<ApplicationIntegration | null>(null)
 
@@ -100,19 +121,32 @@ export function MyIntegrationsPage() {
     })
   }
 
-  const closeRevokeDialog = () => {
-    revokeIntegration.reset()
-    setRevokeTarget(null)
+  const closeDeleteDialog = () => {
+    deleteIntegration.reset()
+    setDeleteTarget(null)
   }
 
-  const handleRevoke = () => {
-    const target = revokeTarget
+  const handleDelete = () => {
+    const target = deleteTarget
     if (!target) return
-    revokeIntegration.mutate(target.id, {
+    deleteIntegration.mutate(target.id, {
       onSuccess: () => {
-        notify.success(`${target.client_name}を停止しました`)
-        closeRevokeDialog()
+        notify.success(`${target.client_name}を削除しました`)
+        closeDeleteDialog()
       },
+    })
+  }
+
+  // 無効化・有効化は確認なしで即時実行する(元に戻せるため)。
+  const handleDisable = (target: ApplicationIntegration) => {
+    disableIntegration.mutate(target.id, {
+      onSuccess: () => notify.success(`${target.client_name}を無効化しました`),
+    })
+  }
+
+  const handleEnable = (target: ApplicationIntegration) => {
+    enableIntegration.mutate(target.id, {
+      onSuccess: () => notify.success(`${target.client_name}を有効化しました`),
     })
   }
 
@@ -120,6 +154,8 @@ export function MyIntegrationsPage() {
   if (error) return <ErrorMessage error={error} fallback="連携一覧の取得に失敗しました。" />
 
   const list = integrations ?? []
+  // 無効化・有効化の失敗は一覧の上に出す(確認ダイアログを開いていないため)。
+  const toggleError = disableIntegration.error ?? enableIntegration.error
   const wizardOption = ENTRY_OPTIONS.find((option) => option.value === wizardEntry)
 
   const closeWizard = () => setWizardEntry(null)
@@ -162,6 +198,7 @@ export function MyIntegrationsPage() {
         <h3 id="ai-connect-list-heading" className="text-sm font-semibold text-foreground">
           連携中のアプリ
         </h3>
+        {toggleError && <ErrorMessage error={toggleError} />}
         {list.length === 0 ? (
           <EmptyState title="まだ連携していません。上の「連携を始める」から始めてください" />
         ) : (
@@ -182,12 +219,12 @@ export function MyIntegrationsPage() {
                 <TableRow key={integration.id}>
                   <TableCell className="whitespace-normal min-w-48 font-medium text-foreground">{integration.client_name}</TableCell>
                   <TableCell className="text-muted-foreground">{LIST_CLIENT_TYPE_LABELS[integration.client_type]}</TableCell>
-                  <TableCell className="text-muted-foreground">
+                  <TableCell className="whitespace-normal min-w-32 text-muted-foreground">
                     {(integration.scopes ?? []).map((scope) => SCOPE_LABELS[scope] ?? scope).join(' / ') || '-'}
                   </TableCell>
                   <TableCell>
-                    <Badge tone={integration.status === 'active' ? 'success' : 'neutral'}>
-                      {integration.status === 'active' ? '有効' : '停止済み'}
+                    <Badge tone={INTEGRATION_STATUS_TONE[integration.status === 'disabled' ? 'disabled' : 'active']}>
+                      {INTEGRATION_STATUS_LABELS[integration.status === 'disabled' ? 'disabled' : 'active']}
                     </Badge>
                   </TableCell>
                   <TableCell className="text-muted-foreground">{formatConnectedDate(integration.created_at)}</TableCell>
@@ -195,21 +232,21 @@ export function MyIntegrationsPage() {
                     {integration.last_used_at ? new Date(integration.last_used_at).toLocaleString('ja-JP') : '未使用'}
                   </TableCell>
                   <TableCell>
-                    {integration.status === 'active' && (
-                      <IntegrationRowMenu
-                        integration={integration}
-                        canReissue={integration.client_type !== 'mcp_client'}
-                        onChangeScopes={() => setScopeTarget(integration)}
-                        onReissue={() => {
-                          reissueToken.reset()
-                          setReissueTarget(integration)
-                        }}
-                        onRevoke={() => {
-                          revokeIntegration.reset()
-                          setRevokeTarget(integration)
-                        }}
-                      />
-                    )}
+                    <IntegrationRowMenu
+                      integration={integration}
+                      canReissue={integration.client_type !== 'mcp_client'}
+                      onDisable={() => handleDisable(integration)}
+                      onEnable={() => handleEnable(integration)}
+                      onChangeScopes={() => setScopeTarget(integration)}
+                      onReissue={() => {
+                        reissueToken.reset()
+                        setReissueTarget(integration)
+                      }}
+                      onDelete={() => {
+                        deleteIntegration.reset()
+                        setDeleteTarget(integration)
+                      }}
+                    />
                   </TableCell>
                 </TableRow>
               ))}
@@ -267,20 +304,20 @@ export function MyIntegrationsPage() {
       />
 
       <ConfirmActionDialog
-        open={revokeTarget !== null}
+        open={deleteTarget !== null}
         onOpenChange={(open) => {
-          if (!open) closeRevokeDialog()
+          if (!open) closeDeleteDialog()
         }}
-        title="連携を停止しますか?"
+        title="連携を削除しますか?"
         description={
-          revokeTarget
-            ? `「${revokeTarget.client_name}」を停止します。発行済みのトークンは使用できなくなり、元に戻せません。`
+          deleteTarget
+            ? `「${deleteTarget.client_name}」を削除します。削除すると元に戻せません。必要な場合は新しく連携し直してください。一時的に止めるだけなら「無効化」を使ってください。`
             : ''
         }
-        confirmLabel="停止する"
-        isPending={revokeIntegration.isPending}
-        error={revokeIntegration.error}
-        onConfirm={handleRevoke}
+        confirmLabel="削除する"
+        isPending={deleteIntegration.isPending}
+        error={deleteIntegration.error}
+        onConfirm={handleDelete}
       />
     </Card>
   )
@@ -538,21 +575,26 @@ function PersonalTokenWizard({ onFinish }: { onFinish: () => void }) {
 }
 
 /**
- * 行末の「⋯」メニュー。トークン再発行・停止をまとめる。項目を選ぶとメニューを閉じてから
- * 確認ダイアログを開く(ダイアログをメニュー内に残さない)。
+ * 行末の「⋯」メニュー。有効な行は無効化・許可する操作の変更・トークン再発行・削除、
+ * 無効な行は有効化・削除だけを出す。項目を選ぶとメニューを閉じてから実行する
+ * (削除・再発行の確認ダイアログをメニュー内に残さない)。
  */
 function IntegrationRowMenu({
   integration,
   canReissue,
+  onDisable,
+  onEnable,
   onChangeScopes,
   onReissue,
-  onRevoke,
+  onDelete,
 }: {
   integration: ApplicationIntegration
   canReissue: boolean
+  onDisable: () => void
+  onEnable: () => void
   onChangeScopes: () => void
   onReissue: () => void
-  onRevoke: () => void
+  onDelete: () => void
 }) {
   const [open, setOpen] = useState(false)
   const runAfterClose = (action: () => void) => (event: Event) => {
@@ -560,6 +602,7 @@ function IntegrationRowMenu({
     setOpen(false)
     action()
   }
+  const isDisabled = integration.status === 'disabled'
 
   return (
     <DropdownMenu open={open} onOpenChange={setOpen}>
@@ -569,10 +612,17 @@ function IntegrationRowMenu({
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
-        <DropdownMenuItem onSelect={runAfterClose(onChangeScopes)}>許可する操作を変更</DropdownMenuItem>
-        {canReissue && <DropdownMenuItem onSelect={runAfterClose(onReissue)}>トークン再発行</DropdownMenuItem>}
-        <DropdownMenuItem variant="destructive" onSelect={runAfterClose(onRevoke)}>
-          停止する
+        {isDisabled ? (
+          <DropdownMenuItem onSelect={runAfterClose(onEnable)}>有効化する</DropdownMenuItem>
+        ) : (
+          <>
+            <DropdownMenuItem onSelect={runAfterClose(onDisable)}>無効化する</DropdownMenuItem>
+            <DropdownMenuItem onSelect={runAfterClose(onChangeScopes)}>許可する操作を変更</DropdownMenuItem>
+            {canReissue && <DropdownMenuItem onSelect={runAfterClose(onReissue)}>トークン再発行</DropdownMenuItem>}
+          </>
+        )}
+        <DropdownMenuItem variant="destructive" onSelect={runAfterClose(onDelete)}>
+          削除する
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>

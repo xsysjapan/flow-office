@@ -448,7 +448,7 @@ class McpLinkTest extends TestCase
         ])))->assertOk()->json('data');
 
         $item = collect($data['scopes'])->firstWhere('key', IntegrationScopeType::APPROVER_SEARCH);
-        $this->assertSame('承認者候補の検索', $item['label']);
+        $this->assertSame('承認者候補(氏名・所属)を検索する', $item['label']);
         $this->assertFalse($item['required']);
         $this->assertFalse($item['write']);
     }

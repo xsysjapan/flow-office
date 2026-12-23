@@ -1,0 +1,28 @@
+{
+    "name": "my_overview__profile_only_token",
+    "request": {
+        "body": {},
+        "method": "GET",
+        "path": "/me/overview",
+        "query": {}
+    },
+    "response": {
+        "body": {
+            "data": {
+                "blocks_unavailable": [
+                    "today",
+                    "month",
+                    "leave",
+                    "notifications",
+                    "tasks"
+                ],
+                "profile": {
+                    "department": "営業部",
+                    "id": "{uuid:1}",
+                    "name": "申請 花子"
+                }
+            }
+        },
+        "status": 200
+    }
+}

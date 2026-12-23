@@ -19,10 +19,10 @@ const baseRequest: McpLinkRequest = {
   can_certify: false,
   redirect_host: 'claude.ai',
   scopes: [
-    { key: 'profile:self:read', label: '自分のプロフィール情報の閲覧', required: true, write: false },
-    { key: 'attendance:self:read', label: '自分の勤怠情報の閲覧', required: false, write: false },
-    { key: 'attendance:self:clock', label: '自分の打刻(出勤・休憩・退勤)', required: false, write: true },
-    { key: 'attendance:self:update', label: '自分の日次勤怠の編集', required: false, write: true },
+    { key: 'profile:self:read', label: '自分のプロフィールを閲覧する', required: true, write: false },
+    { key: 'attendance:self:read', label: '自分の勤怠を閲覧する', required: false, write: false },
+    { key: 'attendance:self:clock', label: '自分の打刻を行う', required: false, write: true },
+    { key: 'attendance:self:update', label: '自分の日次勤怠を編集する', required: false, write: true },
   ],
   cancel_url: 'https://claude.ai/callback?error=access_denied&nonce=abc',
   pending_trust_request: null,
@@ -78,19 +78,19 @@ describe('McpLinkPage', () => {
     mockRequest()
     renderPage()
 
-    const required = await screen.findByLabelText(/自分のプロフィール情報の閲覧/)
+    const required = await screen.findByLabelText(/自分のプロフィールを閲覧する/)
     expect(required).toBeChecked()
     expect(required).toBeDisabled()
 
     await user.click(screen.getByLabelText('すべて選択'))
 
-    expect(screen.getByLabelText(/自分の勤怠情報の閲覧/)).toBeChecked()
+    expect(screen.getByLabelText(/自分の勤怠を閲覧する/)).toBeChecked()
     expect(screen.getByLabelText(/自分の打刻/)).toBeChecked()
-    expect(screen.getByLabelText(/自分の日次勤怠の編集/)).toBeChecked()
+    expect(screen.getByLabelText(/自分の日次勤怠を編集する/)).toBeChecked()
     expect(required).toBeChecked()
 
     await user.click(screen.getByLabelText('すべて選択'))
-    expect(screen.getByLabelText(/自分の勤怠情報の閲覧/)).not.toBeChecked()
+    expect(screen.getByLabelText(/自分の勤怠を閲覧する/)).not.toBeChecked()
     expect(required).toBeChecked()
   })
 
@@ -101,13 +101,13 @@ describe('McpLinkPage', () => {
 
     expect(await screen.findByText('未検証')).toBeInTheDocument()
     expect(screen.getByLabelText(/自分の打刻/)).toBeDisabled()
-    expect(screen.getByLabelText(/自分の日次勤怠の編集/)).toBeDisabled()
+    expect(screen.getByLabelText(/自分の日次勤怠を編集する/)).toBeDisabled()
 
     await user.click(screen.getByLabelText('すべて選択'))
 
-    expect(screen.getByLabelText(/自分の勤怠情報の閲覧/)).toBeChecked()
+    expect(screen.getByLabelText(/自分の勤怠を閲覧する/)).toBeChecked()
     expect(screen.getByLabelText(/自分の打刻/)).not.toBeChecked()
-    expect(screen.getByLabelText(/自分の日次勤怠の編集/)).not.toBeChecked()
+    expect(screen.getByLabelText(/自分の日次勤怠を編集する/)).not.toBeChecked()
   })
 
   it('authorizes with the selected scopes (plus the required one) and navigates to the redirect url', async () => {

@@ -1,6 +1,9 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   authorizeMcpLink,
+  deleteAdminIntegration,
+  fetchAdminIntegrations,
+  type FetchAdminIntegrationsOptions,
   certifyMcpLink,
   getMcpLinkRequest,
   requestMcpLinkCertification,
@@ -8,6 +11,8 @@ import {
   type CertifyMcpLinkInput,
   changeIntegrationScopes,
   type ChangeIntegrationScopesInput,
+  disableIntegration,
+  enableIntegration,
   fetchMyIntegrations,
   registerIntegration,
   reissueIntegrationToken,
@@ -20,6 +25,27 @@ export function useMyIntegrations() {
   return useQuery({
     queryKey: ['integrations', 'me'],
     queryFn: fetchMyIntegrations,
+  })
+}
+
+/** 管理者: 全社員の連携一覧(検索・絞り込み・ページング)。 */
+export function useAdminIntegrations(options: FetchAdminIntegrationsOptions = {}) {
+  return useQuery({
+    queryKey: ['integrations', 'admin', options],
+    queryFn: () => fetchAdminIntegrations(options),
+    placeholderData: keepPreviousData,
+  })
+}
+
+/** 管理者: 連携を削除する。削除後は連携の一覧(管理者・本人)を取り直す。 */
+export function useDeleteAdminIntegration() {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: (id: string) => deleteAdminIntegration(id),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['integrations'] })
+    },
   })
 }
 
@@ -84,6 +110,30 @@ export function useReissueIntegrationToken() {
 
   return useMutation({
     mutationFn: (id: string) => reissueIntegrationToken(id),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['integrations', 'me'] })
+    },
+  })
+}
+
+/** 連携を無効化する。一覧(status)を取り直す。 */
+export function useDisableIntegration() {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: (id: string) => disableIntegration(id),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['integrations', 'me'] })
+    },
+  })
+}
+
+/** 無効化した連携を有効化する。一覧(status)を取り直す。 */
+export function useEnableIntegration() {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: (id: string) => enableIntegration(id),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['integrations', 'me'] })
     },

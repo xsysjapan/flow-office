@@ -204,6 +204,18 @@ class LazyLoadingTest extends TestCase
         $this->assertStringNotContainsString('"properties":[]', str_replace(' ', '', $raw));
     }
 
+    public function test_get_my_overview_is_deferred_and_found_by_search(): void
+    {
+        $this->fakeAccess();
+        $this->actingAsLinkedUser(['profile:self:read']);
+
+        $direct = array_column($this->rpc('tools/list')->json('result.tools'), 'name');
+        $this->assertNotContains('get_my_overview', $direct);
+
+        $names = array_column($this->search('今日 残業 通知 タスク')['tools'], 'name');
+        $this->assertContains('get_my_overview', $names);
+    }
+
     public function test_destructive_tools_are_exposed_directly_and_never_deferred(): void
     {
         $this->fakeAccess();
@@ -378,8 +390,8 @@ class LazyLoadingTest extends TestCase
         }
 
         $this->assertEqualsCanonicalizing([
-            'get_my_profile', 'get_my_attendance_month', 'get_my_attendance_day', 'get_my_attendance_events',
-            'get_my_work_schedule', 'get_my_calendar', 'get_my_leave_requests', 'get_my_monthly_summary',
+            'get_my_profile', 'get_my_overview', 'get_my_attendance_month', 'get_my_attendance_day', 'get_my_attendance_events',
+            'get_my_work_schedule', 'get_my_calendar', 'get_my_leave_requests', 'get_my_leave_balance', 'get_my_monthly_summary',
             'get_my_monthly_attendance_status', 'list_my_monthly_attendance_drafts', 'get_monthly_attendance_draft',
             'list_attendance_draft_fields', 'get_attendance_import_status', 'compare_import_with_existing_attendance',
             'list_approver_candidates',

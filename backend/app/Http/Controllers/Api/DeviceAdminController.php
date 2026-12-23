@@ -167,13 +167,17 @@ class DeviceAdminController extends Controller
     /**
      * UC-D006: 管理者モード中、対象社員の既存の認証キー(NFC等)一覧を取得する。
      */
-    #[OA\Get(path: '/devices/me/admin/users/{user}/authentication-keys', operationId: 'devices.admin.userAuthenticationKeys', summary: '管理者モード中に対象社員の認証キー一覧を取得する(UC-D006)', tags: ['端末管理者モード'], responses: [new OA\Response(response: 200, description: 'Successful response')])]
+    #[OA\Get(path: '/devices/me/admin/users/{user}/authentication-keys', operationId: 'devices.admin.userAuthenticationKeys', summary: '管理者モード中に対象社員の認証キー一覧を取得する(UC-D006)', description: '削除済み(deleted_at)のキーは返さない(一覧から消える。行・イベントは残る)。無効化済み(status=disabled)のキーは返す(有効化できる)。docs/changesets/20261224-auth-key-disable-enable-delete 決定5。', tags: ['端末管理者モード'], responses: [new OA\Response(response: 200, description: 'Successful response')])]
     public function userAuthenticationKeys(Request $request, User $user): AnonymousResourceCollection
     {
         $device = $this->currentDevice($request);
         $this->requireActiveAdminSession($device);
 
-        $keys = $user->authenticationKeys()->orderByDesc('registered_at')->get();
+        $keys = $user->authenticationKeys()
+            // 削除済みは一覧に出さない(20261224-auth-key-disable-enable-delete 決定5)。Projectorは行を削除しないので、ここで除外する。
+            ->whereNull('deleted_at')
+            ->orderByDesc('registered_at')
+            ->get();
 
         return AuthenticationKeyResource::collection($keys);
     }

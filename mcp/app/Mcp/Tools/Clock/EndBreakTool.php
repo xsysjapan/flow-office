@@ -21,6 +21,26 @@ class EndBreakTool extends FlowOfficeTool
         return ['attendance:self:clock'];
     }
 
+    /**
+     * backendの機能(Feature)。このツールが呼ぶbackendルートの feature の和集合(全て必要)。
+     *
+     * @return string[]
+     */
+    public function requiredFeatures(): array
+    {
+        return ['attendance.clock'];
+    }
+
+    /**
+     * backendの権限(Permission)の先頭(カンマ前)。このツールが呼ぶbackendルートの permission の和集合(全て必要)。
+     *
+     * @return string[]
+     */
+    public function requiredPermissions(): array
+    {
+        return ['attendance.update'];
+    }
+
     protected function run(Request $request, BackendApiClient $client, McpUser $user): mixed
     {
         return $client->post('/attendance/break/end');

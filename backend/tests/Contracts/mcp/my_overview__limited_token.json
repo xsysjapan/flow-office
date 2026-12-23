@@ -1,0 +1,68 @@
+{
+    "name": "my_overview__limited_token",
+    "request": {
+        "body": {},
+        "method": "GET",
+        "path": "/me/overview",
+        "query": {}
+    },
+    "response": {
+        "body": {
+            "data": {
+                "blocks_unavailable": [],
+                "leave": {
+                    "compensatory": {
+                        "grants": [],
+                        "provisional_remaining_days": 0,
+                        "provisional_remaining_minutes": 0,
+                        "total_remaining_days": 0,
+                        "total_remaining_minutes": 0,
+                        "unallocated_days": 0,
+                        "unallocated_minutes": 0
+                    },
+                    "paid": {
+                        "grants": [],
+                        "total_remaining_days": 0
+                    },
+                    "special": []
+                },
+                "month": {
+                    "overtime_minutes": 0,
+                    "status": "not_submitted",
+                    "worked_days": 0,
+                    "year_month": "2026-11"
+                },
+                "notifications": {
+                    "items": [],
+                    "unread_count": 0
+                },
+                "profile": {
+                    "department": "営業部",
+                    "id": "{uuid:1}",
+                    "name": "申請 花子"
+                },
+                "tasks": {
+                    "approvals_pending_count": 0,
+                    "my_requests": {
+                        "approved": 0,
+                        "cancelled": 0,
+                        "draft": 0,
+                        "rejected": 0,
+                        "returned": 0,
+                        "submitted": 0
+                    }
+                },
+                "today": {
+                    "breaks": [],
+                    "leave_segments": [],
+                    "leaves": [],
+                    "planned_end_at": null,
+                    "planned_start_at": null,
+                    "status": "not_started",
+                    "work_date": "2026-11-20"
+                }
+            }
+        },
+        "status": 200
+    }
+}

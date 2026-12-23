@@ -69,11 +69,6 @@ export function getEmployeeGuide(service: ServiceKey, { mcpUrl }: GuideOptions):
     case 'muse':
       return [
         {
-          title: '接続用URLをコピー',
-          body: ['Museにflow-officeを登録するときに使う接続用URLです。'],
-          copyValues: [{ label: '接続用URL', value: mcpUrl }],
-        },
-        {
           title: 'Museに依頼する',
           body: ['Museに次の依頼文を送ると、Custom Connectorの登録を進められます。'],
           copyValues: [
@@ -100,16 +95,12 @@ export function getAdminGuide(service: ServiceKey, { mcpUrl }: GuideOptions): Gu
     case 'claude':
       return [
         {
-          title: '接続用URLをコピー',
-          body: ['Claudeのコネクター登録に使う接続用URLです。'],
-          copyValues: [{ label: '接続用URL', value: mcpUrl }],
-        },
-        {
           title: 'Claudeにコネクターを追加する',
           body: [
             'Organization settings → Connectors → Add → Custom → Web の順に進みます。',
             'URLに接続用URL、名称に flow-office を設定します。Sign-in methodはOAuthを選びます。',
           ],
+          copyValues: [{ label: '接続用URL', value: mcpUrl }],
         },
         {
           title: 'OAuthクライアントを設定する',
@@ -127,16 +118,12 @@ export function getAdminGuide(service: ServiceKey, { mcpUrl }: GuideOptions): Gu
     case 'chatgpt':
       return [
         {
-          title: '接続用URLをコピー',
-          body: ['ChatGPTのカスタムMCPサーバー登録に使う接続用URLです。'],
-          copyValues: [{ label: '接続用URL', value: mcpUrl }],
-        },
-        {
           title: 'ChatGPTにMCPサーバーを追加する',
           body: [
             'Plugins → Add custom MCP server の順に進みます。',
             '名称に flow-office、MCP URLに接続用URL、認証はOAuthを設定します。',
           ],
+          copyValues: [{ label: '接続用URL', value: mcpUrl }],
         },
         {
           title: 'OAuthコールバックURIを登録する',

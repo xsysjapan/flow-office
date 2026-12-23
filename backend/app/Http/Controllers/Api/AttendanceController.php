@@ -16,14 +16,12 @@ use App\Domain\Attendance\Commands\GeneratePatternAttendanceDays;
 use App\Domain\Attendance\Commands\ReopenClosedAttendanceMonth;
 use App\Domain\Attendance\Commands\RevertApprovedAttendanceMonth;
 use App\Domain\Attendance\Commands\StartBreak;
+use App\Domain\Attendance\Queries\MyMonthDetailQuery;
+use App\Domain\Attendance\Queries\MyTodayQuery;
 use App\Domain\Attendance\Services\AttendanceApproverAccess;
 use App\Domain\Attendance\Services\AttendanceDayDefaultsResolver;
 use App\Domain\Attendance\Services\AttendanceEditGuard;
-use App\Domain\Attendance\Services\FlexSettlementSummaryCalculator;
-use App\Domain\Attendance\Services\MonthlyOvertimeCalculator;
 use App\Domain\Attendance\Services\PrescribedScheduleTotalsCalculator;
-use App\Domain\Attendance\Services\ProvisionalScheduleCalculator;
-use App\Domain\Attendance\Services\SpecialLeaveBalanceWarningPolicy;
 use App\Domain\Attendance\Services\WeeklyOvertimeCalculator;
 use App\Domain\Attendance\Services\WeeklyPatternResolver;
 use App\Domain\EventSourcing\CommandBus;
@@ -37,7 +35,6 @@ use App\Models\AttendanceDay;
 use App\Models\AttendanceMonth;
 use App\Models\AttendanceMonthStatus;
 use App\Models\EmployeeCalendarEntry;
-use App\Models\SystemSetting;
 use App\Models\WorkLocationType;
 use App\Support\LocalDateTime;
 use Illuminate\Http\JsonResponse;
@@ -61,39 +58,11 @@ class AttendanceController extends Controller
         tags: ['勤怠'],
         responses: [new OA\Response(response: 200, description: 'Successful response'), new OA\Response(response: 401, description: 'Unauthenticated')],
     )]
-    public function today(Request $request): AttendanceDayResource
+    public function today(Request $request, MyTodayQuery $query): AttendanceDayResource
     {
         $user = $request->user();
-        $today = Carbon::today($user->timezone)->toDateString();
 
-        $day = AttendanceDay::query()
-            ->with(['breaks', 'leaveSegments', 'calculation'])
-            ->where('user_id', $user->id)
-            ->whereDate('work_date', $today)
-            ->first();
-
-        $shift = EmployeeCalendarEntry::query()
-            ->where('user_id', $user->id)
-            ->whereDate('work_date', $today)
-            ->first();
-
-        if ($day === null) {
-            $day = new AttendanceDay([
-                'user_id' => $user->id,
-                'work_date' => $today,
-                'status' => 'not_started',
-            ]);
-            $day->setRelation('breaks', collect());
-            $day->setRelation('leaveSegments', collect());
-        }
-
-        // 勤務予定(shift)は勤務実績とは異なり出張先の現地時刻を持たないため、一般の日時と
-        // 同様にシステムのデフォルトタイムゾーンのオフセットを付与する (docs/03-architecture.md 3.4)。
-        $defaultTimezone = SystemSetting::current()->default_timezone;
-        $day->setAttribute('planned_start_at', LocalDateTime::toIso8601($shift?->planned_start_at, $defaultTimezone));
-        $day->setAttribute('planned_end_at', LocalDateTime::toIso8601($shift?->planned_end_at, $defaultTimezone));
-
-        return new AttendanceDayResource($day);
+        return new AttendanceDayResource($query->day($user, Carbon::today($user->timezone)->toDateString()));
     }
 
     #[OA\Post(
@@ -688,72 +657,25 @@ class AttendanceController extends Controller
         parameters: [new OA\Parameter(name: 'yearMonth', in: 'path', required: true, schema: new OA\Schema(type: 'string')), new OA\Parameter(name: 'user_id', in: 'query', required: false, description: '省略時は自分自身。他の社員を指定できるのはadmin、またはその年月の承認者のみ', schema: new OA\Schema(type: 'string', format: 'uuid'))],
         responses: [new OA\Response(response: 200, description: 'Successful response'), new OA\Response(response: 401, description: 'Unauthenticated')],
     )]
-    public function month(Request $request, string $yearMonth): array
+    public function month(Request $request, string $yearMonth, MyMonthDetailQuery $query): array
     {
         $data = $request->validate(['user_id' => ['nullable', 'string', 'exists:users,id']]);
         $userId = $this->resolveViewableUserId($request, $data['user_id'] ?? null, [$yearMonth], '他の社員の月次勤怠を閲覧する権限がありません。');
 
-        $days = AttendanceDay::query()
-            ->with(['breaks', 'leaveSegments', 'calculation'])
-            ->where('user_id', $userId)
-            ->where('work_date', 'like', "{$yearMonth}%")
-            ->orderBy('work_date')
-            ->get();
-
-        $calendarEntries = EmployeeCalendarEntry::query()
-            ->where('user_id', $userId)
-            ->where('work_date', 'like', "{$yearMonth}%")
-            ->orderBy('work_date')
-            ->get();
-        $calendarEntries->each(fn (EmployeeCalendarEntry $entry) => $entry->schedule_source = 'employee_calendar_entry');
-
-        $from = Carbon::parse("{$yearMonth}-01")->startOfMonth();
-        $effectiveSchedule = $calendarEntries
-            ->concat(app(ProvisionalScheduleCalculator::class)->fillGaps(
-                $userId,
-                $from->toDateString(),
-                $from->copy()->endOfMonth()->toDateString(),
-                $calendarEntries,
-            ))
-            ->sortBy(fn (EmployeeCalendarEntry $entry) => $entry->work_date)
-            ->values();
-
-        $month = AttendanceMonth::query()
-            ->with(['user', 'approver'])
-            ->where('user_id', $userId)
-            ->where('year_month', $yearMonth)
-            ->first();
+        $detail = $query->detail($userId, $yearMonth);
 
         return [
-            'days' => AttendanceDayResource::collection($days),
-            'schedule' => EmployeeCalendarEntryResource::collection($effectiveSchedule),
-            'month' => $month ? new AttendanceMonthResource($month) : null,
+            'days' => AttendanceDayResource::collection($detail['days']),
+            'schedule' => EmployeeCalendarEntryResource::collection($detail['schedule']),
+            'month' => $detail['month'] ? new AttendanceMonthResource($detail['month']) : null,
             // 対象社員の月次勤怠を出力できるか(出力ボタンの出し分け用。ExportControllerと同じ判定規則)。
             'can_export' => app(AttendanceExportScope::class)->canExport($request->user(), $userId),
-            // フレックスタイム制(指示書 7.6節)のみ非nullを返す。attendance_monthsの提出前
-            // (未提出でまだ行が存在しない月)でも表示できるよう、monthとは独立して都度計算する。
-            'flex_settlement_summary' => app(FlexSettlementSummaryCalculator::class)->calculateForMonth($userId, $yearMonth),
-            // 法定内残業/法定外残業/月60時間超残業/週40時間超残業/深夜時間等の月合計。提出前でも
-            // 進捗の目安として都度計算する(提出後はattendance_months.snapshot_jsonが確定値)。
-            'monthly_calculation_totals' => app(MonthlyOvertimeCalculator::class)->calculateCategoryTotals($userId, $yearMonth),
-            // 月途中でも月跨ぎの週を含め、未振分を警告できるよう週別内訳も返す。
-            'weekly_overtime_reference' => app(WeeklyOvertimeCalculator::class)->calculateForMonth($userId, $yearMonth),
-            // 特別休暇の種類ごとの内訳(special_leave_type_id別)。上記totals内のspecial_leave_days/
-            // special_leave_minutesはこの内訳の合計と一致する(MonthlyOvertimeCalculator参照)。
-            'special_leave_breakdown' => app(MonthlyOvertimeCalculator::class)->calculateSpecialLeaveBreakdown($userId, $yearMonth),
-            // 付与必須の特別休暇で、承認済みにもかかわらず付与残数不足などでgrant消化へ確定
-            // できていないものを警告する。申請中(submitted)はWorkflow側の申請中数で別途扱う。
-            'special_leave_balance_warnings' => $this->specialLeaveBalanceWarnings($userId, $yearMonth),
+            'flex_settlement_summary' => $detail['flex_settlement_summary'],
+            'monthly_calculation_totals' => $detail['monthly_calculation_totals'],
+            'weekly_overtime_reference' => $detail['weekly_overtime_reference'],
+            'special_leave_breakdown' => $detail['special_leave_breakdown'],
+            'special_leave_balance_warnings' => $detail['special_leave_balance_warnings'],
         ];
-    }
-
-    /**
-     * @return list<array{special_leave_request_id: string, special_leave_type_id: string|null, special_leave_type_name: string|null, used_on: string|null, requested_days: float, used_minutes: int|null, message: string}>
-     */
-    private function specialLeaveBalanceWarnings(string $userId, string $yearMonth): array
-    {
-        // 対象の判定(付与の要否)と文言は Service が行う(原則9)。種別は勤怠側の読み取りビューから引く。
-        return app(SpecialLeaveBalanceWarningPolicy::class)->warningsFor($userId, $yearMonth);
     }
 
     #[OA\Post(

@@ -210,9 +210,13 @@ use App\Domain\Attendance\Handlers\UpdateShiftPatternHandler;
 use App\Domain\Attendance\Handlers\UpdateWorkStyleHandler;
 use App\Domain\Attendance\Handlers\WarnMonthCloseDeadlineHandler;
 use App\Domain\Attendance\Handlers\WarnUnsubmittedAttendanceHandler;
+use App\Domain\AuthenticationKey\Commands\DeleteAuthenticationKey;
 use App\Domain\AuthenticationKey\Commands\DisableAuthenticationKey;
+use App\Domain\AuthenticationKey\Commands\EnableAuthenticationKey;
 use App\Domain\AuthenticationKey\Commands\IssueAuthenticationKey;
+use App\Domain\AuthenticationKey\Handlers\DeleteAuthenticationKeyHandler;
 use App\Domain\AuthenticationKey\Handlers\DisableAuthenticationKeyHandler;
+use App\Domain\AuthenticationKey\Handlers\EnableAuthenticationKeyHandler;
 use App\Domain\AuthenticationKey\Handlers\IssueAuthenticationKeyHandler;
 use App\Domain\BackOffice\Commands\AssignBackOfficeTask;
 use App\Domain\BackOffice\Commands\AssignBackOfficeTasks;
@@ -243,6 +247,7 @@ use App\Domain\CompensatoryLeave\Handlers\ReturnCompensatoryLeaveRequestHandler;
 use App\Domain\CompensatoryLeaveAccount\Commands\ApproveCompensatoryLeaveGrantCancellation;
 use App\Domain\CompensatoryLeaveAccount\Commands\CancelCompensatoryLeaveUsage;
 use App\Domain\CompensatoryLeaveAccount\Commands\ConfirmCompensatoryLeaveGrantsForPeriod;
+use App\Domain\CompensatoryLeaveAccount\Commands\AllocateUnallocatedCompensatoryLeaveUsages;
 use App\Domain\CompensatoryLeaveAccount\Commands\ConfirmCompensatoryLeaveUsage;
 use App\Domain\CompensatoryLeaveAccount\Commands\DesignateCompensatoryLeaveUsage;
 use App\Domain\CompensatoryLeaveAccount\Commands\GrantCompensatoryLeave;
@@ -253,6 +258,7 @@ use App\Domain\CompensatoryLeaveAccount\Commands\SyncCompensatoryLeaveAccountGra
 use App\Domain\CompensatoryLeaveAccount\Handlers\ApproveCompensatoryLeaveGrantCancellationHandler;
 use App\Domain\CompensatoryLeaveAccount\Handlers\CancelCompensatoryLeaveUsageHandler;
 use App\Domain\CompensatoryLeaveAccount\Handlers\ConfirmCompensatoryLeaveGrantsForPeriodHandler;
+use App\Domain\CompensatoryLeaveAccount\Handlers\AllocateUnallocatedCompensatoryLeaveUsagesHandler;
 use App\Domain\CompensatoryLeaveAccount\Handlers\ConfirmCompensatoryLeaveUsageHandler;
 use App\Domain\CompensatoryLeaveAccount\Handlers\DesignateCompensatoryLeaveUsageHandler;
 use App\Domain\CompensatoryLeaveAccount\Handlers\GrantCompensatoryLeaveHandler;
@@ -311,21 +317,33 @@ use App\Domain\ExpenseClaim\Handlers\SubmitExpenseClaimHandler;
 use App\Domain\ExpenseClaim\Handlers\UpdateExpenseClaimTitleHandler;
 use App\Domain\ExpenseClaim\Handlers\UpdateExpenseItemHandler;
 use App\Domain\Integration\Commands\AuthorizeMcpLink;
+use App\Domain\Integration\Commands\DisableIntegration;
+use App\Domain\Integration\Commands\EnableIntegration;
 use App\Domain\Integration\Commands\ChangeIntegrationScopes;
+use App\Domain\Integration\Commands\DeleteMcpClient;
 use App\Domain\Integration\Commands\RegisterIntegration;
+use App\Domain\Integration\Commands\RegisterMcpClient;
 use App\Domain\Integration\Commands\RequestMcpClientTrust;
 use App\Domain\Integration\Commands\ReissueIntegrationToken;
 use App\Domain\Integration\Commands\RevokeIntegration;
+use App\Domain\Integration\Commands\RevokeIntegrationOnMcpNotice;
 use App\Domain\Integration\Commands\TrustMcpClient;
 use App\Domain\Integration\Commands\UntrustMcpClient;
+use App\Domain\Integration\Commands\UpdateMcpClient;
 use App\Domain\Integration\Handlers\AuthorizeMcpLinkHandler;
+use App\Domain\Integration\Handlers\DisableIntegrationHandler;
+use App\Domain\Integration\Handlers\EnableIntegrationHandler;
 use App\Domain\Integration\Handlers\ChangeIntegrationScopesHandler;
+use App\Domain\Integration\Handlers\DeleteMcpClientHandler;
 use App\Domain\Integration\Handlers\RegisterIntegrationHandler;
+use App\Domain\Integration\Handlers\RegisterMcpClientHandler;
 use App\Domain\Integration\Handlers\RequestMcpClientTrustHandler;
 use App\Domain\Integration\Handlers\ReissueIntegrationTokenHandler;
 use App\Domain\Integration\Handlers\RevokeIntegrationHandler;
+use App\Domain\Integration\Handlers\RevokeIntegrationOnMcpNoticeHandler;
 use App\Domain\Integration\Handlers\TrustMcpClientHandler;
 use App\Domain\Integration\Handlers\UntrustMcpClientHandler;
+use App\Domain\Integration\Handlers\UpdateMcpClientHandler;
 use App\Domain\Notification\Commands\ConfirmNotification;
 use App\Domain\Notification\Handlers\ConfirmNotificationHandler;
 use App\Domain\PaidLeave\Commands\ApprovePaidLeaveRequest;
@@ -610,15 +628,23 @@ return [
 
         IssueAuthenticationKey::class => IssueAuthenticationKeyHandler::class,
         DisableAuthenticationKey::class => DisableAuthenticationKeyHandler::class,
+        EnableAuthenticationKey::class => EnableAuthenticationKeyHandler::class,
+        DeleteAuthenticationKey::class => DeleteAuthenticationKeyHandler::class,
 
         RegisterIntegration::class => RegisterIntegrationHandler::class,
         AuthorizeMcpLink::class => AuthorizeMcpLinkHandler::class,
+        DisableIntegration::class => DisableIntegrationHandler::class,
+        EnableIntegration::class => EnableIntegrationHandler::class,
         RevokeIntegration::class => RevokeIntegrationHandler::class,
+        RevokeIntegrationOnMcpNotice::class => RevokeIntegrationOnMcpNoticeHandler::class,
         ChangeIntegrationScopes::class => ChangeIntegrationScopesHandler::class,
         ReissueIntegrationToken::class => ReissueIntegrationTokenHandler::class,
         TrustMcpClient::class => TrustMcpClientHandler::class,
         RequestMcpClientTrust::class => RequestMcpClientTrustHandler::class,
         UntrustMcpClient::class => UntrustMcpClientHandler::class,
+        RegisterMcpClient::class => RegisterMcpClientHandler::class,
+        UpdateMcpClient::class => UpdateMcpClientHandler::class,
+        DeleteMcpClient::class => DeleteMcpClientHandler::class,
 
         ConfirmNotification::class => ConfirmNotificationHandler::class,
 
@@ -816,6 +842,7 @@ return [
         GrantCompensatoryLeave::class => GrantCompensatoryLeaveHandler::class,
         GrantCompensatoryLeaveToUsers::class => GrantCompensatoryLeaveToUsersHandler::class,
         ConfirmCompensatoryLeaveGrantsForPeriod::class => ConfirmCompensatoryLeaveGrantsForPeriodHandler::class,
+        AllocateUnallocatedCompensatoryLeaveUsages::class => AllocateUnallocatedCompensatoryLeaveUsagesHandler::class,
         RevokeCompensatoryLeaveAccountGrant::class => RevokeCompensatoryLeaveAccountGrantHandler::class,
         RequestCompensatoryLeaveGrantCancellation::class => RequestCompensatoryLeaveGrantCancellationHandler::class,
         ApproveCompensatoryLeaveGrantCancellation::class => ApproveCompensatoryLeaveGrantCancellationHandler::class,

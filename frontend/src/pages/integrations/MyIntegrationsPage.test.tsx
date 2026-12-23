@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError } from '../../api/client'
 import * as integrationsApi from '../../api/integrations'
 import type { ApplicationIntegration, User } from '../../api/types'
@@ -25,20 +25,8 @@ const integrations: ApplicationIntegration[] = [
     last_used_at: '2026-07-18T09:00:00+09:00',
     scopes: ['profile:self:read', 'attendance:self:read'],
     allows_write_scopes: false,
+    revoked_reason: null,
     created_at: '2026-07-01T09:00:00+09:00',
-  },
-  {
-    id: 'integration-2',
-    owner_type: 'personal',
-    owner_user_id: 'user-1',
-    client_type: 'api_client',
-    client_name: '旧連携',
-    purpose: null,
-    status: 'revoked',
-    last_used_at: null,
-    scopes: ['profile:self:read'],
-    allows_write_scopes: false,
-    created_at: '2026-06-01T09:00:00+09:00',
   },
   {
     id: 'integration-3',
@@ -51,9 +39,26 @@ const integrations: ApplicationIntegration[] = [
     last_used_at: null,
     scopes: ['profile:self:read', 'attendance:self:read'],
     allows_write_scopes: false,
+    revoked_reason: null,
     created_at: '2026-07-02T09:00:00+09:00',
   },
 ]
+
+// 無効化中の連携(一覧APIは無効化済み(disabled)を返す。削除済み(revoked)は返さない)
+const disabledIntegration: ApplicationIntegration = {
+  id: 'integration-2',
+  owner_type: 'personal',
+  owner_user_id: 'user-1',
+  client_type: 'api_client',
+  client_name: '検証用ツール',
+  purpose: null,
+  status: 'disabled',
+  last_used_at: null,
+  scopes: ['attendance:self:read'],
+  allows_write_scopes: false,
+  revoked_reason: null,
+  created_at: '2026-07-03T09:00:00+09:00',
+}
 
 const mockUser: User = {
   id: 'user-1',
@@ -76,9 +81,9 @@ function authValue(permissions: string[] = []): AuthContextValue {
   }
 }
 
-function renderPage(permissions: string[] = []) {
+function renderPage(permissions: string[] = [], list: ApplicationIntegration[] = integrations) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  vi.spyOn(integrationsApi, 'fetchMyIntegrations').mockResolvedValue(integrations)
+  vi.spyOn(integrationsApi, 'fetchMyIntegrations').mockResolvedValue(list)
 
   return render(
     <QueryClientProvider client={queryClient}>
@@ -117,15 +122,29 @@ describe('MyIntegrationsPage', () => {
     vi.mocked(notify.success).mockClear()
   })
 
+  // API呼び出しのspyを毎テスト戻す(呼び出し回数・once指定が前のテストから持ち越されないように)
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
   it('lists integrations with type, status and connection date', async () => {
     renderPage()
 
     expect(await screen.findByText('Claude Desktop')).toBeInTheDocument()
-    expect(screen.getByText('旧連携')).toBeInTheDocument()
+    expect(screen.getByText('自作アプリ')).toBeInTheDocument()
     expect(screen.getAllByText('有効')).toHaveLength(2)
-    expect(screen.getByText('停止済み')).toBeInTheDocument()
     expect(screen.getByRole('columnheader', { name: '接続日' })).toBeInTheDocument()
     expect(screen.getByText(new Date('2026-07-01T09:00:00+09:00').toLocaleDateString('ja-JP'))).toBeInTheDocument()
+  })
+
+  it('lets the 許可された操作 cell wrap instead of forcing the table wider', async () => {
+    renderPage()
+
+    const row = (await screen.findByText('Claude Desktop')).closest('tr')
+    if (!row) throw new Error('row not found')
+    const scopeCell = within(row).getAllByRole('cell')[2]
+    expect(scopeCell).toHaveClass('whitespace-normal')
+    expect(scopeCell).not.toHaveClass('whitespace-nowrap')
   })
 
   it('shows the API・MCP連携 title and the two sections', async () => {
@@ -185,43 +204,61 @@ describe('MyIntegrationsPage', () => {
     expect(within(dialog).queryByRole('link', { name: 'AI連携の設定を開く' })).not.toBeInTheDocument()
   })
 
-  it('shows the connection URL and the request text with the URL for Muse', async () => {
+  it('shows the connection URL in the request text step (no URL-only step) for Muse', async () => {
     const user = userEvent.setup()
     renderPage()
 
     const dialog = await openWizard(user, 'Muse(実験的)')
-    expect(within(dialog).getByText('ステップ 1/3: 接続用URLをコピー')).toBeInTheDocument()
+    expect(within(dialog).getByText('ステップ 1/2: Museに依頼する')).toBeInTheDocument()
+    expect(within(dialog).queryByText('ステップ 1/2: 接続用URLをコピー')).not.toBeInTheDocument()
     const mcpUrl = getMcpEndpointUrl()
-    expect(within(dialog).getByRole('group', { name: '接続用URL' })).toHaveTextContent(mcpUrl)
+    expect(within(dialog).queryByRole('group', { name: '接続用URL' })).not.toBeInTheDocument()
+    expect(within(dialog).getByRole('group', { name: 'Museに送る依頼文' })).toHaveTextContent(`Remote MCP endpoint: ${mcpUrl}`)
 
     await user.click(within(dialog).getByRole('button', { name: '次へ' }))
-    expect(within(dialog).getByText('ステップ 2/3: Museに依頼する')).toBeInTheDocument()
-    expect(within(dialog).getByRole('group', { name: 'Museに送る依頼文' })).toHaveTextContent(`Remote MCP endpoint: ${mcpUrl}`)
+    expect(within(dialog).getByText('ステップ 2/2: 許可して完了')).toBeInTheDocument()
   })
 
-  it('shows no admin link for Muse even with system_settings.read and keeps the Muse wizard at 3 steps', async () => {
+  it('shows no admin link for Muse even with system_settings.read and keeps the Muse wizard at 2 steps', async () => {
     const user = userEvent.setup()
     renderPage(['system_settings.read'])
 
     const dialog = await openWizard(user, 'Muse(実験的)')
     expect(within(dialog).queryByRole('link', { name: 'AI連携の設定を開く' })).not.toBeInTheDocument()
     await user.click(within(dialog).getByRole('button', { name: '次へ' }))
-    await user.click(within(dialog).getByRole('button', { name: '次へ' }))
-    expect(within(dialog).getByText('ステップ 3/3: 許可して完了')).toBeInTheDocument()
+    expect(within(dialog).getByText('ステップ 2/2: 許可して完了')).toBeInTheDocument()
   })
 
-  it('only offers the reissue/stop menu for active integrations', async () => {
+  it('offers the menu on each listed integration and no reissue/delete item until it is opened', async () => {
     renderPage()
 
     await screen.findByText('Claude Desktop')
 
     expect(screen.getAllByRole('button', { name: /の操作$/ })).toHaveLength(2)
-    expect(screen.queryByRole('button', { name: '旧連携の操作' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'トークン再発行' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: '停止する' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '削除する' })).not.toBeInTheDocument()
   })
 
-  it('shows mcp_client rows as MCP連携 without a reissue menu item, but still allows stopping', async () => {
+  it('shows 有効 for active and 無効 for disabled integrations', async () => {
+    renderPage(undefined, [...integrations, disabledIntegration])
+
+    expect(await screen.findByText('検証用ツール')).toBeInTheDocument()
+    expect(screen.getAllByText('有効')).toHaveLength(2)
+    expect(screen.getByText('無効')).toBeInTheDocument()
+  })
+
+  it('shows 無効化する, 許可する操作を変更, トークン再発行 and 削除する for an active API integration', async () => {
+    const user = userEvent.setup()
+    renderPage()
+
+    await screen.findByText('自作アプリ')
+    await user.click(screen.getByRole('button', { name: '自作アプリの操作' }))
+
+    const items = await screen.findAllByRole('menuitem')
+    expect(items.map((item) => item.textContent)).toEqual(['無効化する', '許可する操作を変更', 'トークン再発行', '削除する'])
+  })
+
+  it('shows mcp_client rows as MCP連携 without a reissue menu item, but still allows disabling and deleting', async () => {
     const user = userEvent.setup()
     renderPage()
 
@@ -229,8 +266,97 @@ describe('MyIntegrationsPage', () => {
     expect(screen.getByText('MCP連携')).toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: 'Claude Desktopの操作' }))
-    expect(await screen.findByRole('menuitem', { name: '停止する' })).toBeInTheDocument()
+    const items = await screen.findAllByRole('menuitem')
+    expect(items.map((item) => item.textContent)).toEqual(['無効化する', '許可する操作を変更', '削除する'])
     expect(screen.queryByRole('menuitem', { name: 'トークン再発行' })).not.toBeInTheDocument()
+  })
+
+  it('shows only 有効化する and 削除する in the menu of a disabled integration', async () => {
+    const user = userEvent.setup()
+    renderPage(undefined, [disabledIntegration])
+
+    await user.click(await screen.findByRole('button', { name: '検証用ツールの操作' }))
+    const items = await screen.findAllByRole('menuitem')
+    expect(items.map((item) => item.textContent)).toEqual(['有効化する', '削除する'])
+  })
+
+  it('disables an active integration immediately without a confirmation and shows a toast', async () => {
+    const user = userEvent.setup()
+    const disableSpy = vi
+      .spyOn(integrationsApi, 'disableIntegration')
+      .mockResolvedValue({ ...integrations[0], status: 'disabled' })
+    renderPage()
+
+    await screen.findByText('Claude Desktop')
+    await user.click(screen.getByRole('button', { name: 'Claude Desktopの操作' }))
+    await user.click(await screen.findByRole('menuitem', { name: '無効化する' }))
+
+    expect(disableSpy).toHaveBeenCalledWith('integration-1')
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    await vi.waitFor(() => {
+      expect(notify.success).toHaveBeenCalledWith('Claude Desktopを無効化しました')
+    })
+  })
+
+  it('enables a disabled integration immediately without a confirmation and shows a toast', async () => {
+    const user = userEvent.setup()
+    const enableSpy = vi
+      .spyOn(integrationsApi, 'enableIntegration')
+      .mockResolvedValue({ ...disabledIntegration, status: 'active' })
+    renderPage(undefined, [disabledIntegration])
+
+    await user.click(await screen.findByRole('button', { name: '検証用ツールの操作' }))
+    await user.click(await screen.findByRole('menuitem', { name: '有効化する' }))
+
+    expect(enableSpy).toHaveBeenCalledWith('integration-2')
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    await vi.waitFor(() => {
+      expect(notify.success).toHaveBeenCalledWith('検証用ツールを有効化しました')
+    })
+  })
+
+  it('refetches the list after disabling, so the row shows 無効 and 有効化する', async () => {
+    const user = userEvent.setup()
+    const listSpy = vi
+      .spyOn(integrationsApi, 'fetchMyIntegrations')
+      .mockResolvedValueOnce(integrations)
+      .mockResolvedValue([{ ...integrations[0], status: 'disabled' }, integrations[1]])
+    vi.spyOn(integrationsApi, 'disableIntegration').mockResolvedValue({ ...integrations[0], status: 'disabled' })
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(
+      <QueryClientProvider client={queryClient}>
+        <AuthContext.Provider value={authValue()}>
+          <MemoryRouter>
+            <MyIntegrationsPage />
+          </MemoryRouter>
+        </AuthContext.Provider>
+      </QueryClientProvider>,
+    )
+
+    await screen.findByText('Claude Desktop')
+    await user.click(screen.getByRole('button', { name: 'Claude Desktopの操作' }))
+    await user.click(await screen.findByRole('menuitem', { name: '無効化する' }))
+
+    await vi.waitFor(() => {
+      expect(listSpy).toHaveBeenCalledTimes(2)
+      expect(screen.getByText('無効')).toBeInTheDocument()
+    })
+    await user.click(screen.getByRole('button', { name: 'Claude Desktopの操作' }))
+    expect(await screen.findByRole('menuitem', { name: '有効化する' })).toBeInTheDocument()
+    expect(screen.queryByRole('menuitem', { name: '無効化する' })).not.toBeInTheDocument()
+  })
+
+  it('shows the error of a failed disable above the list', async () => {
+    const user = userEvent.setup()
+    vi.spyOn(integrationsApi, 'disableIntegration').mockRejectedValue(new ApiError(422, 'この連携は無効化できません。'))
+    renderPage()
+
+    await screen.findByText('Claude Desktop')
+    await user.click(screen.getByRole('button', { name: 'Claude Desktopの操作' }))
+    await user.click(await screen.findByRole('menuitem', { name: '無効化する' }))
+
+    expect(await screen.findByText('この連携は無効化できません。')).toBeInTheDocument()
+    expect(notify.success).not.toHaveBeenCalled()
   })
 
   it('toggles every selectable scope with すべて選択 in the personal token wizard', async () => {
@@ -250,11 +376,13 @@ describe('MyIntegrationsPage', () => {
       '自分の日次勤怠を編集する',
       '自分の月次勤怠下書きを検証する',
       '自分の月次勤怠を提出する',
-      '自分の有給・特別休暇を閲覧する',
+      '自分の休暇(有給・特別休暇・代休)を閲覧する',
       '自分の有給・特別休暇を申請する',
       '自分の勤務予定を閲覧する',
       '承認者候補(氏名・所属)を検索する',
       '作業報告書を取り込む',
+      '自分の通知を閲覧する',
+      '自分の申請・タスクを閲覧する',
     ]
 
     await user.click(selectAll)
@@ -353,7 +481,7 @@ describe('MyIntegrationsPage', () => {
   it('confirms before reissuing the token and shows a toast without replacing the issued token display', async () => {
     const user = userEvent.setup()
     const reissueSpy = vi.spyOn(integrationsApi, 'reissueIntegrationToken').mockResolvedValue({
-      integration: integrations[2],
+      integration: integrations[1],
       token: 'reissued-token-abc',
     })
     renderPage()
@@ -376,25 +504,91 @@ describe('MyIntegrationsPage', () => {
     })
   })
 
-  it('opens a confirmation dialog from the menu before stopping an integration and shows a toast', async () => {
+  it('removes the integration from the list after deleting it, by refetching the list', async () => {
+    const user = userEvent.setup()
+    const listSpy = vi
+      .spyOn(integrationsApi, 'fetchMyIntegrations')
+      .mockResolvedValueOnce(integrations)
+      .mockResolvedValue(integrations.filter((integration) => integration.id !== 'integration-1'))
+    const revokeSpy = vi
+      .spyOn(integrationsApi, 'revokeIntegration')
+      .mockResolvedValue({ ...integrations[0], status: 'revoked', revoked_reason: 'user' })
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(
+      <QueryClientProvider client={queryClient}>
+        <AuthContext.Provider value={authValue()}>
+          <MemoryRouter>
+            <MyIntegrationsPage />
+          </MemoryRouter>
+        </AuthContext.Provider>
+      </QueryClientProvider>,
+    )
+
+    await screen.findByText('Claude Desktop')
+    await user.click(screen.getByRole('button', { name: 'Claude Desktopの操作' }))
+    await user.click(await screen.findByRole('menuitem', { name: '削除する' }))
+    const dialog = await screen.findByRole('dialog')
+    await user.click(within(dialog).getByRole('button', { name: '削除する' }))
+
+    expect(revokeSpy).toHaveBeenCalledWith('integration-1')
+    await vi.waitFor(() => {
+      expect(listSpy).toHaveBeenCalledTimes(2)
+      expect(screen.queryByText('Claude Desktop')).not.toBeInTheDocument()
+    })
+    expect(screen.getByText('自作アプリ')).toBeInTheDocument()
+  })
+
+  it('opens a confirmation dialog from the menu before deleting an integration and shows a toast', async () => {
     const user = userEvent.setup()
     const revokeSpy = vi.spyOn(integrationsApi, 'revokeIntegration').mockResolvedValue(integrations[0])
     renderPage()
 
     await screen.findByText('Claude Desktop')
     await user.click(screen.getByRole('button', { name: 'Claude Desktopの操作' }))
-    await user.click(await screen.findByRole('menuitem', { name: '停止する' }))
+    await user.click(await screen.findByRole('menuitem', { name: '削除する' }))
 
     const dialog = await screen.findByRole('dialog')
-    expect(within(dialog).getByText('連携を停止しますか?')).toBeInTheDocument()
+    expect(within(dialog).getByText('連携を削除しますか?')).toBeInTheDocument()
+    expect(within(dialog).getByText(/削除すると元に戻せません。必要な場合は新しく連携し直してください。/)).toBeInTheDocument()
+    expect(within(dialog).getByText(/一時的に止めるだけなら「無効化」を使ってください。/)).toBeInTheDocument()
     expect(revokeSpy).not.toHaveBeenCalled()
 
-    await user.click(within(dialog).getByRole('button', { name: '停止する' }))
+    await user.click(within(dialog).getByRole('button', { name: '削除する' }))
 
     expect(revokeSpy).toHaveBeenCalledWith('integration-1')
     await vi.waitFor(() => {
-      expect(notify.success).toHaveBeenCalledWith('Claude Desktopを停止しました')
+      expect(notify.success).toHaveBeenCalledWith('Claude Desktopを削除しました')
     })
+  })
+
+  it('deletes a disabled integration through the confirmation dialog', async () => {
+    const user = userEvent.setup()
+    const revokeSpy = vi
+      .spyOn(integrationsApi, 'revokeIntegration')
+      .mockResolvedValue({ ...disabledIntegration, status: 'revoked', revoked_reason: 'user' })
+    renderPage(undefined, [disabledIntegration])
+
+    await user.click(await screen.findByRole('button', { name: '検証用ツールの操作' }))
+    await user.click(await screen.findByRole('menuitem', { name: '削除する' }))
+    const dialog = await screen.findByRole('dialog')
+    await user.click(within(dialog).getByRole('button', { name: '削除する' }))
+
+    expect(revokeSpy).toHaveBeenCalledWith('integration-2')
+    await vi.waitFor(() => {
+      expect(notify.success).toHaveBeenCalledWith('検証用ツールを削除しました')
+    })
+  })
+
+  it('does not show the old 停止 wording anywhere on the page', async () => {
+    const user = userEvent.setup()
+    renderPage(undefined, [...integrations, disabledIntegration])
+
+    await screen.findByText('Claude Desktop')
+    expect(screen.queryByText(/停止/)).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Claude Desktopの操作' }))
+    await user.click(await screen.findByRole('menuitem', { name: '削除する' }))
+    const dialog = await screen.findByRole('dialog')
+    expect(within(dialog).queryByText(/停止/)).not.toBeInTheDocument()
   })
 
   it('shows each 422 field error once with its field name on the confirm step and the rest in the summary', async () => {
@@ -425,12 +619,11 @@ describe('MyIntegrationsPage', () => {
     expect(wizardFinishButton(dialog)).toBeDisabled()
   })
 
-  it('offers 許可する操作を変更 only for active integrations and opens the scope dialog from the menu', async () => {
+  it('opens the scope dialog from the menu to 許可する操作を変更', async () => {
     const user = userEvent.setup()
     renderPage()
 
     await screen.findByText('Claude Desktop')
-    expect(screen.queryByRole('button', { name: '旧連携の操作' })).not.toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: 'Claude Desktopの操作' }))
     await user.click(await screen.findByRole('menuitem', { name: '許可する操作を変更' }))
@@ -438,14 +631,6 @@ describe('MyIntegrationsPage', () => {
     const dialog = await screen.findByRole('dialog')
     expect(within(dialog).getByText('許可する操作を変更')).toBeInTheDocument()
     expect(within(dialog).getByRole('button', { name: '保存' })).toBeDisabled()
-  })
-
-  it('hides 許可する操作を変更 for a stopped integration', async () => {
-    renderPage()
-
-    await screen.findByText('旧連携')
-    expect(screen.getAllByRole('button', { name: /の操作$/ })).toHaveLength(2)
-    expect(screen.queryByRole('menuitem', { name: '許可する操作を変更' })).not.toBeInTheDocument()
   })
 
   it('shows the empty state that points to the entry section', async () => {

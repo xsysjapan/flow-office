@@ -4,6 +4,7 @@ namespace App\Console\Commands;
 
 use App\Domain\EventSourcing\CommandBus;
 use App\Domain\Integration\Commands\RevokeIntegration;
+use App\Domain\Integration\Support\IntegrationRevocationReason;
 use App\Models\McpLinkCode;
 use Illuminate\Console\Command;
 
@@ -31,6 +32,7 @@ class PruneUnlinkedMcpIntegrationsCommand extends Command
                 $commandBus->dispatch(new RevokeIntegration(
                     integrationId: $integration->id,
                     revokedByUserId: $integration->owner_user_id,
+                    reason: IntegrationRevocationReason::UNLINKED,
                 ));
                 $count++;
             }

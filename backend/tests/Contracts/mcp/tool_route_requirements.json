@@ -1,0 +1,143 @@
+{
+    "DELETE /attendance/days/{attendanceDay}": {
+        "abilities": [
+            "attendance:self:update"
+        ],
+        "feature": "attendance.entry",
+        "permissions": [
+            "attendance.update,any"
+        ]
+    },
+    "GET /access/me": {
+        "abilities": [
+            "profile:self:read"
+        ],
+        "feature": null,
+        "permissions": []
+    },
+    "GET /attendance-punches": {
+        "abilities": [
+            "attendance:self:read"
+        ],
+        "feature": "attendance.entry",
+        "permissions": [
+            "attendance.read,self"
+        ]
+    },
+    "GET /attendance/months/{yearMonth}": {
+        "abilities": [
+            "attendance:self:read"
+        ],
+        "feature": "attendance.timesheet",
+        "permissions": [
+            "attendance.read,self"
+        ]
+    },
+    "GET /auth/me": {
+        "abilities": [
+            "profile:self:read"
+        ],
+        "feature": null,
+        "permissions": []
+    },
+    "GET /employee-calendar-entries": {
+        "abilities": [
+            "schedule:self:read"
+        ],
+        "feature": null,
+        "permissions": []
+    },
+    "GET /leave/balance/mine": {
+        "abilities": [
+            "leave:self:read"
+        ],
+        "feature": null,
+        "permissions": []
+    },
+    "GET /me/overview": {
+        "abilities": [
+            "profile:self:read"
+        ],
+        "feature": null,
+        "permissions": []
+    },
+    "GET /users/search": {
+        "abilities": [
+            "approver:search"
+        ],
+        "feature": null,
+        "permissions": []
+    },
+    "POST /attendance/break/end": {
+        "abilities": [
+            "attendance:self:clock"
+        ],
+        "feature": "attendance.clock",
+        "permissions": [
+            "attendance.update,self"
+        ]
+    },
+    "POST /attendance/break/start": {
+        "abilities": [
+            "attendance:self:clock"
+        ],
+        "feature": "attendance.clock",
+        "permissions": [
+            "attendance.update,self"
+        ]
+    },
+    "POST /attendance/clock-in": {
+        "abilities": [
+            "attendance:self:clock"
+        ],
+        "feature": "attendance.clock",
+        "permissions": [
+            "attendance.update,self"
+        ]
+    },
+    "POST /attendance/clock-out": {
+        "abilities": [
+            "attendance:self:clock"
+        ],
+        "feature": "attendance.clock",
+        "permissions": [
+            "attendance.update,self"
+        ]
+    },
+    "POST /attendance/days": {
+        "abilities": [
+            "attendance:self:update"
+        ],
+        "feature": "attendance.entry",
+        "permissions": [
+            "attendance.update,self"
+        ]
+    },
+    "POST /attendance/import-preview": {
+        "abilities": [
+            "report:self:import"
+        ],
+        "feature": "attendance.entry",
+        "permissions": [
+            "attendance.read,self"
+        ]
+    },
+    "POST /attendance/months/{yearMonth}/submit": {
+        "abilities": [
+            "attendance:self:submit"
+        ],
+        "feature": "attendance.timesheet",
+        "permissions": [
+            "attendance.update,self"
+        ]
+    },
+    "PUT /attendance/days/{attendanceDay}": {
+        "abilities": [
+            "attendance:self:update"
+        ],
+        "feature": "attendance.entry",
+        "permissions": [
+            "attendance.update,self"
+        ]
+    }
+}

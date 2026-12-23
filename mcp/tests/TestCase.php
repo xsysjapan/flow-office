@@ -7,13 +7,18 @@ use App\Models\McpUser;
 use App\Models\McpUserBackendToken;
 use Illuminate\Foundation\Testing\TestCase as BaseTestCase;
 use Illuminate\Support\Facades\URL;
+use Illuminate\Testing\TestResponse;
+use Laravel\Passport\ClientRepository;
 use Laravel\Passport\Passport;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 abstract class TestCase extends BaseTestCase
 {
     public const LINK_REQUEST_KEY = 'test-link-request-key-0123456789abcdef-0123456789';
 
     public const LINK_SHARED_SECRET = 'test-link-shared-secret';
+
+    public const ADMIN_SHARED_SECRET = 'test-admin-shared-secret-0123456789';
 
     private static ?string $keyDir = null;
 
@@ -35,6 +40,7 @@ abstract class TestCase extends BaseTestCase
             'mcp.enabled' => true,
             'mcp.link_request_key' => self::LINK_REQUEST_KEY,
             'mcp.link_shared_secret' => self::LINK_SHARED_SECRET,
+            'mcp.admin_shared_secret' => self::ADMIN_SHARED_SECRET,
             'mcp.frontend_link_url' => 'https://frontend.test/flow-office/mcp-link',
             'mcp.backend_api_base_url' => 'http://backend.test/api/',
         ]);
@@ -80,7 +86,7 @@ abstract class TestCase extends BaseTestCase
      */
     protected function createClient(array $redirectUris = ['https://claude.example/callback'], string $name = 'Test Claude', bool $dynamic = false): McpClient
     {
-        $client = app(\Laravel\Passport\ClientRepository::class)
+        $client = app(ClientRepository::class)
             ->createAuthorizationCodeGrantClient($name, $redirectUris, confidential: false, enableDeviceFlow: false);
         if ($dynamic) {
             $client->forceFill(['dynamically_registered' => true])->save();
@@ -121,9 +127,9 @@ abstract class TestCase extends BaseTestCase
      *
      * @return array<string, mixed>
      */
-    protected function rpcBody(\Illuminate\Testing\TestResponse $response): array
+    protected function rpcBody(TestResponse $response): array
     {
-        if ($response->baseResponse instanceof \Symfony\Component\HttpFoundation\StreamedResponse) {
+        if ($response->baseResponse instanceof StreamedResponse) {
             $messages = [];
             foreach (preg_split('/\R/', $response->streamedContent()) as $line) {
                 if (str_starts_with($line, 'data:')) {

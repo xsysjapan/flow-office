@@ -798,17 +798,18 @@ UC-D006の管理者モード(社員証NFCの現地登録)専用のスコープ�
 - display_name (利用者が付けるラベル。例:「本社ICカード」「右手人差し指」)
 - key_hash (認証キーの生値は保存しない。`HMAC-SHA256(app_secret, normalize(input))`のハッシュ値
   のみを保存し、検索・照合はハッシュ値で行う。docs/24-usecases-authentication-keys.md参照)
-- status (`active` / `suspended` / `disabled`)
+- status (`active` / `disabled`。無効化・有効化で切り替える)
 - valid_from / valid_until (nullable。有効期間)
 - metadata_json (nullable。生体認証端末が発行した外部利用者IDなど、`key_hash`とは別に
   保持したい付随情報。**指紋画像・顔画像・特徴量データ等の生体情報そのものは一切含めない**)
 - registered_by_user_id (本人 or 代理登録した管理者)
 - registered_at
-- disabled_at (nullable)
+- disabled_at (nullable。無効化の時刻。有効化で空に戻す)
+- deleted_at (nullable。論理削除の時刻。削除した行は一覧・身元解決から除外し、行・イベントは残す。SoftDeletesは使わず、クエリで明示的に除外する)
 - created_at / updated_at
 
 同一の認証キー(同一`key_type`+同一の生値からハッシュ化した`key_hash`)は、有効な
-(`status=active`かつ有効期間内の)行として複数ユーザーに重複登録できない
+(`status=active`・削除されていない・かつ有効期間内の)行として複数ユーザーに重複登録できない
 (`RegisterAuthenticationKeyHandler`が登録時に検証する。docs/24参照)。生体情報そのものを
 保存しない方針(CLAUDE.mdの設計原則12)を徹底するため、指紋認証・顔認証は必ず外部の
 生体認証端末側でテンプレート照合を完結させ、その端末が発行した「認証済み外部利用者ID」
@@ -834,7 +835,10 @@ UC-D006の管理者モード(社員証NFCの現地登録)専用のスコープ�
 - client_name (利用者が付けるラベル。例:「Claude連携」)
 - purpose (利用目的。任意入力)
 - personal_access_token_id (この連携が発行したSanctumトークンへの外部キー)
-- status (`active` / `revoked`)
+- status (`active` / `disabled` / `revoked`。`disabled`は無効化中(トークンは残す。有効化で`active`に戻る)、`revoked`は削除済み(画面の「削除」=内部の失効。一覧に返さない)。changeset 20261224-integration-disable-enable-delete)
+- revoked_reason (nullable。削除の理由。`application_integration.revoked`の`reason`からProjectorが書く。旧イベント由来はnull)。
+  値は`IntegrationRevocationReason`の許可値(`user`・`admin`・`account_inactive`・`mcp_token_revoked`・`replaced`・`unlinked`・
+  `revoke_all`・`client_deleted`)。`client_deleted`は管理者がOAuthアプリを削除したとき(`mcp_client.deleted`のReactorが付ける。変更セット 20261224-admin-oauth-client-management)
 - last_used_at (nullable)
 - expires_at (nullable)
 - registered_by_user_id
@@ -856,7 +860,8 @@ UC-D006の管理者モード(社員証NFCの現地登録)専用のスコープ�
 - scope (例: `attendance:self:read` / `attendance:self:clock` / `attendance:self:draft` /
   `attendance:self:update` / `attendance:self:validate` / `attendance:self:submit` /
   `leave:self:read` / `leave:self:create` / `schedule:self:read` / `report:self:import` /
-  `approver:search`(承認者候補の検索。`GET /users/search`のみ。参照系。このスコープの限定トークンは承認者候補(`permission=approval.execute`・承認ルートの範囲)に固定され、メールアドレスは返さず・q一致の対象にもしない(20261220-approver-search-hardening)))
+  `notifications:self:read` / `tasks:self:read`(参照系。Feature・Permissionは要求しない) /
+  `approver:search`(承認者候補(氏名・所属)を検索する。`GET /users/search`のみ。参照系。このスコープの限定トークンは承認者候補(`permission=approval.execute`・承認ルートの範囲)に固定され、メールアドレスは返さず・q一致の対象にもしない(20261220-approver-search-hardening)))
 - created_at / updated_at
 
 `application_integration.registered`で作られ、`application_integration.scopes_changed`で置き換えられる(IntegrationProjectorは削除して作り直す)。
@@ -880,6 +885,8 @@ MCPクライアントの認定の依頼(UC-I005の依頼。docs/25、docs/change
 MCPクライアントの組織としての認定(UC-I005。docs/25、docs/changesets/20261220-trusted-mcp-clients)の一覧。
 正は`mcp_client.trusted`/`mcp_client.untrusted`イベント(`McpClientTrustProjector`が書く。作り直しで同じ行が再生成される)。
 mcp側の`oauth_clients`とは結合せず、`client_id`だけをキーにする(名前・接続先ホストはイベントが持つ)。
+認定の名前・接続先は認定時点の値で、OAuthアプリの名前を後から変えても追随しない(`mcp_client.updated`で変わらない)。
+OAuthアプリを削除(`mcp_client.deleted`)したときは、この行も解除(`mcp_client.untrusted`)で消える。
 
 - client_id (主キー。MCPクライアントのid。redirect URI・名前が変わっても同じキーで扱わない=別クライアント扱い)
 - client_name (認定時の名前。自己申告)

@@ -90,7 +90,9 @@ use App\Domain\Attendance\Events\UserWorkStyleMonthlyAssignmentRemoved;
 use App\Domain\Attendance\Events\WorkStyleCreated;
 use App\Domain\Attendance\Events\WorkStyleDefaultChanged;
 use App\Domain\Attendance\Events\WorkStyleUpdated;
+use App\Domain\AuthenticationKey\Events\AuthenticationKeyDeleted;
 use App\Domain\AuthenticationKey\Events\AuthenticationKeyDisabled;
+use App\Domain\AuthenticationKey\Events\AuthenticationKeyEnabled;
 use App\Domain\AuthenticationKey\Events\AuthenticationKeyIssued;
 use App\Domain\BackOffice\Events\BackOfficeTaskAssigned;
 use App\Domain\BackOffice\Events\BackOfficeTaskCompleted;
@@ -110,6 +112,7 @@ use App\Domain\CompensatoryLeaveAccount\Events\CompensatoryLeaveAccountGrantManu
 use App\Domain\CompensatoryLeaveAccount\Events\CompensatoryLeaveAccountGrantRemoved;
 use App\Domain\CompensatoryLeaveAccount\Events\CompensatoryLeaveAccountGrantSynced;
 use App\Domain\CompensatoryLeaveAccount\Events\CompensatoryLeaveAccountUsageCancelled;
+use App\Domain\CompensatoryLeaveAccount\Events\CompensatoryLeaveAccountUnallocatedUsageAllocated;
 use App\Domain\CompensatoryLeaveAccount\Events\CompensatoryLeaveAccountUsageConfirmed;
 use App\Domain\CompensatoryLeaveAccount\Events\CompensatoryLeaveAccountUsageDesignated;
 use App\Domain\Device\Events\DeviceDeleted;
@@ -143,13 +146,18 @@ use App\Domain\Export\Events\InternalArchiveCreated;
 use App\Domain\ExternalIntegration\Events\ExternalIntegrationConnectionCreated;
 use App\Domain\ExternalIntegration\Events\ExternalIntegrationConnectionDeleted;
 use App\Domain\ExternalIntegration\Events\ExternalIntegrationConnectionUpdated;
+use App\Domain\Integration\Events\ApplicationIntegrationDisabled;
+use App\Domain\Integration\Events\ApplicationIntegrationEnabled;
 use App\Domain\Integration\Events\ApplicationIntegrationRegistered;
 use App\Domain\Integration\Events\ApplicationIntegrationRevoked;
 use App\Domain\Integration\Events\ApplicationIntegrationScopesChanged;
 use App\Domain\Integration\Events\ApplicationIntegrationTokenReissued;
+use App\Domain\Integration\Events\McpClientDeleted;
+use App\Domain\Integration\Events\McpClientRegistered;
 use App\Domain\Integration\Events\McpClientTrusted;
 use App\Domain\Integration\Events\McpClientTrustRequested;
 use App\Domain\Integration\Events\McpClientUntrusted;
+use App\Domain\Integration\Events\McpClientUpdated;
 use App\Domain\Notification\Events\NotificationConfirmed;
 use App\Domain\Notification\Events\NotificationQueued;
 use App\Domain\Notification\Events\NotificationSent;
@@ -493,13 +501,20 @@ return [
         'application_integration.token_reissued' => ApplicationIntegrationTokenReissued::class,
         'application_integration.revoked' => ApplicationIntegrationRevoked::class,
         'application_integration.scopes_changed' => ApplicationIntegrationScopesChanged::class,
+        'application_integration.disabled' => ApplicationIntegrationDisabled::class,
+        'application_integration.enabled' => ApplicationIntegrationEnabled::class,
 
         'mcp_client.trusted' => McpClientTrusted::class,
         'mcp_client.trust_requested' => McpClientTrustRequested::class,
         'mcp_client.untrusted' => McpClientUntrusted::class,
+        'mcp_client.registered' => McpClientRegistered::class,
+        'mcp_client.updated' => McpClientUpdated::class,
+        'mcp_client.deleted' => McpClientDeleted::class,
 
         'authentication_key.issued' => AuthenticationKeyIssued::class,
         'authentication_key.disabled' => AuthenticationKeyDisabled::class,
+        'authentication_key.enabled' => AuthenticationKeyEnabled::class,
+        'authentication_key.deleted' => AuthenticationKeyDeleted::class,
 
         'device.registered' => DeviceRegistered::class,
         'device.paired' => DevicePaired::class,
@@ -600,6 +615,7 @@ return [
         'compensatory_leave_account.usage_designated' => CompensatoryLeaveAccountUsageDesignated::class,
         'compensatory_leave_account.usage_confirmed' => CompensatoryLeaveAccountUsageConfirmed::class,
         'compensatory_leave_account.usage_cancelled' => CompensatoryLeaveAccountUsageCancelled::class,
+        'compensatory_leave_account.unallocated_usage_allocated' => CompensatoryLeaveAccountUnallocatedUsageAllocated::class,
 
         'compensatory_leave.requested' => CompensatoryLeaveRequested::class,
         'compensatory_leave.request_shared' => CompensatoryLeaveRequestShared::class,

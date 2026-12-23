@@ -32,6 +32,7 @@ const mockUser: User = {
     'backoffice.expenses',
     'backoffice.tasks',
   ],
+  effective_permissions: ['approval.execute'],
 }
 
 const todayAttendance: AttendanceDay = {
@@ -135,6 +136,34 @@ describe('HomeDashboardPage', () => {
 
   it('shows the approvals-pending count', async () => {
     renderPage()
+
+    expect(await screen.findByText('承認待ち')).toBeInTheDocument()
+    expect(workflowRequestsApi.fetchWorkflowRequestsToApprove).toHaveBeenCalled()
+  })
+
+  it('shows the approvals-pending count from the total when the user has approval.execute', async () => {
+    vi.spyOn(workflowRequestsApi, 'fetchWorkflowRequestsToApprove').mockResolvedValue({
+      ...paginated([{ id: 'a1' } as WorkflowRequest]),
+      meta: { ...paginated([]).meta, total: 3, status_counts: { submitted: 3, approved: 0, returned: 0, cancelled: 0, all: 3 } },
+    })
+    renderPage()
+
+    expect(
+      await screen.findByText((_, element) => element?.tagName.toLowerCase() === 'p' && element.textContent === '3件 承認待ち'),
+    ).toBeInTheDocument()
+  })
+
+  it('hides the approvals card and skips the to-approve request without approval.execute', async () => {
+    renderPage({ ...mockUser, effective_permissions: [] })
+
+    expect(await screen.findByText('今日の勤怠')).toBeInTheDocument()
+    expect(await screen.findByText('自分の申請ステータス')).toBeInTheDocument()
+    expect(screen.queryByText('承認待ち')).not.toBeInTheDocument()
+    expect(workflowRequestsApi.fetchWorkflowRequestsToApprove).not.toHaveBeenCalled()
+  })
+
+  it('shows the approvals card while effective_permissions is not loaded yet', async () => {
+    renderPage({ ...mockUser, effective_permissions: undefined })
 
     expect(await screen.findByText('承認待ち')).toBeInTheDocument()
     expect(workflowRequestsApi.fetchWorkflowRequestsToApprove).toHaveBeenCalled()

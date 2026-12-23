@@ -38,7 +38,11 @@ use App\Http\Controllers\Api\HolidayCalendarSourceController;
 use App\Http\Controllers\Api\IntegrationController;
 use App\Http\Controllers\Api\McpLinkController;
 use App\Http\Controllers\Api\McpClientTrustController;
+use App\Http\Controllers\Api\OAuthClientController;
 use App\Http\Controllers\Api\McpLinkExchangeController;
+use App\Http\Controllers\Api\McpLinkRevokeController;
+use App\Http\Controllers\Api\LeaveBalanceController;
+use App\Http\Controllers\Api\MyOverviewController;
 use App\Http\Controllers\Api\LegalHolidayDesignationController;
 use App\Http\Controllers\Api\MockOidcUserController;
 use App\Http\Controllers\Api\NotificationController;
@@ -114,8 +118,15 @@ Route::get('/admin/external-integration-connections/oauth/callback', [ExternalIn
 // `X-Mcp-Link-Secret`(共有シークレット。McpLinkExchangeController)だけで認証する。
 Route::post('/integrations/mcp-link/exchange', [McpLinkExchangeController::class, 'exchange'])->middleware('throttle:60,1');
 
-Route::middleware(['auth:sanctum', 'account.active', 'feature.route'])->group(function () {
+// mcpの連携の失効の通知(changesets/20261223-integration-revocation-sync 決定4)。exchangeと同じ共有シークレットで認証し、
+// 専用のレートリミッタ(mcp-link-revoke。AppServiceProvider)を使う(exchangeとは別のバケット)。
+Route::post('/integrations/mcp-link/revoke', [McpLinkRevokeController::class, 'revoke'])->middleware('throttle:mcp-link-revoke');
+
+// 無効化された連携のトークンは403(error_code=integration_disabled)で拒否する(EnsureIntegrationEnabled。EnsureActiveAccountと同じ認証済みグループ全体)。
+Route::middleware(['auth:sanctum', 'account.active', 'integration.enabled', 'feature.route'])->group(function () {
     Route::get('/access/me', EffectiveAccessController::class)->middleware('ability:profile:self:read');
+    // 自分の情報の総合(今日・今月・休暇残数・通知・タスク)。ブロックごとの許可は MyOverviewComposer が判定する。
+    Route::get('/me/overview', MyOverviewController::class)->middleware('ability:profile:self:read');
     Route::middleware(['feature:administration.users'])->prefix('admin/user-management')->group(function () {
         Route::get('/group-types', [UserManagementController::class, 'groupTypes'])->middleware('permission:group_type.view,any');
         Route::get('/groups', [UserManagementController::class, 'groups'])->middleware('permission:group.view,any');
@@ -427,6 +438,8 @@ Route::middleware(['auth:sanctum', 'account.active', 'feature.route'])->group(fu
 
     // --- 有給残数管理・申請・承認 (docs/09-usecases-paid-leave.md UC-P001〜UC-P004, UC-P007) ---
     Route::get('/paid-leave/grants/mine', [PaidLeaveController::class, 'myGrants'])->middleware('ability:leave:self:read');
+    // 休暇残数の合計(有給・特別休暇・代休)。旧 /paid-leave/balance/mine は置き換えて削除済み。
+    Route::get('/leave/balance/mine', [LeaveBalanceController::class, 'mine'])->middleware(['ability:leave:self:read', 'feature:paid_leave.requests']);
     Route::get('/paid-leave/grant-rules', [PaidLeaveController::class, 'indexRules']);
     Route::get('/paid-leave/grant-policies', [PaidLeaveController::class, 'indexGrantPolicies']);
     Route::get('/paid-leave/grant-rules/{rule}/target-users', [PaidLeaveController::class, 'targetUsers']);
@@ -464,13 +477,13 @@ Route::middleware(['auth:sanctum', 'account.active', 'feature.route'])->group(fu
 
     // --- 特別休暇の種別マスタ・残数管理・申請・承認(有給と同じUXだが、ビジネスロジックは
     //     App\Domain\SpecialLeaveとして完全に独立させる) ---
-    Route::get('/special-leave/types', [SpecialLeaveController::class, 'indexTypes']);
+    Route::get('/special-leave/types', [SpecialLeaveController::class, 'indexTypes'])->middleware('ability:leave:self:read');
     Route::get('/special-leave/grant-rules', [SpecialLeaveController::class, 'indexRules']);
     Route::get('/special-leave/grant-rules/{rule}/target-users', [SpecialLeaveController::class, 'targetUsers']);
-    Route::get('/special-leave/grants/mine', [SpecialLeaveController::class, 'myGrants']);
-    Route::get('/special-leave/requests/mine', [SpecialLeaveController::class, 'myRequests']);
+    Route::get('/special-leave/grants/mine', [SpecialLeaveController::class, 'myGrants'])->middleware('ability:leave:self:read');
+    Route::get('/special-leave/requests/mine', [SpecialLeaveController::class, 'myRequests'])->middleware('ability:leave:self:read');
     Route::get('/special-leave/requests/{specialLeaveRequest}', [SpecialLeaveController::class, 'showRequest'])->middleware('ability:leave:self:read');
-    Route::get('/special-leave/history/mine', [SpecialLeaveController::class, 'myHistory']);
+    Route::get('/special-leave/history/mine', [SpecialLeaveController::class, 'myHistory'])->middleware('ability:leave:self:read');
     Route::post('/special-leave/requests', [SpecialLeaveController::class, 'storeRequest']);
     Route::post('/special-leave/requests/workflow', [SpecialLeaveController::class, 'storeWorkflowRequest']);
     Route::post('/special-leave/requests/{specialLeaveRequest}/cancel', [SpecialLeaveController::class, 'cancelRequest']);
@@ -491,9 +504,9 @@ Route::middleware(['auth:sanctum', 'account.active', 'feature.route'])->group(fu
 
     // --- 代休の残数管理・消化申請・承認(付与は休日出勤の勤怠実績から自動導出される。
     //     ビジネスロジックはApp\Domain\CompensatoryLeaveとして完全に独立させる) ---
-    Route::get('/compensatory-leave/grants/mine', [CompensatoryLeaveController::class, 'myGrants']);
-    Route::get('/compensatory-leave/history/mine', [CompensatoryLeaveController::class, 'myHistory']);
-    Route::get('/compensatory-leave/requests/mine', [CompensatoryLeaveController::class, 'myRequests']);
+    Route::get('/compensatory-leave/grants/mine', [CompensatoryLeaveController::class, 'myGrants'])->middleware('ability:leave:self:read');
+    Route::get('/compensatory-leave/history/mine', [CompensatoryLeaveController::class, 'myHistory'])->middleware('ability:leave:self:read');
+    Route::get('/compensatory-leave/requests/mine', [CompensatoryLeaveController::class, 'myRequests'])->middleware('ability:leave:self:read');
     Route::get('/compensatory-leave/requests/{compensatoryLeaveRequest}', [CompensatoryLeaveController::class, 'showRequest'])->middleware('ability:leave:self:read');
     Route::post('/compensatory-leave/requests', [CompensatoryLeaveController::class, 'storeRequest']);
     Route::post('/compensatory-leave/requests/workflow', [CompensatoryLeaveController::class, 'storeWorkflowRequest']);
@@ -513,10 +526,10 @@ Route::middleware(['auth:sanctum', 'account.active', 'feature.route'])->group(fu
 
     // --- 振替休日申請(固定勤務の休日を別日の労働日と入れ替える。ビジネスロジックは
     //     App\Domain\ShiftSwapとして独立させる) ---
-    Route::get('/shift-swap/requests/mine', [ShiftSwapRequestController::class, 'myRequests']);
+    Route::get('/shift-swap/requests/mine', [ShiftSwapRequestController::class, 'myRequests'])->middleware('ability:leave:self:read');
     Route::post('/shift-swap/requests', [ShiftSwapRequestController::class, 'storeRequest']);
     Route::post('/shift-swap/requests/workflow', [ShiftSwapRequestController::class, 'storeWorkflowRequest']);
-    Route::get('/shift-swap/requests/{shiftSwapRequest}', [ShiftSwapRequestController::class, 'show']);
+    Route::get('/shift-swap/requests/{shiftSwapRequest}', [ShiftSwapRequestController::class, 'show'])->middleware('ability:leave:self:read');
     Route::post('/shift-swap/requests/{shiftSwapRequest}/cancel', [ShiftSwapRequestController::class, 'cancelRequest']);
 
     // --- 端末管理 (docs/23-usecases-devices.md UC-D001〜UC-D005) ---
@@ -541,6 +554,8 @@ Route::middleware(['auth:sanctum', 'account.active', 'feature.route'])->group(fu
     Route::post('/users/me/authentication-keys', [AuthenticationKeyController::class, 'store']);
     Route::get('/users/{userId}/authentication-keys', [AuthenticationKeyController::class, 'indexForUser']);
     Route::post('/authentication-keys/{authenticationKey}/disable', [AuthenticationKeyController::class, 'disable']);
+    Route::post('/authentication-keys/{authenticationKey}/enable', [AuthenticationKeyController::class, 'enable']);
+    Route::delete('/authentication-keys/{authenticationKey}', [AuthenticationKeyController::class, 'destroy']);
 
     // --- 個人API・MCP連携 (docs/25-usecases-integrations-mcp.md UC-I001〜UC-I003) ---
     // 連携の登録・再発行・停止自体は連携トークンではなく本人の通常ログインセッションで行う
@@ -556,9 +571,19 @@ Route::middleware(['auth:sanctum', 'account.active', 'feature.route'])->group(fu
     // UC-I006: 一般社員が管理者(承認者)に認定を依頼する(申請。署名付きrequestのclient_idだけ。依頼者は管理権限を持たない)。
     Route::post('/users/me/integrations/mcp-link-requests/certification-requests', [McpLinkController::class, 'requestCertification'])->middleware('throttle:10,1');
     Route::post('/users/me/integrations/{integration}/reissue', [IntegrationController::class, 'reissue']);
+    // 無効化・有効化(changeset 20261224-integration-disable-enable-delete)。無効化中は連携トークンの呼び出しが403になる(EnsureIntegrationEnabled)。
+    Route::post('/users/me/integrations/{integration}/disable', [IntegrationController::class, 'disable']);
+    Route::post('/users/me/integrations/{integration}/enable', [IntegrationController::class, 'enable']);
     Route::post('/users/me/integrations/{integration}/revoke', [IntegrationController::class, 'revoke']);
     // 許可する操作の変更(changesets/20261220-integration-scope-edit)。ability指定なし=限定トークンからは403(連携自身が広げられない)。
     Route::patch('/users/me/integrations/{integration}/scopes', [IntegrationController::class, 'updateScopes']);
+
+    // 管理者の全社員の連携の一覧・削除(changeset 20261224-admin-integration-delete)。権限 integration.manage。
+    // administration Featureの配下(端末管理と同じ)。通常ログインのトークンだけ(IntegrationController::canManageAllIntegrations)。
+    Route::middleware(['feature:administration', 'permission:integration.manage,any'])->group(function () {
+        Route::get('/integrations', [IntegrationController::class, 'index']);
+        Route::delete('/integrations/{integration}', [IntegrationController::class, 'destroy']);
+    });
 
     // Feature / Permission による動的な付与を許可するシステム管理機能。
     // 実効Feature・Permissionだけを認可境界にする。
@@ -584,6 +609,13 @@ Route::middleware(['auth:sanctum', 'account.active', 'feature.route'])->group(fu
 
     // --- システム管理エンドポイント。旧ユーザーロールではなく管理Featureと実効Permissionで制御する。 ---
     Route::prefix('admin')->middleware('feature:administration')->group(function () {
+        // OAuthアプリ(OAuth2クライアント)の登録・変更・削除(docs/changesets/20261224-admin-oauth-client-management)。権限 mcp_client.manage。
+        // clientIdはPassportのUUID(36文字以内)。
+        Route::get('/oauth-clients', [OAuthClientController::class, 'index'])->middleware('permission:mcp_client.manage,any');
+        Route::post('/oauth-clients', [OAuthClientController::class, 'store'])->middleware('permission:mcp_client.manage,any');
+        Route::patch('/oauth-clients/{clientId}', [OAuthClientController::class, 'update'])->where('clientId', '[A-Za-z0-9\-]{1,36}')->middleware('permission:mcp_client.manage,any');
+        Route::delete('/oauth-clients/{clientId}', [OAuthClientController::class, 'destroy'])->where('clientId', '[A-Za-z0-9\-]{1,36}')->middleware('permission:mcp_client.manage,any');
+
         // 申請種別マスタ (docs/10-usecases-workflow.md UC-W001, docs/15 UC-M002)
         Route::post('/request-types', [RequestTypeController::class, 'store'])->middleware('permission:request_type.manage,any');
         Route::put('/request-types/{requestType}', [RequestTypeController::class, 'update'])->middleware('permission:request_type.manage,any');

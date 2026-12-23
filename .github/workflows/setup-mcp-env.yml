@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
     inputs:
       overwrite:
-        description: "既存のMCP連携の値(乱数・URL・フラグ)を上書きする。trueでは共有シークレットを再生成し、backend・mcpの両方を同時に更新する。DCRの設定には作用しない"
+        description: "既存のMCP連携の値(乱数・URL・フラグ)を上書きする。trueでは共有シークレット(MCP_LINK_*・MCP_ADMIN_SHARED_SECRET)を再生成し、backend・mcpの両方を同時に更新する。DCRの設定には作用しない"
         type: boolean
         default: false
       dcr_enabled:

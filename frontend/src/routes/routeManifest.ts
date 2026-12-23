@@ -34,6 +34,8 @@ export interface NavContext {
   canAccessAdmin: boolean;
   /** 備品管理Permission(`asset.manage`)を持つか。 */
   canManageAssets: boolean;
+  /** 取得済みのPermission一覧(`effective_permissions`)。未取得はundefined(項目のpermission判定を暫定的に通す)。 */
+  effectivePermissions: string[] | undefined;
 }
 
 export interface RouteManifestEntry {
@@ -54,6 +56,11 @@ export interface RouteManifestEntry {
   buildTo?: (ctx: NavContext) => string;
   /** この画面の閲覧に必要なfeature。複数指定時はいずれか1つを満たせばよい。未指定は誰でも見られる。 */
   feature?: string | string[];
+  /**
+   * feature判定に加えて必要なPermission(`effective_permissions`に含まれること)。未指定は不要。
+   * `effective_permissions`が未取得(undefined)の間は暫定的に表示する(`feature`と同じ扱い)。
+   */
+  permission?: string;
   group: NavGroupKey;
   /** feature判定に加えて、この関数がfalseを返す間はナビに出さない(特別休暇種別の有無等)。 */
   show?: (ctx: NavContext) => boolean;
@@ -136,6 +143,8 @@ export const routeManifest: RouteManifestEntry[] = [
       "workflow.requests",
       "backoffice.expenses",
     ],
+    // 承認一覧の取得API(`/workflow-requests/to-approve`)は`approval.execute`を要求する。
+    permission: "approval.execute",
     group: "approvals",
   },
   {
@@ -220,6 +229,13 @@ export function isEntryVisible(
   ctx: NavContext,
 ): boolean {
   if (entry.show && !entry.show(ctx)) return false;
+  if (
+    entry.permission &&
+    ctx.effectivePermissions !== undefined &&
+    !ctx.effectivePermissions.includes(entry.permission)
+  ) {
+    return false;
+  }
   if (!entry.feature) return true;
   if (effectiveFeatures === undefined) return true;
   return hasFeature(effectiveFeatures, entry.feature);

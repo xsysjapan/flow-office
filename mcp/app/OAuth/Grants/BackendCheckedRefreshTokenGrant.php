@@ -9,7 +9,8 @@ use Psr\Http\Message\ServerRequestInterface;
 
 /**
  * リフレッシュ時に、そのユーザー・クライアントのbackend連携が今も有効かを確かめる拡張点。
- * backendが401/403(連携の停止・退職・無効化)を返したら、Passportのトークン(access・refresh)を失効し
+ * backendが失効条件(401、または403+account_inactive、または/access/meの403。BackendSession::needsRevocation)を
+ * 返したら、Passportのトークン(access・refresh)を失効し
  * invalid_grantで拒否する。5xx・タイムアウトでは拒否しない(次のツール呼び出し時に再確認される)。
  */
 class BackendCheckedRefreshTokenGrant extends RefreshTokenGrant
