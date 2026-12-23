@@ -88,8 +88,29 @@ docs/33-usecases-attendance-external-api.md)とは別概念・別テーブルで
 4. 停止・削除の場合は`$integration->personalAccessToken->delete()`し、
    `application_integration.revoked`イベントを記録する
 
-関連イベント: `application_integration.revoked`
+関連イベント: `application_integration.revoked`(`reason`: 本人の停止は`user`、管理者は`admin`。理由の一覧は docs/17)
 関連テーブル: `application_integrations`
+
+### 退職・無効化・mcpの失効との同期(changesets/20261223-integration-revocation-sync)
+
+- **利用者の退職・無効化**: `account_status`が`active`・`leave`以外へ変わったら(`user.profile_updated`・`external_hr.import_applied`)、
+  その利用者の`status='active'`の連携を全て停止する(同期Reactor `RevokeIntegrationsOnAccountDeactivatedReactor`。
+  `reason=account_inactive`。同じトランザクション)。復帰(`active`・`leave`へ戻す)では連携を復活させず、再接続が必要。
+- **既存データ**: 導入前に退職・無効化された利用者の残っている連携は、管理画面の運用コマンド
+  `integrations:revoke-for-inactive-accounts`(試し実行が既定。`--execute`で実行。冪等)で停止する。
+- **mcpの失効の通知**: mcpが`TokenRevoker`で連携を失効させたら、backendへ`POST /integrations/mcp-link/revoke`で通知する
+  (`X-Mcp-Link-Secret`の共有シークレット。本文 `integration_id`・`reason`(`token_revoked`|`replaced`)・`owner_email`・
+  `replaced_by`(`replaced`のとき必須)。`reason`は`mcp_token_revoked`・`replaced`へ写像して保存する)。
+  backendは、該当する連携(`mcp_client`・`active`・持ち主のメールが大文字小文字を無視して一致。`replaced`は新しい連携も同じ持ち主の`mcp_client`)
+  だけを停止し、該当しない通知(存在しない・失効済み・別の持ち主・メール不一致など)は204で何も変えない。
+  1回の呼び出しで`RevokeIntegrationOnMcpNotice`を1つdispatchする。レートリミッタは`mcp-link-revoke`(1分600回。exchangeとは別のバケット)。
+  メールはログ・イベントに出さない。
+- **mcp側の送信と再送**(mcp/): 通知は利用者の応答を遅らせないよう、レスポンス送出後に送る。接続3秒・全体5秒。2xxで完了、422は再送しない(破棄してreport)。
+  それ以外(401・404・429・5xx・タイムアウト・共有シークレット未設定)は`pending_integration_revocations`に残し、`mcp:retry-revocation-notices`(5分ごと)が再送する。
+  バックオフは5分から最大60分、初回を含めて12回で破棄する。失効そのものは通知の成否に関係なく成立する(mcpの連携の削除と再接続の要求は変わらない)。
+  既知の限界: 通知の欠落、リフレッシュトークンの自然失効、`PruneClients`・`cascadeOnDelete`で行が消えた場合は、backendの連携が`active`のまま残りうる(連携一覧から停止・再接続)。
+- **再接続**: mcpが再接続で新しい連携を受け取ったとき、同じ(利用者, クライアント)の旧連携の`integration_id`が新しいIDと異なれば、旧連携を`replaced`の通知で停止する(同一の持ち主の`mcp_client`だけ)。mcpは`replace_integration_id`を`exchange`に送らない(通知で置き換える)。
+- **利用者への表示**: 停止した連携の行に、`revoked_reason`に応じた案内を出す(`mcp_token_revoked`は「接続が無効になりました。AIアプリから接続し直すと再び使えます。」)。
 
 ## UC-I004: AIクライアント(Claude・ChatGPT・Muse等)からSSO承認でMCP連携する
 
@@ -249,9 +270,29 @@ MCPサーバー(mcp/)はClaudeそのものを信用せず、mcp/自身が発行�
   自動では戻らない。該当する連携は再接続が必要(「API・MCP連携」画面で再度連携する)
 - 同意は毎回UC-I004の許可画面で取得し、使い回さない
 
+#### resourceの扱い(RFC 8707。変更セット `20261223-mcp-resource-indicator`)
+
+- **段階導入**: 設定`MCP_RESOURCE_ENFORCEMENT`(`mcp.resource_enforcement`)で`off`・`log`・`enforce`を切り替える。**既定は`log`**
+  (不正値も`log`として扱い、警告しない)。
+  - `off`: 何もしない。
+  - `log`: 拒否せず、`resource`が送られた認可・トークン(authorization_code・refresh_token)の要求を`mcp_audit_logs`に記録する
+    (`tool_name='oauth/resource'`、`result='match'|'mismatch'`、`client_id`、`request_id`、受信した値を`detail`へ。制御文字を除き255文字まで)。
+  - `enforce`: 認可と`authorization_code`の発行で不一致を拒否する(`invalid_target`)。**`refresh_token`は`enforce`でも拒否せず記録のみ**
+    (既発行のトークンの更新で、開通済みの接続を壊さないため)。
+  - 実機(Claude・ChatGPT・Muse)が実際に送る値を`log`で確認してから`enforce`にする(手順は`docs/27-release-runbook.md`のMCP節)。
+- **正規リソースURI**: `ResourceIndicator::resourceUri()`(`url('/'.trim(mcp.path,'/'))`)。PRMの`resource`と同じ値を使う。
+- **未送信は通す**: `resource`が送られない要求は検査せず、記録もしない(実クライアントが送るかは接続検証表で確認する)。
+- **拒否の位置**: 認可は`client_id`・`redirect_uri`の検証の後、承認ページ(backend)へ進む前。`redirect_uri`が検証済みなら`state`付きで
+  `error=invalid_target`をリダイレクトし、無ければJSON 400。トークンは`/oauth/token`の前段(`ValidateTokenResource`)で検査し、
+  認可コードの消費・backendへの確認・失効より前に拒否する(HTTP 400 `{"error":"invalid_target","error_description":"..."}`)。
+- **正規化**: scheme・hostは小文字、既定ポート(https:443・http:80)の明示は除く、パーセントエンコードの16進は大文字、
+  パスの末尾スラッシュは除く(`/flow-office/mcp`と`/flow-office/mcp/`は同一)。クエリ・フラグメント・ユーザー情報があれば不一致。
+  同名の`resource`が複数あれば全てが一致する必要がある(`resource[]`形式・空文字・非文字列は不一致)。同名キーは生のクエリ文字列・
+  フォーム本文から全て列挙して検査する(後勝ちに頼らない)。
+
 #### 既知の制約(標準のPassport・`laravel/mcp`が未対応のもの)
 
-RFC 8707の`resource`検証(JWTの`aud`はクライアントID。`mcp/`専用の認可サーバーとして運用して限定する)、RFC 7009のrevoke
+RFC 8707の`resource`の保存・照合(トークンへの埋め込みは行わず、発行の時点で検査する方式。上記「resourceの扱い」)、RFC 7009のrevoke
 エンドポイント(失効は連携の停止・backendの401判定)、CIMD、RFC 9207、MCP用の細かいOAuthスコープ。
 いずれも標準が対応した時点で再検討する。
 
@@ -378,11 +419,14 @@ Claudeは再接続で反映する。
 
 自動テスト(`mcp/tests`)でプロトコル・OAuthの動作を確認している。外部サービスでの実機検証は**未実施**(完了したと記載しない)。
 
-| サービス | 対象プラン | 登録方式 | プロトコル版 | 認証 | refresh | 参照 | 更新 | 失効 | 実機検証 |
-|---|---|---|---|---|---|---|---|---|---|
-| Claude | Team/Enterprise(個人検証はFree/Pro/Max) | 事前登録(DCRは既定無効) | 未検証 | OAuth(S256) | 未検証 | 未検証 | 未検証 | 未検証 | 未実施 |
-| ChatGPT | Business/Enterprise/Edu | 事前登録 | 未検証 | OAuth(S256) | 未検証 | 未検証 | 未検証 | 未検証 | 未実施 |
-| Muse | 不明(日本での提供含め未確認) | 実測後に決定 | 未検証 | OAuth(S256) | 未検証 | 未検証 | 未検証 | 未検証 | 未実施 |
+| サービス | 対象プラン | 登録方式 | プロトコル版 | 認証 | refresh | 参照 | 更新 | 失効 | 実機検証 | 送ったresourceの実値 |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Claude | Team/Enterprise(個人検証はFree/Pro/Max) | 事前登録(DCRは既定無効) | 未検証 | OAuth(S256) | 未検証 | 未検証 | 未検証 | 未検証 | 未実施 | 未検証(`oauth/resource`の記録で確認) |
+| ChatGPT | Business/Enterprise/Edu | 事前登録 | 未検証 | OAuth(S256) | 未検証 | 未検証 | 未検証 | 未検証 | 未実施 | 未検証(`oauth/resource`の記録で確認) |
+| Muse | 不明(日本での提供含め未確認) | 実測後に決定 | 未検証 | OAuth(S256) | 未検証 | 未検証 | 未検証 | 未検証 | 未実施 | 未検証(Museの報告の`resource https://xsys.co.jp/flow-office/mcp`は実送信か未確認) |
+
+「送ったresourceの実値」は、`mcp_audit_logs`の`tool_name='oauth/resource'`の`detail`(受信値)で確認する(`log`モードで記録される)。
+送らないサービスは`resource`未送信として記録されない(その旨を表に書く)。
 
 既定の許可オリジン(DCR)の実コールバックURIの確認状況: Claude(`https://claude.ai/api/mcp/auth_callback`)・ChatGPT(`https://chatgpt.com/connector_platform_oauth_redirect`)は
 ドキュメントの記載に基づく想定で**実機未確認**。Museの`https://agent.meta.ai/api/hatch/oauth/callback`はユーザー提示の値(2026-12-20)。
@@ -422,6 +466,23 @@ UC-I004のSSO承認で発行されたbackendの個人連携Sanctumトークン�
 | created_at・updated_at | timestamp | nullable | |
 
 - 一意制約: `(mcp_user_id, passport_client_id)`(索引名`mcp_ubt_user_client_unique`)
+
+### pending_integration_revocations(backendへ送れなかった連携の失効通知の再送待ち。モデル`PendingIntegrationRevocation`)
+
+backendの`POST /integrations/mcp-link/revoke`へ送れなかった通知(`token_revoked`・`replaced`)を保持する。送れた行・12回で破棄した行は削除する。
+用途と再送の規則は上の「mcp側の送信と再送」・`mcp:retry-revocation-notices`(5分ごと)。
+
+| カラム | 型 | 制約 | 用途 |
+|---|---|---|---|
+| id | bigint unsigned | PK | |
+| integration_id | varchar(64) | | 失効させるbackendの連携ID |
+| owner_email | varchar(320) | | 持ち主のメール(backendの照合に使う。ログには出さない) |
+| reason | varchar(32) | | `token_revoked`または`replaced` |
+| replaced_by | varchar(64) | nullable | `replaced`のとき、新しい連携のID |
+| attempts | smallint unsigned | 既定0 | 送信の失敗回数(初回を含む。12で破棄) |
+| next_attempt_at | timestamp | 索引(`pending_integration_revocations_next_attempt_idx`) | 次に再送する時刻 |
+| last_status | smallint | nullable | 最後の失敗のHTTPステータス(タイムアウト・接続失敗はnull) |
+| created_at・updated_at | timestamp | | |
 
 ### oauth_clients(MCPクライアント。モデル`McpClient`)
 
@@ -492,13 +553,14 @@ Passport v13の標準定義(`2026_12_21_000005`)。
 | request_id | varchar(64) | nullable | リクエストID |
 | mcp_user_id | bigint unsigned | nullable、index(`mcp_user_id`・`created_at`の複合) | 利用者(`mcp_users.id`。FK制約なし) |
 | client_id | varchar(64) | nullable | 実行クライアントの識別子 |
-| tool_name | varchar(100) | | 実行したツール名(`execute_tools`経由でも実ツール名)。DCR拒否は`dcr_register`。失効の記録は契機に応じ`tools/list`・`search_tools`(一覧・検索の判定)・`oauth/refresh`(リフレッシュ時)・実ツール名 |
-| result | varchar(20) | | 結果区分(`success`・`forbidden`・`invalid_input`・`backend_error`・`revoked`) |
+| tool_name | varchar(100) | | 実行したツール名(`execute_tools`経由でも実ツール名)。DCR拒否は`dcr_register`。失効の記録は契機に応じ`tools/list`・`search_tools`(一覧・検索の判定)・`oauth/refresh`(リフレッシュ時)・実ツール名。resource検査は`oauth/resource` |
+| result | varchar(20) | | 結果区分(`success`・`forbidden`・`invalid_input`・`backend_error`・`revoked`。resource検査は`match`・`mismatch`) |
 | protocol_version | varchar(20) | nullable | MCPプロトコル版 |
 | client_name | varchar | nullable | クライアント名 |
 | redirect_host | varchar | nullable | リダイレクト先のホスト |
 | backend_status | smallint unsigned | nullable | 最初にbackendが返した失敗のHTTPステータス(失効の記録では拒否したステータス) |
 | backend_path | varchar(255) | nullable | backendの呼び先パス。クエリ文字列を除き、数字・UUIDのセグメントは`{id}`に置換する(年月はそのまま) |
+| detail | varchar(255) | nullable | resource検査(`oauth/resource`)で受信した`resource`の値(制御文字除去・255文字まで)。複数あれば最初の不一致値、無ければ最初の値。他の行では使わない |
 | created_at | timestamp | 既定で現在時刻 | 記録日時(`updated_at`は無い) |
 
 - 索引: `created_at`(`mcp_audit_logs_created_at_index`)、`(mcp_user_id, created_at)`(`mcp_audit_logs_user_created_index`)

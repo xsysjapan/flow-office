@@ -318,6 +318,7 @@ use App\Domain\Integration\Commands\RegisterIntegration;
 use App\Domain\Integration\Commands\RequestMcpClientTrust;
 use App\Domain\Integration\Commands\ReissueIntegrationToken;
 use App\Domain\Integration\Commands\RevokeIntegration;
+use App\Domain\Integration\Commands\RevokeIntegrationOnMcpNotice;
 use App\Domain\Integration\Commands\TrustMcpClient;
 use App\Domain\Integration\Commands\UntrustMcpClient;
 use App\Domain\Integration\Handlers\AuthorizeMcpLinkHandler;
@@ -326,6 +327,7 @@ use App\Domain\Integration\Handlers\RegisterIntegrationHandler;
 use App\Domain\Integration\Handlers\RequestMcpClientTrustHandler;
 use App\Domain\Integration\Handlers\ReissueIntegrationTokenHandler;
 use App\Domain\Integration\Handlers\RevokeIntegrationHandler;
+use App\Domain\Integration\Handlers\RevokeIntegrationOnMcpNoticeHandler;
 use App\Domain\Integration\Handlers\TrustMcpClientHandler;
 use App\Domain\Integration\Handlers\UntrustMcpClientHandler;
 use App\Domain\Notification\Commands\ConfirmNotification;
@@ -616,6 +618,7 @@ return [
         RegisterIntegration::class => RegisterIntegrationHandler::class,
         AuthorizeMcpLink::class => AuthorizeMcpLinkHandler::class,
         RevokeIntegration::class => RevokeIntegrationHandler::class,
+        RevokeIntegrationOnMcpNotice::class => RevokeIntegrationOnMcpNoticeHandler::class,
         ChangeIntegrationScopes::class => ChangeIntegrationScopesHandler::class,
         ReissueIntegrationToken::class => ReissueIntegrationTokenHandler::class,
         TrustMcpClient::class => TrustMcpClientHandler::class,

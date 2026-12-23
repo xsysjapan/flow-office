@@ -1734,6 +1734,8 @@ export interface ApplicationIntegration {
   client_name: string;
   purpose: string | null;
   status: IntegrationStatus;
+  /** 停止の理由(status='revoked'のときだけ意味がある。旧イベント由来・active・未知の値はnull相当)。案内文はpages/integrations/integrationRevocation.tsで出す。 */
+  revoked_reason: string | null;
   last_used_at: string | null;
   scopes: IntegrationScopeType[];
   /** その連携で更新系スコープを新たに許可できるか(未検証のmcp_clientはfalse。個人トークンはtrue)。許可する操作の変更に使う。 */

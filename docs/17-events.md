@@ -264,7 +264,12 @@
   `changedByUserId`(本人または管理者)・`operationRoute`(nullable)。差分が無ければ記録しない。トークンの`abilities`を同じトランザクションで更新する。
   docs/25 UC-I002・UC-I007)
 - `application_integration.token_reissued` (アクセストークンの再発行)
-- `application_integration.revoked`
+- `application_integration.revoked` (連携の停止。`revokedByUserId`(操作者)と`reason`(nullable。停止の理由。
+  `IntegrationRevocationReason`の許可値: `user`(本人)・`admin`(管理者)・`account_inactive`(利用者の退職・無効化。Reactor
+  `RevokeIntegrationsOnAccountDeactivatedReactor`と運用コマンド`integrations:revoke-for-inactive-accounts`)・`mcp_token_revoked`
+  (mcpが連携を失効したことの通知)・`replaced`(再接続で旧連携を置き換え)・`unlinked`(期限切れまで交換されなかった)・
+  `revoke_all`(運用コマンド`integrations:revoke-all-mcp`)。以前のイベントにはこの項目が無くnullとして扱う。
+  既に停止済みの連携は記録しない(冪等)。changesets/20261223-integration-revocation-sync 決定6)
 
 ### MCPクライアントの認定(UC-I005。docs/25 UC-I005、docs/changesets/20261220-trusted-mcp-clients)
 

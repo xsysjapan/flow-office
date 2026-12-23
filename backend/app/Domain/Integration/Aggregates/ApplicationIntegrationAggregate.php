@@ -6,6 +6,8 @@ use App\Domain\Integration\Events\ApplicationIntegrationRegistered;
 use App\Domain\Integration\Events\ApplicationIntegrationRevoked;
 use App\Domain\Integration\Events\ApplicationIntegrationScopesChanged;
 use App\Domain\Integration\Events\ApplicationIntegrationTokenReissued;
+use App\Domain\Integration\Support\IntegrationRevocationReason;
+use InvalidArgumentException;
 use Spatie\EventSourcing\AggregateRoots\AggregateRoot;
 
 /**
@@ -16,6 +18,9 @@ use Spatie\EventSourcing\AggregateRoots\AggregateRoot;
 class ApplicationIntegrationAggregate extends AggregateRoot
 {
     private string $status = 'active';
+
+    /** 停止の理由。停止していない行・旧イベント由来の停止はnull。 */
+    private ?string $revokedReason = null;
 
     /** @var array<int, string> */
     private array $scopes = [];
@@ -36,6 +41,11 @@ class ApplicationIntegrationAggregate extends AggregateRoot
     public function status(): string
     {
         return $this->status;
+    }
+
+    public function revokedReason(): ?string
+    {
+        return $this->revokedReason;
     }
 
     /**
@@ -137,10 +147,22 @@ class ApplicationIntegrationAggregate extends AggregateRoot
         return $this;
     }
 
-    public function revoke(string $revokedByUserId): self
+    /**
+     * 連携を停止する。既に停止済みなら何も記録しない(冪等。二重の停止を`application_integration.revoked`に残さない)。
+     */
+    public function revoke(string $revokedByUserId, string $reason): self
     {
+        if ($this->status === 'revoked') {
+            return $this;
+        }
+
+        if (! in_array($reason, IntegrationRevocationReason::values(), true)) {
+            throw new InvalidArgumentException("未知の停止の理由です: {$reason}");
+        }
+
         $this->recordThat(new ApplicationIntegrationRevoked(
             revokedByUserId: $revokedByUserId,
+            reason: $reason,
         ));
 
         return $this;
@@ -165,5 +187,6 @@ class ApplicationIntegrationAggregate extends AggregateRoot
     protected function applyApplicationIntegrationRevoked(ApplicationIntegrationRevoked $event): void
     {
         $this->status = 'revoked';
+        $this->revokedReason = $event->reason;
     }
 }

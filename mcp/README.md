@@ -50,6 +50,12 @@ backend/ (Sanctum Bearer。Feature/Permission/業務ルールの判断はすべ�
 - それ以外の403(機能停止・権限不足・ルート固有のability不足)は、そのツールのエラー(`isError`)として返すだけで、連携は失効しない。
   5xx・接続失敗・タイムアウトも失効しない。タイムアウトは`BackendUnreachableException`で、確認(`/access/me`)は接続3秒・全体8秒、
   本体は接続5秒・全体20秒(`config/mcp.php`の`backend_*timeout*`)。文言は操作の種類で分ける(`docs/25`)。
+- 失効したとき(`TokenRevoker`を通る全経路。ツール呼び出し・tools/list・リフレッシュ時)は、backendへ`POST {backend}/integrations/mcp-link/revoke`で
+  通知する(`reason=token_revoked`。本文は`integration_id`・`reason`・`owner_email`のみ。`X-Mcp-Link-Secret`で認証)。通知はレスポンス送出後に送り、
+  失敗しても失効は成立する。失敗した通知は`pending_integration_revocations`に残り、`mcp:retry-revocation-notices`(5分ごと)が再送する
+  (2xxで完了・422は破棄・それ以外は再送。バックオフ5分〜最大60分、12回で破棄してreport)。再接続で旧連携が置き換わるときは`reason=replaced`(`replaced_by`付き)を送る。
+  タイムアウトは`MCP_REVOCATION_NOTICE_CONNECT_TIMEOUT_SECONDS`(既定3)・`MCP_REVOCATION_NOTICE_TIMEOUT_SECONDS`(既定5)。
+  確認SQL・既知の限界は`docs/27-release-runbook.md`の「MCP連携が401になったとき」⑩。
 - 失効の記録は`mcp_audit_logs`に`result='revoked'`で1リクエスト1行残す(`backend_status`・`backend_path`付き。365日保持)。
   調査手順は`docs/27-release-runbook.md`の「MCP連携が401になったとき」。
 - PKCEは`S256`のみ(`plain`・method省略は拒否)。デバイスコード・client_credentials・password
@@ -67,6 +73,7 @@ backend/ (Sanctum Bearer。Feature/Permission/業務ルールの判断はすべ�
 - 監査ログ`mcp_audit_logs`(ツール名・結果・プロトコルバージョン・backendの失敗のステータスとパス等。トークン・入力内容は記録しない)は
   90日で削除(`result='revoked'`の行は365日。`mcp:prune-audit-logs`)。トークンが90日間未発行のDCRクライアントも削除(`mcp:prune-clients`)。
   どちらも日次でスケジュールされる(`routes/console.php`。cronで`schedule:run`を実行する)。
+  backendへ送れなかった連携の失効通知の再送は`mcp:retry-revocation-notices`(5分ごと。`pending_integration_revocations`)。
 
 ## 作業報告書インポート・月次勤怠下書き(docs/26参照)のデータ保持
 
@@ -232,12 +239,21 @@ AIクライアント側のツール一覧は再取得が必要な場合がある
    `tools/list`・`search_tools`の出力を照合するので、ツールを追加・変更してもフィクスチャの更新は不要。
    登録したのに直接公開にも検索にも出ないツール(未分類)はテストが落ちる。
 
+### resource(RFC 8707)
+
+認可(`/oauth/authorize`)とトークン(`/oauth/token`の authorization_code・refresh_token)で送られた`resource`を検査する。
+設定`MCP_RESOURCE_ENFORCEMENT`は`off`・`log`・`enforce`(既定`log`。不正値は`log`)。`log`は拒否せず、`mcp_audit_logs`に
+`tool_name='oauth/resource'`の行(`result`=match/mismatch、`detail`=受信値)を残す。`enforce`は認可と`authorization_code`を
+`invalid_target`で拒否する(`refresh_token`は記録のみ)。`resource`が無い要求は検査しない。正規リソースURIは`App\OAuth\ResourceIndicator::resourceUri()`
+(PRMの`resource`と同じ)。検査の本体は`App\OAuth\ResourceIndicatorValidator`、トークン側の前段は`App\Http\Middleware\ValidateTokenResource`。
+実機の値を`log`で確認してから`enforce`にする(手順は`docs/27-release-runbook.md`)。
+
 ### 既知の制約
 
-- RFC 8707(resourceインジケーター)・RFC 7009(revokeエンドポイント)・CIMD(Client ID Metadata
+- RFC 7009(revokeエンドポイント)・CIMD(Client ID Metadata
   Documents)・RFC 9207(iss応答パラメータ)は未対応。backendの交換APIの`replace_integration_id`は送らない
   (認可の開始時に古いWebセッションを破棄するため、コード交換前に(mcp_user, クライアント)を特定できない)。
-  再接続で旧連携が残る場合は、flow-officeの「API・MCP連携」画面の停止で整理する。
+  再接続で旧連携が残る場合(通知が失敗した場合など)は、flow-officeの「API・MCP連携」画面の停止で整理する。
 
 - `delete_attendance_day_draft` は月次下書き専用の削除APIがbackendに無いため、既存の
   日次勤怠削除(UC-A015、`DELETE /attendance/days/{id}`)を呼び出す。

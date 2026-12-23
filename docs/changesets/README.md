@@ -142,5 +142,5 @@
 | [20261221-live-verification-fixes](./20261221-live-verification-fixes/spec.md) | 実画面確認で見つかった不具合の修正(users/me の403・月次の代休警告の偽陽性・代休画面のモバイル崩れ) | 完了 |
 | [20261222-approvals-card-permission](./20261222-approvals-card-permission/spec.md) | ホームの承認待ちカード・ナビの承認一覧を承認権限で判定する | 完了 |
 | [20261223-mcp-revocation-policy](./20261223-mcp-revocation-policy/spec.md) | MCP連携の失効をMCP仕様どおり401のみにし、403の非破壊化・タイムアウト・監査・調査手順で再発を防ぐ | 完了 |
-| [20261223-mcp-resource-indicator](./20261223-mcp-resource-indicator/spec.md) | MCPの認可・トークン発行でresource(RFC 8707)を検証する | 実装中 |
-| [20261223-integration-revocation-sync](./20261223-integration-revocation-sync/spec.md) | 連携の失効をbackendと同期する(退職時の失効・mcp失効の通知・再接続時の旧連携停止・利用者への表示) | 実装中 |
+| [20261223-mcp-resource-indicator](./20261223-mcp-resource-indicator/spec.md) | MCPの認可・トークン発行でresource(RFC 8707)を検証する | 完了 |
+| [20261223-integration-revocation-sync](./20261223-integration-revocation-sync/spec.md) | 連携の失効をbackendと同期する(退職時の失効・mcp失効の通知・再接続時の旧連携停止・利用者への表示) | 完了 |

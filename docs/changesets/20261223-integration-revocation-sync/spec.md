@@ -1,7 +1,7 @@
 # 連携の失効をbackendと同期する(退職・無効化時の失効、mcp失効のbackendへの通知、再接続時の旧連携停止、利用者への表示)
 
 - 日付: 2026-12-23
-- ステータス: 実装中(ユーザー指示 2026-12-23「全て対応をお願いします」。`20261223-mcp-revocation-policy`の対象外B・E・Fの具体化)
+- ステータス: 完了(ユーザー指示 2026-12-23「全て対応をお願いします」。`20261223-mcp-revocation-policy`の対象外B・E・Fの具体化)
 
 ## 1. 事実(調査担当による実コード確認)
 1. `account_status`の変更経路は、`UserProfileUpdated`(`UserAggregate::updateProfile`→`UserProjector`)と外部HR取込`ExternalHrImportApplied`(`UserManagementProjector`)。`termination_date`の到来で自動退職する処理は無い(推測を含む)。

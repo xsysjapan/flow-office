@@ -2,6 +2,8 @@
 
 namespace Tests\Feature\McpContract;
 
+use App\Domain\EventSourcing\CommandBus;
+use App\Domain\Integration\Commands\RegisterIntegration;
 use App\Domain\UserManagement\Aggregates\UserAggregate;
 use App\Http\Middleware\EnsureRouteFeatureAccess;
 use App\Models\CompanyCalendar;
@@ -309,11 +311,20 @@ class McpContractTest extends TestCase
     public function test_access_me__account_inactive(): void
     {
         [, $applicant] = $this->approverAndApplicant();
-        $token = $this->issueToken($applicant, [IntegrationScopeType::PROFILE_SELF_READ]);
-        // 連携の発行後に退職させる(トークンは残るが、アカウントの状態で拒否される)。退職はユーザー管理のイベントで発行する。
+        // 先に退職させる(退職はユーザー管理のイベントで発行する)。退職時の同期Reactorは既存の連携を失効させるため、
+        // 退職後に発行した連携トークンだけが残り、アカウントの状態で403に拒否される(失効済みトークンの401とは別の経路)。
         UserAggregate::retrieve($applicant->id)
             ->updateProfile(['account_status' => 'active'], ['account_status' => 'retired'], $applicant->id)
             ->persist();
+        // 退職済みユーザーはHTTPの連携登録がアカウント状態で拒否されるため、連携登録コマンド(コントローラーと同じ入力)で発行する。
+        $token = app(CommandBus::class)->dispatch(new RegisterIntegration(
+            ownerUserId: $applicant->id,
+            clientType: IntegrationClientType::MCP_CLIENT,
+            clientName: 'Claude',
+            purpose: '契約テスト',
+            scopes: [IntegrationScopeType::PROFILE_SELF_READ],
+            registeredByUserId: $applicant->id,
+        ))['plainTextToken'];
 
         $request = ['method' => 'GET', 'path' => '/access/me', 'query' => [], 'body' => []];
         $response = $this->send($token, $request);

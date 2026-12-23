@@ -39,12 +39,13 @@ app/
 │                        (needsRevocation: 401・403+account_inactive・/access/meの403のみ失効))、
 │                        BackendApiClient(タイムアウトは BackendUnreachableException)、
 │                        AttendanceDraftDayApplier(月次下書きへの一括反映。書き込みタイムアウトは UNKNOWN_RESULT)、
-│                        LinkRequestSigner(署名付きrequest)、BackendLinkExchange 等
+│                        LinkRequestSigner(署名付きrequest)、BackendLinkExchange、
+│                        IntegrationRevocationNotifier(backendへの失効・置換の通知。送信はレスポンス後。失敗は再送待ちへ)等
 ├── OAuth/Grants/        PKCE S256限定の認可コードグラント、backend確認つきrefreshグラント
 ├── Http/Controllers/OAuth/  認可(/oauth/authorize)・login・link/callback・DCR・PRM
 ├── Http/Middleware/     EnsureMcpEnabled(503)、EnsureTokenNotRevoked(401)
-├── Console/Commands/    mcp:register-client, mcp:prune-audit-logs, mcp:prune-clients
-└── Models/              McpUser, McpClient, McpUserBackendToken, McpAuditLog,
+├── Console/Commands/    mcp:register-client, mcp:prune-audit-logs, mcp:prune-clients, mcp:retry-revocation-notices
+└── Models/              McpUser, McpClient, McpUserBackendToken, McpAuditLog, PendingIntegrationRevocation,
                           attendance_import_sessions等(docs/26参照)
 
 routes/api.php   MCP・/oauth/token・DCR・well-known  routes/web.php  /oauth/authorize・login・link/callback

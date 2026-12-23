@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Str;
 use Throwable;
 
 /**
@@ -25,6 +26,9 @@ class McpAuditLog extends Model
 
     public const RESULT_REVOKED = 'revoked';
 
+    /** resource 検査(App\OAuth\ResourceIndicatorValidator)の記録。result は match または mismatch。 */
+    public const TOOL_OAUTH_RESOURCE = 'oauth/resource';
+
     protected $fillable = [
         'request_id',
         'mcp_user_id',
@@ -36,6 +40,7 @@ class McpAuditLog extends Model
         'redirect_host',
         'backend_status',
         'backend_path',
+        'detail',
     ];
 
     private const UUID_PATTERN = '/^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/';
@@ -60,6 +65,27 @@ class McpAuditLog extends Model
         );
 
         return mb_substr(implode('/', $segments), 0, 255);
+    }
+
+    /**
+     * resource 検査の記録(tool_name='oauth/resource')。detail は受信した resource の値(制御文字除去・255文字まで)。
+     * トークン・コード・クエリ全体は記録しない。監査の失敗で呼び出し元の処理を止めないよう、例外は握りつぶす。
+     */
+    public static function recordResource(string $result, ?string $clientId, string $receivedValue): void
+    {
+        try {
+            $value = preg_replace('/[\x00-\x1F\x7F]/', '', mb_scrub($receivedValue, 'UTF-8')) ?? '';
+
+            self::query()->create([
+                'request_id' => (string) Str::uuid(),
+                'client_id' => $clientId === null ? null : mb_substr($clientId, 0, 64),
+                'tool_name' => self::TOOL_OAUTH_RESOURCE,
+                'result' => $result,
+                'detail' => mb_substr($value, 0, 255),
+            ]);
+        } catch (Throwable $e) {
+            report($e);
+        }
     }
 
     /**

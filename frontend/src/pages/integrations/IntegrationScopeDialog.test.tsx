@@ -22,6 +22,7 @@ const personalIntegration: ApplicationIntegration = {
   last_used_at: null,
   scopes: ['profile:self:read', 'attendance:self:read'],
   allows_write_scopes: true,
+  revoked_reason: null,
   created_at: '2026-07-02T09:00:00+09:00',
 }
 
@@ -37,6 +38,7 @@ const unverifiedIntegration: ApplicationIntegration = {
   last_used_at: null,
   scopes: ['profile:self:read', 'attendance:self:read', 'attendance:self:clock'],
   allows_write_scopes: false,
+  revoked_reason: null,
   created_at: '2026-07-01T09:00:00+09:00',
 }
 

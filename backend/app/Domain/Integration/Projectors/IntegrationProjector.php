@@ -68,6 +68,6 @@ class IntegrationProjector extends Projector
     {
         ApplicationIntegration::query()
             ->whereKey($event->aggregateRootUuid())
-            ->update(['status' => 'revoked']);
+            ->update(['status' => 'revoked', 'revoked_reason' => $event->reason]);
     }
 }

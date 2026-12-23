@@ -39,6 +39,7 @@ use App\Http\Controllers\Api\IntegrationController;
 use App\Http\Controllers\Api\McpLinkController;
 use App\Http\Controllers\Api\McpClientTrustController;
 use App\Http\Controllers\Api\McpLinkExchangeController;
+use App\Http\Controllers\Api\McpLinkRevokeController;
 use App\Http\Controllers\Api\LeaveBalanceController;
 use App\Http\Controllers\Api\MyOverviewController;
 use App\Http\Controllers\Api\LegalHolidayDesignationController;
@@ -115,6 +116,10 @@ Route::get('/admin/external-integration-connections/oauth/callback', [ExternalIn
 // UC-I004: mcp/がワンタイムコードを連携トークンへ交換するサーバー間API。Sanctumではなく
 // `X-Mcp-Link-Secret`(共有シークレット。McpLinkExchangeController)だけで認証する。
 Route::post('/integrations/mcp-link/exchange', [McpLinkExchangeController::class, 'exchange'])->middleware('throttle:60,1');
+
+// mcpの連携の失効の通知(changesets/20261223-integration-revocation-sync 決定4)。exchangeと同じ共有シークレットで認証し、
+// 専用のレートリミッタ(mcp-link-revoke。AppServiceProvider)を使う(exchangeとは別のバケット)。
+Route::post('/integrations/mcp-link/revoke', [McpLinkRevokeController::class, 'revoke'])->middleware('throttle:mcp-link-revoke');
 
 Route::middleware(['auth:sanctum', 'account.active', 'feature.route'])->group(function () {
     Route::get('/access/me', EffectiveAccessController::class)->middleware('ability:profile:self:read');

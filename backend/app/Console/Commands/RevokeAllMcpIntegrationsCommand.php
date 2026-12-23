@@ -6,6 +6,7 @@ use App\Console\Attributes\AdminExecutable;
 use App\Console\CurrentAdminCommandRun;
 use App\Domain\EventSourcing\CommandBus;
 use App\Domain\Integration\Commands\RevokeIntegration;
+use App\Domain\Integration\Support\IntegrationRevocationReason;
 use App\Models\ApplicationIntegration;
 use App\Models\IntegrationClientType;
 use Illuminate\Console\Command;
@@ -45,6 +46,7 @@ class RevokeAllMcpIntegrationsCommand extends Command
                 $commandBus->dispatch(new RevokeIntegration(
                     integrationId: $integration->id,
                     revokedByUserId: $executorId ?? $integration->owner_user_id,
+                    reason: IntegrationRevocationReason::REVOKE_ALL,
                 ));
             }
         }

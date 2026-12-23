@@ -20,6 +20,8 @@ class ApplicationIntegrationResource extends JsonResource
             'client_name' => $this->client_name,
             'purpose' => $this->purpose,
             'status' => $this->status,
+            // 停止の理由(status='revoked'のときだけ意味がある。旧イベント由来はnull)。
+            'revoked_reason' => $this->revoked_reason,
             // 最終利用は、Sanctum認証時に更新される連携トークンの`last_used_at`(Projectionへは書かない)。
             'last_used_at' => ($this->personalAccessToken?->last_used_at ?? $this->last_used_at)?->toIso8601String(),
             'scopes' => $this->whenLoaded('scopes', fn () => $this->scopes->pluck('scope')),

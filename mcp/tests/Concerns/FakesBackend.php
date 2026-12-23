@@ -23,7 +23,10 @@ trait FakesBackend
      */
     protected function fakeBackend(array $routes, bool $replace = false): void
     {
-        $this->backendRoutes = $replace ? $routes : [...$this->backendRoutes, ...$routes];
+        // 失効通知の送信先(レスポンス後に送られる)の既定応答。初回のみ入れ、テストが上書きできる。
+        $defaults = $this->backendFaked ? [] : ['*/integrations/mcp-link/revoke' => Http::response(null, 204)];
+
+        $this->backendRoutes = $replace ? [...$defaults, ...$routes] : [...$this->backendRoutes, ...$defaults, ...$routes];
 
         if (! $this->backendFaked) {
             $this->backendFaked = true;

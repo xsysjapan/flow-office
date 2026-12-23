@@ -25,6 +25,7 @@ const integrations: ApplicationIntegration[] = [
     last_used_at: '2026-07-18T09:00:00+09:00',
     scopes: ['profile:self:read', 'attendance:self:read'],
     allows_write_scopes: false,
+    revoked_reason: null,
     created_at: '2026-07-01T09:00:00+09:00',
   },
   {
@@ -38,6 +39,7 @@ const integrations: ApplicationIntegration[] = [
     last_used_at: null,
     scopes: ['profile:self:read'],
     allows_write_scopes: false,
+    revoked_reason: null,
     created_at: '2026-06-01T09:00:00+09:00',
   },
   {
@@ -51,6 +53,7 @@ const integrations: ApplicationIntegration[] = [
     last_used_at: null,
     scopes: ['profile:self:read', 'attendance:self:read'],
     allows_write_scopes: false,
+    revoked_reason: null,
     created_at: '2026-07-02T09:00:00+09:00',
   },
 ]
@@ -76,9 +79,9 @@ function authValue(permissions: string[] = []): AuthContextValue {
   }
 }
 
-function renderPage(permissions: string[] = []) {
+function renderPage(permissions: string[] = [], list: ApplicationIntegration[] = integrations) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  vi.spyOn(integrationsApi, 'fetchMyIntegrations').mockResolvedValue(integrations)
+  vi.spyOn(integrationsApi, 'fetchMyIntegrations').mockResolvedValue(list)
 
   return render(
     <QueryClientProvider client={queryClient}>
@@ -126,6 +129,36 @@ describe('MyIntegrationsPage', () => {
     expect(screen.getByText('停止済み')).toBeInTheDocument()
     expect(screen.getByRole('columnheader', { name: '接続日' })).toBeInTheDocument()
     expect(screen.getByText(new Date('2026-07-01T09:00:00+09:00').toLocaleDateString('ja-JP'))).toBeInTheDocument()
+  })
+
+  it('shows the reason note only under revoked rows with a known reason', async () => {
+    const reasonMessages: Array<[string, string]> = [
+      ['user', '停止しました。'],
+      ['admin', '管理者が停止しました。'],
+      ['account_inactive', 'アカウントが無効になったため停止しました。'],
+      ['mcp_token_revoked', '接続が無効になりました。AIアプリから接続し直すと再び使えます。'],
+      ['replaced', '新しい接続に置き換えられました。'],
+      ['unlinked', '接続が完了しなかったため停止しました。'],
+      ['revoke_all', '一括停止されました。'],
+    ]
+    const base = integrations[1]
+    const list: ApplicationIntegration[] = [
+      ...reasonMessages.map(([reason]) => ({ ...base, id: `revoked-${reason}`, client_name: `失効-${reason}`, revoked_reason: reason })),
+      { ...base, id: 'revoked-null', client_name: '理由なし', revoked_reason: null },
+      { ...base, id: 'revoked-unknown', client_name: '未知の理由', revoked_reason: 'future_reason' },
+      { ...integrations[0], id: 'active-with-reason', client_name: '有効な連携', revoked_reason: 'user' },
+    ]
+    renderPage([], list)
+
+    await screen.findByText('失効-user')
+    const rowOf = (name: string) => screen.getByText(name).closest('tr') as HTMLElement
+
+    for (const [reason, message] of reasonMessages) {
+      expect(within(rowOf(`失効-${reason}`)).getByText(message)).toBeInTheDocument()
+    }
+    for (const name of ['理由なし', '未知の理由', '有効な連携']) {
+      expect(within(rowOf(name)).queryByText(/停止しました|接続が|置き換えられました|一括停止/)).not.toBeInTheDocument()
+    }
   })
 
   it('shows the API・MCP連携 title and the two sections', async () => {

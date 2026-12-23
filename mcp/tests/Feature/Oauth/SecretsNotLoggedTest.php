@@ -97,4 +97,29 @@ class SecretsNotLoggedTest extends TestCase
         }
         $this->assertStringNotContainsString('2026-12-22', $dump);
     }
+
+    public function test_the_owner_email_is_not_logged_on_the_revocation_notice_path(): void
+    {
+        $email = 'notice-owner@example.com';
+        $secrets = [$email, 'backend-notice-token', self::LINK_SHARED_SECRET];
+        $client = $this->createClient(['https://notice-secret.example/cb'], 'Notice secret');
+        $tokens = $this->obtainTokens($client, ['attendance:self:clock', 'attendance:self:read'], $email, 'backend-notice-token');
+        $this->fakeBackend([
+            '*/access/me' => Http::response(['features' => ['attendance.clock', 'attendance.entry', 'attendance.timesheet'], 'permissions' => ['attendance.read', 'attendance.update'], 'token_scopes' => ['attendance:self:clock', 'attendance:self:read', 'profile:self:read']], 200),
+            '*/attendance/clock-in' => Http::response(['message' => 'Unauthenticated.'], 401),
+            // 通知は失敗する(タイムアウト)。失敗の経路でもメールがログ・監査に出ないこと。
+            '*/integrations/mcp-link/revoke' => function () {
+                throw new \Illuminate\Http\Client\ConnectionException('Operation timed out');
+            },
+        ]);
+
+        $this->mcpCall($tokens['access_token'], ['jsonrpc' => '2.0', 'id' => 1, 'method' => 'tools/call', 'params' => ['name' => 'clock_in', 'arguments' => (object) []]])
+            ->assertStatus(401);
+
+        $dump = (string) @file_get_contents($this->logFile).json_encode(McpAuditLog::query()->get()->toArray());
+        $this->assertSame(1, \App\Models\PendingIntegrationRevocation::query()->count(), 'the failed notice is kept for retry');
+        foreach ($secrets as $secret) {
+            $this->assertStringNotContainsString((string) $secret, $dump);
+        }
+    }
 }

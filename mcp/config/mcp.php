@@ -18,6 +18,13 @@ return [
     'backend_probe_connect_timeout_seconds' => (int) env('MCP_BACKEND_PROBE_CONNECT_TIMEOUT_SECONDS', 3),
 
     /*
+     * backendへの連携の失効通知(POST /integrations/mcp-link/revoke)の接続・全体のタイムアウト(秒)。
+     * 通知はレスポンス送出後に送る。失敗した通知は pending_integration_revocations に残り mcp:retry-revocation-notices で再送する。
+     */
+    'revocation_notice_connect_timeout_seconds' => (int) env('MCP_REVOCATION_NOTICE_CONNECT_TIMEOUT_SECONDS', 3),
+    'revocation_notice_timeout_seconds' => (int) env('MCP_REVOCATION_NOTICE_TIMEOUT_SECONDS', 5),
+
+    /*
      * MCPエンドポイント(Streamable HTTP)の内部パス。既定は'/'(サブパスにマウントした場合、
      * マウントパスそのものがMCPのURLになる。例: https://host/flow-office/mcp)。
      * '/'はサブパス配置+route:cacheの組み合わせでPOSTが405になる既知の問題があるため、
@@ -84,6 +91,15 @@ return [
      * 公開URLと一致させるため、Hostヘッダーからは生成しない(AppServiceProviderでAPP_URLを強制する)。
      */
     'authorization_server' => env('MCP_AUTHORIZATION_SERVER'),
+
+    /*
+     * RFC 8707 の resource の検査(認可・トークンの要求)。off は何もしない。log は拒否せず、resource が送られた
+     * 要求の受信値と一致・不一致を mcp_audit_logs(tool_name='oauth/resource')に記録する。enforce は認可と
+     * authorization_code の発行で不一致を invalid_target で拒否する(refresh_token は enforce でも拒否せず記録のみ)。
+     * 既定は log。不正値は log として扱う(App\OAuth\ResourceIndicatorValidator)。
+     * 実機の実値を log で確認してから enforce にする(docs/27-release-runbook.md)。
+     */
+    'resource_enforcement' => env('MCP_RESOURCE_ENFORCEMENT', 'log'),
 
     /*
      * 遅延ロード(ToolSearch)の上限。1回のexecute_toolsで実行できる呼び出し数は3まで。

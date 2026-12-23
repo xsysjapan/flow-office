@@ -8,6 +8,7 @@ use App\Domain\Integration\Commands\ChangeIntegrationScopes;
 use App\Domain\Integration\Commands\RegisterIntegration;
 use App\Domain\Integration\Commands\ReissueIntegrationToken;
 use App\Domain\Integration\Commands\RevokeIntegration;
+use App\Domain\Integration\Support\IntegrationRevocationReason;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\ApplicationIntegrationResource;
 use App\Models\ApplicationIntegration;
@@ -162,9 +163,12 @@ class IntegrationController extends Controller
     {
         $this->abortUnlessOwnerOrAdmin($request, $integration->owner_user_id, '他の社員の連携を操作する権限がありません。');
 
+        // 本人の停止は`user`、管理者が他の社員の連携を止めたときは`admin`(abortUnlessOwnerOrAdminで管理者に限られる)。
+        $isSelf = $integration->owner_user_id === $request->user()->id;
         $integration = $commandBus->dispatch(new RevokeIntegration(
             integrationId: $integration->id,
             revokedByUserId: $request->user()->id,
+            reason: $isSelf ? IntegrationRevocationReason::USER : IntegrationRevocationReason::ADMIN,
         ));
 
         return new ApplicationIntegrationResource($integration);
