@@ -13,13 +13,16 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * 外部利用者ID・QR・FIDO等をユーザーに紐付ける。生の値は保存せず`key_hash`のみ保存する
  * (CLAUDE.mdの設計原則12、生体情報そのものを保存しない)。
  *
+ * 削除は論理削除(`deleted_at`)で、SoftDeletesは使わない。利用者向けの一覧・身元解決は
+ * `whereNull('deleted_at')`で明示的に除外する(changeset 20261224-auth-key-disable-enable-delete 決定5・7)。
+ *
  * 主キーはUUID(HasUuids)。AuthenticationKeyAggregateが発番し、行の新規作成含めて
  * AuthenticationKeyProjectorがstored_eventsから作成・更新する
  * (docs/29-event-sourcing-framework-migration.md参照)。
  */
 #[Fillable([
     'id', 'user_id', 'key_type', 'display_name', 'key_hash', 'status', 'valid_from', 'valid_until',
-    'metadata_json', 'registered_by_user_id', 'registered_at', 'disabled_at',
+    'metadata_json', 'registered_by_user_id', 'registered_at', 'disabled_at', 'deleted_at',
 ])]
 class AuthenticationKey extends Model
 {
@@ -37,6 +40,7 @@ class AuthenticationKey extends Model
             'metadata_json' => 'array',
             'registered_at' => 'datetime',
             'disabled_at' => 'datetime',
+            'deleted_at' => 'datetime',
         ];
     }
 

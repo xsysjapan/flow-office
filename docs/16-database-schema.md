@@ -798,17 +798,18 @@ UC-D006の管理者モード(社員証NFCの現地登録)専用のスコープ�
 - display_name (利用者が付けるラベル。例:「本社ICカード」「右手人差し指」)
 - key_hash (認証キーの生値は保存しない。`HMAC-SHA256(app_secret, normalize(input))`のハッシュ値
   のみを保存し、検索・照合はハッシュ値で行う。docs/24-usecases-authentication-keys.md参照)
-- status (`active` / `suspended` / `disabled`)
+- status (`active` / `disabled`。無効化・有効化で切り替える。旧データの`suspended`は`disabled`として扱う)
 - valid_from / valid_until (nullable。有効期間)
 - metadata_json (nullable。生体認証端末が発行した外部利用者IDなど、`key_hash`とは別に
   保持したい付随情報。**指紋画像・顔画像・特徴量データ等の生体情報そのものは一切含めない**)
 - registered_by_user_id (本人 or 代理登録した管理者)
 - registered_at
-- disabled_at (nullable)
+- disabled_at (nullable。無効化の時刻。有効化で空に戻す)
+- deleted_at (nullable。論理削除の時刻。削除した行は一覧・身元解決から除外し、行・イベントは残す。SoftDeletesは使わず、クエリで明示的に除外する)
 - created_at / updated_at
 
 同一の認証キー(同一`key_type`+同一の生値からハッシュ化した`key_hash`)は、有効な
-(`status=active`かつ有効期間内の)行として複数ユーザーに重複登録できない
+(`status=active`・削除されていない・かつ有効期間内の)行として複数ユーザーに重複登録できない
 (`RegisterAuthenticationKeyHandler`が登録時に検証する。docs/24参照)。生体情報そのものを
 保存しない方針(CLAUDE.mdの設計原則12)を徹底するため、指紋認証・顔認証は必ず外部の
 生体認証端末側でテンプレート照合を完結させ、その端末が発行した「認証済み外部利用者ID」

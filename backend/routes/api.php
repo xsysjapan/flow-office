@@ -552,6 +552,8 @@ Route::middleware(['auth:sanctum', 'account.active', 'feature.route'])->group(fu
     Route::post('/users/me/authentication-keys', [AuthenticationKeyController::class, 'store']);
     Route::get('/users/{userId}/authentication-keys', [AuthenticationKeyController::class, 'indexForUser']);
     Route::post('/authentication-keys/{authenticationKey}/disable', [AuthenticationKeyController::class, 'disable']);
+    Route::post('/authentication-keys/{authenticationKey}/enable', [AuthenticationKeyController::class, 'enable']);
+    Route::delete('/authentication-keys/{authenticationKey}', [AuthenticationKeyController::class, 'destroy']);
 
     // --- 個人API・MCP連携 (docs/25-usecases-integrations-mcp.md UC-I001〜UC-I003) ---
     // 連携の登録・再発行・停止自体は連携トークンではなく本人の通常ログインセッションで行う

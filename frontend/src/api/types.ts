@@ -1690,7 +1690,7 @@ export type AuthenticationKeyType =
   | "external_system_user_id"
   | "custom";
 
-export type AuthenticationKeyStatus = "active" | "suspended" | "disabled";
+export type AuthenticationKeyStatus = "active" | "disabled";
 
 export interface AuthenticationKey {
   id: string;

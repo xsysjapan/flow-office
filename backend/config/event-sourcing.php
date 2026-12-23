@@ -90,7 +90,9 @@ use App\Domain\Attendance\Events\UserWorkStyleMonthlyAssignmentRemoved;
 use App\Domain\Attendance\Events\WorkStyleCreated;
 use App\Domain\Attendance\Events\WorkStyleDefaultChanged;
 use App\Domain\Attendance\Events\WorkStyleUpdated;
+use App\Domain\AuthenticationKey\Events\AuthenticationKeyDeleted;
 use App\Domain\AuthenticationKey\Events\AuthenticationKeyDisabled;
+use App\Domain\AuthenticationKey\Events\AuthenticationKeyEnabled;
 use App\Domain\AuthenticationKey\Events\AuthenticationKeyIssued;
 use App\Domain\BackOffice\Events\BackOfficeTaskAssigned;
 use App\Domain\BackOffice\Events\BackOfficeTaskCompleted;
@@ -501,6 +503,8 @@ return [
 
         'authentication_key.issued' => AuthenticationKeyIssued::class,
         'authentication_key.disabled' => AuthenticationKeyDisabled::class,
+        'authentication_key.enabled' => AuthenticationKeyEnabled::class,
+        'authentication_key.deleted' => AuthenticationKeyDeleted::class,
 
         'device.registered' => DeviceRegistered::class,
         'device.paired' => DevicePaired::class,

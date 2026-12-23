@@ -249,7 +249,9 @@
 ## AuthenticationKey (docs/24-usecases-authentication-keys.md)
 
 - `authentication_key.issued` (本人または管理者代理による認証キー登録。`key_hash`の発行を含む)
-- `authentication_key.disabled` (紛失・退職・交換時の無効化)
+- `authentication_key.disabled` (紛失・退職・交換時の無効化。`disabledByUserId`・`disabledAt`)
+- `authentication_key.enabled` (無効化したキーの有効化。`enabledByUserId`・`enabledAt`。同じ値の有効な行が他にあれば拒否する)
+- `authentication_key.deleted` (認証キーの削除。論理削除で`deleted_at`を設定する。`deletedByUserId`・`deletedAt`)
 
 ## Integration (docs/25-usecases-integrations-mcp.md)
 

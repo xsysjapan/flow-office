@@ -210,9 +210,13 @@ use App\Domain\Attendance\Handlers\UpdateShiftPatternHandler;
 use App\Domain\Attendance\Handlers\UpdateWorkStyleHandler;
 use App\Domain\Attendance\Handlers\WarnMonthCloseDeadlineHandler;
 use App\Domain\Attendance\Handlers\WarnUnsubmittedAttendanceHandler;
+use App\Domain\AuthenticationKey\Commands\DeleteAuthenticationKey;
 use App\Domain\AuthenticationKey\Commands\DisableAuthenticationKey;
+use App\Domain\AuthenticationKey\Commands\EnableAuthenticationKey;
 use App\Domain\AuthenticationKey\Commands\IssueAuthenticationKey;
+use App\Domain\AuthenticationKey\Handlers\DeleteAuthenticationKeyHandler;
 use App\Domain\AuthenticationKey\Handlers\DisableAuthenticationKeyHandler;
+use App\Domain\AuthenticationKey\Handlers\EnableAuthenticationKeyHandler;
 use App\Domain\AuthenticationKey\Handlers\IssueAuthenticationKeyHandler;
 use App\Domain\BackOffice\Commands\AssignBackOfficeTask;
 use App\Domain\BackOffice\Commands\AssignBackOfficeTasks;
@@ -614,6 +618,8 @@ return [
 
         IssueAuthenticationKey::class => IssueAuthenticationKeyHandler::class,
         DisableAuthenticationKey::class => DisableAuthenticationKeyHandler::class,
+        EnableAuthenticationKey::class => EnableAuthenticationKeyHandler::class,
+        DeleteAuthenticationKey::class => DeleteAuthenticationKeyHandler::class,
 
         RegisterIntegration::class => RegisterIntegrationHandler::class,
         AuthorizeMcpLink::class => AuthorizeMcpLinkHandler::class,

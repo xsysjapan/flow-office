@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Device;
 
+use App\Domain\AuthenticationKey\Commands\DeleteAuthenticationKey;
 use App\Domain\AuthenticationKey\Commands\DisableAuthenticationKey;
 use App\Domain\EventSourcing\CommandBus;
 use App\Models\AuthenticationKey;
@@ -196,10 +197,10 @@ class DeviceAdminModeTest extends TestCase
     }
 
     /**
-     * UC-D006の一覧は無効化済み(status=disabled)を返さない(docs/changesets/20261224-hide-disabled-authentication-keys 決定1)。
-     * active・suspendedは返り、行・イベントは残る。
+     * UC-D006の一覧は無効化済み(status=disabled)を返し(有効化できるため)、削除済み(deleted_at)は返さない
+     * (docs/changesets/20261224-auth-key-disable-enable-delete 決定5)。行・イベントは残る。
      */
-    public function test_admin_mode_user_keys_list_hides_disabled_keys_and_keeps_active_and_suspended(): void
+    public function test_admin_mode_user_keys_list_keeps_disabled_and_hides_deleted(): void
     {
         $admin = $this->admin();
         $employee = User::factory()->create();
@@ -211,36 +212,42 @@ class DeviceAdminModeTest extends TestCase
             'display_name' => '社員証(有効)',
             'raw_key_value' => 'nfc-employee-active-001',
         ])->assertCreated()->json('id');
-        $suspended = $this->withToken($token)->postJson("/api/devices/me/admin/users/{$employee->id}/authentication-keys", [
-            'key_type' => 'nfc_uid',
-            'display_name' => '社員証(停止)',
-            'raw_key_value' => 'nfc-employee-suspended-001',
-        ])->assertCreated()->json('id');
         $disabled = $this->withToken($token)->postJson("/api/devices/me/admin/users/{$employee->id}/authentication-keys", [
             'key_type' => 'nfc_uid',
             'display_name' => '社員証(無効)',
             'raw_key_value' => 'nfc-employee-disabled-001',
         ])->assertCreated()->json('id');
+        $deleted = $this->withToken($token)->postJson("/api/devices/me/admin/users/{$employee->id}/authentication-keys", [
+            'key_type' => 'nfc_uid',
+            'display_name' => '社員証(削除)',
+            'raw_key_value' => 'nfc-employee-deleted-001',
+        ])->assertCreated()->json('id');
 
-        AuthenticationKey::query()->whereKey($suspended)->update(['status' => 'suspended']);
         app(CommandBus::class)->dispatch(new DisableAuthenticationKey(
             authenticationKeyId: $disabled,
             disabledByUserId: $admin->id,
         ));
+        app(CommandBus::class)->dispatch(new DeleteAuthenticationKey(
+            authenticationKeyId: $deleted,
+            deletedByUserId: $admin->id,
+        ));
 
-        $this->assertEqualsCanonicalizing([$active, $suspended], $this->listedAdminModeKeyIds($token, $employee));
+        $this->assertEqualsCanonicalizing([$active, $disabled], $this->listedAdminModeKeyIds($token, $employee));
 
-        // 無効化済みの行は残る(Projectorは削除しない)。
+        // 無効化・削除済みの行は残る(Projectorは削除しない)。
         $row = AuthenticationKey::query()->find($disabled);
         $this->assertNotNull($row);
         $this->assertSame('disabled', $row->status);
         $this->assertNotNull($row->disabled_at);
+        $deletedRow = AuthenticationKey::query()->find($deleted);
+        $this->assertNotNull($deletedRow);
+        $this->assertNotNull($deletedRow->deleted_at);
     }
 
     /**
-     * 無効化は一覧に即時に反映され、同じ社員の他の行・他の社員の行には影響しない。
+     * 削除は一覧に即時に反映され、同じ社員の他の行・他の社員の行には影響しない(無効化は一覧に残る)。
      */
-    public function test_admin_mode_user_keys_list_removes_a_key_at_once_and_only_shows_the_target_users_rows(): void
+    public function test_admin_mode_user_keys_list_removes_a_deleted_key_at_once_and_only_shows_the_target_users_rows(): void
     {
         $admin = $this->admin();
         $employee = User::factory()->create();
@@ -268,6 +275,12 @@ class DeviceAdminModeTest extends TestCase
         app(CommandBus::class)->dispatch(new DisableAuthenticationKey(
             authenticationKeyId: $target,
             disabledByUserId: $admin->id,
+        ));
+        $this->assertEqualsCanonicalizing([$target, $kept], $this->listedAdminModeKeyIds($token, $employee), '無効化した行は残る');
+
+        app(CommandBus::class)->dispatch(new DeleteAuthenticationKey(
+            authenticationKeyId: $target,
+            deletedByUserId: $admin->id,
         ));
 
         $this->assertSame([$kept], $this->listedAdminModeKeyIds($token, $employee));
