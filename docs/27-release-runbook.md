@@ -987,9 +987,7 @@ mcp/はbackend/とは別データベースを使う(独立したLaravelアプリ
      **デプロイ前に`setup-mcp-env`を1回実行する**(実行しないと管理画面からのOAuthアプリの操作は「MCPが設定されていません」になる)。
 2. **未設定・未到達のときの挙動**: backendは「MCPが設定されていません」(未設定)または「OAuthアプリの管理サーバー(MCP)に接続できませんでした。」(到達不能・非2xx)を422で返し、
    何も記録しない。mcpの内部APIは未設定なら404・無効なら503・シークレットの誤りは401。既存の認定・連携の機能には影響しない。
-3. **権限の付与(既存環境)**: 管理者ロールへ`integration.manage`(連携の一覧・削除)と`mcp_client.manage`(OAuthアプリ管理)を付与する。
-   先に`php artisan access-control:grant-admin-permissions`で試し実行し、表示を確認してから`--execute`で実行する(管理画面の運用コマンドからも実行できる。
-   付与は`role.permissions_changed`として記録。付与済みなら何もしない)。新規環境は`AccessControlSeeder`が付与する。
+3. **権限の付与(既存環境)**: 既存環境では、デプロイ後に管理画面のロール権限設定で管理者ロール(admin)へ`integration.manage`(連携管理)と`mcp_client.manage`(OAuthアプリ管理)を付与する(新規環境はシーダーが付与)。
 4. **既存のCLIクライアント**: `php artisan mcp:register-client`で作ったクライアントは、そのまま一覧に出る(`registration_type`=`pre_registered`)。
    管理画面からの変更・削除の対象になる。CLIは補助として残る。
 5. **確認**: 管理者で「OAuthアプリ」を開き、一覧が出ること(未設定ならMCP未設定の案内)、試しに公開クライアントを登録して削除できること。

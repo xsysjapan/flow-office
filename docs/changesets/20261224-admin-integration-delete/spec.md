@@ -23,7 +23,7 @@
 ### 2.1 実装での確定事項(2026-12-24)
 - 管理用の2ルートに`feature:administration`を併用。能力を限定したトークンは管理操作・他人の連携の削除を403。`status`・`client_type`の不正値は422。
 - 画面は「システム」グループ(`administration.settings`)。1280pxの管理画面(本文702px)で全列が収まるよう、許可された操作は要約(「先頭の表示名 ほかN件」、全件はtitleと読み上げ)、接続日と最終利用は1列。既知の見た目の弱点: 種別・名称の列が狭く折り返す(許容)。
-- 導入済みの環境の管理者ロールには`integration.manage`が自動では付かない。付与の運用コマンドは`20261224-admin-oauth-client-management`の実装でまとめて追加する(`access-control:grant-admin-permissions`。`20261224-admin-oauth-client-management`で追加済み)。
+- 導入済みの環境の管理者ロールには`integration.manage`が自動では付かない。既存環境では、デプロイ後に管理画面のロール権限設定で管理者ロール(admin)へ`integration.manage`(連携管理)と`mcp_client.manage`(OAuthアプリ管理)を付与する(新規環境はシーダーが付与)。
 
 ## 3. 対象外
 管理者による他人の連携の無効化・有効化・再発行・許可範囲変更の画面操作、所有者への通知、履歴画面、組織(社員でない所有者)の連携を新しく作る機能(所有者が社員でない行があれば`owner=null`として表示・削除できるのみ)。

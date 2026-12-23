@@ -355,8 +355,7 @@ Permissionごとに利用可能なScopeを`PermissionScopeType`で定義する�
 
 権限`mcp_client.manage`(OAuthアプリ管理。全社。名称「OAuthアプリ管理」)は、OAuth2クライアント(MCPクライアント)の登録・変更・
 削除の権限で、管理者ロールだけに付ける(変更セット `20261224-admin-oauth-client-management` 決定8)。登録時の「認定アプリにする」は
-別の権限`mcp_client.trust`も必要。既存環境は運用コマンド`access-control:grant-admin-permissions`(試し実行が既定)で、
-`integration.manage`(連携管理)と`mcp_client.manage`をまとめて管理者ロールへ付与する。
+別の権限`mcp_client.trust`も必要。既存環境では、デプロイ後に管理画面のロール権限設定で管理者ロール(admin)へ`integration.manage`(連携管理)と`mcp_client.manage`を付与する(新規環境はシーダーが付与)。
 
 「承認できるPermission」と実際の承認担当者は分離する。Permissionは承認操作の可否だけを表し、
 個々の申請の実担当者は申請時に生成される承認タスクで決定する。異動時には権限の付け替えではなく、
