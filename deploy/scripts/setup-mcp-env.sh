@@ -4,18 +4,21 @@
 # 呼び出す。初回セットアップ時、または共有シークレットのローテーション(overwrite=true)のときだけ使う。
 #
 # 対象はMCP連携の変数だけ(DB接続・APP_KEY・Entra資格情報は手動で管理する。docs/28-github-actions-deploy.md 2.3節)。
+# MCP連携の変数: MCP_LINK_REQUEST_KEY・MCP_LINK_SHARED_SECRET(乱数・両アプリで同じ値)、
+# MCP_ADMIN_SHARED_SECRET(OAuthクライアントの管理内部API用の乱数。MCP_LINK_*とは別の値・両アプリで同じ値)、
+# MCP_ADMIN_BASE_URL(backendのみ。既定は $APP_URL/mcp)。
 # shared/backend/.env と shared/mcp/.env が既に存在することを前提とし、無ければエラー終了する(新規作成はしない)。
 #
 # 使い方: setup-mcp-env.sh <BASE_DIR> <APP_PUBLIC_URL> <OVERWRITE(true|false)> <DCR_MODE(unchanged|true|false)> <REDIRECT_DOMAINS>
 #
-# OVERWRITE は共有シークレット(MCP_LINK_*)の再生成と既存のMCP値の上書きにだけ作用する。
+# OVERWRITE は共有シークレット(MCP_LINK_*・MCP_ADMIN_SHARED_SECRET)の再生成と既存のMCP値の上書きにだけ作用する。
 # DCR_MODE は OVERWRITE と無関係に、明示された値で DCR のキーを更新する(値が違えば更新=入力が同意)。
 #   unchanged : MCP_DCR_ENABLED・MCP_REDIRECT_DOMAINS の両方に触れない(既定)
 #   true      : MCP_DCR_ENABLED=true を設定する。MCP_REDIRECT_DOMAINS は REDIRECT_DOMAINS が空でなければ
 #               設定し(カンマ区切りの https://<host>[:port] 形式のみ可)、空なら両方に触れない。
 #               キーが無いままなら config の既定オリジン(claude.ai・claude.com・chatgpt.com・agent.meta.ai)を使う
 #   false     : MCP_DCR_ENABLED=false を設定する(MCP_REDIRECT_DOMAINS には触れない)
-# DCRの更新ではシークレット(MCP_LINK_*)に触れない(OVERWRITE=false のとき)。
+# DCRの更新ではシークレット(MCP_LINK_*・MCP_ADMIN_*)に触れない(OVERWRITE=false のとき)。
 #
 # 値はログに出さない(ログにはキー名と「設定」「維持」のみ)。.envはsourceせず、grep/awkで扱う。
 set -euo pipefail
@@ -177,7 +180,7 @@ set_if_empty() {
   fi
 }
 
-# 乱数(MCP_LINK_REQUEST_KEY・MCP_LINK_SHARED_SECRET)の設定。
+# 乱数(MCP_LINK_REQUEST_KEY・MCP_LINK_SHARED_SECRET・MCP_ADMIN_SHARED_SECRET)の設定。
 # 同一の値をbackendとmcpに書く。既存値の扱いは次のとおり:
 #   overwrite=true            : 両方を新しい乱数で更新する
 #   両方とも空                : 新しい乱数を両方へ書く
@@ -235,11 +238,13 @@ set_dcr_key() {
 
 set_shared_secret MCP_LINK_REQUEST_KEY
 set_shared_secret MCP_LINK_SHARED_SECRET
+set_shared_secret MCP_ADMIN_SHARED_SECRET
 
 set_if_empty mcp "$MCP_ENV" MCP_ENABLED true
 set_if_empty mcp "$MCP_ENV" MCP_FRONTEND_LINK_URL "$APP_URL/mcp-link"
 set_if_empty mcp "$MCP_ENV" MCP_BACKEND_API_BASE_URL "$APP_URL/api/"
 set_if_empty backend "$BACKEND_ENV" MCP_LINK_CALLBACK_ALLOWED "$APP_URL/mcp/oauth/link/callback"
+set_if_empty backend "$BACKEND_ENV" MCP_ADMIN_BASE_URL "$APP_URL/mcp"
 
 # DCR。DCR_MODE=unchangedのときは両キーに触れない(既存の値もそのまま残す)
 case "$DCR_MODE" in
@@ -259,7 +264,7 @@ esac
 
 # 書き込み後の確認: 必要な値が空でないこと、共有シークレットが両ファイルで一致すること(値は表示しない)
 verify_failed=0
-for key in MCP_LINK_REQUEST_KEY MCP_LINK_SHARED_SECRET MCP_FRONTEND_LINK_URL MCP_ENABLED MCP_BACKEND_API_BASE_URL; do
+for key in MCP_LINK_REQUEST_KEY MCP_LINK_SHARED_SECRET MCP_ADMIN_SHARED_SECRET MCP_FRONTEND_LINK_URL MCP_ENABLED MCP_BACKEND_API_BASE_URL; do
   if [ -z "$(get_value "$MCP_ENV" "$key")" ]; then
     echo "verify: empty $key in $MCP_ENV" >&2
     verify_failed=1
@@ -283,21 +288,21 @@ case "$DCR_MODE" in
     fi
     ;;
 esac
-for key in MCP_LINK_REQUEST_KEY MCP_LINK_SHARED_SECRET MCP_LINK_CALLBACK_ALLOWED; do
+for key in MCP_LINK_REQUEST_KEY MCP_LINK_SHARED_SECRET MCP_ADMIN_SHARED_SECRET MCP_ADMIN_BASE_URL MCP_LINK_CALLBACK_ALLOWED; do
   if [ -z "$(get_value "$BACKEND_ENV" "$key")" ]; then
     echo "verify: empty $key in $BACKEND_ENV" >&2
     verify_failed=1
   fi
 done
-for key in MCP_LINK_REQUEST_KEY MCP_LINK_SHARED_SECRET; do
+for key in MCP_LINK_REQUEST_KEY MCP_LINK_SHARED_SECRET MCP_ADMIN_SHARED_SECRET; do
   if [ "$(get_value "$MCP_ENV" "$key")" != "$(get_value "$BACKEND_ENV" "$key")" ]; then
     echo "verify: $key differs between mcp and backend" >&2
     verify_failed=1
   fi
 done
 if [ "$verify_failed" -ne 0 ]; then
-  echo "MCP link settings verification failed (see above). Backups are kept as .env.bak.$TIMESTAMP." >&2
+  echo "MCP link/admin settings verification failed (see above). Backups are kept as .env.bak.$TIMESTAMP." >&2
   exit 1
 fi
 
-echo "== done: MCP link settings are in place (config:cache is not run; it is applied on the next deploy) =="
+echo "== done: MCP link/admin settings are in place (config:cache is not run; it is applied on the next deploy) =="

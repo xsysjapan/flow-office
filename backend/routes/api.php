@@ -38,6 +38,7 @@ use App\Http\Controllers\Api\HolidayCalendarSourceController;
 use App\Http\Controllers\Api\IntegrationController;
 use App\Http\Controllers\Api\McpLinkController;
 use App\Http\Controllers\Api\McpClientTrustController;
+use App\Http\Controllers\Api\OAuthClientController;
 use App\Http\Controllers\Api\McpLinkExchangeController;
 use App\Http\Controllers\Api\McpLinkRevokeController;
 use App\Http\Controllers\Api\LeaveBalanceController;
@@ -608,6 +609,13 @@ Route::middleware(['auth:sanctum', 'account.active', 'integration.enabled', 'fea
 
     // --- システム管理エンドポイント。旧ユーザーロールではなく管理Featureと実効Permissionで制御する。 ---
     Route::prefix('admin')->middleware('feature:administration')->group(function () {
+        // OAuthアプリ(OAuth2クライアント)の登録・変更・削除(docs/changesets/20261224-admin-oauth-client-management)。権限 mcp_client.manage。
+        // clientIdはPassportのUUID(36文字以内)。
+        Route::get('/oauth-clients', [OAuthClientController::class, 'index'])->middleware('permission:mcp_client.manage,any');
+        Route::post('/oauth-clients', [OAuthClientController::class, 'store'])->middleware('permission:mcp_client.manage,any');
+        Route::patch('/oauth-clients/{clientId}', [OAuthClientController::class, 'update'])->where('clientId', '[A-Za-z0-9\-]{1,36}')->middleware('permission:mcp_client.manage,any');
+        Route::delete('/oauth-clients/{clientId}', [OAuthClientController::class, 'destroy'])->where('clientId', '[A-Za-z0-9\-]{1,36}')->middleware('permission:mcp_client.manage,any');
+
         // 申請種別マスタ (docs/10-usecases-workflow.md UC-W001, docs/15 UC-M002)
         Route::post('/request-types', [RequestTypeController::class, 'store'])->middleware('permission:request_type.manage,any');
         Route::put('/request-types/{requestType}', [RequestTypeController::class, 'update'])->middleware('permission:request_type.manage,any');

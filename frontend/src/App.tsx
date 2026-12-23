@@ -55,6 +55,7 @@ import { AiConnectSetupPage } from "./pages/admin/AiConnectSetupPage";
 import { AdminDashboardPage } from "./pages/admin/AdminDashboardPage";
 import { DeviceListPage } from "./pages/admin/DeviceListPage";
 import { IntegrationAdminPage } from "./pages/admin/IntegrationAdminPage";
+import { OAuthClientAdminPage } from "./pages/admin/OAuthClientAdminPage";
 import { ExternalIntegrationConnectionsPage } from "./pages/admin/ExternalIntegrationConnectionsPage";
 import { MyIntegrationsPage } from "./pages/integrations/MyIntegrationsPage";
 import { McpLinkPage } from "./pages/integrations/McpLinkPage";
@@ -261,6 +262,7 @@ function App() {
             <Route path="attendance" element={<AttendanceReferencePage />} />
             <Route path="devices" element={<DeviceListPage />} />
             <Route path="integrations" element={<IntegrationAdminPage />} />
+            <Route path="oauth-clients" element={<OAuthClientAdminPage />} />
             <Route path="audit-log" element={<AuditLogPage />} />
             <Route
               path="attendance-export"

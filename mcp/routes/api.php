@@ -1,7 +1,9 @@
 <?php
 
+use App\Http\Controllers\Internal\OAuthClientController;
 use App\Http\Controllers\OAuth\ProtectedResourceMetadataController;
 use App\Http\Controllers\OAuth\RegisterClientController;
+use App\Http\Middleware\EnsureAdminSecret;
 use App\Http\Middleware\EnsureMcpEnabled;
 use App\Http\Middleware\EnsureTokenNotRevoked;
 use App\Http\Middleware\ValidateTokenResource;
@@ -35,6 +37,18 @@ Route::middleware(EnsureMcpEnabled::class)->group(function () {
             ->middleware('throttle:10,1')
             ->name('mcp.oauth.register');
     }
+
+    // OAuthクライアントの管理内部API(backendの管理画面から呼ぶ。changesets/20261224-admin-oauth-client-management)。
+    // throttle(IP単位)を認証より前に適用し、共有シークレット(X-Mcp-Admin-Secret)で認証する(EnsureAdminSecret)。
+    Route::prefix('internal/clients')
+        ->middleware(['throttle:30,1', EnsureAdminSecret::class])
+        ->name('mcp.internal.clients.')
+        ->group(function () {
+            Route::get('/', [OAuthClientController::class, 'index'])->name('index');
+            Route::post('/', [OAuthClientController::class, 'store'])->name('store');
+            Route::patch('/{id}', [OAuthClientController::class, 'update'])->name('update');
+            Route::delete('/{id}', [OAuthClientController::class, 'destroy'])->name('destroy');
+        });
 
     // MCPエンドポイント(Streamable HTTP)。Bearer保護(Passportのauth:apiガード)。
     Mcp::web(config('mcp.path', '/'), FlowOfficeServer::class)

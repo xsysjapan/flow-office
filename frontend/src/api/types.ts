@@ -1787,6 +1787,30 @@ export interface CertifiedMcpClient {
   trusted_at: string;
 }
 
+/** 管理者向けOAuthアプリ(OAuth2クライアント)の登録方法。`unknown`は管理側に残っていて(孤児)登録情報が無いもの。 */
+export type OAuthClientRegistrationType = 'pre_registered' | 'dynamic' | 'unknown';
+
+/** 管理者向けOAuthアプリの一覧の1件(`GET /admin/oauth-clients`)。 */
+export interface OAuthClient {
+  client_id: string;
+  name: string;
+  redirect_uris: string[];
+  /** true=機密クライアント(シークレットあり)、false=公開クライアント(PKCE)。 */
+  is_confidential: boolean;
+  registration_type: OAuthClientRegistrationType;
+  is_certified: boolean;
+  /** このアプリで連携中(有効・無効)の連携数。 */
+  integration_count: number;
+  created_at: string | null;
+  /** MCP側に存在せず、連携・認定だけが残っている(孤児)。 */
+  is_orphan: boolean;
+}
+
+/** OAuthアプリの登録結果(`POST /admin/oauth-clients`)。`client_secret`は登録直後のこの1回だけ返る(機密のみ。公開はnull)。 */
+export interface OAuthClientCreated extends OAuthClient {
+  client_secret: string | null;
+}
+
 /** UC-N001: 自分宛て通知。confirmed_atがnullなら未読。 */
 export interface Notification {
   id: string;

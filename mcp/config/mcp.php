@@ -49,6 +49,14 @@ return [
     'link_nonce_ttl_minutes' => 10,
     'link_request_ttl_minutes' => 10,
 
+    /*
+     * OAuthクライアントの管理内部API(/internal/clients。backendの管理画面から呼ぶ。
+     * docs/changesets/20261224-admin-oauth-client-management)の共有シークレット(ヘッダ X-Mcp-Admin-Secret)。
+     * MCP_LINK_SHARED_SECRET とは別の値にする。未設定のときは内部APIが404(admin_api_disabled)を返す。
+     * 比較は hash_equals。値をログ・監査・例外メッセージに出さない。
+     */
+    'admin_shared_secret' => env('MCP_ADMIN_SHARED_SECRET'),
+
     'oauth' => [
         'access_token_ttl_minutes' => (int) env('MCP_OAUTH_ACCESS_TOKEN_TTL_MINUTES', 15),
         'refresh_token_ttl_days' => (int) env('MCP_OAUTH_REFRESH_TOKEN_TTL_DAYS', 30),

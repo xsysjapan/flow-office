@@ -3,7 +3,9 @@
 namespace Tests\Feature\Oauth;
 
 use App\Models\McpAuditLog;
+use App\Models\PendingIntegrationRevocation;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\Http;
 use Tests\Concerns\DrivesOAuthFlow;
 use Tests\TestCase;
@@ -109,7 +111,7 @@ class SecretsNotLoggedTest extends TestCase
             '*/attendance/clock-in' => Http::response(['message' => 'Unauthenticated.'], 401),
             // 通知は失敗する(タイムアウト)。失敗の経路でもメールがログ・監査に出ないこと。
             '*/integrations/mcp-link/revoke' => function () {
-                throw new \Illuminate\Http\Client\ConnectionException('Operation timed out');
+                throw new ConnectionException('Operation timed out');
             },
         ]);
 
@@ -117,9 +119,41 @@ class SecretsNotLoggedTest extends TestCase
             ->assertStatus(401);
 
         $dump = (string) @file_get_contents($this->logFile).json_encode(McpAuditLog::query()->get()->toArray());
-        $this->assertSame(1, \App\Models\PendingIntegrationRevocation::query()->count(), 'the failed notice is kept for retry');
+        $this->assertSame(1, PendingIntegrationRevocation::query()->count(), 'the failed notice is kept for retry');
         foreach ($secrets as $secret) {
             $this->assertStringNotContainsString((string) $secret, $dump);
         }
+    }
+
+    public function test_client_secret_and_admin_secret_do_not_appear_in_logs_audit_or_error_responses(): void
+    {
+        $adminSecret = TestCase::ADMIN_SHARED_SECRET;
+        $headers = ['X-Mcp-Admin-Secret' => $adminSecret];
+
+        // 機密クライアントの登録(成功応答には client_secret が1回だけ出る。ログ・監査・以後の応答には出ない)
+        $created = $this->withHeaders($headers)->postJson('/internal/clients', [
+            'name' => 'Secret check', 'redirect_uris' => ['https://secret-check.example/cb'], 'is_confidential' => true,
+        ])->assertStatus(201);
+        $clientSecret = (string) $created->json('client_secret');
+        $this->assertNotSame('', $clientSecret);
+
+        $responses = [];
+        $responses[] = $this->postJson('/internal/clients', [
+            'name' => 'Wrong secret', 'redirect_uris' => ['https://wrong.example/cb'], 'is_confidential' => true,
+        ], ['X-Mcp-Admin-Secret' => 'wrong-'.$adminSecret])->getContent();
+        $responses[] = $this->withHeaders($headers)->postJson('/internal/clients', [
+            'name' => 'Invalid', 'redirect_uris' => ['http://evil.example/cb'], 'is_confidential' => true,
+        ])->getContent();
+        $responses[] = $this->withHeaders($headers)->getJson('/internal/clients')->getContent();
+        $responses[] = $this->withHeaders($headers)->patchJson('/internal/clients/'.$created->json('client_id'), [
+            'name' => 'Renamed', 'redirect_uris' => ['https://secret-check.example/cb'],
+        ])->getContent();
+
+        $dump = (string) @file_get_contents($this->logFile)
+            .json_encode(McpAuditLog::query()->get()->toArray())
+            .implode('', $responses);
+        $this->assertStringNotContainsString($clientSecret, $dump);
+        $this->assertStringNotContainsString($adminSecret, $dump);
+        $this->assertGreaterThan(0, McpAuditLog::query()->count());
     }
 }

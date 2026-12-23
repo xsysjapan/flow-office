@@ -23,7 +23,7 @@ php artisan serve --port=8090
 php artisan test
 ```
 
-環境変数(`MCP_ENABLED`・`MCP_FRONTEND_LINK_URL`・`MCP_LINK_SHARED_SECRET`・`MCP_LINK_REQUEST_KEY`・
+環境変数(`MCP_ENABLED`・`MCP_FRONTEND_LINK_URL`・`MCP_LINK_SHARED_SECRET`・`MCP_LINK_REQUEST_KEY`・`MCP_ADMIN_SHARED_SECRET`(管理内部API `/internal/clients`。未設定=404)・
 `MCP_DCR_ENABLED`・`MCP_REDIRECT_DOMAINS`・`MCP_ALLOWED_ORIGINS`・`MCP_BACKEND_API_BASE_URL`等)は
 `.env.example`と`mcp/README.md`を参照。
 DCR(`MCP_DCR_ENABLED`)は既定で無効。有効にすると`/oauth/register`が開き、許可したオリジン配下のredirect URIだけを受け付ける。許可オリジンは`MCP_REDIRECT_DOMAINS`が未設定のとき既定(`config/mcp.php`: claude.ai・claude.com・chatgpt.com・agent.meta.ai。実機未確認のものを含む)、空文字は許可なし、値ありはその値だけ(既定は使わない)
@@ -43,7 +43,9 @@ app/
 │                        IntegrationRevocationNotifier(backendへの失効・置換の通知。送信はレスポンス後。失敗は再送待ちへ)等
 ├── OAuth/Grants/        PKCE S256限定の認可コードグラント、backend確認つきrefreshグラント
 ├── Http/Controllers/OAuth/  認可(/oauth/authorize)・login・link/callback・DCR・PRM
-├── Http/Middleware/     EnsureMcpEnabled(503)、EnsureTokenNotRevoked(401)
+├── Http/Middleware/     EnsureMcpEnabled(503)、EnsureTokenNotRevoked(401)、EnsureAdminSecret(内部管理API: 404/401)
+├── Http/Controllers/Internal/  OAuthClientController(/internal/clients: OAuthクライアントの一覧・登録・変更・削除。backendの管理画面から呼ぶ)
+├── OAuth/               ClientRegistrar(名前・redirect URIの検証と作成・更新。CLIと内部APIで共有)、ClientDeleter(トークン失効・クライアント削除)
 ├── Console/Commands/    mcp:register-client, mcp:prune-audit-logs, mcp:prune-clients, mcp:retry-revocation-notices
 └── Models/              McpUser, McpClient, McpUserBackendToken, McpAuditLog, PendingIntegrationRevocation,
                           attendance_import_sessions等(docs/26参照)
@@ -86,5 +88,9 @@ mcp/固有のスキルは現状なし。
 確認フロー(下書き→確認→確定か、直接確定か)はmcp/の方針として`ConfirmationPolicy`に分離し、backendの仕様にしない。
 既定は直接確定(`MCP_CONFIRM_SUBMIT=direct`。未確認のAI推定値で止めない。原則11の改定)。`draft_confirm`にすると未確認の重要項目が残る間は申請を拒否する。
 テストの層・契約フィクスチャの扱いは`.claude/skills/domain-test`の「MCP(mcp/)のユースケース層とテスト」と変更セット`20261220-mcp-scenario-tests-approver`を参照。
+
+OAuthクライアントの管理内部API(`/internal/clients`・`X-Mcp-Admin-Secret`)とredirect URIの検証規則は`mcp/README.md`の「OAuthクライアントの管理内部API」節を参照。
+検証の正は`App\OAuth\ClientRegistrar`(CLI `mcp:register-client`と共有)。redirect URIの規則を変えるときは`mcp/README.md`の表と`backend/`のFormRequestも同時に変える。
+削除は`App\OAuth\ClientDeleter`(TokenRevokerは使わない。backendへ通知しない)。
 
 既知の制約: RFC 8707(resource)・RFC 7009(revoke)・CIMD・RFC 9207は未対応。

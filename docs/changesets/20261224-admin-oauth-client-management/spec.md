@@ -1,7 +1,7 @@
 # 管理画面でOAuth2アプリ(クライアント)を登録・保守できるようにする
 
 - 日付: 2026-12-24
-- ステータス: 実装中(独立レビュー反映済み=§2.1。ユーザー指示 2026-12-24「管理画面で任意のOAuth2アプリの設定もできるようにしてください」。補足の回答: 「MCPに限らないCLIで行なっている登録処理とメンテナンスです」「にん」→追加の指示「認定設定の他、任意のアプリのメンテ。目的が違うなら画面を分ける」。決定7・11)
+- ステータス: 完了(独立レビュー反映済み=§2.1。ユーザー指示 2026-12-24「管理画面で任意のOAuth2アプリの設定もできるようにしてください」。補足の回答: 「MCPに限らないCLIで行なっている登録処理とメンテナンスです」「にん」→追加の指示「認定設定の他、任意のアプリのメンテ。目的が違うなら画面を分ける」。決定7・11)
 - 解釈と前提: 現在CLI(`php artisan mcp:register-client`・`mcp:prune-clients`)で行っているOAuth2クライアントの登録・保守を管理画面からできるようにする。登録するアプリはAIアプリに限らず任意(Claude・ChatGPT・Muse・自作アプリ等)。「にん」は、登録時に「認定アプリ」にできること、と解釈した(違っていれば決定7を直す)。
 
 ## 1. 事実
@@ -37,12 +37,14 @@
 | R6 | redirect URIの検証 | `https`のみ。`http`は**ホストが完全一致で`localhost`・`127.0.0.1`・`[::1]`**のときだけ許可。userinfo(`user@`)・フラグメント・ワイルドカード・`\`・パスの`..`・カスタムスキーム(RFC 8252のネイティブアプリ)は**対象外(不可)**。1〜10件、各2048文字以内、重複不可(正規化後)。検証は**backend(FormRequest)とmcp(`ClientRegistrar`)の両方**で同じ規則(規則表をmcp/README.mdとdocs/25に1か所で記載)。編集(`PATCH`)も同じ検証。管理者登録は`MCP_REDIRECT_DOMAINS`(DCRの許可オリジン)を**受けない**。「検証済み」=承認ページで未検証の警告が出ない、の意味 |
 | R7 | 機密クライアント | 機密+PKCEのトークン交換(`/oauth/token`にclient_secretとcode_verifier)を受け入れテストに入れる(公開と機密の両方で`AuthorizationFlowTest`相当)。内部APIのルート名は`mcp.oauth.register`にしない(`McpClient::creating`がDCR判定に使うため)。シークレットはPassportのハッシュ保存、平文は作成直後のレスポンスのみ |
 | R8 | 認証・露出 | 内部APIは`MCP_ENABLED=false`のとき503(管理操作もできない)。`hash_equals`で比較、不一致は`throttle:30,1`(IP単位)。シークレット・リクエスト本文・client_secretをログ・監査・例外メッセージに出さない(backendの`Http::`の例外はcatchして固定メッセージにする)。`SecretsNotLoggedTest`に追加。mcp監査に操作者は残せず、backendの`stored_events`が正である旨を書く |
-| R9 | デプロイ | `setup-mcp-env`の`set_shared_secret`に`MCP_ADMIN_SHARED_SECRET`を追加し、両ファイル一致の検証対象に入れる。`MCP_ADMIN_BASE_URL`は未設定なら`$APP_URL/mcp`(`MCP_BACKEND_API_BASE_URL`と同じ導出に揃える)。**デプロイ前に`setup-mcp-env`を1回実行**。未設定時: mcpの内部APIは404、backendは「MCPが設定されていません」。docs/27に手順 |
+| R9 | デプロイ | `setup-mcp-env`の`set_shared_secret`に`MCP_ADMIN_SHARED_SECRET`を追加し、両ファイル一致の検証対象に入れる。`MCP_ADMIN_BASE_URL`は、アプリ(config)側では導出せず、`setup-mcp-env`が backend の .env に `${APP_URL}/mcp` を設定する。アプリ側で未設定のときは「MCPが設定されていません」。**デプロイ前に`setup-mcp-env`を1回実行**。未設定時: mcpの内部APIは404、backendは「MCPが設定されていません」。docs/27に手順 |
 | R10 | 削除途中の失敗(孤児) | 削除は冪等: mcpの`DELETE`は存在しないidでも204。backendの`DELETE /admin/oauth-clients/{id}`は204を返し、**mcpに無くてもbackendに連携・認定が残っていれば掃除する**(`DeleteMcpClient`は両方を処理)。一覧には、mcpに無くbackendにだけ連携・認定が残るclient_idを「MCPに存在しません(孤児)」として出し、削除できる(`is_orphan`) |
 | R11 | エラーと方針 | 内部API・backend APIとも、エラーは`{message, error_code}`(401・404・422・503)。`PATCH`の存在しないidは404、`DELETE`は204。backendはmcpの422を想定外として一律422に変換(自分のFormRequestで先に弾く)。契約フィクスチャは内部APIの成功(一覧・登録の公開/機密・更新)と401・503を入れる |
 | R12 | 一覧と編集の細部 | ページングなし、名前昇順(client_idが同順の決め手)。client_idは完全表示・コピー。DCR由来(`registration_type=dynamic`)は**削除のみ**(編集不可)。同名の登録は許可し、登録ダイアログに警告を出す。編集の影響(redirect URIを変えても発行済みトークンは有効、新しい認可から新URI。名前を変えても既存連携の`client_name`スナップショットは追随しない)をdocsに明記 |
 | R13 | 集約 | イベント`mcp_client.registered`・`updated`・`deleted`は、既存の`McpClientTrustAggregate`がclientIdをUUIDとしているなら**同じ集約に足す**(同じUUIDの別集約は`stored_events`のバージョンが衝突するため作らない)。`deleted`後の`trust`・`update`はDomainRuleException。実装前に集約のUUIDの付け方を確認して報告 |
 | R14 | OpenAPI・命名 | `api-design`スキルに従う(真偽値は`is_*`、OpenAPI注釈) |
+
+R15 実装での確定: mcp内部APIのエラーは`{message,error_code}`、backendの管理APIは既存の`{message}`+Laravel標準の422(`error_code`なし)。認定の権限不足は422、`mcp_client.manage`不足は403。同じclient_idの再登録は DomainRuleException。契約フィクスチャ(backend↔mcp)は作らず、双方のテストが同じJSONの形を独立に検証する(ドリフトは既知の限界)。UCは docs/25 の UC-I009。
 
 ## 3. ドキュメントへの影響
 docs/25(UC-I006「管理者がOAuthアプリを登録・保守する」を追加。事前登録の記述を管理画面の手順に直し、CLIは補助とする)、docs/17(`mcp_client.registered`・`updated`・`deleted`)、docs/27(`MCP_ADMIN_SHARED_SECRET`・`MCP_ADMIN_BASE_URL`の設定、運用手順)、`.github/workflows/setup-mcp-env.yml`(シークレット生成・環境変数)、mcp/README.md・CLAUDE.md、権限カタログの参照ドキュメント。

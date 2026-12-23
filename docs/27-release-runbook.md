@@ -978,6 +978,27 @@ backend/の`.env`にも`MCP_LINK_REQUEST_KEY`・`MCP_LINK_SHARED_SECRET`(mcp/と
 mcp/はbackend/とは別データベースを使う(独立したLaravelアプリ)。DB作成・ユーザー作成を
 別途行うこと。
 
+### OAuthアプリの管理(管理画面からの登録・変更・削除。変更セット `20261224-admin-oauth-client-management`)のリリース手順
+
+1. **環境変数**: backendとmcpに、同じ値の`MCP_ADMIN_SHARED_SECRET`(内部管理APIの共有シークレット。`MCP_LINK_SHARED_SECRET`とは別の値)を設定する。
+   - backend: `MCP_ADMIN_BASE_URL`(mcpのベースURL。例 `https://example.com/flow-office/mcp`。未設定なら`$APP_URL/mcp`と同じ導出に揃える)と`MCP_ADMIN_SHARED_SECRET`。
+   - mcp: `MCP_ADMIN_SHARED_SECRET`(backendと一致させる)。`MCP_ENABLED=false`のときは内部APIも503になる。
+   - 本番では`setup-mcp-env`ワークフローの`set_shared_secret`が`MCP_ADMIN_SHARED_SECRET`を生成・両方へ配り、一致を検査する。
+     **デプロイ前に`setup-mcp-env`を1回実行する**(実行しないと管理画面からのOAuthアプリの操作は「MCPが設定されていません」になる)。
+2. **未設定・未到達のときの挙動**: backendは「MCPが設定されていません」(未設定)または「OAuthアプリの管理サーバー(MCP)に接続できませんでした。」(到達不能・非2xx)を422で返し、
+   何も記録しない。mcpの内部APIは未設定なら404・無効なら503・シークレットの誤りは401。既存の認定・連携の機能には影響しない。
+3. **権限の付与(既存環境)**: 管理者ロールへ`integration.manage`(連携の一覧・削除)と`mcp_client.manage`(OAuthアプリ管理)を付与する。
+   先に`php artisan access-control:grant-admin-permissions`で試し実行し、表示を確認してから`--execute`で実行する(管理画面の運用コマンドからも実行できる。
+   付与は`role.permissions_changed`として記録。付与済みなら何もしない)。新規環境は`AccessControlSeeder`が付与する。
+4. **既存のCLIクライアント**: `php artisan mcp:register-client`で作ったクライアントは、そのまま一覧に出る(`registration_type`=`pre_registered`)。
+   管理画面からの変更・削除の対象になる。CLIは補助として残る。
+5. **確認**: 管理者で「OAuthアプリ」を開き、一覧が出ること(未設定ならMCP未設定の案内)、試しに公開クライアントを登録して削除できること。
+
+#### 既知の限界(運用で知っておくこと)
+- 登録の記録が失敗すると、mcpの登録を取り消す補償を試みる。補償も失敗すると、mcpの一覧にクライアントが残る(ログに`client_id`が出る)。一覧で確認して削除する。
+- 削除の記録が失敗すると、mcpには無いがbackendに連携・認定が残る(孤児)。一覧に「孤児」として出るので、削除で掃除する。
+- 認定の名前・接続先は認定時点の値で、名前を変えても追随しない。mcpの監査ログ(`mcp_audit_logs`)には操作者が残らない(backendの`stored_events`が正)。
+
 ### MCP連携が401になったとき(失効の調査手順。変更セット `20261223-mcp-revocation-policy`)
 
 AIサービス(Claude・Muse等)のツール呼び出しやリフレッシュが`HTTP 401`になったら、次の順で確認する。

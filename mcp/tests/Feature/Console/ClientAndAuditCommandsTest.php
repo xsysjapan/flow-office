@@ -4,6 +4,7 @@ namespace Tests\Feature\Console;
 
 use App\Models\McpAuditLog;
 use App\Models\McpClient;
+use App\Models\McpUser;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Laravel\Passport\Passport;
 use Tests\TestCase;
@@ -22,6 +23,18 @@ class ClientAndAuditCommandsTest extends TestCase
         $this->assertFalse($client->dynamically_registered);
         $this->assertTrue($client->verified());
         $this->assertFalse($client->confidential());
+    }
+
+    public function test_register_client_applies_the_same_redirect_uri_rules_as_the_admin_api(): void
+    {
+        $this->artisan('mcp:register-client', ['name' => 'Bad', 'redirect_uri' => 'http://agent.example/cb'])->assertFailed();
+        $this->artisan('mcp:register-client', ['name' => 'Bad', 'redirect_uri' => 'https://*.example/cb'])->assertFailed();
+        $this->artisan('mcp:register-client', ['name' => 'Bad', 'redirect_uri' => 'https://a.example/cb,https://a.example/cb'])->assertFailed();
+
+        $this->assertSame(0, McpClient::query()->count());
+
+        $this->artisan('mcp:register-client', ['name' => 'Local', 'redirect_uri' => 'http://localhost:3000/cb'])->assertSuccessful();
+        $this->assertSame(1, McpClient::query()->count());
     }
 
     public function test_prune_audit_logs_deletes_only_rows_older_than_retention(): void
@@ -63,7 +76,7 @@ class ClientAndAuditCommandsTest extends TestCase
         foreach ([$oldDcr, $preRegistered, $oldWithToken] as $c) {
             $c->forceFill(['created_at' => now()->subDays(91)])->save();
         }
-        $user = \App\Models\McpUser::query()->create(['email' => 'a@example.com', 'display_name' => 'A']);
+        $user = McpUser::query()->create(['email' => 'a@example.com', 'display_name' => 'A']);
         Passport::token()->newQuery()->create([
             'id' => bin2hex(random_bytes(20)), 'user_id' => $user->getKey(), 'client_id' => $oldWithToken->getKey(),
             'scopes' => '["mcp:use"]', 'revoked' => false, 'expires_at' => now()->addMinutes(15),

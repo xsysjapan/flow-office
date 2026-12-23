@@ -836,7 +836,9 @@ UC-D006の管理者モード(社員証NFCの現地登録)専用のスコープ�
 - purpose (利用目的。任意入力)
 - personal_access_token_id (この連携が発行したSanctumトークンへの外部キー)
 - status (`active` / `disabled` / `revoked`。`disabled`は無効化中(トークンは残す。有効化で`active`に戻る)、`revoked`は削除済み(画面の「削除」=内部の失効。一覧に返さない)。changeset 20261224-integration-disable-enable-delete)
-- revoked_reason (nullable。削除の理由。`application_integration.revoked`の`reason`からProjectorが書く。旧イベント由来はnull)
+- revoked_reason (nullable。削除の理由。`application_integration.revoked`の`reason`からProjectorが書く。旧イベント由来はnull)。
+  値は`IntegrationRevocationReason`の許可値(`user`・`admin`・`account_inactive`・`mcp_token_revoked`・`replaced`・`unlinked`・
+  `revoke_all`・`client_deleted`)。`client_deleted`は管理者がOAuthアプリを削除したとき(`mcp_client.deleted`のReactorが付ける。変更セット 20261224-admin-oauth-client-management)
 - last_used_at (nullable)
 - expires_at (nullable)
 - registered_by_user_id
@@ -883,6 +885,8 @@ MCPクライアントの認定の依頼(UC-I005の依頼。docs/25、docs/change
 MCPクライアントの組織としての認定(UC-I005。docs/25、docs/changesets/20261220-trusted-mcp-clients)の一覧。
 正は`mcp_client.trusted`/`mcp_client.untrusted`イベント(`McpClientTrustProjector`が書く。作り直しで同じ行が再生成される)。
 mcp側の`oauth_clients`とは結合せず、`client_id`だけをキーにする(名前・接続先ホストはイベントが持つ)。
+認定の名前・接続先は認定時点の値で、OAuthアプリの名前を後から変えても追随しない(`mcp_client.updated`で変わらない)。
+OAuthアプリを削除(`mcp_client.deleted`)したときは、この行も解除(`mcp_client.untrusted`)で消える。
 
 - client_id (主キー。MCPクライアントのid。redirect URI・名前が変わっても同じキーで扱わない=別クライアント扱い)
 - client_name (認定時の名前。自己申告)

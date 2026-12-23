@@ -26,6 +26,13 @@ class McpAuditLog extends Model
 
     public const RESULT_REVOKED = 'revoked';
 
+    /** 管理APIのOAuthクライアント操作(成功時のみ。detail はクライアント名)。 */
+    public const TOOL_OAUTH_CLIENT_REGISTERED = 'oauth/client_registered';
+
+    public const TOOL_OAUTH_CLIENT_UPDATED = 'oauth/client_updated';
+
+    public const TOOL_OAUTH_CLIENT_DELETED = 'oauth/client_deleted';
+
     /** resource 検査(App\OAuth\ResourceIndicatorValidator)の記録。result は match または mismatch。 */
     public const TOOL_OAUTH_RESOURCE = 'oauth/resource';
 
@@ -82,6 +89,26 @@ class McpAuditLog extends Model
                 'tool_name' => self::TOOL_OAUTH_RESOURCE,
                 'result' => $result,
                 'detail' => mb_substr($value, 0, 255),
+            ]);
+        } catch (Throwable $e) {
+            report($e);
+        }
+    }
+
+    /**
+     * 管理APIのOAuthクライアント操作の記録(成功時のみ)。client_id と名前(detail・255文字まで)だけを残す。
+     * シークレット・リクエスト本文・redirect URIは記録しない。操作者も残さない(backendの stored_events が正)。
+     * 監査の失敗で呼び出し元の処理を止めないよう、例外は握りつぶす。
+     */
+    public static function recordClientOperation(string $toolName, string $clientId, string $clientName): void
+    {
+        try {
+            self::query()->create([
+                'request_id' => (string) Str::uuid(),
+                'client_id' => mb_substr($clientId, 0, 64),
+                'tool_name' => $toolName,
+                'result' => self::RESULT_SUCCESS,
+                'detail' => mb_substr($clientName, 0, 255),
             ]);
         } catch (Throwable $e) {
             report($e);

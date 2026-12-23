@@ -181,6 +181,63 @@ check_eq "F2 false on a fresh env: exit 0" "$RC" 0
 check_eq "F2 false: MCP_DCR_ENABLED=false written" "$(val "$MCP" MCP_DCR_ENABLED)" false
 check_eq "F2 false: MCP_REDIRECT_DOMAINS not written" "$(present MCP_REDIRECT_DOMAINS "$MCP")" no
 
+# ---------- 管理内部API(MCP_ADMIN_SHARED_SECRET・backendのMCP_ADMIN_BASE_URL) ----------
+
+admin_secret() { val "$1" MCP_ADMIN_SHARED_SECRET; }
+
+new_env ad1
+run "$BASE" "$APP_URL" false unchanged ""
+check_eq "AD1 fresh: exit 0" "$RC" 0
+check_eq "AD1 fresh: MCP_ADMIN_SHARED_SECRET set in mcp" "$([ -n "$(admin_secret "$MCP")" ] && echo yes)" yes
+check_eq "AD1 fresh: same MCP_ADMIN_SHARED_SECRET in backend" "$(admin_secret "$MCP")" "$(admin_secret "$BACKEND")"
+check_eq "AD1 fresh: admin secret differs from MCP_LINK_SHARED_SECRET" "$([ "$(admin_secret "$MCP")" != "$(val "$MCP" MCP_LINK_SHARED_SECRET)" ] && echo yes)" yes
+check_eq "AD1 fresh: MCP_ADMIN_BASE_URL in backend = APP_URL/mcp" "$(val "$BACKEND" MCP_ADMIN_BASE_URL)" "$APP_URL/mcp"
+check_eq "AD1 fresh: MCP_ADMIN_BASE_URL not written to mcp" "$(present MCP_ADMIN_BASE_URL "$MCP")" no
+check_eq "AD1 fresh: the admin secret value is not in the log" "$(grep -cF -- "$(admin_secret "$MCP")" <<< "$OUT")" 0
+
+ad_secret="$(admin_secret "$MCP")"
+run "$BASE" "$APP_URL" false unchanged ""
+check_eq "AD2 rerun: exit 0" "$RC" 0
+check_eq "AD2 rerun: admin secret kept" "$(admin_secret "$MCP")" "$ad_secret"
+check_eq "AD2 rerun: backend admin secret kept" "$(admin_secret "$BACKEND")" "$ad_secret"
+
+# 既存の本番を想定: 既存のMCP_LINK_*だけがある(MCP_ADMIN_*は無い)。新しいキーだけが追加され、既存の連携シークレットは変わらない
+new_env ad3
+printf 'MCP_LINK_REQUEST_KEY=existing-request-key-value\nMCP_LINK_SHARED_SECRET=existing-link-secret-value\n' >> "$MCP"
+printf 'MCP_LINK_REQUEST_KEY=existing-request-key-value\nMCP_LINK_SHARED_SECRET=existing-link-secret-value\n' >> "$BACKEND"
+run "$BASE" "$APP_URL" false unchanged ""
+check_eq "AD3 existing install: exit 0" "$RC" 0
+check_eq "AD3 existing install: MCP_LINK_REQUEST_KEY kept" "$(val "$MCP" MCP_LINK_REQUEST_KEY)" existing-request-key-value
+check_eq "AD3 existing install: MCP_LINK_SHARED_SECRET kept" "$(val "$BACKEND" MCP_LINK_SHARED_SECRET)" existing-link-secret-value
+check_eq "AD3 existing install: admin secret added to both" "$([ -n "$(admin_secret "$MCP")" ] && [ "$(admin_secret "$MCP")" = "$(admin_secret "$BACKEND")" ] && echo yes)" yes
+check_eq "AD3 existing install: MCP_ADMIN_BASE_URL added to backend" "$(val "$BACKEND" MCP_ADMIN_BASE_URL)" "$APP_URL/mcp"
+
+# 既存の値(backend側だけ)はmcpへ揃え、MCP_ADMIN_BASE_URLの既存値は維持する
+new_env ad4
+printf 'MCP_ADMIN_SHARED_SECRET=backend-only-admin-secret\n' >> "$BACKEND"
+printf 'MCP_ADMIN_BASE_URL=https://custom.example/mcp\n' >> "$BACKEND"
+run "$BASE" "$APP_URL" false unchanged ""
+check_eq "AD4 backend-only admin secret: exit 0" "$RC" 0
+check_eq "AD4 backend-only admin secret copied to mcp" "$(admin_secret "$MCP")" backend-only-admin-secret
+check_eq "AD4 existing MCP_ADMIN_BASE_URL kept" "$(val "$BACKEND" MCP_ADMIN_BASE_URL)" https://custom.example/mcp
+
+# 両方が違う値のときは維持し、警告する(overwrite=falseでは変えない)
+new_env ad5
+printf 'MCP_ADMIN_SHARED_SECRET=mcp-admin-value\n' >> "$MCP"
+printf 'MCP_ADMIN_SHARED_SECRET=backend-admin-value\n' >> "$BACKEND"
+run "$BASE" "$APP_URL" false unchanged ""
+check_eq "AD5 mismatched admin secrets: exit 1 (verification detects the mismatch)" "$RC" 1
+check_eq "AD5 mismatched admin secrets: mcp value kept" "$(admin_secret "$MCP")" mcp-admin-value
+
+# overwrite=trueは管理用シークレットも再生成し、両方に同じ値を書く
+new_env ad6
+run "$BASE" "$APP_URL" false unchanged ""
+ad_before="$(admin_secret "$MCP")"
+run "$BASE" "$APP_URL" true unchanged ""
+check_eq "AD6 overwrite=true: exit 0" "$RC" 0
+check_eq "AD6 overwrite=true: admin secret regenerated" "$([ "$(admin_secret "$MCP")" != "$ad_before" ] && echo yes)" yes
+check_eq "AD6 overwrite=true: both files hold the same admin secret" "$(admin_secret "$MCP")" "$(admin_secret "$BACKEND")"
+
 # ---------- 異常: DCR_MODE=trueのredirect_domainsの検証(書き込み前に終了) ----------
 
 i=0

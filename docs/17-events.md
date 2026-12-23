@@ -270,7 +270,8 @@
   `IntegrationRevocationReason`の許可値: `user`(本人)・`admin`(管理者)・`account_inactive`(利用者の退職・無効化。Reactor
   `RevokeIntegrationsOnAccountDeactivatedReactor`と運用コマンド`integrations:revoke-for-inactive-accounts`)・`mcp_token_revoked`
   (mcpが連携を失効したことの通知)・`replaced`(再接続で旧連携を置き換え)・`unlinked`(期限切れまで交換されなかった)・
-  `revoke_all`(運用コマンド`integrations:revoke-all-mcp`)。以前のイベントにはこの項目が無くnullとして扱う。
+  `revoke_all`(運用コマンド`integrations:revoke-all-mcp`)・`client_deleted`(OAuthアプリの削除。`mcp_client.deleted`のReactor。
+  変更セット 20261224-admin-oauth-client-management 決定6・R4)。以前のイベントにはこの項目が無くnullとして扱う。
   既に停止済みの連携は記録しない(冪等)。changesets/20261223-integration-revocation-sync 決定6)。
   画面では「削除」と呼ぶ(内部名は失効のまま。docs/25 UC-I003の対応表。changeset 20261224-integration-disable-enable-delete 決定1)。
   `disabled`(無効化中)の連携にも効く。
@@ -292,6 +293,15 @@
 - `mcp_client.untrusted` (認定を解除した。管理画面「認定アプリ」から)
   - `clientId`・`clientName`・`redirectHost`(認定時の値を引き継ぐ)
   - `untrustedByUserId`・`untrustedByUserName`(解除した管理者。認定時の`trustedBy*`とは別の操作主体)
+- `mcp_client.registered` (管理者がOAuth2クライアント(公開・機密)を登録した。mcpが発番した`client_id`が集約のキー。変更セット 20261224-admin-oauth-client-management)
+  - `clientId`・`clientName`・`redirectUris`(配列)・`isConfidential`・`certify`(登録と同時に認定するか。真なら`mcp_client.trusted`を同じ連鎖で記録)
+  - `registeredByUserId`・`registeredAt`(`Y-m-d H:i:s`)
+  - クライアントシークレットは含めない(登録の応答にだけ返す。再表示不可)
+- `mcp_client.updated` (OAuthアプリの名前・redirect URIを変えた。種別・シークレットは変えられない)
+  - `clientId`・`clientName`・`redirectUris`・`updatedByUserId`
+- `mcp_client.deleted` (OAuthアプリを削除した。mcp側のトークン・クライアントは削除済み。同じ連鎖で、そのclient_idの有効・無効化中の
+  連携を`client_deleted`で削除し、認定を解除する(`mcp_client.untrusted`)。削除の2回目は記録しない)
+  - `clientId`・`clientName`(分かっている最後の名前。不明なら空文字)・`deletedByUserId`
 
 ## AttendanceImport / MonthlyAttendanceDraft (docs/26-usecases-monthly-import.md)
 

@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Mcp\Support\LinkSession;
 use Illuminate\Contracts\Auth\Authenticatable;
+use Illuminate\Database\Eloquent\Builder;
 use Laravel\Passport\Client;
 
 /**
@@ -30,6 +31,14 @@ class McpClient extends Client
     protected function casts(): array
     {
         return ['dynamically_registered' => 'bool'];
+    }
+
+    /**
+     * 管理APIが扱う対象: 失効していない認可コードグラントのクライアント(personal access等は含めない)。
+     */
+    public function scopeAdministrable(Builder $query): void
+    {
+        $query->where('revoked', false)->where('grant_types', 'like', '%"authorization_code"%');
     }
 
     public function verified(): bool

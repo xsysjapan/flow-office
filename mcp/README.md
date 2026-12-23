@@ -123,6 +123,7 @@ DCRに対応しないAIクライアントや、個人がアプリを登録して
 | `MCP_FRONTEND_LINK_URL` | フロントエンドの承認ページURL(例 `https://host/flow-office/mcp-link`) |
 | `MCP_LINK_SHARED_SECRET` | backendの交換APIの共有シークレット(backend側と同じ値) |
 | `MCP_LINK_REQUEST_KEY` | 承認ページへ渡す署名付きrequest(HS256)の鍵(フロントエンドの検証側と同じ値)。上と別の値にする |
+| `MCP_ADMIN_SHARED_SECRET` | OAuthクライアントの管理内部API(`/internal/clients`)の共有シークレット(backend側の`MCP_ADMIN_SHARED_SECRET`と同じ値)。`MCP_LINK_SHARED_SECRET`とは別の値。未設定なら内部APIは404 |
 | `MCP_DCR_ENABLED` / `MCP_REDIRECT_DOMAINS` | DCRの有効化(既定無効)と許可するredirect URIのオリジン(カンマ区切り)。未設定=既定の4オリジン、空文字=許可なし、値あり=その値だけ |
 | `MCP_ALLOWED_ORIGINS` | MCPエンドポイントが許可するOrigin(カンマ区切り。APP_URL・localhostは常に許可) |
 | `MCP_CONFIRM_SUBMIT` | 月次勤怠の申請時の確認フロー。`direct`(既定: 未確認のAI推定値で申請を止めない)か`draft_confirm`(未確認の重要項目が残る間は申請を拒否)。docs/26参照 |
@@ -145,6 +146,52 @@ DCRに対応しないAIクライアントや、個人がアプリを登録して
    連携を無効化する(backend側が401を返すため、mcp/のトークンも次回の利用時に失効する)。
 
 旧来の「個人連携トークンを`/link`画面へ貼り付ける」手順は廃止した。
+
+## OAuthクライアントの管理内部API(/internal/clients)
+
+backendの管理画面(`/admin/oauth-clients`)から、OAuth2クライアント(連携アプリ)を登録・変更・削除するための
+内部API。クライアントの正はこのmcp/のDB(Passport)。backendはこのAPIを`MCP_ADMIN_BASE_URL`(backendの`.env`)経由で呼ぶ。
+設計: `docs/changesets/20261224-admin-oauth-client-management/spec.md`(docs/25・docs/27も参照)。
+
+| メソッド・パス | 内容 | 成功 |
+| --- | --- | --- |
+| `GET /internal/clients` | 一覧(失効していない認可コードグラントのクライアントのみ。名前昇順・同名はclient_id昇順。ページングなし) | 200 `{data: [...]}` |
+| `POST /internal/clients` | 登録。body `{name, redirect_uris: [...], is_confidential: bool}` | 201 クライアント+`client_secret` |
+| `PATCH /internal/clients/{id}` | 名前とredirect URIの変更。body `{name, redirect_uris}`。種別・シークレットは変えない | 200 クライアント(secretなし) |
+| `DELETE /internal/clients/{id}` | 削除(トークン・認可コード・backend連携トークンを失効・削除し、クライアントをハード削除) | 204(存在しなくても204) |
+
+- 認証: ヘッダ `X-Mcp-Admin-Secret` を `MCP_ADMIN_SHARED_SECRET` と定数時間比較(`hash_equals`)。欠落・不一致は401。
+  未設定なら全て404(`admin_api_disabled`)。`MCP_ENABLED=false`は503。スロットルは`throttle:30,1`(IP単位。認証より前)。
+- エラーは全て `{message, error_code}`。422の`validation_failed`は`errors`(項目名 => メッセージ。`redirect_uris.0`等)を加える。
+  `error_code`: `unauthorized`(401)・`admin_api_disabled`(404)・`client_not_found`(404。PATCHの存在しないid)・
+  `client_not_editable`(422。DCR由来をPATCH)・`validation_failed`(422)・`temporarily_unavailable`(503)。
+- クライアント1件の形: `{client_id, name, redirect_uris: [...], is_confidential: bool, registration_type: "pre_registered"|"dynamic", created_at}`。
+  `registration_type=dynamic`(DCR由来)は削除のみ可能(編集不可)。
+- `client_secret`は**POSTの成功応答だけ**に出る(機密のみ文字列。公開は`null`)。DBにはハッシュだけを保存する。再表示・再発行はしない。
+- 登録したクライアントは「検証済み」(DCRではない)。`is_confidential=true`は機密クライアント(`/oauth/token`で`client_secret`とPKCEの`code_verifier`の両方が必要)。
+- 監査: 成功時のみ `mcp_audit_logs` に `oauth/client_registered`・`oauth/client_updated`・`oauth/client_deleted`
+  (client_id と名前をdetailに残す)。シークレット・リクエスト本文・redirect URIの全文は記録しない。
+  **操作者は記録しない**(誰が行ったかはbackendの`stored_events`が正)。
+- 削除の失効はmcp側だけで行い、backendへの失効通知は送らない(backendは`mcp_client.deleted`を受けて連携を削除する)。
+
+### redirect URIの検証規則
+
+`ClientRegistrar`(管理APIとCLI `mcp:register-client` が共有)。backend側のFormRequestも同じ規則を持つ(変えるときは両方)。
+
+| 項目 | 規則(許可) | 不可の例 |
+| --- | --- | --- |
+| スキーム | `https`。`http`はホストが完全一致で`localhost`・`127.0.0.1`・`[::1]`のときだけ | `http://agent.example/cb`、`http://localhost.evil.com/cb`、`myapp://cb`、`javascript:...` |
+| ユーザー情報 | 不可 | `https://a@evil/cb` |
+| フラグメント | 不可(`#`を含む) | `https://x/cb#frag` |
+| ワイルドカード | 不可(`*`) | `https://*.x/cb` |
+| バックスラッシュ・空白・制御文字 | 不可 | `https://x\cb` |
+| パスの`..` | 不可(パーセントデコード後も判定) | `https://x/../y` |
+| 件数 | 1〜10件 | 0件・11件以上 |
+| 長さ | 各2048文字以内 | |
+| 重複 | 正規化後(スキーム・ホストの小文字化、既定ポートの除去、空パスは`/`)で不可 | `https://a.example/cb` と `HTTPS://A.EXAMPLE/cb` |
+| 名前 | 前後の空白を除いて1〜255文字 | 空、空白のみ、256文字以上 |
+
+同名の登録は許可する(一覧で区別できるよう、client_idを表示する)。
 
 ## Claude / MCPクライアントへの登録
 

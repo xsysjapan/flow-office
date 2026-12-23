@@ -216,6 +216,13 @@ export const adminNavGroups: AdminNavGroup[] = [
         permission: "integration.manage",
       },
       {
+        to: "/admin/oauth-clients",
+        label: "OAuthアプリ",
+        description: "OAuth2アプリ(AIアプリ・外部アプリ)の登録・変更・削除を管理する",
+        feature: "administration.settings",
+        permission: "mcp_client.manage",
+      },
+      {
         to: "/admin/audit-log",
         label: "監査ログ",
         description: "重要な操作の履歴を確認する",

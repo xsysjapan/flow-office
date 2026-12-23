@@ -31,6 +31,9 @@ final class IntegrationRevocationReason
     /** MCP連携の一括停止(運用コマンド)。 */
     public const REVOKE_ALL = 'revoke_all';
 
+    /** 管理者がOAuthアプリ(MCPクライアント)を削除した(`mcp_client.deleted`のReactor。docs/changesets/20261224-admin-oauth-client-management 決定6)。 */
+    public const CLIENT_DELETED = 'client_deleted';
+
     /**
      * @return array<int, string>
      */
@@ -44,6 +47,7 @@ final class IntegrationRevocationReason
             self::REPLACED,
             self::UNLINKED,
             self::REVOKE_ALL,
+            self::CLIENT_DELETED,
         ];
     }
 }

@@ -320,24 +320,30 @@ use App\Domain\Integration\Commands\AuthorizeMcpLink;
 use App\Domain\Integration\Commands\DisableIntegration;
 use App\Domain\Integration\Commands\EnableIntegration;
 use App\Domain\Integration\Commands\ChangeIntegrationScopes;
+use App\Domain\Integration\Commands\DeleteMcpClient;
 use App\Domain\Integration\Commands\RegisterIntegration;
+use App\Domain\Integration\Commands\RegisterMcpClient;
 use App\Domain\Integration\Commands\RequestMcpClientTrust;
 use App\Domain\Integration\Commands\ReissueIntegrationToken;
 use App\Domain\Integration\Commands\RevokeIntegration;
 use App\Domain\Integration\Commands\RevokeIntegrationOnMcpNotice;
 use App\Domain\Integration\Commands\TrustMcpClient;
 use App\Domain\Integration\Commands\UntrustMcpClient;
+use App\Domain\Integration\Commands\UpdateMcpClient;
 use App\Domain\Integration\Handlers\AuthorizeMcpLinkHandler;
 use App\Domain\Integration\Handlers\DisableIntegrationHandler;
 use App\Domain\Integration\Handlers\EnableIntegrationHandler;
 use App\Domain\Integration\Handlers\ChangeIntegrationScopesHandler;
+use App\Domain\Integration\Handlers\DeleteMcpClientHandler;
 use App\Domain\Integration\Handlers\RegisterIntegrationHandler;
+use App\Domain\Integration\Handlers\RegisterMcpClientHandler;
 use App\Domain\Integration\Handlers\RequestMcpClientTrustHandler;
 use App\Domain\Integration\Handlers\ReissueIntegrationTokenHandler;
 use App\Domain\Integration\Handlers\RevokeIntegrationHandler;
 use App\Domain\Integration\Handlers\RevokeIntegrationOnMcpNoticeHandler;
 use App\Domain\Integration\Handlers\TrustMcpClientHandler;
 use App\Domain\Integration\Handlers\UntrustMcpClientHandler;
+use App\Domain\Integration\Handlers\UpdateMcpClientHandler;
 use App\Domain\Notification\Commands\ConfirmNotification;
 use App\Domain\Notification\Handlers\ConfirmNotificationHandler;
 use App\Domain\PaidLeave\Commands\ApprovePaidLeaveRequest;
@@ -636,6 +642,9 @@ return [
         TrustMcpClient::class => TrustMcpClientHandler::class,
         RequestMcpClientTrust::class => RequestMcpClientTrustHandler::class,
         UntrustMcpClient::class => UntrustMcpClientHandler::class,
+        RegisterMcpClient::class => RegisterMcpClientHandler::class,
+        UpdateMcpClient::class => UpdateMcpClientHandler::class,
+        DeleteMcpClient::class => DeleteMcpClientHandler::class,
 
         ConfirmNotification::class => ConfirmNotificationHandler::class,
 

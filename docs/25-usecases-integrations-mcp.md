@@ -245,6 +245,46 @@ API(`McpLinkController`・`McpClientTrustController`):
 関連テーブル: `application_integrations`(所有者は`owner_user_id`で`users`を参照)、`personal_access_tokens`(最終利用の並べ替え)
 関連権限: `integration.manage`(全社。管理者ロールに付与)
 
+## UC-I009: 管理者がOAuthアプリを登録・変更・削除する(画面「OAuthアプリ」)
+
+(変更セット `20261224-admin-oauth-client-management`。認定の操作は既存の「認定アプリ」画面のまま(UC-I005)。
+この画面は認定の状態をバッジで表示し、リンクで「認定アプリ」へ行けるだけで、認定・解除の操作は置かない)
+
+1. 管理者は `GET /admin/oauth-clients`(権限`mcp_client.manage`(global)・`administration` Feature)で、OAuth2クライアント(MCPクライアント)の一覧を見る。
+   項目: client_id・name・redirect_uris・is_confidential・registration_type(`pre_registered`=管理画面・CLIで登録 / `dynamic`=DCR)・
+   is_certified(認定中か)・integration_count(有効・無効化中の連携の件数)・created_at・is_orphan。名前昇順。ページングなし。
+   クライアントの正はmcp側(Passport)で、backendはmcpの内部管理API(`GET /internal/clients`)の結果に認定と連携数を付けて返す。
+2. 登録(`POST /admin/oauth-clients`): 名前(1〜255文字)・redirect URI(1〜10件)・種別(`is_confidential`。既定は公開=PKCE・シークレット無し。機密は
+   シークレットを発行する)・「認定アプリにする」(`is_certified`。既定オフ)。
+   backendは検証のあと、mcpの内部APIで登録し(client_idが発番される)、成功後に`mcp_client.registered`を記録する。
+   `is_certified`が真なら、同じ連鎖で既存の`TrustMcpClient`が認定する(`mcp_client.trusted`)。認定には`mcp_client.trust`も必要。
+   応答は201で、`client_id`と(機密のとき)`client_secret`を返す。**`client_secret`は登録の応答にこの1回だけ**(再表示不可。再発行は対象外)。
+3. 変更(`PATCH /admin/oauth-clients/{clientId}`): 名前とredirect URIだけ変えられる(種別・シークレットは変えられない)。
+   DCR由来(`dynamic`)のアプリは編集できない(422)。存在しなければ404。mcpのPATCHの成功後に`mcp_client.updated`を記録する。
+4. 削除(`DELETE /admin/oauth-clients/{clientId}`): mcpの内部APIで削除し(トークン・クライアントを削除)、成功後に`mcp_client.deleted`を記録する。
+   同じ連鎖で、そのclient_idの有効・無効化中の連携を理由`client_deleted`で削除し(トークンも削除)、認定を解除する。
+   削除は`mcp_client.manage`だけで行える(認定の権限は要らない)。冪等(存在しなくても204)。
+   mcpに無くても、backendに連携・認定が残っていれば掃除する(一覧では`is_orphan`=true で出る)。
+5. 検証(登録・変更で同じ規則。mcpも同じ規則で検査する): `https`のURLのみ。`http`はホストが完全一致で`localhost`・`127.0.0.1`・`[::1]`のときだけ許可。
+   userinfo(`user@`)・フラグメント・ワイルドカード(`*`)・`\`・パスの`..`・カスタムスキーム(ネイティブアプリ)は不可。
+   1件2048文字以内、1〜10件、正規化後(スキーム・ホストを小文字にした値)の重複は不可。管理者の登録は`MCP_REDIRECT_DOMAINS`(DCRの許可オリジン)を受けない。
+   同じ名前の登録は許可し、登録ダイアログで警告する。「検証済み」の意味は、承認ページで未検証の警告が出ないこと。
+6. 権限: 一覧・登録・変更・削除は`mcp_client.manage`(global)が必要(`administration`だけでは403)。能力限定トークンは403。
+   登録で「認定アプリにする」を選ぶには、さらに`mcp_client.trust`が必要(無ければmcpを呼ぶ前に422)。
+7. mcpの未設定・無効・到達不能・タイムアウト・非2xxは、422 `OAuthアプリの管理サーバー(MCP)に接続できませんでした。`(操作は未完了。何も記録しない)。
+   未設定は422「MCPが設定されていません」(docs/27)。
+
+既知の限界(docs/03-architecture.md 3.10「外部副作用を持つCommand」):
+- mcpの成功後に`mcp_client.registered`の記録が失敗したら、mcpの登録を取り消す補償をbest effortで試みる。補償も失敗したら、
+  mcpの一覧に残るので、管理画面の一覧で確認して削除する(このとき一覧には連携・認定が無いので孤児にはならない)。
+- mcpの削除の成功後に記録が失敗したら、mcpには無いがbackendに連携・認定が残る(孤児)。一覧に`is_orphan`で出るので、削除で掃除する。
+- OAuthアプリの名前は登録・変更時点の値。認定の名前・接続先(`mcp_trusted_clients`)と既存の連携の`client_name`は、名前の変更に追随しない。
+  redirect URIを変えても発行済みのトークンは有効で、新しい認可から新しいURIを使う。
+- 同じ名前のアプリは登録できる(client_idで区別する)。
+
+関連イベント: `mcp_client.registered`・`mcp_client.updated`・`mcp_client.deleted`(docs/17)、`application_integration.revoked`(理由`client_deleted`)、`mcp_client.trusted`・`mcp_client.untrusted`
+関連権限: `mcp_client.manage`(OAuthアプリ管理。全社)、`mcp_client.trust`(認定。登録時の「認定アプリにする」と認定の解除画面で必要)
+
 ## アプリ・MCP連携管理画面(UI)
 
 - 社員向け「API・MCP連携」(`/integrations`。AIだけでなくAPI利用もセルフサービスで許すため名称・個人トークン発行機能を維持): 「連携を始める」で入口(Claude / ChatGPT / Muse / 自分で作ったアプリ・個人トークン)を選ぶと、対応する手順ウィザードを表示する。下段の「連携中のアプリ」に連携一覧(接続日・最終利用・状態・行内で停止・再発行)
@@ -294,7 +334,7 @@ MCPサーバー(mcp/)はClaudeそのものを信用せず、mcp/自身が発行�
   (`mcp_user_backend_tokens.granted_scopes`。ユーザー×クライアントごと)と、backendのFeature・Permission
   (`/access/me`)で制御する。各ツールは一覧(`shouldRegister`)と実行時の両方で確認する
 - 認可コード+PKCEは`S256`のみ(`plain`・省略は拒否)。アクセストークン15分、リフレッシュトークン30日(設定可)
-- クライアント登録は事前登録(`php artisan mcp:register-client`等)が正。DCRは`MCP_DCR_ENABLED`で有効にした場合のみで、
+- クライアント登録は管理画面「OAuthアプリ」(UC-I009)が正。CLI(`php artisan mcp:register-client`)は補助で、同じredirect URIの検証を使う。DCRは`MCP_DCR_ENABLED`で有効にした場合のみで、
   `mcp.redirect_domains`は前方一致(末尾`/`付与)で許可するオリジンに限定する(`laravel/mcp`の既定の`*`は全開放のため禁止)。
   許可オリジンの既定値(`MCP_REDIRECT_DOMAINS`が**未設定**のとき): `https://claude.ai`・`https://claude.com`・`https://chatgpt.com`・`https://agent.meta.ai`
   (定数は`mcp/config/mcp.php`)。`MCP_REDIRECT_DOMAINS`を**設定すると既定は使われず**その値だけになる。**空文字(`MCP_REDIRECT_DOMAINS=`)は許可なし**で、
