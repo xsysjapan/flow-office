@@ -4,6 +4,7 @@ namespace App\Domain\Integration\Handlers;
 
 use App\Domain\EventSourcing\Contracts\Command;
 use App\Domain\EventSourcing\Contracts\CommandHandler;
+use App\Domain\EventSourcing\Exceptions\DomainRuleException;
 use App\Domain\Integration\Aggregates\ApplicationIntegrationAggregate;
 use App\Domain\Integration\Commands\ChangeIntegrationScopes;
 use App\Domain\Integration\Services\IntegrationScopeChangePolicy;
@@ -15,7 +16,7 @@ use Illuminate\Validation\ValidationException;
 /**
  * 連携の許可する操作(スコープ)を変更する(docs/changesets/20261220-integration-scope-edit 決定2・11)。
  *
- * 再発行はしない(トークン文字列を変えないため、mcpの保存トークンが無効にならない)。集約に記録し、
+ * 再発行はしない(トークン文字列を変えないため、mcpの保存トークンが無効にならない)。無効化中の連携は拒否する(changeset 20261224)。集約に記録し、
  * 同じトランザクションでトークンのabilitiesを列挙値で検証済みのスコープへ更新する。差分が無いときは何もしない(冪等)。
  *
  * @implements CommandHandler<ChangeIntegrationScopes>
@@ -30,6 +31,11 @@ class ChangeIntegrationScopesHandler implements CommandHandler
 
         $integration = ApplicationIntegration::query()->findOrFail($command->integrationId);
         $aggregate = ApplicationIntegrationAggregate::retrieve($integration->id);
+
+        // 無効化中の連携は変更できない(画面では出さない。APIでも防ぐ。changeset 20261224 決定4・2)。
+        if ($aggregate->status() === 'disabled') {
+            throw new DomainRuleException('無効化中の連携は許可する操作を変更できません。有効化してから変更してください。');
+        }
 
         // 「自分は誰か」の確認に必要なprofile:self:readは、欠落していても常に含める。
         $requested = array_values(array_unique([IntegrationScopeType::PROFILE_SELF_READ, ...$command->scopes]));

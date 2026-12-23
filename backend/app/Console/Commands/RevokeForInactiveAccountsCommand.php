@@ -13,7 +13,7 @@ use Illuminate\Console\Command;
 
 /**
  * データ補正用(changesets/20261223-integration-revocation-sync 決定3): 退職・無効化された利用者が、停止されずに残している
- * 有効な連携を`RevokeIntegration`(reason=account_inactive)で停止する。Reactor(`RevokeIntegrationsOnAccountDeactivatedReactor`)の
+ * 未削除(有効・無効化中)の連携を`RevokeIntegration`(reason=account_inactive)で停止する。Reactor(`RevokeIntegrationsOnAccountDeactivatedReactor`)の
  * 導入より前に退職・無効化された利用者が対象。
  *
  * 既定は試し実行(何も記録しない。対象の件数と連携を出す)。--execute で実行する。冪等(停止済みの連携は対象にならない)。
@@ -46,7 +46,7 @@ class RevokeForInactiveAccountsCommand extends Command
 
         $integrations = ApplicationIntegration::query()
             ->whereIn('owner_user_id', $inactiveUserIds)
-            ->where('status', 'active')
+            ->where('status', '!=', 'revoked')
             ->orderBy('id')
             ->get();
 

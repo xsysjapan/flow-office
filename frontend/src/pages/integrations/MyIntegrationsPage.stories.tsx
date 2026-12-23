@@ -21,6 +21,20 @@ const integrations: ApplicationIntegration[] = [
     revoked_reason: null,
     created_at: '2026-07-01T09:00:00+09:00',
   },
+  {
+    id: 'integration-2',
+    owner_type: 'personal',
+    owner_user_id: 'user-1',
+    client_type: 'api_client',
+    client_name: '検証用ツール',
+    purpose: null,
+    status: 'disabled',
+    last_used_at: null,
+    scopes: ['attendance:self:read'],
+    allows_write_scopes: false,
+    revoked_reason: null,
+    created_at: '2026-07-03T09:00:00+09:00',
+  },
 ]
 
 const mockUser: User = {

@@ -271,7 +271,14 @@
   `RevokeIntegrationsOnAccountDeactivatedReactor`と運用コマンド`integrations:revoke-for-inactive-accounts`)・`mcp_token_revoked`
   (mcpが連携を失効したことの通知)・`replaced`(再接続で旧連携を置き換え)・`unlinked`(期限切れまで交換されなかった)・
   `revoke_all`(運用コマンド`integrations:revoke-all-mcp`)。以前のイベントにはこの項目が無くnullとして扱う。
-  既に停止済みの連携は記録しない(冪等)。changesets/20261223-integration-revocation-sync 決定6)
+  既に停止済みの連携は記録しない(冪等)。changesets/20261223-integration-revocation-sync 決定6)。
+  画面では「削除」と呼ぶ(内部名は失効のまま。docs/25 UC-I003の対応表。changeset 20261224-integration-disable-enable-delete 決定1)。
+  `disabled`(無効化中)の連携にも効く。
+- `application_integration.disabled` (連携の無効化。`disabledByUserId`(本人)と`disabledAt`(`Y-m-d H:i:s`)。トークンは残し、
+  無効な間は連携トークンでの呼び出しを403`integration_disabled`で拒否する。既に無効なら記録しない(冪等)。削除済みへの無効化は拒否。
+  changeset 20261224-integration-disable-enable-delete 決定3)
+- `application_integration.enabled` (連携の有効化(無効化の取り消し)。`enabledByUserId`と`enabledAt`。同じトークンで再び使える。
+  既に有効なら記録しない(冪等)。削除済みへの有効化は拒否。changeset 20261224-integration-disable-enable-delete 決定3)
 
 ### MCPクライアントの認定(UC-I005。docs/25 UC-I005、docs/changesets/20261220-trusted-mcp-clients)
 

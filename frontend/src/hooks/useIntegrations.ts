@@ -8,6 +8,8 @@ import {
   type CertifyMcpLinkInput,
   changeIntegrationScopes,
   type ChangeIntegrationScopesInput,
+  disableIntegration,
+  enableIntegration,
   fetchMyIntegrations,
   registerIntegration,
   reissueIntegrationToken,
@@ -84,6 +86,30 @@ export function useReissueIntegrationToken() {
 
   return useMutation({
     mutationFn: (id: string) => reissueIntegrationToken(id),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['integrations', 'me'] })
+    },
+  })
+}
+
+/** 連携を無効化する。一覧(status)を取り直す。 */
+export function useDisableIntegration() {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: (id: string) => disableIntegration(id),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['integrations', 'me'] })
+    },
+  })
+}
+
+/** 無効化した連携を有効化する。一覧(status)を取り直す。 */
+export function useEnableIntegration() {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: (id: string) => enableIntegration(id),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['integrations', 'me'] })
     },

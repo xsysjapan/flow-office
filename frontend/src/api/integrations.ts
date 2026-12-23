@@ -60,6 +60,17 @@ export function reissueIntegrationToken(id: string): Promise<IntegrationTokenRes
   return apiFetch(`/users/me/integrations/${id}/reissue`, { method: 'POST' })
 }
 
+/** 連携を無効化する(トークンは残し、元に戻せる)。 */
+export function disableIntegration(id: string): Promise<ApplicationIntegration> {
+  return apiFetch(`/users/me/integrations/${id}/disable`, { method: 'POST' })
+}
+
+/** 無効化した連携を有効化する(同じトークンでそのまま使える)。 */
+export function enableIntegration(id: string): Promise<ApplicationIntegration> {
+  return apiFetch(`/users/me/integrations/${id}/enable`, { method: 'POST' })
+}
+
+/** 連携を削除する(内部の失効。元に戻せず、一覧から消える)。 */
 export function revokeIntegration(id: string): Promise<ApplicationIntegration> {
   return apiFetch(`/users/me/integrations/${id}/revoke`, { method: 'POST' })
 }

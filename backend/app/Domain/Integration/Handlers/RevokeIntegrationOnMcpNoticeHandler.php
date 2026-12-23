@@ -16,7 +16,7 @@ use App\Models\IntegrationClientType;
  *
  * 停止するのは次をすべて満たすときだけ。満たさなければ何もしない(存在しない・失効済み・別の持ち主・メール不一致などは
  * 呼び出し側に区別して返さない。通知の応答は常に正常)。
- * (a) 連携が存在する (b) `mcp_client` (c) `active` (d) 持ち主のメールが`ownerEmail`と大文字小文字を無視して一致する。
+ * (a) 連携が存在する (b) `mcp_client` (c) 削除済みでない(有効・無効化中) (d) 持ち主のメールが`ownerEmail`と大文字小文字を無視して一致する。
  * `replaced`はさらに、`replacedBy`の連携が存在し、同じ持ち主かつ`mcp_client`のときだけ停止する。
  *
  * 通知の`reason`は保存せず、`token_revoked`→`mcp_token_revoked`、`replaced`→`replaced`へ写像する。
@@ -52,7 +52,8 @@ class RevokeIntegrationOnMcpNoticeHandler implements CommandHandler
 
     private function isStoppable(ApplicationIntegration $integration, RevokeIntegrationOnMcpNotice $command): bool
     {
-        if ($integration->client_type !== IntegrationClientType::MCP_CLIENT || $integration->status !== 'active') {
+        // 無効化中の連携にも通知は効く(changeset 20261224 決定6・7。削除済みだけを対象外にする)。
+        if ($integration->client_type !== IntegrationClientType::MCP_CLIENT || $integration->status === 'revoked') {
             return false;
         }
 

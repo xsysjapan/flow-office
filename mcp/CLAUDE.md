@@ -36,7 +36,7 @@ app/
 ├── Mcp/Servers/         FlowOfficeServer(直接公開8ツール+ToolSearchで遅延ロード24ツール)
 ├── Mcp/Tools/           MCPツール本体(1ツール1クラス、FlowOfficeToolを継承)。中身はbackend/ APIへのHTTP呼び出し
 ├── Mcp/Support/         BackendSession(backendトークン解決・ツール宣言のFeature/Permission確認・監査・失効判定
-│                        (needsRevocation: 401・403+account_inactive・/access/meの403のみ失効))、
+│                        (needsRevocation: 401・403+account_inactive・/access/meの403のみ失効。403+integration_disabledは失効しない))、
 │                        BackendApiClient(タイムアウトは BackendUnreachableException)、
 │                        AttendanceDraftDayApplier(月次下書きへの一括反映。書き込みタイムアウトは UNKNOWN_RESULT)、
 │                        LinkRequestSigner(署名付きrequest)、BackendLinkExchange、

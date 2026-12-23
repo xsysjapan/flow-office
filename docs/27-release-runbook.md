@@ -1029,7 +1029,7 @@ WHERE id = ?;
 backend(`application_integrations`・`personal_access_tokens`・`users.account_status`・`user_feature_suspensions`・`role_assignments`):
 
 ```sql
--- 連携(利用者ID=backendの users.id)。status が active 以外、または personal_access_token_id が無いと拒否される
+-- 連携(利用者ID=backendの users.id)。status が revoked(削除)なら401、disabled(無効化中)なら403 integration_disabled で拒否される(失効ではない。下の③)。personal_access_token_id が無いと拒否される
 SELECT id, owner_user_id, status, client_name, personal_access_token_id, last_used_at, expires_at, updated_at
 FROM application_integrations
 WHERE owner_user_id = ?
@@ -1064,7 +1064,19 @@ WHERE subject_id = ?;
 | 403 | `/access/me` | 連携トークンのability欠落、またはアカウント状態(`account.active`・`ability:profile:self:read`) | `users.account_status`・連携の`personal_access_tokens.abilities` |
 | 403 | 任意 + 本文 error_code=account_inactive | 退職・停止・無効化(`EnsureActiveAccount`) | `users.account_status`。退職処理(⑥) |
 
+| 403 | 任意 + 本文 error_code=integration_disabled | 利用者が連携を**無効化**した(changeset 20261224-integration-disable-enable-delete)。**失効ではない**。トークン・連携の行は残っている。`EnsureIntegrationEnabled` | `application_integrations.status='disabled'`。利用者が「API・MCP連携」画面で有効化すれば、同じトークンで再び使える(再接続は不要) |
+
 `/access/me`以外の403(機能停止・権限不足のルート)では失効しない(ツールのエラーになるだけ)。5xx・タイムアウトでも失効しない。
+**無効化中の403(`integration_disabled`)は失効させない**(mcpは`mcp_audit_logs`に`revoked`の行を残さず、連携とトークンも残す)。
+401の失効と取り違えて再接続させないため、まず下のSQLで`status`を確かめる。`disabled`なら利用者が無効化した状態で、有効化すれば戻る(作り直しは不要)。
+
+```sql
+-- backend: 無効化中の連携か(disabled なら、利用者が無効化した。有効化で戻せる。revoked なら削除済み)
+SELECT id, owner_user_id, status, client_name, personal_access_token_id, updated_at
+FROM application_integrations
+WHERE owner_user_id = ? AND status IN ('disabled', 'revoked')
+ORDER BY updated_at DESC;
+```
 
 **④ 再接続の案内**
 

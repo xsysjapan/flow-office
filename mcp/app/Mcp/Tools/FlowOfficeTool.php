@@ -4,6 +4,7 @@ namespace App\Mcp\Tools;
 
 use App\Mcp\Support\BackendApiClient;
 use App\Mcp\Support\BackendApiException;
+use App\Mcp\Support\BackendIntegrationDisabledException;
 use App\Mcp\Support\BackendSession;
 use App\Mcp\Support\BackendUnreachableException;
 use App\Mcp\Support\ToolFailure;
@@ -26,7 +27,8 @@ use Throwable;
  *    要件の和集合。スコープ名からの推定はしない)について毎回再確認する(hasEffectiveAccess)。
  * 4. backendが失効条件(401、または403+error_code=account_inactive、または/access/meの403)を返したら、そのユーザー×
  *    クライアントのPassportトークンを失効し、レスポンスを401にする(BackendSession::needsRevocation)。それ以外の
- *    403(機能停止・権限不足)はツールのエラーとして返し、連携は失効させない。タイムアウト・接続失敗は
+ *    403(機能停止・権限不足)はツールのエラーとして返し、連携は失効させない。無効化中(403 integration_disabled)は
+ *    専用の文言(BackendIntegrationDisabledException::MESSAGE)のツールエラーで返し、失効させない。タイムアウト・接続失敗は
  *    BackendUnreachableExceptionとしてツールのエラーにする(失効しない)。
  * 5. 監査ログ(mcp_audit_logs。トークン・入力値の本文は保存しない)を記録する。
  */
@@ -130,6 +132,11 @@ abstract class FlowOfficeTool extends Tool
             return false;
         }
 
+        // 無効化中は権限・機能が分からない。全ツールを出し、呼び出しは handle() で専用文言を返して止める(失効はしない)。
+        if ($access === null && $session->integrationDisabled()) {
+            return true;
+        }
+
         $tokenScopes = $session->tokenScopes();
         if ($access === null || $tokenScopes === null) {
             return false;
@@ -154,6 +161,12 @@ abstract class FlowOfficeTool extends Tool
 
             $access = $session->access();
             if ($access === null) {
+                if ($session->integrationDisabled()) {
+                    $result = McpAuditLog::RESULT_FORBIDDEN;
+
+                    return Response::error(BackendIntegrationDisabledException::MESSAGE);
+                }
+
                 $result = McpAuditLog::RESULT_BACKEND_ERROR;
 
                 if ($session->accessUnreachable()) {
@@ -193,6 +206,11 @@ abstract class FlowOfficeTool extends Tool
             $result = McpAuditLog::RESULT_INVALID_INPUT;
 
             throw $e;
+        } catch (BackendIntegrationDisabledException) {
+            // 無効化中は失効させない(連携・トークンは残す)。専用の文言で返す。
+            $result = McpAuditLog::RESULT_FORBIDDEN;
+
+            return Response::error(BackendIntegrationDisabledException::MESSAGE);
         } catch (BackendApiException $e) {
             $result = in_array($e->status, [401, 403], true) ? McpAuditLog::RESULT_FORBIDDEN : McpAuditLog::RESULT_BACKEND_ERROR;
 

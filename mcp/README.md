@@ -47,6 +47,11 @@ backend/ (Sanctum Bearer。Feature/Permission/業務ルールの判断はすべ�
 - 失効するのは、backendが**401**を返したとき、**403かつ`error_code=account_inactive`**(退職・停止・無効化)のとき、
   または**`/access/me`が403**のとき(`BackendSession::needsRevocation`。1か所で判定する)。失効すると、そのユーザー×クライアントの
   Passportトークンを失効し、HTTP 401(`invalid_token`)を返す。refresh時の確認(`BackendLinkChecker`)も同じ条件で`invalid_grant`にする。
+- **無効化中の403(`error_code=integration_disabled`)は、呼び先が`/access/me`でも失効しない**(`needsRevocation`で最優先に判定)。
+  利用者が有効化すれば同じトークンで再開できる。ツール呼び出しは「この連携は無効化されています。flow-officeの『API・MCP連携』で有効化してください。」の
+  ツールエラー(監査は`forbidden`。`backend_status=403`・`backend_path`付き。`revoked`は残さない)。refresh時の確認は通す(リフレッシュを通し、
+  次のツール呼び出しで無効化の文言になる)。確認(`/access/me`)が無効化を返したときは、権限が分からないため業務ツールを全て一覧・検索に出し、呼び出しは専用文言のツールエラーで止める(backendへは送らない。失効はしない)。確認が5xx・到達不能のときは従来どおり一覧から外す。
+  一括反映(`bulk_update_attendance_days`等)の書き込み中に無効化されたときは、その日を`REJECTED`(`code=INTEGRATION_DISABLED`)にし、以降は`NOT_ATTEMPTED`で止める(下書きは`NEEDS_REVIEW`。結果は冪等キーにキャッシュしない)。
 - それ以外の403(機能停止・権限不足・ルート固有のability不足)は、そのツールのエラー(`isError`)として返すだけで、連携は失効しない。
   5xx・接続失敗・タイムアウトも失効しない。タイムアウトは`BackendUnreachableException`で、確認(`/access/me`)は接続3秒・全体8秒、
   本体は接続5秒・全体20秒(`config/mcp.php`の`backend_*timeout*`)。文言は操作の種類で分ける(`docs/25`)。

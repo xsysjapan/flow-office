@@ -146,6 +146,8 @@ use App\Domain\Export\Events\InternalArchiveCreated;
 use App\Domain\ExternalIntegration\Events\ExternalIntegrationConnectionCreated;
 use App\Domain\ExternalIntegration\Events\ExternalIntegrationConnectionDeleted;
 use App\Domain\ExternalIntegration\Events\ExternalIntegrationConnectionUpdated;
+use App\Domain\Integration\Events\ApplicationIntegrationDisabled;
+use App\Domain\Integration\Events\ApplicationIntegrationEnabled;
 use App\Domain\Integration\Events\ApplicationIntegrationRegistered;
 use App\Domain\Integration\Events\ApplicationIntegrationRevoked;
 use App\Domain\Integration\Events\ApplicationIntegrationScopesChanged;
@@ -496,6 +498,8 @@ return [
         'application_integration.token_reissued' => ApplicationIntegrationTokenReissued::class,
         'application_integration.revoked' => ApplicationIntegrationRevoked::class,
         'application_integration.scopes_changed' => ApplicationIntegrationScopesChanged::class,
+        'application_integration.disabled' => ApplicationIntegrationDisabled::class,
+        'application_integration.enabled' => ApplicationIntegrationEnabled::class,
 
         'mcp_client.trusted' => McpClientTrusted::class,
         'mcp_client.trust_requested' => McpClientTrustRequested::class,

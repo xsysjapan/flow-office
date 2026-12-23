@@ -317,6 +317,8 @@ use App\Domain\ExpenseClaim\Handlers\SubmitExpenseClaimHandler;
 use App\Domain\ExpenseClaim\Handlers\UpdateExpenseClaimTitleHandler;
 use App\Domain\ExpenseClaim\Handlers\UpdateExpenseItemHandler;
 use App\Domain\Integration\Commands\AuthorizeMcpLink;
+use App\Domain\Integration\Commands\DisableIntegration;
+use App\Domain\Integration\Commands\EnableIntegration;
 use App\Domain\Integration\Commands\ChangeIntegrationScopes;
 use App\Domain\Integration\Commands\RegisterIntegration;
 use App\Domain\Integration\Commands\RequestMcpClientTrust;
@@ -326,6 +328,8 @@ use App\Domain\Integration\Commands\RevokeIntegrationOnMcpNotice;
 use App\Domain\Integration\Commands\TrustMcpClient;
 use App\Domain\Integration\Commands\UntrustMcpClient;
 use App\Domain\Integration\Handlers\AuthorizeMcpLinkHandler;
+use App\Domain\Integration\Handlers\DisableIntegrationHandler;
+use App\Domain\Integration\Handlers\EnableIntegrationHandler;
 use App\Domain\Integration\Handlers\ChangeIntegrationScopesHandler;
 use App\Domain\Integration\Handlers\RegisterIntegrationHandler;
 use App\Domain\Integration\Handlers\RequestMcpClientTrustHandler;
@@ -623,6 +627,8 @@ return [
 
         RegisterIntegration::class => RegisterIntegrationHandler::class,
         AuthorizeMcpLink::class => AuthorizeMcpLinkHandler::class,
+        DisableIntegration::class => DisableIntegrationHandler::class,
+        EnableIntegration::class => EnableIntegrationHandler::class,
         RevokeIntegration::class => RevokeIntegrationHandler::class,
         RevokeIntegrationOnMcpNotice::class => RevokeIntegrationOnMcpNoticeHandler::class,
         ChangeIntegrationScopes::class => ChangeIntegrationScopesHandler::class,

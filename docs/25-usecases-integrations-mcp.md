@@ -70,38 +70,66 @@ docs/33-usecases-attendance-external-api.md)とは別概念・別テーブルで
 
 - 再発行はしない(トークン文字列は変えない。mcpの保存トークンが無効にならない)。`ChangeIntegrationScopes`→
   `application_integration.scopes_changed`を記録し、同じトランザクションでトークンの`abilities`を更新する。次のリクエストから反映される。
-- `profile:self:read`は常に含める(欠落しても422にしない)。既知のスコープ以外・停止済みは422(項目`scopes`)。差分が無ければ200で何も記録しない。
+- `profile:self:read`は常に含める(欠落しても422にしない)。既知のスコープ以外・削除済み・無効化中は422(項目`scopes`。無効化中は`integration_disabled`とは別の判定)。差分が無ければ200で何も記録しない。
 - **縮小は常に可**(本人・管理者)。**拡大は本人のみ**。管理者が拡大を含む変更(混在含む)を行うと全体を403にする(他人の連携の権限を広げられない)。
 - 個人トークンの拡大は列挙値のみ(登録時と同じ)。`mcp_client`の拡大は、追加するスコープだけを検査する(既存の保有分は再検査しない):
   (a) クライアントが要求した範囲(`claim_scopes`)の内であること。旧連携(`claim_scopes`がnull)は拡大できず、再接続を案内する。
   (b) 更新系(`McpLinkScopePolicy::WRITE_SCOPES`)は、mcpが検証済みと署名した(`is_client_verified`)か、編集時点で組織が認定している(`McpClientTrustPolicy`)こと。認定解除後は更新系の拡大はできないが、縮小はできる。
   (c) Feature・Permissionは所有者について検査する(操作者ではない。`McpLinkScopePolicy::accessViolations`)。
-- 判定順は 404(連携なし)→403(他人・管理者の拡大)→422(停止済み・未知のスコープ・検査違反)。
+- 判定順は 404(連携なし)→403(他人・管理者の拡大)→422(削除済み・無効化中・未知のスコープ・検査違反)。
 - 限定トークン(連携自身)からは呼べない。このルートには`ability:`を付けず、`EnsureFullAccessOrExplicitAbility`で403になる(連携自身が自分の権限を広げられない)。
 - 一覧(`GET /users/me/integrations`)の各連携に`scopes`と`allows_write_scopes`(その連携で更新系を拡大できるか。個人トークンは常にtrue)を返す。
 
-## UC-I003: 連携を停止・削除する
+## UC-I003: 連携を無効化・有効化・削除する
 
-1. 利用者が連携一覧(`GET /users/me/integrations`)から対象を選ぶ(管理者が他の社員の連携を一覧から選ぶ画面は実装していない)
-2. 「アクセストークン再発行」または「連携停止」「連携削除」を選ぶ
-3. 再発行の場合は既存トークンを失効させ、新しいトークンを発行し直す
-4. 停止・削除の場合は`$integration->personalAccessToken->delete()`し、
-   `application_integration.revoked`イベントを記録する
-5. **停止した連携は連携一覧から消える**(20261223-hide-revoked-integrations 決定2)。「停止」と「削除」は同じ操作であり、
-   どちらも一覧から消す(停止=一覧から消える。論理削除・「停止済みも表示」のトグルは作らない)。行(`application_integrations`)・
-   `status='revoked'`・`revoked_reason`・イベントは残す(Projectorは行を削除しない)。停止した連携は再開できず、再接続は新しい連携として作る。
-   一覧は`status='revoked'`の行を返さない(`active`以外の値が将来増えても、再開できるものは出す)。
+(changeset `20261224-integration-disable-enable-delete`。画面の文言は「無効化」「有効化」「削除」。
+内部名(イベント`application_integration.revoked`・状態`revoked`・API `POST …/revoke`)は変えない。下の対応表を参照)
 
-関連イベント: `application_integration.revoked`(`reason`: 本人の停止は`user`、管理者は`admin`。理由の一覧は docs/17)
+1. 利用者が連携一覧(`GET /users/me/integrations`)から対象を選ぶ(管理者が他の社員の連携を一覧から選ぶ画面は実装していない。
+   管理者による他人の連携の無効化・有効化は対象外)
+2. 操作を選ぶ(有効な行は「無効化」「削除」、無効な行は「有効化」「削除」。再発行・許可する操作の変更は有効な行だけ)
+3. 再発行の場合は既存トークンを失効させ、新しいトークンを発行し直す(無効化中の連携は拒否する=422)
+4. **無効化**(`POST /users/me/integrations/{id}/disable`): 状態を`disabled`にする(`application_integration.disabled`)。
+   **トークンは削除しない**。無効な間、その連携のトークンで行う呼び出しは HTTP 403 `{message:'この連携は無効化されています。', error_code:'integration_disabled'}` で拒否する。
+   確認ダイアログは出さない(元に戻せる)。成功表示は「〇〇を無効化しました」
+5. **有効化**(`POST /users/me/integrations/{id}/enable`): 状態を`active`に戻す(`application_integration.enabled`)。
+   同じトークンでそのまま使える(再発行・再接続は不要)。成功表示は「〇〇を有効化しました」
+6. **削除**(`POST /users/me/integrations/{id}/revoke`): `active`・`disabled`のどちらからでもできる。
+   `$integration->personalAccessToken->delete()`し、`application_integration.revoked`イベントを記録する(`reason`: 本人の削除は`user`、管理者は`admin`)。
+   削除は元に戻せない。確認ダイアログを出し、「削除すると元に戻せません。必要なら新しく連携し直してください。」の趣旨を示す
+7. **削除した連携は連携一覧から消える**(20261223-hide-revoked-integrations 決定2)。行(`application_integrations`)・
+   `status='revoked'`・`revoked_reason`・イベントは残す(Projectorは行を削除しない)。削除した連携は再開できず、再接続は新しい連携として作る。
+   一覧は`status='revoked'`の行を返さない。**無効化中(`disabled`)の連携は一覧に返す**(有効化で戻せるため)。
+8. **既に削除済みの連携への無効化・有効化は422**。同じ状態への無効化・有効化は冪等(何も記録せず200)。
+   無効化・有効化・削除の権限は本人のみ(他人の連携は403)。
+
+**状態**: `active`(有効)・`disabled`(無効化中)・`revoked`(削除済み)。
+遷移: `active`⇄`disabled`(無効化・有効化)、`active`または`disabled`→`revoked`(削除)。`revoked`からは戻らない。
+
+**画面の「削除」=内部の失効**(対応表。決定1)
+
+| 画面・文書の語 | 操作(API) | 内部の状態・イベント | 元に戻せるか |
+|---|---|---|---|
+| 無効化 | `POST …/disable` | `disabled`・`application_integration.disabled` | 有効化で戻せる |
+| 有効化 | `POST …/enable` | `active`・`application_integration.enabled` | (無効化の取り消し) |
+| 削除 | `POST …/revoke` | `revoked`・`application_integration.revoked`(`reason`) | 戻せない |
+
+**無効化中の拒否**(決定5): ミドルウェア`EnsureIntegrationEnabled`(`auth:sanctum`・`account.active`の後ろ。認証済みグループ全体)が、
+連携トークンで認証されたリクエストの連携が`disabled`のとき403を返す。判定は現在のトークンの`personal_access_tokens.id`が
+`status='disabled'`の連携に紐づくかの1クエリで行う。通常のログイン(連携でないトークン)には影響しない。
+公開エンドポイント(`POST /integrations/mcp-link/exchange`・`POST /integrations/mcp-link/revoke`)は対象外。
+mcpは、この403(`integration_disabled`)では連携を失効させない(`docs/changesets/20261224-integration-disable-enable-delete` 決定6)。
+
+関連イベント: `application_integration.disabled`・`application_integration.enabled`・`application_integration.revoked`(`reason`: 本人の削除は`user`、管理者は`admin`。理由の一覧は docs/17)
 関連テーブル: `application_integrations`
 
 ### 退職・無効化・mcpの失効との同期(changesets/20261223-integration-revocation-sync)
 
 - **利用者の退職・無効化**: `account_status`が`active`・`leave`以外へ変わったら(`user.profile_updated`・`external_hr.import_applied`)、
-  その利用者の`status='active'`の連携を全て停止する(同期Reactor `RevokeIntegrationsOnAccountDeactivatedReactor`。
+  その利用者の`status != 'revoked'`(有効・無効化中)の連携を全て削除(失効)する(同期Reactor `RevokeIntegrationsOnAccountDeactivatedReactor`。
   `reason=account_inactive`。同じトランザクション)。復帰(`active`・`leave`へ戻す)では連携を復活させず、再接続が必要。
 - **既存データ**: 導入前に退職・無効化された利用者の残っている連携は、管理画面の運用コマンド
-  `integrations:revoke-for-inactive-accounts`(試し実行が既定。`--execute`で実行。冪等)で停止する。
+  `integrations:revoke-for-inactive-accounts`(試し実行が既定。`--execute`で実行。冪等。無効化中の連携も対象)で停止する。
 - **mcpの失効の通知**: mcpが`TokenRevoker`で連携を失効させたら、backendへ`POST /integrations/mcp-link/revoke`で通知する
   (`X-Mcp-Link-Secret`の共有シークレット。本文 `integration_id`・`reason`(`token_revoked`|`replaced`)・`owner_email`・
   `replaced_by`(`replaced`のとき必須)。`reason`は`mcp_token_revoked`・`replaced`へ写像して保存する)。
@@ -261,6 +289,7 @@ MCPサーバー(mcp/)はClaudeそのものを信用せず、mcp/自身が発行�
   失効は次のツール呼び出し時になる場合がある(短いアクセストークンで影響を限定する)
 - **403で失効しない**: 機能の一時停止・権限不足・ルート固有のability不足など、上記以外の403は、そのツールのエラー(`isError`。
   `flow-office APIエラー(HTTP 403): …`)として返し、連携・トークンは保持する(権限が戻れば次の呼び出しから使える)。
+  無効化中の403(`error_code=integration_disabled`)は、`/access/me`の403でも失効しない(利用者が有効化すれば同じトークンで再開できる)。このとき業務ツールは一覧・検索に全て出し、呼び出しは専用の文言(「この連携は無効化されています。…」)のツールエラーで止める(backendへ送らない)。一括反映の書き込み中に無効化されたときは、その日を`REJECTED`(`INTEGRATION_DISABLED`)にして以降を止める。
   5xx・タイムアウトでも失効しない。機能・権限の宣言(`requiredFeatures`・`requiredPermissions`)どおり、持たない機能のツールは一覧・実行から外す
   (`tests/Feature/Mcp/ToolRouteRequirementsTest`が宣言と契約フィクスチャのルート要件の一致を確かめる)
 - **タイムアウト**(`BackendUnreachableException`。失効しない。ツールエラーで返し、結果は`backend_error`): 確認(`/access/me`・リフレッシュ時)が到達不能なら
@@ -416,7 +445,7 @@ MCP経由でファイルそのものを送れない構成の場合、Claudeが�
 
 エラー対応: 「許可する」が出ずログインに戻る→セッション切れ(「接続」からやり直す)。許可したのに拒否される→外したスコープまたは本人の
 権限・Featureの範囲外。切断は「API・MCP連携」画面の「停止」(即時)またはAI側のDisconnect。全体を止めるには`MCP_ENABLED=false`、または
-運用コマンド`integrations:revoke-all-mcp`で全MCP連携を停止する。ツール定義を変えたときは、ChatGPTは管理者の再スキャン・承認・再公開、
+運用コマンド`integrations:revoke-all-mcp`で未削除の全MCP連携(有効・無効化中)を削除(失効)する。ツール定義を変えたときは、ChatGPTは管理者の再スキャン・承認・再公開、
 Claudeは再接続で反映する。
 
 ### 接続の検証状況

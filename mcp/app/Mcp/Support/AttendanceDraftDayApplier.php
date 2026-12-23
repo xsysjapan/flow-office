@@ -28,10 +28,15 @@ class AttendanceDraftDayApplier
 
     private const NOT_ATTEMPTED_MESSAGE = '前の日の応答がなかったため処理していません。';
 
+    private const INTEGRATION_DISABLED_NOT_ATTEMPTED_MESSAGE = '連携が無効化されているため処理していません。';
+
     /**
      * 日ごとの結果の status は ACCEPTED(反映済み)・REJECTED(業務ルール等で拒否。反映されていない)・
      * UNKNOWN_RESULT(書き込みの応答がタイムアウト。反映済みの可能性があり、再実行前に日次勤怠を確認する。以降の日は処理しない)・
      * NOT_ATTEMPTED(前の日でUNKNOWN_RESULTが出たため未処理)。UNKNOWN_RESULT・NOT_ATTEMPTEDがあれば下書きはNEEDS_REVIEW。
+     * 書き込みが連携の無効化(BackendIntegrationDisabledException)で拒否された日は、REJECTED(code=INTEGRATION_DISABLED)にし、
+     * 以降は NOT_ATTEMPTED で止める(実行されていないことが確定しているため UNKNOWN_RESULT にはしない)。
+     * 停止した結果(UNKNOWN_RESULT・無効化)は冪等キーにキャッシュしない。
      * 読み取り(GET /auth/me・months)の到達不能は、日ごとの結果にせず例外として上へ投げる。
      *
      * @param  array<int, array<string, mixed>>  $days
@@ -78,14 +83,15 @@ class AttendanceDraftDayApplier
             $existingDaysByDate = Collection::make($month['days'] ?? [])->keyBy('work_date');
 
             $results = [];
-            $unknownResult = false;
+            // 以降の日を止める理由の文言(null なら止めていない)。結果不明・無効化のどちらでも止める。
+            $stopMessage = null;
 
             foreach ($days as $dayInput) {
                 $date = $dayInput['date'];
 
-                // 書き込みの応答が無かった日の後は処理しない(結果が不明な日の次の日を書き込まない)。
-                if ($unknownResult) {
-                    $results[] = ['date' => $date, 'status' => 'NOT_ATTEMPTED', 'errors' => [['code' => 'NOT_ATTEMPTED', 'message' => self::NOT_ATTEMPTED_MESSAGE]]];
+                // 書き込みの応答が無かった日・無効化された日の後は処理しない(結果が不明な日の次の日を書き込まない)。
+                if ($stopMessage !== null) {
+                    $results[] = ['date' => $date, 'status' => 'NOT_ATTEMPTED', 'errors' => [['code' => 'NOT_ATTEMPTED', 'message' => $stopMessage]]];
 
                     continue;
                 }
@@ -96,7 +102,11 @@ class AttendanceDraftDayApplier
                 } catch (BackendUnreachableException) {
                     // 書き込み(POST/PUT)の応答がタイムアウト。実行済みかどうか分からないため REJECTED にしない。
                     $results[] = ['date' => $date, 'status' => 'UNKNOWN_RESULT', 'errors' => [['code' => 'RESULT_UNKNOWN', 'message' => self::RESULT_UNKNOWN_MESSAGE]]];
-                    $unknownResult = true;
+                    $stopMessage = self::NOT_ATTEMPTED_MESSAGE;
+                } catch (BackendIntegrationDisabledException) {
+                    // 無効化は「実行されていない」ことが確定している(UNKNOWN_RESULTにしない)。以降は連携を止めるため処理しない。
+                    $results[] = ['date' => $date, 'status' => 'REJECTED', 'errors' => [['code' => 'INTEGRATION_DISABLED', 'message' => BackendIntegrationDisabledException::MESSAGE]]];
+                    $stopMessage = self::INTEGRATION_DISABLED_NOT_ATTEMPTED_MESSAGE;
                 } catch (Throwable $e) {
                     $results[] = ['date' => $date, 'status' => 'REJECTED', 'errors' => [['code' => 'DOMAIN_RULE_VIOLATION', 'message' => $e->getMessage()]]];
                 }
@@ -108,8 +118,8 @@ class AttendanceDraftDayApplier
             $draft->status = $hasUnsettled ? MonthlyDraftStatus::NEEDS_REVIEW : MonthlyDraftStatus::READY_TO_SUBMIT;
             $draft->save();
 
-            // 結果不明・未処理を含む結果は再実行で同じ結果を返さないよう、冪等キーにキャッシュしない。
-            $cacheable = Collection::make($results)->doesntContain(fn ($r) => in_array($r['status'], ['UNKNOWN_RESULT', 'NOT_ATTEMPTED'], true));
+            // 結果不明・無効化で止めた結果は再実行で同じ結果を返さないよう、冪等キーにキャッシュしない。
+            $cacheable = $stopMessage === null;
             if ($cacheKey !== null && $cacheable) {
                 Cache::put($cacheKey, ['draft_id' => $draft->id, 'results' => $results], now()->addHours(24));
             }

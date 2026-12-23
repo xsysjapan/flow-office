@@ -194,6 +194,7 @@ class ContractFixturesTest extends TestCase
 
         $this->assertNotEmpty($files, '契約フィクスチャが1つも無い(backend/tests/Contracts/mcp)');
         $this->assertContains('access_me__account_inactive', $names, 'backendの account_inactive の403の契約が無い');
+        $this->assertContains('access_me__integration_disabled', $names, 'backendの integration_disabled の403の契約が無い');
         $this->assertContains('tool_route_requirements', $names, 'ツールの要件表(tool_route_requirements.json)が無い');
 
         return $files;

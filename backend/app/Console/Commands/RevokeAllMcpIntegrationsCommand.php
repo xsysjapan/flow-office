@@ -12,7 +12,7 @@ use App\Models\IntegrationClientType;
 use Illuminate\Console\Command;
 
 /**
- * MCP連携の全体OFF用: 有効な`mcp_client`の連携を全て`RevokeIntegration`で停止する
+ * MCP連携の全体OFF用: 未削除(有効・無効化中)の`mcp_client`の連携を全て`RevokeIntegration`で停止する(changeset 20261224 決定10)
  * (連携トークンの削除と`application_integration.revoked`の記録。docs/25-usecases-integrations-mcp.md)。
  * 試し実行(`--dry-run`)は対象を出力するだけで、トークンを削除せずイベントも記録しない。
  * 手動の個人API連携(`api_client`等)は対象外。
@@ -27,7 +27,7 @@ class RevokeAllMcpIntegrationsCommand extends Command
     protected $signature = 'integrations:revoke-all-mcp
         {--dry-run : 試し実行(対象を表示するだけで、トークンを削除せずイベントも記録しない)}';
 
-    protected $description = '有効なMCP連携(mcp_client)を全て停止する。AIクライアントからの接続が全員使えなくなる。試し実行は対象の件数を表示するだけ';
+    protected $description = '未削除のMCP連携(mcp_client。有効・無効化中)を全て停止する。AIクライアントからの接続が全員使えなくなる。試し実行は対象の件数を表示するだけ';
 
     public function handle(CommandBus $commandBus): int
     {
@@ -36,7 +36,7 @@ class RevokeAllMcpIntegrationsCommand extends Command
 
         $integrations = ApplicationIntegration::query()
             ->where('client_type', IntegrationClientType::MCP_CLIENT)
-            ->where('status', 'active')
+            ->where('status', '!=', 'revoked')
             ->get();
 
         foreach ($integrations as $integration) {

@@ -5,6 +5,8 @@ namespace App\Http\Controllers\Api;
 use App\Domain\EventSourcing\CommandBus;
 use App\Domain\Integration\Services\IntegrationScopeChangePolicy;
 use App\Domain\Integration\Commands\ChangeIntegrationScopes;
+use App\Domain\Integration\Commands\DisableIntegration;
+use App\Domain\Integration\Commands\EnableIntegration;
 use App\Domain\Integration\Commands\RegisterIntegration;
 use App\Domain\Integration\Commands\ReissueIntegrationToken;
 use App\Domain\Integration\Commands\RevokeIntegration;
@@ -25,14 +27,14 @@ use OpenApi\Attributes as OA;
  * UC-I001〜UC-I003: 個人API・MCP連携(docs/25-usecases-integrations-mcp.md)。
  * ClaudeなどのAIアプリはMCPサーバーを経由し、ここで発行したトークンで勤怠管理APIを呼び出す。
  */
-#[OA\Tag(name: 'API・MCP連携', description: '個人API・MCP連携の登録・停止/削除')]
+#[OA\Tag(name: 'API・MCP連携', description: '個人API・MCP連携の登録・無効化/有効化・削除(削除は内部名では失効=revoke)')]
 class IntegrationController extends Controller
 {
     #[OA\Get(
         path: '/users/me/integrations',
         operationId: 'integrations.indexMine',
         summary: '自分のAPI・MCP連携一覧を取得する',
-        description: '停止済み(status=revoked)の連携は返さない(一覧から消える。停止の行・イベントは残る。docs/changesets/20261223-hide-revoked-integrations 決定2)。停止した連携は再開できず、再接続は新規の連携として作る。',
+        description: '削除済み(status=revoked)の連携は返さない(一覧から消える。削除の行・イベントは残る。docs/changesets/20261223-hide-revoked-integrations 決定2)。無効化中(status=disabled)の連携は返す(有効化で戻せる。docs/changesets/20261224-integration-disable-enable-delete 決定8)。削除した連携は再開できず、再接続は新規の連携として作る。',
         tags: ['API・MCP連携'],
         responses: [new OA\Response(response: 200, description: 'Successful response')],
     )]
@@ -49,6 +51,15 @@ class IntegrationController extends Controller
         $this->annotateCanGrantWrite($integrations, $policy);
 
         return ApplicationIntegrationResource::collection($integrations);
+    }
+
+    /**
+     * 本人の連携だけを操作できる(無効化・有効化。削除・再発行の管理者経路とは違い、管理者の代理操作は含めない)。
+     * 他人の連携は既存の操作と同じ応答(403・同じメッセージ)。
+     */
+    private function abortUnlessSelf(Request $request, string $ownerId): void
+    {
+        abort_unless($ownerId === $request->user()->id, 403, '他の社員の連携を操作する権限がありません。');
     }
 
     /**
@@ -165,9 +176,68 @@ class IntegrationController extends Controller
     }
 
     /**
-     * UC-I003: 連携を停止・削除する。
+     * UC-I003: 連携を無効化する(トークンは残す。無効な間は連携トークンでのAPI呼び出しが403 integration_disabledで拒否される)。
+     * 本人のみ(管理者の代理操作は対象外。changeset 20261224 §3)。
      */
-    #[OA\Post(path: '/users/me/integrations/{integration}/revoke', operationId: 'integrations.revoke', summary: '連携を停止する(UC-I003)', tags: ['API・MCP連携'], responses: [new OA\Response(response: 200, description: 'Successful response')])]
+    #[OA\Post(
+        path: '/users/me/integrations/{integration}/disable',
+        operationId: 'integrations.disable',
+        summary: '連携を無効化する(有効化で戻せる)',
+        description: '本人のみ可。既に無効なら何も記録せず200。削除済みの連携は422。無効化した連携のトークンでのAPI呼び出しは403(error_code=integration_disabled)。',
+        tags: ['API・MCP連携'],
+        parameters: [new OA\Parameter(name: 'integration', in: 'path', required: true, schema: new OA\Schema(type: 'string', format: 'uuid'))],
+        responses: [
+            new OA\Response(response: 200, description: '無効化後の連携(data以外の形は他の連携APIと同じ)'),
+            new OA\Response(response: 403, description: '他人の連携'),
+            new OA\Response(response: 404, description: '連携が無い'),
+            new OA\Response(response: 422, description: '削除済みの連携'),
+        ],
+    )]
+    public function disable(Request $request, ApplicationIntegration $integration, CommandBus $commandBus): ApplicationIntegrationResource
+    {
+        $this->abortUnlessSelf($request, $integration->owner_user_id);
+
+        $integration = $commandBus->dispatch(new DisableIntegration(
+            integrationId: $integration->id,
+            disabledByUserId: $request->user()->id,
+        ));
+
+        return new ApplicationIntegrationResource($integration);
+    }
+
+    /**
+     * UC-I003: 無効化した連携を有効に戻す(同じトークンでそのまま使える)。本人のみ。
+     */
+    #[OA\Post(
+        path: '/users/me/integrations/{integration}/enable',
+        operationId: 'integrations.enable',
+        summary: '無効化した連携を有効化する',
+        description: '本人のみ可。既に有効なら何も記録せず200。削除済みの連携は422。トークンは再発行しない。',
+        tags: ['API・MCP連携'],
+        parameters: [new OA\Parameter(name: 'integration', in: 'path', required: true, schema: new OA\Schema(type: 'string', format: 'uuid'))],
+        responses: [
+            new OA\Response(response: 200, description: '有効化後の連携(data以外の形は他の連携APIと同じ)'),
+            new OA\Response(response: 403, description: '他人の連携'),
+            new OA\Response(response: 404, description: '連携が無い'),
+            new OA\Response(response: 422, description: '削除済みの連携'),
+        ],
+    )]
+    public function enable(Request $request, ApplicationIntegration $integration, CommandBus $commandBus): ApplicationIntegrationResource
+    {
+        $this->abortUnlessSelf($request, $integration->owner_user_id);
+
+        $integration = $commandBus->dispatch(new EnableIntegration(
+            integrationId: $integration->id,
+            enabledByUserId: $request->user()->id,
+        ));
+
+        return new ApplicationIntegrationResource($integration);
+    }
+
+    /**
+     * UC-I003: 連携を削除する(内部名は失効=revoke。有効・無効化中のどちらからでも可。一覧から消える。元に戻せない)。
+     */
+    #[OA\Post(path: '/users/me/integrations/{integration}/revoke', operationId: 'integrations.revoke', summary: '連携を削除する(内部名は失効)(UC-I003)', description: '画面の「削除」に対応する。有効・無効化中のどちらからでも可。削除すると一覧から消え、元に戻せない。', tags: ['API・MCP連携'], responses: [new OA\Response(response: 200, description: 'Successful response')])]
     public function revoke(Request $request, ApplicationIntegration $integration, CommandBus $commandBus): ApplicationIntegrationResource
     {
         $this->abortUnlessOwnerOrAdmin($request, $integration->owner_user_id, '他の社員の連携を操作する権限がありません。');

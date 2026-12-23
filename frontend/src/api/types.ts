@@ -1708,7 +1708,7 @@ export interface AuthenticationKey {
 export type IntegrationClientType =
   "api_client" | "mcp_client" | "ai_application" | "external_application";
 
-export type IntegrationStatus = "active" | "revoked";
+export type IntegrationStatus = "active" | "disabled" | "revoked";
 
 export type IntegrationScopeType =
   | "profile:self:read"

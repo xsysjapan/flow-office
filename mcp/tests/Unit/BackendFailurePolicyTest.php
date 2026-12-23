@@ -19,11 +19,14 @@ class BackendFailurePolicyTest extends TestCase
     public static function revocationCases(): array
     {
         $inactive = ['error_code' => 'account_inactive', 'message' => 'x'];
+        $disabled = ['error_code' => 'integration_disabled', 'message' => 'この連携は無効化されています。'];
 
         return [
             '401は失効' => [401, '/attendance/days', ['message' => 'Unauthenticated.'], true],
             '401は/access/me以外でも失効' => [401, '/attendance/months/2026-12', null, true],
             '403 account_inactiveは失効' => [403, '/attendance/clock-in', $inactive, true],
+            '403 integration_disabled(機能ルート)は失効しない' => [403, '/attendance/clock-in', $disabled, false],
+            '403 integration_disabled(/access/me)も失効しない' => [403, '/access/me', $disabled, false],
             '403 /access/meは失効(error_codeなし)' => [403, '/access/me', ['message' => 'no'], true],
             '403 /access/me(先頭スラッシュなし)も失効' => [403, 'access/me', null, true],
             '403 /access/me以外(機能停止)は失効しない' => [403, '/attendance/clock-in', ['message' => 'この機能は現在利用できません。'], false],
@@ -47,6 +50,16 @@ class BackendFailurePolicyTest extends TestCase
 
         $this->assertSame(403, $fixture['status']);
         $this->assertTrue(BackendSession::needsRevocation($fixture['status'], '/access/me', $fixture['body']));
+    }
+
+    public function test_the_contract_fixture_for_integration_disabled_does_not_require_revocation(): void
+    {
+        // 契約フィクスチャ(backend/tests/Contracts/mcp)の403 integration_disabled。/access/me でも失効しない。
+        $fixture = ContractFixtures::response('access_me__integration_disabled');
+
+        $this->assertSame(403, $fixture['status']);
+        $this->assertFalse(BackendSession::needsRevocation($fixture['status'], '/access/me', $fixture['body']));
+        $this->assertTrue(BackendSession::isIntegrationDisabled($fixture['status'], $fixture['body']));
     }
 
     /** @return array<string, array{string, string}> */

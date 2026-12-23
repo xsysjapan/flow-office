@@ -3,9 +3,11 @@
 namespace Tests\Feature\McpContract;
 
 use App\Domain\EventSourcing\CommandBus;
+use App\Domain\Integration\Commands\DisableIntegration;
 use App\Domain\Integration\Commands\RegisterIntegration;
 use App\Domain\UserManagement\Aggregates\UserAggregate;
 use App\Http\Middleware\EnsureRouteFeatureAccess;
+use App\Models\ApplicationIntegration;
 use App\Models\CompanyCalendar;
 use App\Models\EmployeeCalendarEntry;
 use App\Models\IntegrationClientType;
@@ -331,6 +333,24 @@ class McpContractTest extends TestCase
 
         $response->assertForbidden()->assertJsonPath('error_code', 'account_inactive');
         $this->record('access_me__account_inactive', $request, $response);
+    }
+
+    /**
+     * 利用者が連携を無効化したときの連携トークン(changeset 20261224-integration-disable-enable-delete 決定5・6)。
+     * backendは403・error_code=integration_disabledで拒否する。MCPはこの応答で連携を失効させない(無効化は失効ではない)。
+     */
+    public function test_access_me__integration_disabled(): void
+    {
+        [, $applicant] = $this->approverAndApplicant();
+        $token = $this->issueToken($applicant, [IntegrationScopeType::PROFILE_SELF_READ]);
+        $integrationId = ApplicationIntegration::query()->where('owner_user_id', $applicant->id)->value('id');
+        app(CommandBus::class)->dispatch(new DisableIntegration(integrationId: $integrationId, disabledByUserId: $applicant->id));
+
+        $request = ['method' => 'GET', 'path' => '/access/me', 'query' => [], 'body' => []];
+        $response = $this->send($token, $request);
+
+        $response->assertForbidden()->assertJsonPath('error_code', 'integration_disabled');
+        $this->record('access_me__integration_disabled', $request, $response);
     }
 
     /**

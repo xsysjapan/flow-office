@@ -2,6 +2,8 @@
 
 namespace App\Domain\Integration\Projectors;
 
+use App\Domain\Integration\Events\ApplicationIntegrationDisabled;
+use App\Domain\Integration\Events\ApplicationIntegrationEnabled;
 use App\Domain\Integration\Events\ApplicationIntegrationRegistered;
 use App\Domain\Integration\Events\ApplicationIntegrationRevoked;
 use App\Domain\Integration\Events\ApplicationIntegrationScopesChanged;
@@ -69,5 +71,25 @@ class IntegrationProjector extends Projector
         ApplicationIntegration::query()
             ->whereKey($event->aggregateRootUuid())
             ->update(['status' => 'revoked', 'revoked_reason' => $event->reason]);
+    }
+
+    /**
+     * 無効化。`revoked_reason`は触らない(無効化は削除ではない)。
+     */
+    public function onApplicationIntegrationDisabled(ApplicationIntegrationDisabled $event): void
+    {
+        ApplicationIntegration::query()
+            ->whereKey($event->aggregateRootUuid())
+            ->update(['status' => 'disabled']);
+    }
+
+    /**
+     * 有効化(無効化の取り消し)。`revoked_reason`は触らない。
+     */
+    public function onApplicationIntegrationEnabled(ApplicationIntegrationEnabled $event): void
+    {
+        ApplicationIntegration::query()
+            ->whereKey($event->aggregateRootUuid())
+            ->update(['status' => 'active']);
     }
 }

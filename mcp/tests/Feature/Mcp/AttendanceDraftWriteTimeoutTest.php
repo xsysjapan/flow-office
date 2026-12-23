@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Mcp;
 
+use App\Mcp\Support\BackendIntegrationDisabledException;
 use App\Models\MonthlyAttendanceDraft;
 use App\Models\MonthlyDraftStatus;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -10,6 +11,7 @@ use Illuminate\Http\Client\Request as HttpRequest;
 use Illuminate\Support\Facades\Http;
 use Tests\Concerns\CallsMcpTools;
 use Tests\Concerns\FakesBackend;
+use Tests\Support\ContractFixtures;
 use Tests\TestCase;
 
 /**
@@ -30,6 +32,8 @@ class AttendanceDraftWriteTimeoutTest extends TestCase
 
     private const READ_TIMEOUT_MESSAGE = 'flow-officeの応答がタイムアウトしました。操作は変更していません。再試行できます。';
 
+    private const INTEGRATION_DISABLED_NOT_ATTEMPTED_MESSAGE = '連携が無効化されているため処理していません。';
+
     private const WRITE_TIMEOUT_MESSAGE = 'flow-officeの応答がタイムアウトしました。操作は実行済みの可能性があります。再実行する前に現在の状態を確認してください。';
 
     /** @var string[] 日次勤怠の作成(POST)でタイムアウトさせる日付 */
@@ -37,6 +41,9 @@ class AttendanceDraftWriteTimeoutTest extends TestCase
 
     /** @var array<string, int> 日付 => 422で拒否させるとき true */
     private array $rejectDates = [];
+
+    /** @var string[] 日次勤怠の作成で連携が無効化されていたことにする日付(契約フィクスチャの403) */
+    private array $disabledDates = [];
 
     private MonthlyAttendanceDraft $draft;
 
@@ -54,6 +61,11 @@ class AttendanceDraftWriteTimeoutTest extends TestCase
                 $date = $request->data()['work_date'] ?? null;
                 if (in_array($date, $this->timeoutDates, true)) {
                     throw new ConnectionException('timeout');
+                }
+                if (in_array($date, $this->disabledDates, true)) {
+                    $fixture = ContractFixtures::response('access_me__integration_disabled');
+
+                    return Http::response($fixture['body'], $fixture['status']);
                 }
                 if (isset($this->rejectDates[$date])) {
                     return Http::response(['message' => '勤務時間が不正です。'], 422);
@@ -214,5 +226,42 @@ class AttendanceDraftWriteTimeoutTest extends TestCase
 
         $this->assertSame($first['results'], $second['results']);
         $this->assertSame($sentBefore, $this->backendRequests('POST')->count());
+    }
+
+    public function test_a_write_rejected_by_integration_disabled_is_rejected_with_its_own_code_and_the_remaining_days_are_not_attempted(): void
+    {
+        $this->disabledDates = ['2026-11-02'];
+
+        $result = $this->bulk($this->days('2026-11-01', '2026-11-02', '2026-11-03'));
+
+        $this->assertSame('PARTIALLY_ACCEPTED', $result['status']);
+        $this->assertSame([
+            ['date' => '2026-11-01', 'status' => 'ACCEPTED', 'errors' => []],
+            ['date' => '2026-11-02', 'status' => 'REJECTED', 'errors' => [['code' => 'INTEGRATION_DISABLED', 'message' => BackendIntegrationDisabledException::MESSAGE]]],
+            ['date' => '2026-11-03', 'status' => 'NOT_ATTEMPTED', 'errors' => [['code' => 'NOT_ATTEMPTED', 'message' => self::INTEGRATION_DISABLED_NOT_ATTEMPTED_MESSAGE]]],
+        ], $result['results']);
+
+        // 無効化は実行されていないことが確定しているため、UNKNOWN_RESULT にしない。次の日は書き込みを送らない。
+        $this->assertNotContains('UNKNOWN_RESULT', array_column($result['results'], 'status'));
+        $this->assertSame(0, $this->postCountFor('2026-11-03'));
+
+        $this->draft->refresh();
+        $this->assertSame(MonthlyDraftStatus::NEEDS_REVIEW, $this->draft->status);
+        $this->assertSame(2, $this->draft->version);
+    }
+
+    public function test_a_result_stopped_by_integration_disabled_is_not_cached_for_the_idempotency_key(): void
+    {
+        $this->disabledDates = ['2026-11-02'];
+        $first = $this->bulk($this->days('2026-11-01', '2026-11-02'), 1, 'key-disabled');
+        $this->assertSame('INTEGRATION_DISABLED', $first['results'][1]['errors'][0]['code']);
+        $sentForSecondDayBefore = $this->postCountFor('2026-11-02');
+
+        // 有効化された後に同じキーで再実行すると、キャッシュの結果ではなく新しく処理される(2日目が実際に送られる)。
+        $this->disabledDates = [];
+        $second = $this->bulk($this->days('2026-11-01', '2026-11-02'), 2, 'key-disabled');
+
+        $this->assertSame(['ACCEPTED', 'ACCEPTED'], array_column($second['results'], 'status'));
+        $this->assertSame($sentForSecondDayBefore + 1, $this->postCountFor('2026-11-02'));
     }
 }

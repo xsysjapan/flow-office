@@ -835,8 +835,8 @@ UC-D006の管理者モード(社員証NFCの現地登録)専用のスコープ�
 - client_name (利用者が付けるラベル。例:「Claude連携」)
 - purpose (利用目的。任意入力)
 - personal_access_token_id (この連携が発行したSanctumトークンへの外部キー)
-- status (`active` / `revoked`)
-- revoked_reason (nullable。停止の理由。`application_integration.revoked`の`reason`からProjectorが書く。旧イベント由来はnull)
+- status (`active` / `disabled` / `revoked`。`disabled`は無効化中(トークンは残す。有効化で`active`に戻る)、`revoked`は削除済み(画面の「削除」=内部の失効。一覧に返さない)。changeset 20261224-integration-disable-enable-delete)
+- revoked_reason (nullable。削除の理由。`application_integration.revoked`の`reason`からProjectorが書く。旧イベント由来はnull)
 - last_used_at (nullable)
 - expires_at (nullable)
 - registered_by_user_id

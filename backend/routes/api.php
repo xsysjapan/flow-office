@@ -121,7 +121,8 @@ Route::post('/integrations/mcp-link/exchange', [McpLinkExchangeController::class
 // 専用のレートリミッタ(mcp-link-revoke。AppServiceProvider)を使う(exchangeとは別のバケット)。
 Route::post('/integrations/mcp-link/revoke', [McpLinkRevokeController::class, 'revoke'])->middleware('throttle:mcp-link-revoke');
 
-Route::middleware(['auth:sanctum', 'account.active', 'feature.route'])->group(function () {
+// 無効化された連携のトークンは403(error_code=integration_disabled)で拒否する(EnsureIntegrationEnabled。EnsureActiveAccountと同じ認証済みグループ全体)。
+Route::middleware(['auth:sanctum', 'account.active', 'integration.enabled', 'feature.route'])->group(function () {
     Route::get('/access/me', EffectiveAccessController::class)->middleware('ability:profile:self:read');
     // 自分の情報の総合(今日・今月・休暇残数・通知・タスク)。ブロックごとの許可は MyOverviewComposer が判定する。
     Route::get('/me/overview', MyOverviewController::class)->middleware('ability:profile:self:read');
@@ -569,6 +570,9 @@ Route::middleware(['auth:sanctum', 'account.active', 'feature.route'])->group(fu
     // UC-I006: 一般社員が管理者(承認者)に認定を依頼する(申請。署名付きrequestのclient_idだけ。依頼者は管理権限を持たない)。
     Route::post('/users/me/integrations/mcp-link-requests/certification-requests', [McpLinkController::class, 'requestCertification'])->middleware('throttle:10,1');
     Route::post('/users/me/integrations/{integration}/reissue', [IntegrationController::class, 'reissue']);
+    // 無効化・有効化(changeset 20261224-integration-disable-enable-delete)。無効化中は連携トークンの呼び出しが403になる(EnsureIntegrationEnabled)。
+    Route::post('/users/me/integrations/{integration}/disable', [IntegrationController::class, 'disable']);
+    Route::post('/users/me/integrations/{integration}/enable', [IntegrationController::class, 'enable']);
     Route::post('/users/me/integrations/{integration}/revoke', [IntegrationController::class, 'revoke']);
     // 許可する操作の変更(changesets/20261220-integration-scope-edit)。ability指定なし=限定トークンからは403(連携自身が広げられない)。
     Route::patch('/users/me/integrations/{integration}/scopes', [IntegrationController::class, 'updateScopes']);
