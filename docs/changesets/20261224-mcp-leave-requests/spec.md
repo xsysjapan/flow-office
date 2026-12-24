@@ -16,7 +16,7 @@
 |---|---|---|---|
 | 1 | ツール | 新ツール `request_leave`(1つ。`kind`=paid/special/compensatory/shift_swap)と `cancel_leave_request`(`kind`・`request_id`・`reason`)。`get_my_leave_requests`と同じく`kind`で種別を選ぶ(ツール数を増やさない。tools/listの上限テストのため) | 既存の流儀 |
 | 2 | 入力 | `dates`(Y-m-d配列。複数日は全日のみ)または`target_date`(代休・振替)、`leave_type`(full/am_half/pm_half/hourly)、`hours`(時間休のみ)、`special_leave_type_id`(特別休暇)、`substitute_date`(振替)、`approver_user_id`(任意)、`reason`。種別ごとの必須・不正な組み合わせはMCPで検証エラー(backendは呼ばない)。日数・残数の計算・可否の判定はbackend(原則11) | 原則11 |
-| 3 | 承認要否の経路 | **`/workflow`(承認者必須)を既定**とする。`approver_user_id`が無く承認不要の設定の会社では、backendの直接申請を使う…ではなく、**MCPは常に`approver_user_id`の有無で経路を選ぶ**: 指定あり→`/workflow`、指定なし→直接申請(承認必須の会社ならbackendが422「承認者を指定してください」を返し、そのまま利用者に伝える。MCPは設定値を取りに行かない) | 判定をbackendに置く(原則9) |
+| 3 | 承認要否の経路 | `approver_user_id`の有無で経路を選ぶ: 指定あり→`/workflow`(承認者必須)、指定なし→直接申請。承認必須の会社で指定が無ければbackendが422(承認者の指定が必要)を返し、そのまま利用者に伝える(AIは`list_approver_candidates`で候補を探して再実行する)。MCPは承認要否の設定値を取りに行かない | 判定をbackendに置く(原則9・11) |
 | 4 | 警告 | 代休の`warnings`は結果に含めて返す(AIが利用者に伝える)。エラーにしない | 既存仕様 |
 | 5 | スコープ | `leave:self:create`を4種別に共通で使う(新スコープは作らない。取消も同じ)。backendの特別休暇・代休・振替の申請・取消ルートに`ability:leave:self:create`を追加。許可の表示名「自分の有給・特別休暇を申請する」を「自分の休暇(有給・特別休暇・代休・振替休日)を申請・取消する」に直す(4か所のカタログと画面) | 限定トークンのデフォルト拒否を避ける |
 | 6 | 取消 | `cancel_leave_request`を含める(`IsDestructive`)。承認必須の承認済みは直接取消できないため、backendが返すメッセージ(取消申請が必要)をそのまま返す。**取消申請(`/cancellation-requests`)のMCP化は今回含めない** | 範囲を絞る |
