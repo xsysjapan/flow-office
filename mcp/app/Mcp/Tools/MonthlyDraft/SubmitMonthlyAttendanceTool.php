@@ -22,16 +22,15 @@ class SubmitMonthlyAttendanceTool extends FlowOfficeTool
 {
     protected string $name = 'submit_monthly_attendance';
 
-    protected string $description = '月次勤怠を申請する。ユーザーの明示的な指示があった場合にのみ呼び出すこと'.
-        '(docs/26「月次申請」。ユーザーの指示なしに呼ばない)。'.
-        'MCP_CONFIRM_SUBMITがdraft_confirmの場合のみ、未確認のAI推定値が残っていればmcp/側で拒否し、backend/へは送信しない。';
+    protected string $description = '月次勤怠を申請する(docs/26)。ユーザーの明示的な指示があるときだけ呼ぶ。'.
+        'draft_confirm設定で未確認のAI推定値が残るときはmcp/が拒否し、backend/へ送らない。';
 
     public function schema(JsonSchema $schema): array
     {
         return [
             'draft_id' => $schema->integer()->required(),
             'approver_user_id' => $schema->string()->nullable()->format('uuid')
-                ->description('承認者のID(UUID)。`list_approver_candidates`で調べた候補のIDだけを使い、推測しない。承認不要の月は省略'),
+                ->description('承認者ID。list_approver_candidatesの候補のみ。承認不要の月は省略'),
         ];
     }
 

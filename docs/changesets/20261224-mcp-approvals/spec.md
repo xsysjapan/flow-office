@@ -1,6 +1,6 @@
 # MCPで承認待ちの確認・承認・差戻し・却下をする
 
-ステータス: ユーザー確認待ち
+ステータス: 完了
 
 ## 変更要望(原文)
 「承認もできるようにしてください」(2026-12-24。休暇申請のMCP化の検討中)
@@ -18,7 +18,7 @@ docs/25は「個人連携では勤怠承認・月次締めを禁止。承認者�
 |---|---|---|---|
 | 1 | ツール | `list_pending_approvals`(`status`既定=submitted・`year_month`・`per_page`既定20(最大100)・ページ情報を返す)、`get_approval_request`(詳細)、`approve_request`、`return_request`(comment必須)、`reject_request`(reason必須)。一括承認は出さない。`reject`は業務と連携した申請(休暇・勤怠等)ではbackendが422にする(ツール説明に「却下できない申請は差戻しを使う」) | 既存仕様 |
 | 2 | スコープ | 新スコープ2つ: `approvals:self:read`(「自分が承認者の申請を閲覧する」)、`approvals:self:decide`(「自分が承認者の申請を承認・差戻し・却下する」)。決裁は書き込みスコープとして警告表示(連携の許可画面で「承認は取り消せません」と説明)。全登録箇所(mcp/config・IntegrationScopeType・McpLinkScopePolicyの4表(要権限`approval.execute`・要Feature`workflow.requests`)・integrationScopes.ts(+test)・types.ts・McpScopeCatalogMatchesTest・McpLinkScopePolicyCoverageTest)。**未検証クライアント(DCR)は参照系スコープしか選べない既存規則**のため、決裁スコープは検証済み・認定済みクライアントのみ。許可画面の警告「承認は取り消せません」は、スコープ一覧UIに項目別の注意書きの枠があるか確認し、無ければ追加 | 読み取りと決裁を分ける |
-| 3 | backend | 承認系ルートに`ability`を追加し、**`GET /workflow-requests/{id}`(show)は、`subject_type`無しの申請を誰にでも返す現状を、限定トークンでは「本人が申請者・承認者・共有先のとき」に絞る**(MCPからの経路で他人の申請を読めないように。Web・フルアクセスは従来どおり)。判定(承認者本人・状態・自己承認=`20261205-self-approval-requires-permission`)は既存Handler。**AIが別のAIクライアントを信頼化する経路(`subject_type=mcp_client`の承認)は、限定トークン(連携)では`ApproveWorkflowRequest`が拒否する**(ユーザーの「できない操作はbackendでチェック」の適用。月次勤怠の確定は別ルートのため今回の対象外で、MCPからは呼べない)。`list_pending_approvals`・`get_approval_request`は`requiredPermissions=[approval.execute]` | 原則9・11・レビュー |
+| 3 | backend | 承認系ルートに`ability`を追加し、**`GET /workflow-requests/{id}`(show)は、`subject_type`無しの申請を誰にでも返す現状を、限定トークンでは「本人が申請者・承認者・共有先のとき」に絞る**(MCPからの経路で他人の申請を読めないように。Web・フルアクセスは従来どおり)。判定(承認者本人・状態・自己承認=`20261205-self-approval-requires-permission`)は既存Handler。**AIが別のAIクライアントを信頼化する経路(`subject_type=mcp_client`の承認)は、限定トークン(連携)では`ApproveWorkflowRequest`が拒否する**(ユーザーの「出来ない操作はbackendでチェック」の方針。月次勤怠の申請(`subject_type=attendance_month`)も、承認者本人の連携から`approve_request`で承認できる。月次の確定そのものの判定は従来どおりbackend。連携から拒否するのは`mcp_client`の承認のみ)。`list_pending_approvals`・`get_approval_request`は`requiredPermissions=[approval.execute]` | 原則9・11・レビュー |
 | 4 | 取消不可(原則13)・歯止め | ユーザー確認済み: ツールの注意書き+注釈。`approve_request`のみ`IsDestructive`(直接公開。クライアントの確認表示)、`return`・`reject`は注釈なしで遅延ロード(ツール一覧の上限5500B・直接公開40%以下を守る。ユーザー確認 2026-12-24)。ツール説明に「承認は取り消せません。内容を利用者に確認してから実行する」。サーバー側の確認ステップは作らない(原則11)。一括承認は出さないが、`approve_request`の連続呼び出しは止めない(既知の限界) | 原則11・13 |
 | 5 | 入力元の記録 | 全イベントのメタに`operation_route`・`integration_client_type`が自動で入る(`OperationContextStoredEventRepository`)ため、承認・差戻し・却下は監査ログでMCP経由と分かる。`integration_id`はメタに無いが、クライアントの特定は`integration_client_type`と監査ログ(mcp_audit_logs)で足りる | 実装確認済み(レビュー) |
 | 6 | 冪等・競合 | 2回目の承認はbackendが422。MCPはメッセージをそのまま返す。再実行前に`get_approval_request`で状態を確認するよう説明に書く | 既存仕様 |

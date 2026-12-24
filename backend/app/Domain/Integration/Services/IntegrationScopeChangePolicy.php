@@ -64,27 +64,31 @@ class IntegrationScopeChangePolicy
         }
 
         $added = array_values(array_diff($requested, $integration->scopes()));
-        if ($added === [] || $integration->clientType() !== IntegrationClientType::MCP_CLIENT) {
+        if ($added === []) {
             return [];
         }
 
-        $claimScopes = $integration->claimScopes();
-        if ($claimScopes === null) {
-            return ['この連携は範囲の情報が無い旧方式で登録されているため、許可する操作を広げられません。AIアプリを再接続してください。'];
+        // mcp_clientの拡大だけ、クライアントの要求範囲・更新系の検証/認定を検査する。
+        if ($integration->clientType() === IntegrationClientType::MCP_CLIENT) {
+            $claimScopes = $integration->claimScopes();
+            if ($claimScopes === null) {
+                return ['この連携は範囲の情報が無い旧方式で登録されているため、許可する操作を広げられません。AIアプリを再接続してください。'];
+            }
+
+            $outOfClaims = array_diff($added, $claimScopes);
+            if ($outOfClaims !== []) {
+                $errors[] = '要求の範囲外のスコープが含まれています: '.implode(', ', $outOfClaims);
+            }
+
+            $writes = array_values(array_filter($added, fn (string $scope) => McpLinkScopePolicy::isWrite($scope)));
+            $clientId = $integration->clientId();
+            $certified = $clientId !== null && $this->certifiedClientIds([$clientId]) !== [];
+            if ($writes !== [] && ! $this->clientMayGrantWrite($integration->clientType(), $integration->isClientVerified(), $clientId, $certified)) {
+                $errors[] = '未検証のクライアントには更新系のスコープを許可できません: '.implode(', ', $writes);
+            }
         }
 
-        $outOfClaims = array_diff($added, $claimScopes);
-        if ($outOfClaims !== []) {
-            $errors[] = '要求の範囲外のスコープが含まれています: '.implode(', ', $outOfClaims);
-        }
-
-        $writes = array_values(array_filter($added, fn (string $scope) => McpLinkScopePolicy::isWrite($scope)));
-        $clientId = $integration->clientId();
-        $certified = $clientId !== null && $this->certifiedClientIds([$clientId]) !== [];
-        if ($writes !== [] && ! $this->clientMayGrantWrite($integration->clientType(), $integration->isClientVerified(), $clientId, $certified)) {
-            $errors[] = '未検証のクライアントには更新系のスコープを許可できません: '.implode(', ', $writes);
-        }
-
+        // 個人トークン・mcp_client共通: 所有者本人のFeature・Permissionの範囲外の拡大は拒否する(登録時と同じ判定)。
         if ($owner === null) {
             $errors[] = '連携の所有者を確認できないため、許可する操作を広げられません。';
         } else {

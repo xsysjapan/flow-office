@@ -17,6 +17,8 @@ class RecordAttendancePunch implements Command
         public readonly string $punchType,
         public readonly string $punchedAt,
         public readonly ?string $note,
+        // 入口ごとに呼び出し元が必ず明示する(省略させない。変更セット 20261224-punch-time-specified 決定4)。
+        public readonly bool $isTimeSpecified,
         public readonly ?string $deviceId = null,
         public readonly ?string $authenticationKeyId = null,
         public readonly ?string $actorUserId = null,

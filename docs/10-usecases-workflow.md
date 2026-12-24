@@ -52,6 +52,13 @@
 (振替休日は申請ごとに1件。経費精算・月次勤怠は同じ対象の最新の申請。対応表`expense_claim_workflow_links`等の`stored_event_id`が最大の行)。
 月次勤怠の確定待ち(承認済みの月の確定)の一覧は`GET /attendance/months/to-approve`にあり、承認の入口ではない。
 
+MCP(AIアプリ)からの承認(承認者本人の個人連携。変更セット `20261224-mcp-approvals`)は、承認待ち一覧・詳細・承認・差戻し・却下の
+5つの`ability`で制限する(`approvals:self:read`=`to-approve`・詳細、`approvals:self:decide`=承認・差戻し・却下)。
+承認者本人の連携でも、承認者でない申請・状態に反する操作はbackendが拒否する。承認は取り消せないため、連携からは
+`MCPクライアントの認定の依頼`(`subject_type=mcp_client`)を承認・差戻し・却下させない(422。画面からのみ行う)。
+月次勤怠の承認は別ルートのため、MCPからは対象外。
+申請詳細(`GET /workflow-requests/{id}`)は、フルアクセス以外のトークンでは申請者・承認者・共有先のときだけ返す(403)。
+
 承認一覧からの「まとめて承認」は、選んだワークフローの申請のIDを一括承認のAPI(`POST /workflow-requests/bulk-approve`。
 上限100件・IDの重複不可・`approval.execute`)へ1回送り、1つのCommand(`ApproveWorkflowRequests`)が各件を`ApproveWorkflowRequest`で
 承認する。業務側(月次勤怠・経費・休暇・振替休日・備品)の承認は、今までどおりワークフローの承認イベントを受けるReactorの連鎖で行う。
@@ -85,6 +92,9 @@ Command/Event自体は全申請種別で汎用的に使えるが、却下ボタ�
 3. 差戻しする(`workflow_request.returned`)
 4. 申請者へ通知する(通知は申請・承認文脈が出す)
 5. 申請者は「申請し直す」で新しい申請を作る
+
+MCP(AIアプリ)からも差戻しできる(承認者本人の個人連携。`approvals:self:decide`。comment必須)。ただし
+MCPクライアントの認定の依頼(`subject_type=mcp_client`)は連携からは差戻しできない(422。画面から行う。変更セット `20261224-mcp-approvals`)。
 
 差戻しは申請(ワークフロー)の**最終の結果**で、承認・却下・取消と同じ終わりの状態になる(変更セット
 `20261128-returned-is-final`)。差戻しのワークフローは提出も取消もできない(`SubmitWorkflowRequestHandler`が拒否し、

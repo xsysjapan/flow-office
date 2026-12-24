@@ -446,6 +446,7 @@ function ReadOnlyPunchLogCard({ date, userId }: { date: string; userId: string }
                 <span className="text-muted-foreground">{isoToLocalDatetimeLiteral(punch.punched_at).replace('T', ' ')}</span>
                 <Badge tone={tone}>{label}</Badge>
                 <InputSourceBadge label={labelForPunchSource(punch.source)} />
+                {punch.is_time_specified === true && <Badge tone="neutral">時刻指定</Badge>}
               </li>
             )
           })}

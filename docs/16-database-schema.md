@@ -654,6 +654,13 @@ A勤・B勤・C勤・休のような繰り返し周期を1つの働き方の中�
   どの端末・認証キー・連携経由かの正確な参照は下記`device_id`/`authentication_key_id`/`integration_id`
   を使う。`source`は表示用の簡易ラベル。過去の行には旧い値(`ic_card`・`mobile`など)が残る)
 - note
+- is_time_specified (nullable boolean。打刻の時刻指定の区別(変更セット 20261224-punch-time-specified 決定1・2)。
+  `true`=利用者が時刻を指定して記録した打刻(`POST /attendance-punches`・訂正後の行・MCPの時刻指定)、
+  `false`=押した瞬間の時刻の打刻(`/attendance/clock-in`等の打刻ボタン・端末・system)。
+  `null`=旧データで判別できない(旧コードで`source=web`として記録された行のうち、打刻ボタンか日次画面かを
+  決められないもの、旧い自由記述の`source`の行)。nullable にするのは、このNULLが「判別できない過去の行」を
+  表すため(推測で埋めない)。`is_offline`・`source`とは独立。過去の打刻は運用コマンド
+  `attendance:backfill-punch-time-specified`でイベントを作り直して反映する。画面は`true`の行だけに「時刻指定」を出す)
 - status (`active` / `corrected` / `deleted`。既定値 `active`。
   docs/07-usecases-attendance.md UC-A013/UC-A014)
 - correction_reason (訂正・削除の理由。`status` が `corrected` / `deleted` の行にのみ設定)

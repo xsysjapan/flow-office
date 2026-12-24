@@ -12,17 +12,31 @@ use App\Jobs\SendNotificationJob;
 use App\Models\User;
 use App\Models\WorkflowRequest;
 use App\Models\WorkflowRequestStatus;
+use App\Support\OperationContext;
+use App\Support\OperationContextHolder;
 
 /**
  * @implements CommandHandler<ReturnWorkflowRequest>
  */
 class ReturnWorkflowRequestHandler implements CommandHandler
 {
+    /** MCPクライアントの認定の依頼の申請(`McpClientTrustPolicy::SUBJECT_TYPE`と同じ値)。 */
+    private const MCP_CLIENT_SUBJECT_TYPE = 'mcp_client';
+
+    public function __construct(private readonly OperationContextHolder $operationContext) {}
+
     public function handle(Command $command): WorkflowRequest
     {
         assert($command instanceof ReturnWorkflowRequest);
 
         $workflowRequest = WorkflowRequest::query()->findOrFail($command->workflowRequestId);
+
+        // 連携からは、MCPクライアントの認定の依頼の申請を差し戻させない(画面からのみ)。
+        if ($workflowRequest->subject_type === self::MCP_CLIENT_SUBJECT_TYPE
+            && $this->operationContext->current()->operationRoute === OperationContext::ROUTE_INTEGRATION
+        ) {
+            throw new DomainRuleException('このアプリの認定は、連携からは差戻しできません。画面から行ってください。');
+        }
 
         if ($workflowRequest->status !== WorkflowRequestStatus::SUBMITTED) {
             throw new DomainRuleException('提出済みの申請のみ差戻しできます。');

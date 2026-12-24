@@ -763,6 +763,8 @@ export interface AttendancePunch {
   punch_type: PunchType;
   punched_at: string;
   source: string;
+  /** true=利用者が時刻を入力した打刻、false=押した時刻・端末・システム、null=旧データで未記録。 */
+  is_time_specified: boolean | null;
   note: string | null;
   status: PunchStatus;
   correction_reason: string | null;
@@ -1718,12 +1720,15 @@ export type IntegrationScopeType =
   | "attendance:self:update"
   | "attendance:self:validate"
   | "attendance:self:submit"
+  | "attendance:self:punch_correct"
   | "leave:self:read"
   | "leave:self:create"
   | "schedule:self:read"
   | "approver:search"
   | "notifications:self:read"
   | "tasks:self:read"
+  | "approvals:self:read"
+  | "approvals:self:decide"
   | "report:self:import";
 
 export interface ApplicationIntegration {

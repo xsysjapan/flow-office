@@ -14,13 +14,13 @@ use App\Domain\Workflow\Commands\DraftWorkflowRequest;
 use App\Domain\Workflow\Commands\RejectWorkflowRequest;
 use App\Domain\Workflow\Commands\ReturnWorkflowRequest;
 use App\Domain\Workflow\Commands\SubmitWorkflowRequest;
+use App\Domain\Workflow\Support\WorkflowRequestViewPolicy;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\WorkflowRequestHistoryEntryResource;
 use App\Http\Resources\WorkflowRequestResource;
 use App\Models\AttendanceDay;
 use App\Models\AttendanceMonth;
 use App\Models\CompensatoryLeaveRequest;
-use App\Models\EntityShare;
 use App\Models\ExpenseClaim;
 use App\Models\PaidLeaveRequest;
 use App\Models\ShiftSwapRequest;
@@ -28,6 +28,7 @@ use App\Models\SpecialLeaveRequest;
 use App\Models\User;
 use App\Models\WorkflowRequest;
 use App\Models\WorkflowRequestHistoryEntry;
+use App\Support\TokenAccess;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -176,8 +177,11 @@ class WorkflowRequestController extends Controller
         parameters: [new OA\Parameter(name: 'workflowRequest', in: 'path', required: true, schema: new OA\Schema(type: 'string', format: 'uuid'))],
         responses: [new OA\Response(response: 200, description: 'Successful response'), new OA\Response(response: 401, description: 'Unauthenticated')],
     )]
-    public function show(Request $request, WorkflowRequest $workflowRequest): JsonResponse
+    public function show(Request $request, WorkflowRequest $workflowRequest, WorkflowRequestViewPolicy $viewPolicy): JsonResponse
     {
+        // 閲覧の可否はWorkflowRequestViewPolicy(フルアクセス以外は申請者・承認者・共有先のみ)。
+        $viewPolicy->authorizeView($workflowRequest, $request->user(), TokenAccess::hasFullAccess($request));
+
         $workflowRequest->load(['requestType', 'applicant', 'approver', 'attachments']);
 
         // AppServiceProviderでJsonResource::withoutWrapping()しているため、他のエンドポイント
@@ -189,8 +193,6 @@ class WorkflowRequestController extends Controller
         if ($workflowRequest->subject_type === null) {
             return response()->json($data);
         }
-
-        $this->authorizeSubjectAccess($workflowRequest, $request->user());
 
         $data['subject'] = match ($workflowRequest->subject_type) {
             'attendance_month' => $this->buildAttendanceMonthSubject($workflowRequest->subject_id),
@@ -204,27 +206,6 @@ class WorkflowRequestController extends Controller
         };
 
         return response()->json($data);
-    }
-
-    /**
-     * subject_type付きの行(月次勤怠申請・経費精算申請)の詳細を閲覧できるのは、
-     * 申請者・承認者、またはentity_sharesで自分宛に共有されている場合のみ
-     * (ルートCLAUDE.md「絶対に外してはいけない設計原則」12・docs/25参照の考え方を
-     * 他ドメインにも適用)。
-     */
-    private function authorizeSubjectAccess(WorkflowRequest $workflowRequest, User $user): void
-    {
-        if ($user->id === $workflowRequest->applicant_user_id || $user->id === $workflowRequest->approver_user_id) {
-            return;
-        }
-
-        $isShared = EntityShare::query()
-            ->where('shareable_type', $workflowRequest->subject_type)
-            ->where('shareable_id', $workflowRequest->subject_id)
-            ->where('shared_with_user_id', $user->id)
-            ->exists();
-
-        abort_unless($isShared, 403, 'この申請を閲覧する権限がありません。');
     }
 
     /**

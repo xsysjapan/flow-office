@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { Fragment, useState } from 'react'
 import { ApiError } from '../../api/client'
 import type { ApplicationIntegration, IntegrationScopeType } from '../../api/types'
 import { ConfirmActionDialog } from '../../components/ConfirmActionDialog/ConfirmActionDialog'
@@ -6,7 +6,7 @@ import { Checkbox } from '../../components/ui/checkbox'
 import { useChangeIntegrationScopes } from '../../hooks/useIntegrations'
 import { notify } from '../../lib/notify'
 import { fieldErrors } from '../../utils/fieldErrors'
-import { REQUIRED_SCOPE, SCOPE_LABELS, SELECTABLE_SCOPES, isScopeSelectable, isSameScopeSet } from './integrationScopes'
+import { REQUIRED_SCOPE, SCOPE_LABELS, SELECTABLE_SCOPES, isScopeSelectable, isSameScopeSet, scopeNote } from './integrationScopes'
 
 /** 422の`scopes`(配列の項目を含む)以外のエラーだけが残るか。残りが無い422は送信全体のエラーとして出さない。 */
 function isOnlyScopeValidation(error: unknown): boolean {
@@ -108,18 +108,22 @@ export function IntegrationScopeDialog({
           </label>
           {SELECTABLE_SCOPES.map((scope) => {
             const selectable = selectableValues.includes(scope.value)
+            const note = scopeNote(scope.value)
             return (
-              <label key={scope.value} className="flex items-center gap-2 text-sm text-foreground">
-                <Checkbox
-                  checked={chosen.includes(scope.value)}
-                  disabled={!selectable}
-                  onCheckedChange={() => toggleScope(scope.value)}
-                />
-                <span>
-                  {scope.label}
-                  {!selectable && <span className="ml-2 text-xs text-muted-foreground">(未検証のため選べません)</span>}
-                </span>
-              </label>
+              <Fragment key={scope.value}>
+                <label className="flex items-center gap-2 text-sm text-foreground">
+                  <Checkbox
+                    checked={chosen.includes(scope.value)}
+                    disabled={!selectable}
+                    onCheckedChange={() => toggleScope(scope.value)}
+                  />
+                  <span>
+                    {scope.label}
+                    {!selectable && <span className="ml-2 text-xs text-muted-foreground">(未検証のため選べません)</span>}
+                  </span>
+                </label>
+                {note && <p className="ml-6 text-xs text-warning">{note}</p>}
+              </Fragment>
             )
           })}
         </div>

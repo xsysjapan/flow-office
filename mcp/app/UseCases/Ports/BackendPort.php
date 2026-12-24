@@ -23,4 +23,18 @@ interface BackendPort
      * @throws BackendApiException
      */
     public function post(string $path, array $body = []): mixed;
+
+    /**
+     * @param  array<string, mixed>  $body
+     *
+     * @throws BackendApiException
+     */
+    public function put(string $path, array $body = []): mixed;
+
+    /**
+     * @param  array<string, mixed>  $body
+     *
+     * @throws BackendApiException
+     */
+    public function delete(string $path, array $body = []): mixed;
 }

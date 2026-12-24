@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { Fragment, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { useAuth } from '../../auth/useAuth'
 import { Badge } from '../../components/Badge/Badge'
@@ -32,7 +32,7 @@ import { notify } from '../../lib/notify'
 import { fieldErrors } from '../../utils/fieldErrors'
 import { GUIDE_NOTICE, getEmployeeGuide, type GuideStep, type ServiceKey } from './aiConnectGuides'
 import { IntegrationScopeDialog } from './IntegrationScopeDialog'
-import { SCOPE_LABELS, SELECTABLE_SCOPES } from './integrationScopes'
+import { SCOPE_LABELS, SELECTABLE_SCOPES, scopeNote } from './integrationScopes'
 
 const CLIENT_TYPE_LABELS: Record<IntegrationClientType, string> = {
   api_client: 'APIクライアント',
@@ -491,16 +491,22 @@ function PersonalTokenWizard({ onFinish }: { onFinish: () => void }) {
             自分のプロフィール参照は常に許可されます。他人の勤怠閲覧・承認・組織設定の変更はこの連携では行えません。
           </p>
           <div className="grid gap-2 sm:grid-cols-2">
-            {SELECTABLE_SCOPES.map((scope) => (
-              <label key={scope.value} className="flex items-center gap-2 text-sm text-foreground">
-                <Checkbox
-                  disabled={locked}
-                  checked={scopes.includes(scope.value)}
-                  onCheckedChange={() => toggleScope(scope.value)}
-                />
-                {scope.label}
-              </label>
-            ))}
+            {SELECTABLE_SCOPES.map((scope) => {
+              const note = scopeNote(scope.value)
+              return (
+                <Fragment key={scope.value}>
+                  <label className="flex items-center gap-2 text-sm text-foreground">
+                    <Checkbox
+                      disabled={locked}
+                      checked={scopes.includes(scope.value)}
+                      onCheckedChange={() => toggleScope(scope.value)}
+                    />
+                    {scope.label}
+                  </label>
+                  {note && <p className="ml-6 text-xs text-warning sm:col-span-2">{note}</p>}
+                </Fragment>
+              )
+            })}
           </div>
         </fieldset>
       ),

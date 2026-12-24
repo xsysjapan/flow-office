@@ -30,6 +30,7 @@ class AttendancePunchAggregate extends AggregateRoot
         bool $isOffline,
         ?string $idempotencyKey,
         ?string $requestId,
+        bool $isTimeSpecified,
         ?string $integrationId = null,
     ): self {
         $this->recordThat(new AttendancePunchRecorded(
@@ -46,6 +47,7 @@ class AttendancePunchAggregate extends AggregateRoot
             idempotencyKey: $idempotencyKey,
             requestId: $requestId,
             integrationId: $integrationId,
+            isTimeSpecified: $isTimeSpecified,
         ));
 
         return $this;
@@ -61,6 +63,7 @@ class AttendancePunchAggregate extends AggregateRoot
         ?string $note,
         string $reason,
         string $correctedByUserId,
+        bool $isTimeSpecified,
         ?string $integrationId = null,
     ): self {
         $this->recordThat(new AttendancePunchCorrected(
@@ -74,6 +77,7 @@ class AttendancePunchAggregate extends AggregateRoot
             reason: $reason,
             correctedByUserId: $correctedByUserId,
             integrationId: $integrationId,
+            isTimeSpecified: $isTimeSpecified,
         ));
 
         return $this;

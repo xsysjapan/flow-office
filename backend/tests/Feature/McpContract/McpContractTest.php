@@ -365,6 +365,16 @@ class McpContractTest extends TestCase
         'POST /attendance/clock-out',
         'POST /attendance/break/start',
         'POST /attendance/break/end',
+        // 時刻指定の打刻・訂正・削除(mcp: punched_at指定の打刻、correct_attendance_punch、delete_attendance_punch)。
+        'POST /attendance-punches',
+        'PUT /attendance-punches/{attendancePunch}',
+        'DELETE /attendance-punches/{attendancePunch}',
+        // 承認(mcp: list_pending_approvals・get_approval_request・approve_request・return_request・reject_request)。
+        'GET /workflow-requests/to-approve',
+        'GET /workflow-requests/{workflowRequest}',
+        'POST /workflow-requests/{workflowRequest}/approve',
+        'POST /workflow-requests/{workflowRequest}/return',
+        'POST /workflow-requests/{workflowRequest}/reject',
         'POST /attendance/days',
         'PUT /attendance/days/{attendanceDay}',
         'DELETE /attendance/days/{attendanceDay}',

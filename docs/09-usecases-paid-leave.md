@@ -252,6 +252,12 @@ Cancelled(既に取消済み)エントリは再度取消の対象外とするた
 6. 勤務予定日であることを確認する
 7. 申請する
 
+MCP(AIアプリ)からも同じ申請を行える(変更セット `20261224-mcp-leave-requests`)。対象は有給・特別休暇・代休・振替休日の4種別で、
+直接申請(`POST /paid-leave/requests` 等)を先に呼ぶ。承認が必要な会社では直接申請が拒否され、応答に`error_code: "approval_required"`
+(422。`message`は従来どおり)が付くので、MCPは承認者を指定して`/workflow`の入口で申請し直す。連携の権限は`leave:self:create`
+(有給の取消を含む。取消は`POST /paid-leave/requests/{id}/cancel`)。重複申請・締め後の日の申請は、どちらの入口でもbackendが422で拒否する
+(直接・ワークフローの両方。`PaidLeaveRequestPrerequisiteTest`)。
+
 申請単位ごとの取得日数は以下のように決まる。
 
 - 全休: 1.0日

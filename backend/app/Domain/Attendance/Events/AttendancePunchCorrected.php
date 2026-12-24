@@ -26,5 +26,7 @@ class AttendancePunchCorrected extends ShouldBeStored
         public readonly string $correctedByUserId,
         // 過去イベントには無いため末尾・nullable・既定nullにする(復元を壊さない)。
         public readonly ?string $integrationId = null,
+        // 過去イベントには無いため末尾・nullable・既定nullにする。訂正で作る行は常にtrue(利用者が時刻を入力した操作)。
+        public readonly ?bool $isTimeSpecified = null,
     ) {}
 }

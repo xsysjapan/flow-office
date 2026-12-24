@@ -36,6 +36,7 @@ class AttendancePunchProjector extends Projector
                 'actor_user_id' => $event->actorUserId,
                 'integration_id' => $event->integrationId,
                 'is_offline' => $event->isOffline,
+                'is_time_specified' => $event->isTimeSpecified,
                 'idempotency_key' => $event->idempotencyKey,
                 'request_id' => $event->requestId,
                 'status' => PunchStatus::ACTIVE,
@@ -59,7 +60,10 @@ class AttendancePunchProjector extends Projector
                 'utc_offset_minutes' => $utcOffsetMinutes,
                 'source' => $event->source,
                 'note' => $event->note,
+                // 訂正を行った利用者(actor)。RecordAttendancePunchの追加と同じく、操作した本人を入れる。
+                'actor_user_id' => $event->correctedByUserId,
                 'integration_id' => $event->integrationId,
+                'is_time_specified' => $event->isTimeSpecified,
                 'status' => PunchStatus::ACTIVE,
             ],
         );

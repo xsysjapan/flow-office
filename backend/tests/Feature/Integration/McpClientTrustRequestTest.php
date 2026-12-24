@@ -357,4 +357,40 @@ class McpClientTrustRequestTest extends TestCase
         $this->assertSame(0, McpTrustRequestLink::query()->open()->count());
         $this->assertSame(McpClientTrustPolicy::SUBJECT_TYPE, WorkflowRequest::query()->findOrFail($workflowRequestId)->subject_type);
     }
+
+    /**
+     * 連携(AIアプリの限定トークン)からは、MCPクライアントの認定の依頼を承認・差戻し・却下できない(画面からのみ)。
+     * 判定はHandler(操作経路)で行う。申請は提出済みのまま、認定もされない(変更セット 20261224-mcp-approvals 決定3)。
+     */
+    public function test_an_integration_token_cannot_approve_return_or_reject_a_certification_request(): void
+    {
+        $admin = $this->admin();
+        $workflowRequestId = $this->submitRequest($this->employee(), $admin);
+        $plain = $admin->createToken('mcp', ['approvals:self:read', 'approvals:self:decide'])->plainTextToken;
+        $this->app['auth']->forgetGuards();
+
+        $this->withToken($plain)->postJson("/api/workflow-requests/{$workflowRequestId}/approve")
+            ->assertUnprocessable()
+            ->assertJsonPath('message', 'このアプリの認定は、連携からは承認できません。画面から行ってください。');
+        $this->withToken($plain)->postJson("/api/workflow-requests/{$workflowRequestId}/return", ['comment' => '差戻し'])
+            ->assertUnprocessable()
+            ->assertJsonPath('message', 'このアプリの認定は、連携からは差戻しできません。画面から行ってください。');
+        $this->withToken($plain)->postJson("/api/workflow-requests/{$workflowRequestId}/reject", ['reason' => '却下'])
+            ->assertUnprocessable()
+            ->assertJsonPath('message', 'このアプリの認定は、連携からは却下できません。画面から行ってください。');
+
+        $this->assertSame('submitted', WorkflowRequest::query()->findOrFail($workflowRequestId)->status);
+        $this->assertSame(0, $this->eventCount('workflow_request.approved'));
+    }
+
+    /** 画面(フルアクセス)からは、同じ依頼を承認できる(従来どおり)。 */
+    public function test_the_certification_request_can_still_be_approved_from_the_web(): void
+    {
+        $admin = $this->admin();
+        $workflowRequestId = $this->submitRequest($this->employee(), $admin);
+
+        $this->actingAs($admin)->postJson("/api/workflow-requests/{$workflowRequestId}/approve")->assertOk();
+
+        $this->assertSame(1, $this->eventCount('workflow_request.approved'));
+    }
 }

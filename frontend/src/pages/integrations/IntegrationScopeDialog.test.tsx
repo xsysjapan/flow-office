@@ -183,4 +183,22 @@ describe('IntegrationScopeDialog', () => {
     expect(await within(dialog).findByText('権限がありません。')).toBeInTheDocument()
     expect(onClose).not.toHaveBeenCalled()
   })
+
+  it('shows the irreversible-approval warning under the decide scope only', () => {
+    renderDialog({
+      ...personalIntegration,
+      scopes: ['profile:self:read', 'attendance:self:read'],
+    })
+
+    expect(screen.getAllByText('承認は取り消せません。この連携から承認すると、申請の処理(休暇の付与消化など)がそのまま進みます。')).toHaveLength(1)
+    expect(screen.getByLabelText('自分が承認者の申請を承認・差戻し・却下する')).toBeEnabled()
+    expect(screen.getByLabelText('自分が承認者の申請を閲覧する')).toBeEnabled()
+  })
+
+  it('disables the decide scope for an unverified client, while the read scope stays selectable', () => {
+    renderDialog(unverifiedIntegration)
+
+    expect(screen.getByLabelText(/自分が承認者の申請を承認・差戻し・却下する/)).toBeDisabled()
+    expect(screen.getByLabelText('自分が承認者の申請を閲覧する')).toBeEnabled()
+  })
 })

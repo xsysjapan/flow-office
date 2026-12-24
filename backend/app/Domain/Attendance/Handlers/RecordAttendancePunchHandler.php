@@ -5,6 +5,7 @@ namespace App\Domain\Attendance\Handlers;
 use App\Domain\Attendance\Aggregates\AttendancePunchAggregate;
 use App\Domain\Attendance\Commands\RecordAttendancePunch;
 use App\Domain\Attendance\Services\AttendanceDayPunchSyncer;
+use App\Domain\Attendance\Support\PunchFutureTimeRule;
 use App\Domain\Attendance\Support\PunchInputSource;
 use App\Domain\EventSourcing\Contracts\Command;
 use App\Domain\EventSourcing\Contracts\CommandHandler;
@@ -60,6 +61,11 @@ class RecordAttendancePunchHandler implements CommandHandler
             }
         }
 
+        // 利用者が指定した時刻(POST /attendance-punches・日次画面)の未来時刻は拒否する。押した瞬間の時刻には適用しない。
+        if ($command->isTimeSpecified) {
+            PunchFutureTimeRule::assertNotFuture($command->punchedAt);
+        }
+
         $user = User::query()->findOrFail($command->userId);
         [$punchedAtNaive, $utcOffsetMinutes] = LocalDateTime::splitOffset($command->punchedAt);
 
@@ -85,6 +91,7 @@ class RecordAttendancePunchHandler implements CommandHandler
             idempotencyKey: $command->idempotencyKey,
             requestId: $command->requestId,
             integrationId: $inputSource->integrationId,
+            isTimeSpecified: $command->isTimeSpecified,
         );
 
         // まだ永続化されていない今回の打刻を含めた、有効な打刻の一覧を組み立てる

@@ -13,8 +13,8 @@ use Tests\Concerns\FakesContractBackend;
 use Tests\TestCase;
 
 /**
- * ツールの遅延ロード(laravel/mcp 標準の ToolSearch)。tools/list は10個(頻用4+破壊的4+search_tools・execute_tools)、
- * 残りは search_tools で検索し execute_tools で実行する。認可は直接呼び出しと同じ。
+ * ツールの遅延ロード(laravel/mcp 標準の ToolSearch)。tools/list は直接公開の業務ツール(頻用・破壊的操作)と
+ * search_tools・execute_tools だけ(DIRECT)。残りは search_tools で検索し execute_tools で実行する。認可は直接呼び出しと同じ。
  *
  * 全ツール一覧は基準ファイルを持たず、tools/list(直接公開)と search_tools(遅延)の出力から毎回組み立てる。
  * 更新忘れが起きないよう、フィクスチャの更新は不要。
@@ -27,16 +27,18 @@ class LazyLoadingTest extends TestCase
         'get_my_attendance_day', 'get_my_attendance_month', 'clock_in', 'clock_out',
         'submit_monthly_attendance', 'cancel_monthly_attendance_submission',
         'delete_attendance_day_draft', 'apply_import_to_monthly_draft',
+        'delete_attendance_punch', 'approve_request',
         'search_tools', 'execute_tools',
     ];
 
     private const DESTRUCTIVE = [
         'submit_monthly_attendance', 'cancel_monthly_attendance_submission',
         'delete_attendance_day_draft', 'apply_import_to_monthly_draft',
+        'delete_attendance_punch', 'approve_request',
     ];
 
     /**
-     * tools/list(compact・非エスケープ)の絶対サイズ上限(バイト)。現状4538バイト。
+     * tools/list(compact・非エスケープ)の絶対サイズ上限(バイト)。現状5280バイト。
      * 超えたら説明文を短くするか、遅延ロード対象を見直す。上限の変更はこの定数1か所だけ。
      */
     private const TOOLS_LIST_MAX_BYTES = 5500;
@@ -131,7 +133,7 @@ class LazyLoadingTest extends TestCase
         return $classes;
     }
 
-    public function test_tools_list_has_only_the_ten_direct_tools(): void
+    public function test_tools_list_has_only_the_direct_tools(): void
     {
         $this->fakeAccess();
         $this->actingAsLinkedUser(array_keys(config('mcp.scopes')));
@@ -394,7 +396,7 @@ class LazyLoadingTest extends TestCase
             'get_my_work_schedule', 'get_my_calendar', 'get_my_leave_requests', 'get_my_leave_balance', 'get_my_monthly_summary',
             'get_my_monthly_attendance_status', 'list_my_monthly_attendance_drafts', 'get_monthly_attendance_draft',
             'list_attendance_draft_fields', 'get_attendance_import_status', 'compare_import_with_existing_attendance',
-            'list_approver_candidates',
+            'list_approver_candidates', 'list_pending_approvals', 'get_approval_request',
         ], $readOnly);
     }
 }

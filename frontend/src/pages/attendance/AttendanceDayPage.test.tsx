@@ -286,6 +286,7 @@ describe('AttendanceDayPage', () => {
       punch_type: 'clock_in',
       punched_at: `${date}T09:30:00+09:00`,
       source: 'integration:mcp_client',
+      is_time_specified: null,
       note: null,
       status: 'active',
       correction_reason: null,
@@ -304,6 +305,89 @@ describe('AttendanceDayPage', () => {
     expect(screen.getByText('Web')).toBeInTheDocument()
   })
 
+  it('shows the 時刻指定 badge only on punches recorded with a specified time', async () => {
+    const basePunch: AttendancePunch = {
+      id: 'punch-50',
+      user_id: 'user-1',
+      work_date: date,
+      punch_type: 'clock_in',
+      punched_at: `${date}T09:00:00+09:00`,
+      source: 'web',
+      is_time_specified: false,
+      note: null,
+      status: 'active',
+      correction_reason: null,
+      corrected_by_user_id: null,
+      corrected_at: null,
+      superseded_by_punch_id: null,
+      created_at: null,
+    }
+    vi.spyOn(attendanceApi, 'fetchPunches').mockResolvedValue([
+      basePunch,
+      { ...basePunch, id: 'punch-51', punch_type: 'break_start', punched_at: `${date}T12:00:00+09:00`, is_time_specified: true },
+      { ...basePunch, id: 'punch-52', punch_type: 'break_end', punched_at: `${date}T13:00:00+09:00`, is_time_specified: null },
+    ])
+    renderPage([recordedDay])
+
+    expect(await screen.findByText('時刻指定')).toBeInTheDocument()
+    expect(screen.getAllByText('時刻指定')).toHaveLength(1)
+    expect(within(screen.getByText('時刻指定').closest('li')!).getByText('休憩開始')).toBeInTheDocument()
+  })
+
+  it('shows 時刻指定 next to 訂正済み for a corrected punch recorded with a specified time', async () => {
+    const correctedPunch: AttendancePunch = {
+      id: 'punch-60',
+      user_id: 'user-1',
+      work_date: date,
+      punch_type: 'clock_in',
+      punched_at: `${date}T09:30:00+09:00`,
+      source: 'web',
+      is_time_specified: true,
+      note: null,
+      status: 'corrected',
+      correction_reason: '打刻時刻の入力ミス',
+      corrected_by_user_id: 'user-1',
+      corrected_at: `${date}T10:00:00+09:00`,
+      superseded_by_punch_id: 'punch-61',
+      created_at: null,
+    }
+    vi.spyOn(attendanceApi, 'fetchPunches').mockResolvedValue([correctedPunch])
+    renderPage([recordedDay])
+
+    await userEvent.click(await screen.findByRole('button', { name: 'ログを編集' }))
+
+    const row = screen.getByText('訂正済み').closest('li')!
+    expect(within(row).getByText('時刻指定')).toBeInTheDocument()
+  })
+
+  it('explains that a punch entered with a time is recorded as 時刻指定 in the add form and the correction form', async () => {
+    const punch: AttendancePunch = {
+      id: 'punch-70',
+      user_id: 'user-1',
+      work_date: date,
+      punch_type: 'clock_in',
+      punched_at: `${date}T09:30:00+09:00`,
+      source: 'web',
+      is_time_specified: false,
+      note: null,
+      status: 'active',
+      correction_reason: null,
+      corrected_by_user_id: null,
+      corrected_at: null,
+      superseded_by_punch_id: null,
+      created_at: null,
+    }
+    const explanation = '時刻を入力した打刻は『時刻指定』として記録されます。'
+    vi.spyOn(attendanceApi, 'fetchPunches').mockResolvedValue([punch])
+    renderPage([recordedDay])
+
+    await userEvent.click(await screen.findByRole('button', { name: 'ログを編集' }))
+    expect(screen.getByText(explanation)).toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('button', { name: '訂正' }))
+    expect(screen.getAllByText(explanation)).toHaveLength(2)
+  })
+
   it('shows the punch log and corrects an active punch (UC-A013)', async () => {
     const punch: AttendancePunch = {
       id: 'punch-10',
@@ -312,6 +396,7 @@ describe('AttendanceDayPage', () => {
       punch_type: 'clock_in',
       punched_at: `${date}T09:30:00+09:00`,
       source: 'web',
+      is_time_specified: null,
       note: null,
       status: 'active',
       correction_reason: null,
@@ -347,6 +432,7 @@ describe('AttendanceDayPage', () => {
       punch_type: 'clock_in',
       punched_at: `${date}T09:00:00+09:00`,
       source: 'web',
+      is_time_specified: null,
       note: null,
       status: 'active',
       correction_reason: null,
@@ -381,6 +467,7 @@ describe('AttendanceDayPage', () => {
       punch_type: 'clock_in',
       punched_at: `${date}T09:30:00+09:00`,
       source: 'web',
+      is_time_specified: null,
       note: null,
       status: 'corrected',
       correction_reason: '打刻時刻の入力ミス',
@@ -420,6 +507,7 @@ describe('AttendanceDayPage', () => {
       punch_type: 'clock_in',
       punched_at: `${date}T09:30:00+09:00`,
       source: 'web',
+      is_time_specified: null,
       note: null,
       status: 'active',
       correction_reason: null,
@@ -1160,6 +1248,7 @@ describe('AttendanceDayPage', () => {
       punch_type: 'clock_in',
       punched_at: `${date}T09:30:00+09:00`,
       source: 'web',
+      is_time_specified: null,
       note: null,
       status: 'active',
       correction_reason: null,

@@ -131,7 +131,8 @@ abstract class TestCase extends BaseTestCase
     {
         if ($response->baseResponse instanceof StreamedResponse) {
             $messages = [];
-            foreach (preg_split('/\R/', $response->streamedContent()) as $line) {
+            // /u: 非UTF-8モードの\R は継続バイト 0x85 も改行にしてしまい、日本語のJSONを壊すため。
+            foreach (preg_split('/\R/u', $response->streamedContent()) as $line) {
                 if (str_starts_with($line, 'data:')) {
                     $messages[] = json_decode(trim(substr($line, 5)), true);
                 }

@@ -189,16 +189,16 @@ Route::middleware(['auth:sanctum', 'account.active', 'integration.enabled', 'fea
 
     // --- 汎用申請 (docs/10-usecases-workflow.md UC-W002〜UC-W005) ---
     Route::get('/workflow-requests/mine', [WorkflowRequestController::class, 'indexMine']);
-    Route::get('/workflow-requests/to-approve', [WorkflowRequestController::class, 'indexToApprove'])->middleware('permission:approval.execute');
-    Route::get('/workflow-requests/{workflowRequest}', [WorkflowRequestController::class, 'show']);
+    Route::get('/workflow-requests/to-approve', [WorkflowRequestController::class, 'indexToApprove'])->middleware(['ability:approvals:self:read', 'permission:approval.execute']);
+    Route::get('/workflow-requests/{workflowRequest}', [WorkflowRequestController::class, 'show'])->middleware('ability:approvals:self:read');
     Route::post('/workflow-requests', [WorkflowRequestController::class, 'store']);
     Route::post('/workflow-requests/bulk-cancel', [WorkflowRequestController::class, 'bulkCancel']);
     Route::post('/workflow-requests/bulk-approve', [WorkflowRequestController::class, 'bulkApprove'])->middleware('permission:approval.execute');
     Route::post('/workflow-requests/{workflowRequest}/resubmit-draft', [WorkflowRequestController::class, 'resubmitDraft']);
     Route::post('/workflow-requests/{workflowRequest}/submit', [WorkflowRequestController::class, 'submit']);
-    Route::post('/workflow-requests/{workflowRequest}/approve', [WorkflowRequestController::class, 'approve'])->middleware('permission:approval.execute');
-    Route::post('/workflow-requests/{workflowRequest}/return', [WorkflowRequestController::class, 'return'])->middleware('permission:approval.execute');
-    Route::post('/workflow-requests/{workflowRequest}/reject', [WorkflowRequestController::class, 'reject'])->middleware('permission:approval.execute');
+    Route::post('/workflow-requests/{workflowRequest}/approve', [WorkflowRequestController::class, 'approve'])->middleware(['ability:approvals:self:decide', 'permission:approval.execute']);
+    Route::post('/workflow-requests/{workflowRequest}/return', [WorkflowRequestController::class, 'return'])->middleware(['ability:approvals:self:decide', 'permission:approval.execute']);
+    Route::post('/workflow-requests/{workflowRequest}/reject', [WorkflowRequestController::class, 'reject'])->middleware(['ability:approvals:self:decide', 'permission:approval.execute']);
     Route::post('/workflow-requests/{workflowRequest}/cancel', [WorkflowRequestController::class, 'cancel']);
     Route::get('/workflow-requests/{workflowRequest}/history', [WorkflowRequestController::class, 'history']);
 
@@ -403,8 +403,8 @@ Route::middleware(['auth:sanctum', 'account.active', 'integration.enabled', 'fea
     Route::prefix('attendance-punches')->group(function () {
         Route::get('/', [AttendancePunchController::class, 'index'])->middleware(['ability:attendance:self:read', 'permission:attendance.read,self']);
         Route::post('/', [AttendancePunchController::class, 'store'])->middleware(['ability:attendance:self:clock', 'permission:attendance.update,self']);
-        Route::put('/{attendancePunch}', [AttendancePunchController::class, 'update'])->middleware('permission:attendance.update,any');
-        Route::delete('/{attendancePunch}', [AttendancePunchController::class, 'destroy'])->middleware('permission:attendance.update,any');
+        Route::put('/{attendancePunch}', [AttendancePunchController::class, 'update'])->middleware(['ability:attendance:self:punch_correct', 'permission:attendance.update,any']);
+        Route::delete('/{attendancePunch}', [AttendancePunchController::class, 'destroy'])->middleware(['ability:attendance:self:punch_correct', 'permission:attendance.update,any']);
     });
 
     Route::prefix('attendance-months')->group(function () {
@@ -448,7 +448,7 @@ Route::middleware(['auth:sanctum', 'account.active', 'integration.enabled', 'fea
     Route::get('/paid-leave/history/mine', [PaidLeaveController::class, 'myHistory'])->middleware('ability:leave:self:read');
     Route::post('/paid-leave/requests', [PaidLeaveController::class, 'storeRequest'])->middleware('ability:leave:self:create');
     Route::post('/paid-leave/requests/workflow', [PaidLeaveController::class, 'storeWorkflowRequest'])->middleware('ability:leave:self:create');
-    Route::post('/paid-leave/requests/{paidLeaveRequest}/cancel', [PaidLeaveController::class, 'cancelRequest']);
+    Route::post('/paid-leave/requests/{paidLeaveRequest}/cancel', [PaidLeaveController::class, 'cancelRequest'])->middleware('ability:leave:self:create');
     Route::post('/paid-leave/requests/{paidLeaveRequest}/cancellation-requests', [PaidLeaveController::class, 'storeCancellationRequest'])->middleware('ability:leave:self:create');
     Route::middleware('permission:leave.manage,any')->group(function () {
         Route::post('/paid-leave/grant-rules', [PaidLeaveController::class, 'storeRule']);
@@ -484,9 +484,9 @@ Route::middleware(['auth:sanctum', 'account.active', 'integration.enabled', 'fea
     Route::get('/special-leave/requests/mine', [SpecialLeaveController::class, 'myRequests'])->middleware('ability:leave:self:read');
     Route::get('/special-leave/requests/{specialLeaveRequest}', [SpecialLeaveController::class, 'showRequest'])->middleware('ability:leave:self:read');
     Route::get('/special-leave/history/mine', [SpecialLeaveController::class, 'myHistory'])->middleware('ability:leave:self:read');
-    Route::post('/special-leave/requests', [SpecialLeaveController::class, 'storeRequest']);
-    Route::post('/special-leave/requests/workflow', [SpecialLeaveController::class, 'storeWorkflowRequest']);
-    Route::post('/special-leave/requests/{specialLeaveRequest}/cancel', [SpecialLeaveController::class, 'cancelRequest']);
+    Route::post('/special-leave/requests', [SpecialLeaveController::class, 'storeRequest'])->middleware('ability:leave:self:create');
+    Route::post('/special-leave/requests/workflow', [SpecialLeaveController::class, 'storeWorkflowRequest'])->middleware('ability:leave:self:create');
+    Route::post('/special-leave/requests/{specialLeaveRequest}/cancel', [SpecialLeaveController::class, 'cancelRequest'])->middleware('ability:leave:self:create');
     Route::post('/special-leave/requests/{specialLeaveRequest}/cancellation-requests', [SpecialLeaveController::class, 'storeCancellationRequest']);
     Route::middleware('permission:leave.manage,any')->group(function () {
         Route::post('/special-leave/types', [SpecialLeaveController::class, 'storeType']);
@@ -508,9 +508,9 @@ Route::middleware(['auth:sanctum', 'account.active', 'integration.enabled', 'fea
     Route::get('/compensatory-leave/history/mine', [CompensatoryLeaveController::class, 'myHistory'])->middleware('ability:leave:self:read');
     Route::get('/compensatory-leave/requests/mine', [CompensatoryLeaveController::class, 'myRequests'])->middleware('ability:leave:self:read');
     Route::get('/compensatory-leave/requests/{compensatoryLeaveRequest}', [CompensatoryLeaveController::class, 'showRequest'])->middleware('ability:leave:self:read');
-    Route::post('/compensatory-leave/requests', [CompensatoryLeaveController::class, 'storeRequest']);
-    Route::post('/compensatory-leave/requests/workflow', [CompensatoryLeaveController::class, 'storeWorkflowRequest']);
-    Route::post('/compensatory-leave/requests/{compensatoryLeaveRequest}/cancel', [CompensatoryLeaveController::class, 'cancelRequest']);
+    Route::post('/compensatory-leave/requests', [CompensatoryLeaveController::class, 'storeRequest'])->middleware('ability:leave:self:create');
+    Route::post('/compensatory-leave/requests/workflow', [CompensatoryLeaveController::class, 'storeWorkflowRequest'])->middleware('ability:leave:self:create');
+    Route::post('/compensatory-leave/requests/{compensatoryLeaveRequest}/cancel', [CompensatoryLeaveController::class, 'cancelRequest'])->middleware('ability:leave:self:create');
     Route::post('/compensatory-leave/requests/{compensatoryLeaveRequest}/cancellation-requests', [CompensatoryLeaveController::class, 'storeCancellationRequest']);
     Route::post('/compensatory-leave/grants/{grant}/request-cancellation', [CompensatoryLeaveController::class, 'requestGrantCancellation']);
     Route::post('/compensatory-leave/grant-cancellations/{cancellationId}/approve', [CompensatoryLeaveController::class, 'approveGrantCancellation'])->middleware('permission:approval.execute');
@@ -527,10 +527,10 @@ Route::middleware(['auth:sanctum', 'account.active', 'integration.enabled', 'fea
     // --- 振替休日申請(固定勤務の休日を別日の労働日と入れ替える。ビジネスロジックは
     //     App\Domain\ShiftSwapとして独立させる) ---
     Route::get('/shift-swap/requests/mine', [ShiftSwapRequestController::class, 'myRequests'])->middleware('ability:leave:self:read');
-    Route::post('/shift-swap/requests', [ShiftSwapRequestController::class, 'storeRequest']);
-    Route::post('/shift-swap/requests/workflow', [ShiftSwapRequestController::class, 'storeWorkflowRequest']);
+    Route::post('/shift-swap/requests', [ShiftSwapRequestController::class, 'storeRequest'])->middleware('ability:leave:self:create');
+    Route::post('/shift-swap/requests/workflow', [ShiftSwapRequestController::class, 'storeWorkflowRequest'])->middleware('ability:leave:self:create');
     Route::get('/shift-swap/requests/{shiftSwapRequest}', [ShiftSwapRequestController::class, 'show'])->middleware('ability:leave:self:read');
-    Route::post('/shift-swap/requests/{shiftSwapRequest}/cancel', [ShiftSwapRequestController::class, 'cancelRequest']);
+    Route::post('/shift-swap/requests/{shiftSwapRequest}/cancel', [ShiftSwapRequestController::class, 'cancelRequest'])->middleware('ability:leave:self:create');
 
     // --- 端末管理 (docs/23-usecases-devices.md UC-D001〜UC-D005) ---
     Route::get('/users/me/devices', [DeviceController::class, 'indexMine']);

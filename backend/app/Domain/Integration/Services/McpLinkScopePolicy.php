@@ -20,8 +20,10 @@ class McpLinkScopePolicy
         IntegrationScopeType::ATTENDANCE_SELF_UPDATE,
         IntegrationScopeType::ATTENDANCE_SELF_VALIDATE,
         IntegrationScopeType::ATTENDANCE_SELF_SUBMIT,
+        IntegrationScopeType::ATTENDANCE_SELF_PUNCH_CORRECT,
         IntegrationScopeType::LEAVE_SELF_CREATE,
         IntegrationScopeType::REPORT_SELF_IMPORT,
+        IntegrationScopeType::APPROVALS_SELF_DECIDE,
     ];
 
     /** スコープ→(必要なPermission。本人の範囲)。無いスコープはAPI側にPermission判定が無い。 */
@@ -33,6 +35,9 @@ class McpLinkScopePolicy
         IntegrationScopeType::ATTENDANCE_SELF_UPDATE => 'attendance.update',
         IntegrationScopeType::ATTENDANCE_SELF_VALIDATE => 'attendance.update',
         IntegrationScopeType::ATTENDANCE_SELF_SUBMIT => 'attendance.update',
+        IntegrationScopeType::ATTENDANCE_SELF_PUNCH_CORRECT => 'attendance.update',
+        IntegrationScopeType::APPROVALS_SELF_READ => 'approval.execute',
+        IntegrationScopeType::APPROVALS_SELF_DECIDE => 'approval.execute',
     ];
 
     /*
@@ -51,6 +56,9 @@ class McpLinkScopePolicy
         IntegrationScopeType::ATTENDANCE_SELF_SUBMIT => 'attendance.timesheet',
         IntegrationScopeType::LEAVE_SELF_READ => 'paid_leave.requests',
         IntegrationScopeType::LEAVE_SELF_CREATE => 'paid_leave.requests',
+        IntegrationScopeType::ATTENDANCE_SELF_PUNCH_CORRECT => 'attendance.entry',
+        IntegrationScopeType::APPROVALS_SELF_READ => 'workflow.requests',
+        IntegrationScopeType::APPROVALS_SELF_DECIDE => 'workflow.requests',
     ];
 
     /*
@@ -67,7 +75,10 @@ class McpLinkScopePolicy
         IntegrationScopeType::ATTENDANCE_SELF_VALIDATE => '自分の月次勤怠下書きを検証する',
         IntegrationScopeType::ATTENDANCE_SELF_SUBMIT => '自分の月次勤怠を提出する',
         IntegrationScopeType::LEAVE_SELF_READ => '自分の休暇(有給・特別休暇・代休)を閲覧する',
-        IntegrationScopeType::LEAVE_SELF_CREATE => '自分の有給・特別休暇を申請する',
+        IntegrationScopeType::ATTENDANCE_SELF_PUNCH_CORRECT => '自分の打刻を訂正・削除する',
+        IntegrationScopeType::LEAVE_SELF_CREATE => '自分の休暇(有給・特別休暇・代休・振替休日)を申請・取消する',
+        IntegrationScopeType::APPROVALS_SELF_READ => '自分が承認者の申請を閲覧する',
+        IntegrationScopeType::APPROVALS_SELF_DECIDE => '自分が承認者の申請を承認・差戻し・却下する',
         IntegrationScopeType::SCHEDULE_SELF_READ => '自分の勤務予定を閲覧する',
         IntegrationScopeType::REPORT_SELF_IMPORT => '作業報告書を取り込む',
         IntegrationScopeType::APPROVER_SEARCH => '承認者候補(氏名・所属)を検索する',
@@ -167,10 +178,6 @@ class McpLinkScopePolicy
                 $denied[] = $scope;
             }
         }
-        if ($denied !== []) {
-            $errors[] = 'あなたの権限の範囲外のスコープが含まれています: '.implode(', ', $denied);
-        }
-
         if ($denied !== []) {
             return ['あなたの権限の範囲外のスコープが含まれています: '.implode(', ', $denied)];
         }

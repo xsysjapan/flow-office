@@ -379,6 +379,7 @@ function PunchLogRow({ punch, isEdited, isEditing }: { punch: AttendancePunch; i
         {isEdited && <span className="text-muted-foreground">(編集済)</span>}
         <Badge tone={tone}>{label}</Badge>
         <InputSourceBadge label={labelForPunchSource(punch.source)} />
+        {punch.is_time_specified === true && <Badge tone="neutral">時刻指定</Badge>}
         {isEditing && punch.status === 'active' && mode === 'view' && (
           <div className="ml-auto flex gap-1.5">
             <Button variant="secondary" onClick={startEditing}>
@@ -427,6 +428,7 @@ function PunchLogRow({ punch, isEdited, isEditing }: { punch: AttendancePunch; i
             onChange={(e) => setReason(e.target.value)}
           />
           <RowErrors messages={[correctErrors.of('reason')]} />
+          <p className="text-xs text-muted-foreground">時刻を入力した打刻は『時刻指定』として記録されます。</p>
           <div className="flex gap-2">
             <Button variant="secondary" onClick={() => setMode('view')}>
               キャンセル
@@ -524,6 +526,7 @@ function PunchAddForm({ date }: { date: string }) {
         </Button>
       </div>
       <RowErrors messages={[createErrors.of('punch_type'), createErrors.of('punched_at')]} />
+      <p className="text-xs text-muted-foreground">時刻を入力した打刻は『時刻指定』として記録されます。</p>
     </div>
   )
 }

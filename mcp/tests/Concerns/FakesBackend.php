@@ -50,7 +50,7 @@ trait FakesBackend
      *
      * @param  string[]|null  $tokenScopes
      */
-    protected function fakeAccess(array $features = ['attendance', 'attendance.entry', 'attendance.timesheet', 'attendance.clock'], array $permissions = ['attendance.read', 'attendance.update'], ?array $tokenScopes = null): void
+    protected function fakeAccess(array $features = ['attendance', 'attendance.entry', 'attendance.timesheet', 'attendance.clock', 'paid_leave.requests', 'workflow.requests'], array $permissions = ['attendance.read', 'attendance.update', 'approval.execute'], ?array $tokenScopes = null): void
     {
         $this->fakeBackend(['*/access/me' => function () use ($features, $permissions, $tokenScopes) {
             return Http::response([

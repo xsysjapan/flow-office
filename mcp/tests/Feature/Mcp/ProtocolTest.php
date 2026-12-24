@@ -59,9 +59,10 @@ class ProtocolTest extends TestCase
             ->assertStatus(400)
             ->assertJsonPath('error.message', 'Unsupported protocol version');
 
+        // 直接公開は業務ツール10個(頻用8+時刻指定の打刻の削除・承認)と search_tools・execute_tools。
         $this->rpc('tools/list', [], ['MCP-Protocol-Version' => '2025-06-18'])
             ->assertOk()
-            ->assertJsonCount(10, 'result.tools');
+            ->assertJsonCount(12, 'result.tools');
     }
 
     public function test_requests_without_the_protocol_version_header_are_served(): void

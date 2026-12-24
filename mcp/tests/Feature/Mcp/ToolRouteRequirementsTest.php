@@ -31,6 +31,30 @@ class ToolRouteRequirementsTest extends TestCase
     ];
 
     /**
+     * 打刻4ツールは、punched_at を指定したときだけ POST /attendance-punches を呼ぶ。このルートの feature は attendance.entry だが、
+     * 宣言は attendance.clock のまま(変更セット 20261224-punch-time-specified 決定7)。attendance.entry は run() で
+     * /access/me を見て案内を返すため、宣言の照合からは外す(呼び出し前の実行時確認として別に検査する)。
+     *
+     * @var array<string, string[]>
+     */
+    private const FEATURES_CHECKED_IN_RUN = [
+        'clock_in' => ['attendance.entry'],
+        'clock_out' => ['attendance.entry'],
+        'start_break' => ['attendance.entry'],
+        'end_break' => ['attendance.entry'],
+    ];
+
+    /**
+     * 呼ぶルートに無いが宣言する権限。get_approval_request は GET /workflow-requests/{id}(権限なし)を呼ぶが、
+     * 承認者だけに見せるため approval.execute を宣言する(変更セット 20261224-mcp-approvals 決定3)。
+     *
+     * @var array<string, string[]>
+     */
+    private const PERMISSIONS_DECLARED_BEYOND_ROUTES = [
+        'get_approval_request' => ['approval.execute'],
+    ];
+
+    /**
      * ツール名 => 呼ぶbackendルート(契約フィクスチャのキー)。
      *
      * @var array<string, string[]>
@@ -51,9 +75,22 @@ class ToolRouteRequirementsTest extends TestCase
         'get_my_overview' => ['GET /me/overview'],
         'start_break' => ['POST /attendance/break/start'],
         'end_break' => ['POST /attendance/break/end'],
-        'clock_in' => ['POST /attendance/clock-in'],
-        'clock_out' => ['POST /attendance/clock-out'],
+        'clock_in' => ['POST /attendance/clock-in', 'POST /attendance-punches'],
+        'clock_out' => ['POST /attendance/clock-out', 'POST /attendance-punches'],
         'list_approver_candidates' => ['GET /users/search'],
+        // 時刻指定の打刻・訂正・削除(attendance.entry・attendance.update)。
+        'correct_attendance_punch' => ['PUT /attendance-punches/{attendancePunch}'],
+        'delete_attendance_punch' => ['DELETE /attendance-punches/{attendancePunch}'],
+        // 休暇の申請・取消は、種別により paid_leave.requests・workflow.requests を呼ぶが、宣言は空(kind別に呼ぶ前に確かめる。
+        // get_my_leave_requests と同じ先例。変更セット 20261224-mcp-leave-requests 決定9)。契約フィクスチャには記録しない。
+        'request_leave' => [],
+        'cancel_leave_request' => [],
+        // 承認(workflow.requests・approval.execute)。
+        'list_pending_approvals' => ['GET /workflow-requests/to-approve'],
+        'get_approval_request' => ['GET /workflow-requests/{workflowRequest}'],
+        'approve_request' => ['POST /workflow-requests/{workflowRequest}/approve'],
+        'return_request' => ['POST /workflow-requests/{workflowRequest}/return'],
+        'reject_request' => ['POST /workflow-requests/{workflowRequest}/reject'],
         'create_attendance_day_draft' => self::SERVICE_ROUTES,
         'update_attendance_day_draft' => self::SERVICE_ROUTES,
         'bulk_update_attendance_days' => self::SERVICE_ROUTES,
@@ -114,8 +151,8 @@ class ToolRouteRequirementsTest extends TestCase
         return $tools;
     }
 
-    /** @return string[] 呼ぶルート群の feature(nullを除く)の和集合(ソート済み) */
-    private function expectedFeatures(array $routes): array
+    /** @return string[] 呼ぶルート群の feature(nullを除く)の和集合(ソート済み)。実行時に確かめる feature は除く */
+    private function expectedFeatures(string $tool, array $routes): array
     {
         $requirements = $this->routeRequirements();
         $features = [];
@@ -125,14 +162,14 @@ class ToolRouteRequirementsTest extends TestCase
                 $features[] = $feature;
             }
         }
-        $features = array_values(array_unique($features));
+        $features = array_values(array_diff(array_unique($features), self::FEATURES_CHECKED_IN_RUN[$tool] ?? []));
         sort($features);
 
         return $features;
     }
 
-    /** @return string[] 呼ぶルート群の permissions の先頭要素(カンマ前)の和集合(ソート済み) */
-    private function expectedPermissions(array $routes): array
+    /** @return string[] 呼ぶルート群の permissions の先頭要素(カンマ前)の和集合(ソート済み)。宣言だけの権限を含む */
+    private function expectedPermissions(string $tool, array $routes): array
     {
         $requirements = $this->routeRequirements();
         $permissions = [];
@@ -141,7 +178,7 @@ class ToolRouteRequirementsTest extends TestCase
                 $permissions[] = explode(',', $permission)[0];
             }
         }
-        $permissions = array_values(array_unique($permissions));
+        $permissions = array_values(array_unique([...$permissions, ...(self::PERMISSIONS_DECLARED_BEYOND_ROUTES[$tool] ?? [])]));
         sort($permissions);
 
         return $permissions;
@@ -182,7 +219,7 @@ class ToolRouteRequirementsTest extends TestCase
             sort($declared);
 
             $this->assertSame(
-                $this->expectedFeatures($routes),
+                $this->expectedFeatures($name, $routes),
                 array_values(array_unique($declared)),
                 "{$name} の requiredFeatures() が、呼ぶルートの feature の和集合と一致しない",
             );
@@ -198,7 +235,7 @@ class ToolRouteRequirementsTest extends TestCase
             sort($declared);
 
             $this->assertSame(
-                $this->expectedPermissions($routes),
+                $this->expectedPermissions($name, $routes),
                 array_values(array_unique($declared)),
                 "{$name} の requiredPermissions() が、呼ぶルートの permissions(先頭要素)の和集合と一致しない",
             );

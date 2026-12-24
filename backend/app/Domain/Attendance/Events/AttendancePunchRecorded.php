@@ -26,5 +26,7 @@ class AttendancePunchRecorded extends ShouldBeStored
         public readonly ?string $requestId = null,
         // 過去イベントには無いため末尾・nullable・既定nullにする(復元を壊さない)。
         public readonly ?string $integrationId = null,
+        // 過去イベントには無いため末尾・nullable・既定nullにする(null=旧データで判別不能。変更セット 20261224-punch-time-specified)。
+        public readonly ?bool $isTimeSpecified = null,
     ) {}
 }

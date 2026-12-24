@@ -65,9 +65,10 @@ class AttendancePunchController extends Controller
     #[OA\Post(
         path: '/attendance-punches',
         operationId: 'attendancePunches.store',
-        summary: '打刻ログを記録する',
+        summary: '打刻ログを記録する(時刻指定。is_time_specified=true)',
         tags: ['打刻ログ'],
         // 入力元(source)はリクエストで指定できない。認証情報から必ずサーバーが決める(送られても無視する)。
+        // 時刻指定の打刻のため punched_at は現在時刻+5分以内に限る(超えると422「未来の時刻は指定できません。」)。
         requestBody: new OA\RequestBody(required: true, content: new OA\JsonContent(required: ['work_date', 'punch_type', 'punched_at'], properties: [new OA\Property(property: 'user_id', type: 'string', format: 'uuid', nullable: true), new OA\Property(property: 'work_date', type: 'string', format: 'date'), new OA\Property(property: 'punch_type', type: 'string'), new OA\Property(property: 'punched_at', type: 'string', format: 'date-time'), new OA\Property(property: 'note', type: 'string', nullable: true)])),
         responses: [new OA\Response(response: 200, description: 'Successful response'), new OA\Response(response: 401, description: 'Unauthenticated')],
     )]
@@ -89,6 +90,8 @@ class AttendancePunchController extends Controller
             punchType: $data['punch_type'],
             punchedAt: $data['punched_at'],
             note: $data['note'] ?? null,
+            // このAPIで記録する打刻は、利用者が時刻を指定した打刻(サーバーが決める。申告値は受けない)。
+            isTimeSpecified: true,
         ));
 
         return new AttendancePunchResource($punch);
@@ -102,7 +105,7 @@ class AttendancePunchController extends Controller
     #[OA\Put(
         path: '/attendance-punches/{attendancePunch}',
         operationId: 'attendancePunches.update',
-        summary: '打刻ログを訂正する',
+        summary: '打刻ログを訂正する(訂正後の行は時刻指定。入力元は訂正した操作の入力元)',
         tags: ['打刻ログ'],
         parameters: [new OA\Parameter(name: 'attendancePunch', in: 'path', required: true, schema: new OA\Schema(type: 'integer'))],
         requestBody: new OA\RequestBody(required: true, content: new OA\JsonContent(required: ['punch_type', 'punched_at', 'reason'], properties: [new OA\Property(property: 'punch_type', type: 'string'), new OA\Property(property: 'punched_at', type: 'string', format: 'date-time'), new OA\Property(property: 'reason', type: 'string')])),
@@ -118,6 +121,7 @@ class AttendancePunchController extends Controller
             'reason' => ['required', 'string'],
         ]);
 
+        // 訂正後の時刻の未来時刻は拒否する(CorrectAttendancePunchHandler)。
         $corrected = $commandBus->dispatch(new CorrectAttendancePunch(
             attendancePunchId: $attendancePunch->id,
             punchType: $data['punch_type'],

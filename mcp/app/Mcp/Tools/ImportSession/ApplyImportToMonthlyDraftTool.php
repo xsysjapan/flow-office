@@ -22,10 +22,8 @@ class ApplyImportToMonthlyDraftTool extends FlowOfficeTool
 {
     protected string $name = 'apply_import_to_monthly_draft';
 
-    protected string $description = '差異のない日を一括で月次勤怠下書きへ反映する。差異のある日も反映されるが、'.
-        'ユーザー未確認のAI推定値として残る(docs/26「不明点の確認」)。'.
-        '反映は下書き段階のbackend/呼び出し(日次編集API)としてのみ行われ、正式申請ではない。'.
-        '結果のresults[].statusは ACCEPTED・REJECTED・UNKNOWN_RESULT(応答がタイムアウト。反映済みの可能性があるため、再実行前に日次勤怠を確認する)・NOT_ATTEMPTED(前の日がUNKNOWN_RESULTのため未処理)。';
+    protected string $description = '差異のない日を一括反映する(docs/26)。差異のある日も反映されるが未確認のAI推定値になる。正式申請ではない。'.
+        'statusはACCEPTED・REJECTED・UNKNOWN_RESULT(再実行前に日次勤怠を確認)・NOT_ATTEMPTED。';
 
     public function schema(JsonSchema $schema): array
     {

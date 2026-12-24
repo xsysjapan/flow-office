@@ -8,6 +8,7 @@ use App\Domain\Attendance\Support\AttendanceShiftSwapRequests;
 use App\Domain\EventSourcing\Contracts\Command;
 use App\Domain\EventSourcing\Contracts\CommandHandler;
 use App\Domain\EventSourcing\Exceptions\DomainRuleException;
+use App\Domain\Leave\Exceptions\LeaveApprovalRequiredException;
 use App\Domain\Leave\Support\LeaveApprovalRequirement;
 use App\Domain\ShiftSwap\Aggregates\ShiftSwapRequestAggregate;
 use App\Domain\ShiftSwap\Commands\RequestShiftSwap;
@@ -56,7 +57,7 @@ class RequestShiftSwapHandler implements CommandHandler
             $rejection = $this->approvalRequirement->directRequestRejection(LeaveApprovalRequirement::SHIFT_SWAP);
 
             if ($rejection !== null) {
-                throw new DomainRuleException($rejection);
+                throw new LeaveApprovalRequiredException($rejection);
             }
         }
 

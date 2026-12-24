@@ -24,6 +24,8 @@ class AttendancePunchResource extends JsonResource
             'authentication_key_id' => $this->authentication_key_id,
             'actor_user_id' => $this->actor_user_id,
             'is_offline' => $this->is_offline,
+            // 押した時刻(false)か、利用者が指定した時刻(true)か。過去の旧データは null(判別できない)。
+            'is_time_specified' => $this->is_time_specified,
             // 端末アプリの更新後に削除する(変更セット 20261123-boolean-column-naming 論点9)。旧名`offline`も返す。
             'offline' => $this->is_offline,
             'note' => $this->note,

@@ -28,6 +28,9 @@ final class IntegrationScopeType
 
     public const ATTENDANCE_SELF_SUBMIT = 'attendance:self:submit';
 
+    /** 自分の打刻の訂正・削除(時刻指定の打刻を含む)。更新系。 */
+    public const ATTENDANCE_SELF_PUNCH_CORRECT = 'attendance:self:punch_correct';
+
     public const LEAVE_SELF_READ = 'leave:self:read';
 
     public const LEAVE_SELF_CREATE = 'leave:self:create';
@@ -51,6 +54,12 @@ final class IntegrationScopeType
      */
     public const TASKS_SELF_READ = 'tasks:self:read';
 
+    /** 自分が承認者の申請の閲覧(承認待ち一覧・詳細)。参照系。 */
+    public const APPROVALS_SELF_READ = 'approvals:self:read';
+
+    /** 自分が承認者の申請の承認・差戻し・却下。更新系(承認は取り消せない。原則13)。 */
+    public const APPROVALS_SELF_DECIDE = 'approvals:self:decide';
+
     /**
      * @return array<int, string>
      */
@@ -60,9 +69,11 @@ final class IntegrationScopeType
             self::PROFILE_SELF_READ,
             self::ATTENDANCE_SELF_READ, self::ATTENDANCE_SELF_CLOCK, self::ATTENDANCE_SELF_DRAFT,
             self::ATTENDANCE_SELF_UPDATE, self::ATTENDANCE_SELF_VALIDATE, self::ATTENDANCE_SELF_SUBMIT,
+            self::ATTENDANCE_SELF_PUNCH_CORRECT,
             self::LEAVE_SELF_READ, self::LEAVE_SELF_CREATE, self::SCHEDULE_SELF_READ, self::REPORT_SELF_IMPORT,
             self::APPROVER_SEARCH,
             self::NOTIFICATIONS_SELF_READ, self::TASKS_SELF_READ,
+            self::APPROVALS_SELF_READ, self::APPROVALS_SELF_DECIDE,
         ];
     }
 }

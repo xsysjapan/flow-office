@@ -178,15 +178,21 @@
   (WarnUnsubmittedAttendanceHandler)の対象から個別に除外する。誤ってその月を提出対象に
   してしまった場合等の例外的対応で、usage_start_date/hire_dateによる除外条件とは別の
   汎用的な除外リストとして持つ)
-- `attendance_punch.recorded` (payloadに`deviceId`/`authenticationKeyId`/`actorUserId`/
+- `attendance_punch.recorded` (payloadに`isTimeSpecified`(?bool。既定null。時刻指定の区別。
+  入口ごとの値は docs/07 UC-A012。過去イベントの`null`は旧データで判別できないこと。変更セット
+  20261224-punch-time-specified。過去の`recorded`は運用コマンド`attendance:backfill-punch-time-specified`で
+  `device:*`・`system`・`integration*`を`false`に作り直す。`source=web`は書き換えない)を追加。
+  payloadに`deviceId`/`authenticationKeyId`/`actorUserId`/
   `integrationId`/`isOffline`/`idempotencyKey`/`requestId`を追加。docs/23〜docs/25の端末・
   認証キー・アプリ連携経由の打刻に対応するための追記であり、イベント種別自体は増やさない。
   これらのフィールドを持たない過去のイベントはnull相当として扱う。ただし`isOffline`は既定値を持たず、
   欠けた過去イベントは復元できないため`EventRestorabilityChecker`で報告される(要確認。変更セット
   20261220-input-source-display 参照))。`source`は`web`・`integration:<client_type>`・`device:<device_type>`の
   いずれか(リクエストの申告値は使わない)
-- `attendance_punch.corrected` (UC-A013 打刻ログを訂正する。payloadに`integrationId`を含む。
-  訂正は元の打刻の`source`・`integrationId`を引き継ぎ、訂正操作の文脈では決めない)
+- `attendance_punch.corrected` (UC-A013 打刻ログを訂正する。payloadに`integrationId`・`isTimeSpecified`(?bool。
+  訂正後の行は常に`true`。過去の訂正も運用コマンドで`true`に作り直した)を含む。
+  訂正後の行の`source`・`integrationId`は、訂正した操作の入力元(`PunchInputSource`)で決める。
+  元の打刻の入力元は引き継がない(変更セット 20261224-punch-time-specified 決定10。過去の訂正の行は変更しない))
 - `attendance_punch.deleted` (UC-A014 打刻ログを削除する)
 - `attendance_day.synced_from_punches`
 - `attendance_day.live_status_synced` (打刻ログがまだ矛盾なく1日分の勤務として組み立て

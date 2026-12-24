@@ -877,6 +877,18 @@ WHERE m.status = 'submitted'
 | 作り直しの実行日時・`--dry-run` の結果 | |
 | 作り直し後の2つのSQLの件数(経費・月次) | |
 
+### 3.19 打刻の時刻指定の区別(変更セット `20261224-punch-time-specified`)のリリース手順
+
+- 手順: マイグレーション(`attendance_punches.is_time_specified` の列追加。データは補正しない)→ 配備 →
+  管理画面の運用コマンド「打刻の時刻指定の区別(過去データの作り直し)」(`attendance:backfill-punch-time-specified`)で
+  試し実行 → 結果の確認と本番実行の許可 → 管理画面で実行 → 2回目の試し実行で「対象なし」。
+- 試し実行の出力: 訂正=true・端末/system/integration=false・web は変更しない・判別できない旧値(`ic_card`・`mobile`等)は変更しない、
+  の件数。判別できない旧値の一覧を確認してから本実行する。
+- 本実行: バックアップ表(`stored_events_backup_punch_time_<日時>`)を作り、`stored_events` の対象イベントに `isTimeSpecified` を書き込み、
+  ReadModel を作り直して検証する(打刻以外のテーブルが変わらないこと、打刻の行の内容が変わらないことを確かめる)。
+  実行中は全利用者がメンテナンス中(全API 503)になる。日次バッチの時刻(1:00〜2:20)を避けること。
+- 本番の実行はユーザーの明示的な許可を得てから。実行の記録は管理画面の `admin_command_runs` に残る。
+
 ## 4. frontend/ のデプロイ手順
 
 ```
