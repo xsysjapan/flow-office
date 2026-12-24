@@ -2,176 +2,43 @@
 
 打刻に「押した時刻か、利用者が指定した時刻か」の区別(`is_time_specified`)を持たせ、画面に「時刻指定」バッジを出す。あわせて、MCPで打刻の時刻指定・訂正・削除ができるようにする。仕様は [spec.md](./spec.md)。
 
-- 件数: 119件(合格99・未確認20・不合格0)。
-- 結果の基準: 自動テストが通ったもの(backend 3264・mcp 447・frontend 2264 通過)と、2026-12-24の実機確認で確かめたものだけ「合格」。根拠が無いものは「未確認」、仕様や実装と食い違うものは「不合格」。
-- 「実機」= 2026-12-24の実機確認。「差分」= git差分での記載確認(自動テストではない)。
-- 休暇の申請(代休・振替を含む)・承認のMCPは別の変更セット(`20261224-mcp-leave-requests`・`20261224-mcp-approvals`)の条件で、本表の対象外。
+- 書き方: 1行=利用者から見て確かめられる1つの振る舞い。細かい境界値・拒否の組み合わせは、1行にまとめて「確かめる範囲」に書く。内部の整合(登録箇所・契約・文書)は最後の1節にまとめる。詳細な旧版(127→119件)は履歴を参照。
+- 結果: 自動テスト(backend 3266・mcp 448・frontend 2264 通過)と2026-12-24の実機確認で確かめたものが「合格」。確かめていない部分があれば「一部未確認」とし、未確認の内容を書く。
+- **移行の前提:** 過去の打刻へのバッジは、リリース時に運用コマンド `attendance:backfill-punch-time-specified` を実行して反映する(手順は docs/27 3.19)。実行前の過去の打刻は「未記録」でバッジが出ない。
+- 休暇申請・承認のMCPは別の変更セットの条件。
 
 ## 受け入れ条件
 
-### 画面
-
-| ID | 区分 | 条件 | 検証方法 | 結果 |
+| # | 区分 | 条件 | 確かめる範囲 | 結果 |
 |---|---|---|---|---|
-| G1 | 画面 | 勤務日画面の打刻ログで、時刻を指定して記録した打刻の行に「時刻指定」バッジが表示される | `AttendanceDayPage.test.tsx`「shows the 時刻指定 badge only on punches recorded with a specified time」/ 実機 | 合格 |
-| G2 | 画面 | 勤務日画面の打刻ログで、打刻ボタンで押した打刻(`false`)の行に「時刻指定」バッジは表示されない | 同上 / 実機 | 合格 |
-| G3 | 画面 | 勤務日画面の打刻ログで、旧データ(`null`)の行に「時刻指定」バッジは表示されない | 同上(`null`の行を含む)/ 実機 | 合格 |
-| G4 | 画面 | 時刻指定の打刻を訂正した後の元の行には、「時刻指定」と「訂正済み」の両方が並んで表示される | `AttendanceDayPage.test.tsx`「shows 時刻指定 next to 訂正済み for a corrected punch recorded with a specified time」 | 合格 |
-| G5 | 画面 | 打刻を訂正して作られた新しい行に「時刻指定」バッジが表示される | 実機(訂正で新行が`is_time_specified=true`)+ G1 | 合格 |
-| G6 | 画面 | 勤怠参照画面(`AttendanceReferencePage`)の日次の打刻ログで、`true`の行だけに「時刻指定」バッジが表示され、`false`・`null`の行には表示されない | `AttendanceReferencePage.test.tsx`「shows the 時刻指定 badge only on punches recorded with a specified time in the daily record」 | 合格 |
-| G7 | 画面 | 勤怠参照画面(`/admin/attendance`)の実画面で「時刻指定」バッジが表示される | 画面確認 | 未確認 |
-| G8 | 画面 | 打刻の追加フォームと訂正フォームに「時刻を入力した打刻は『時刻指定』として記録されます。」の説明が表示される | `AttendanceDayPage.test.tsx`「explains that a punch entered with a time is recorded as 時刻指定 in the add form and the correction form」 | 合格 |
-| G9 | 画面 | 勤務日画面の打刻ログの見た目(種別・時刻・入力元・「時刻指定」「訂正済み」の並び)が`assets/punch-row.txt`のモックと一致する | 実画面を撮影してモックと突合 | 未確認 |
-| G10 | 画面 | Webの今日の打刻ボタンの画面(`TodayAttendancePanel`)に時刻入力欄は増えない(押した時刻で記録される) | 差分(`TodayAttendancePanel`に変更なし)| 合格 |
-| G11 | 画面 | Storybookの勤務日画面に、時刻指定の打刻と押した時刻の打刻が混在する日のストーリーがあり、バッジが時刻指定の行だけに出る | Storybookの画面確認(`AttendanceDayPage.stories.tsx`)| 未確認 |
-
-### API(入口ごとの値・応答)
-
-| ID | 区分 | 条件 | 検証方法 | 結果 |
-|---|---|---|---|---|
-| P1 | API | `POST /attendance-punches`で記録した打刻は、行・`attendance_punch.recorded`イベント・応答のすべてで`is_time_specified=true`になる | `PunchTimeSpecifiedTest::test_a_punch_added_with_a_time_is_recorded_as_time_specified_and_the_declared_value_is_ignored` | 合格 |
-| P2 | API | `POST /attendance-punches`に`is_time_specified=false`や`source`を送っても無視され、`true`で記録される | 同上 | 合格 |
-| P3 | API | Webの出勤ボタン(`POST /attendance/clock-in`)の打刻は、行・イベントとも`is_time_specified=false`になる | `PunchTimeSpecifiedTest::test_a_web_clock_in_button_is_recorded_as_not_time_specified` / 実機(ボタン打刻はバッジが出ない)| 合格 |
-| P4 | API | Webの休憩開始・休憩終了・退勤ボタンの打刻も`is_time_specified=false`になる(出勤と同じ`WebPunchDispatcher`を通る) | 個別のテストなし | 未確認 |
-| P5 | API | 端末の打刻(`POST /device-punches`)は`is_time_specified=false`になる | `PunchTimeSpecifiedTest::test_a_device_punch_is_recorded_as_not_time_specified` | 合格 |
-| P6 | API | 端末のオフライン再送(`is_offline=true`)の打刻は`is_time_specified=false`で、時刻が未来でも拒否されない | 個別のテストなし | 未確認 |
-| P7 | API | 訂正(`PUT /attendance-punches/{id}`)で作られる新しい行は、行・`attendance_punch.corrected`イベント・応答のすべてで`is_time_specified=true`になる | `PunchTimeSpecifiedTest::test_a_correction_is_recorded_as_time_specified_in_the_new_row_and_the_event` / 実機 | 合格 |
-| P8 | API | 訂正された元の行は`corrected`になり、`is_time_specified`は訂正前の値のまま変わらない | 同上 | 合格 |
-| P9 | API | 訂正後の新しい行の`source`・`integration_id`は、訂正した操作の入力元になる(Webから訂正すれば`web`・`integration_id`なし。元の打刻の入力元は引き継がない) | `PunchInputSourceTest::test_a_correction_takes_the_source_and_integration_id_of_the_correcting_operation` / 実機(MCP訂正で`source=integration`)| 合格 |
-| P10 | API | `recorded`・`corrected`イベントの`source`・`integrationId`が、入口(Web・連携)どおりに記録される | `PunchInputSourceTest::test_recorded_and_corrected_events_carry_the_integration_id_and_web_punches_carry_null` | 合格 |
-| P11 | API | 打刻の削除(`DELETE /attendance-punches/{id}`)は行を物理削除せず、`status=deleted`として一覧に残る | `AttendancePunchCorrectionTest::test_corrected_and_deleted_punches_remain_visible_in_the_index_with_their_status` / 実機 | 合格 |
-| P12 | API | 訂正・削除の後、矛盾なく組み立てられる場合は対象日の日次勤怠が再計算される | `AttendancePunchCorrectionTest::test_correcting_a_punch_resyncs_the_attendance_day_when_it_becomes_consistent`・`::test_deleting_a_duplicate_punch_resyncs_the_attendance_day` | 合格 |
-| P13 | API | 打刻の一覧(`GET /attendance-punches`)の各行に`is_time_specified`(`true`/`false`/`null`)が含まれる | 実機(一覧の値でバッジの出し分けを確認)| 合格 |
-| P14 | API | 日次の打刻が矛盾していても記録自体は成功し、日次勤怠への反映だけが条件付きになる(既存の挙動を変えない) | `AttendancePunchTest::test_inconsistent_punches_are_recorded_but_do_not_touch_the_attendance_day_calculation` | 合格 |
-| P15 | API | `attendance_punches`に`is_time_specified`(nullable boolean)列が追加され、既存の行は`null`のまま壊れない | マイグレーション(全テストが`RefreshDatabase`で通過)| 合格 |
-| P16 | API | OpenAPI(`POST`・`PUT`の説明、レスポンスの`is_time_specified`)が実装と一致する | OpenAPI生成物の確認 | 未確認 |
-| P17 | API | 打刻を訂正した利用者(本人・管理者)が、訂正後の新しい行の`actor_user_id`に記録される | `PunchCorrectionActorTest::test_a_self_correction_records_the_employee_as_the_actor_of_the_new_row`・`::test_an_admin_correction_records_the_admin_as_the_actor_not_the_punch_owner`(依頼にない追加。下表参照)| 合格 |
-
-### エラー・境界値
-
-| ID | 区分 | 条件 | 検証方法 | 結果 |
-|---|---|---|---|---|
-| E17 | エラー | 未来時刻(現在+1日)の時刻指定の打刻も拒否されず、時刻指定として記録できる | `PunchTimeSpecifiedTest::test_a_punch_with_a_future_time_is_recorded_as_time_specified` | 合格 |
-| E8 | エラー | `POST /attendance-punches`で`punched_at`にオフセットが無いと検証エラーになる | `AttendancePunchTest::test_a_punch_without_an_offset_is_rejected` / 実機 | 合格 |
-| E9 | エラー | `PUT /attendance-punches/{id}`で`punched_at`にオフセットが無いと検証エラーになる | 個別のテストなし | 未確認 |
-| E10 | エラー | `reason`が無くても`PUT`・`DELETE`が成功し、イベントの`reason`は`null`になる | `PunchTimeSpecifiedTest::test_a_correction_and_a_deletion_without_a_reason_succeed` | 合格 |
-| E11 | エラー | 既に訂正済みの打刻を訂正すると422になる | `AttendancePunchCorrectionTest::test_correcting_an_already_corrected_punch_is_rejected` | 合格 |
-| E12 | エラー | 既に削除済みの打刻を再度削除すると422になる | `AttendancePunchCorrectionTest::test_deleting_an_already_deleted_punch_is_rejected` / 実機(再削除422)| 合格 |
-| E13 | エラー | 削除済みの打刻を訂正すると422になる | 個別のテストなし | 未確認 |
-| E14 | エラー | 月次が提出済み・承認済み以降の月では、打刻の訂正・削除が422で拒否され、元の打刻と日次勤怠は変わらない | `AttendancePunchCorrectionTest::test_punch_correction_and_deletion_are_blocked_once_the_months_month_is_approved` / 実機(提出済み月は訂正・削除422)| 合格 |
-| E15 | エラー | 提出済み月への時刻指定の打刻の追加は記録されるが日次勤怠には反映されない | 個別のテストなし(MCP応答の案内文はM11)/ 実機未実施 | 未確認 |
-| E16 | エラー | 二重出勤などの矛盾があっても、時刻指定の打刻の記録自体は成功する | `AttendancePunchTest::test_inconsistent_punches_are_recorded_but_do_not_touch_the_attendance_day_calculation` | 合格 |
-
-### 権限
-
-| ID | 区分 | 条件 | 検証方法 | 結果 |
-|---|---|---|---|---|
-| R1 | 権限 | 本人は自分の打刻を訂正・削除できる | `AttendancePunchCorrectionTest::test_correcting_a_punch_marks_the_original_as_corrected_and_appends_a_new_active_punch` / 実機 | 合格 |
-| R2 | 権限 | 他人の打刻の訂正・削除は403になる | `AttendancePunchCorrectionTest::test_correcting_or_deleting_another_users_punch_requires_admin_role` / 実機(他人の打刻403)| 合格 |
-| R3 | 権限 | 管理者は他人の打刻を訂正できる | 同上 | 合格 |
-| R4 | 権限 | 管理者は他人の打刻を削除できる | 個別のテストなし(訂正のみ確認)| 未確認 |
-| R6 | 権限 | `attendance:self:punch_correct`だけを持つ限定トークンで、自分の打刻の訂正・削除が403にならずできる | `PunchTimeSpecifiedTest::test_a_limited_token_with_punch_correct_can_correct_and_delete_its_own_punch` | 合格 |
-| R7 | 権限 | `punch_correct`を持たない限定トークン(`attendance:self:read`・`attendance:self:clock`のみ等)では、`PUT`・`DELETE`が403になり、打刻は変わらない | `PunchTimeSpecifiedTest::test_a_limited_token_without_punch_correct_cannot_correct_or_delete_punches` | 合格 |
-| R8 | 権限 | `attendance:self:clock`の限定トークンで、時刻指定の打刻(`POST /attendance-punches`)ができる | `ToolScopeCoverageTest::test_required_scopes_cover_the_backend_abilities_each_tool_calls` | 合格 |
-| R9 | 権限 | `punch_correct`は更新系スコープとして扱われる | `McpNewScopesVerificationTest::test_the_punch_correction_and_the_decision_scopes_are_write_scopes_and_the_read_scope_is_not` | 合格 |
-| R10 | 権限 | 未検証のMCPクライアントは`punch_correct`を許可範囲に選べない(「未検証のクライアントには更新系のスコープを許可できません」) | `McpNewScopesVerificationTest::test_an_unverified_client_cannot_select_the_decision_or_punch_correction_scope`・`integrationScopes.test.ts`「does not let an unverified client newly grant the write scopes, but allows the read scope」 | 合格 |
-| R11 | 権限 | 同意画面・許可範囲に「自分の打刻を訂正・削除する」と表示される | `McpNewScopesVerificationTest::test_the_labels_are_described_for_the_consent_screen` / `integrationScopes.test.ts`「registers the punch-correct and approval scopes with the agreed labels」 | 合格 |
-| R12 | 権限 | `attendance.update`権限または`attendance.entry`機能を持たない利用者は、`punch_correct`を許可範囲に選べない | 個別のテストなし(`McpLinkScopePolicy`の表への登録は S3 で確認)| 未確認 |
-
-### MCP
-
-| ID | 区分 | 条件 | 検証方法 | 結果 |
-|---|---|---|---|---|
-| M1 | MCP | `clock_in`で`punched_at`を省略すると、従来どおり`POST /attendance/clock-in`(サーバー時刻・`is_time_specified=false`)で記録される | `TimedPunchToolTest::test_without_punched_at_clock_in_is_recorded_at_the_server_time_as_before` | 合格 |
-| M2 | MCP | 打刻4ツール(出勤・退勤・休憩開始・休憩終了)が任意の`punched_at`・`work_date`を受け取る | `TimedPunchToolTest::test_with_punched_at_clock_in_is_recorded_as_a_time_specified_punch_with_the_offset_date`・`::test_each_break_tool_sends_its_own_punch_type` | 合格 |
-| M3 | MCP | `punched_at`を指定すると、`POST /attendance-punches`で時刻指定の打刻として記録され、`work_date`省略時は`punched_at`の日付になる | `TimedPunchToolTest::test_with_punched_at_clock_in_is_recorded_as_a_time_specified_punch_with_the_offset_date` / `RecordTimedPunchTest::test_the_work_date_defaults_to_the_date_part_of_the_time_as_written` / 実機 | 合格 |
-| M4 | MCP | `work_date`を明示するとその値が送られる(日またぎの退勤など) | `TimedPunchToolTest::test_an_explicit_work_date_is_sent_as_given` / `RecordTimedPunchTest::test_an_explicit_work_date_wins` | 合格 |
-| M5 | MCP | 休憩開始・休憩終了のツールが、それぞれ自分の打刻種別(`break_start`・`break_end`)で記録する | `TimedPunchToolTest::test_each_break_tool_sends_its_own_punch_type` | 合格 |
-| M6 | MCP | `punched_at`にオフセットが無いと、backendを呼ばずにエラーになる | `TimedPunchToolTest::test_a_time_without_an_offset_is_rejected_before_calling_backend` / 実機(オフセット無し検証エラー)| 合格 |
-| M7 | MCP | `work_date`だけを指定して`punched_at`を省略すると、backendを呼ばずにエラーになる | `TimedPunchToolTest::test_work_date_without_punched_at_is_rejected` | 合格 |
-| M8 | MCP | `work_date`が`Y-m-d`でない場合は、backendを呼ばずにエラーになる | `TimedPunchToolTest::test_a_malformed_work_date_is_rejected` | 合格 |
-| M9 | MCP | `attendance.entry`機能が無い会社で時刻指定すると、「利用できません・記録していません」の案内を返し、打刻は記録されない | `TimedPunchToolTest::test_a_company_without_attendance_entry_gets_a_notice_and_nothing_is_recorded` | 合格 |
-| M10 | MCP | 同じ会社でも、`punched_at`を省略した打刻は従来どおり使える | `TimedPunchToolTest::test_without_punched_at_clock_in_still_works_for_a_company_without_attendance_entry` | 合格 |
-| M11 | MCP | 時刻指定の打刻の応答に、「記録した。日次勤怠への反映は get_my_attendance_day で確認する(提出済みの月は反映されない)」が含まれる | `TimedPunchToolTest::test_with_punched_at_clock_in_is_recorded_as_a_time_specified_punch_with_the_offset_date` | 合格 |
-| M12 | MCP | 打刻ツールの説明に「オフセット必須」と`get_my_profile`(タイムゾーンの調べ方)が書かれている | `TimedPunchToolTest::test_the_tool_descriptions_mention_the_offset_and_the_profile_timezone` | 合格 |
-| M13 | MCP | 未来時刻はMCPで拒否されず、backendへそのまま送られる | `TimedPunchToolTest::test_a_future_time_is_not_refused_by_mcp_and_is_sent_to_backend_as_given` | 合格 |
-| M14 | MCP | 時刻指定の打刻・訂正の成功が、MCP監査ログに実ツール名(`clock_in`・`correct_attendance_punch`)で記録される | `TimedPunchToolTest::test_with_punched_at_clock_in_is_recorded_as_a_time_specified_punch_with_the_offset_date`・`PunchCorrectionToolsTest::test_correct_puts_the_punch_type_time_and_reason_and_returns_the_backend_result` | 合格 |
-| M15 | MCP | `delete_attendance_punch`の成功も、監査ログに実ツール名で記録される | 個別のテストなし | 未確認 |
-| M16 | MCP | `correct_attendance_punch`が`PUT /attendance-punches/{id}`に`punch_type`・`punched_at`・`reason`を送り、backendの結果を返す | `PunchCorrectionToolsTest::test_correct_puts_the_punch_type_time_and_reason_and_returns_the_backend_result` / 実機(訂正で新行)| 合格 |
-| M17 | MCP | `delete_attendance_punch`が`DELETE /attendance-punches/{id}`に`reason`を送り、`status=deleted`を返す | `PunchCorrectionToolsTest::test_delete_is_direct_and_sends_the_reason` / 実機 | 合格 |
-| M18 | MCP | `punch_id`がUUIDでないと、訂正・削除とも、backendを呼ばずにエラーになる | `PunchCorrectionToolsTest::test_punch_id_must_be_a_uuid_and_nothing_is_sent` | 合格 |
-| M19 | MCP | `reason`が無い・空文字でも、訂正・削除とも成功し、backendの本文に`reason`を含めない | `PunchCorrectionToolsTest::test_reason_is_optional_and_is_left_out_of_the_backend_body_when_not_given` | 合格 |
-| M20 | MCP | 訂正で`punched_at`にオフセットが無い、または`punch_type`が未知だと、backendを呼ばずにエラーになる | `PunchCorrectionToolsTest::test_correct_needs_an_offset_and_a_known_punch_type` | 合格 |
-| M21 | MCP | 訂正済みの打刻の訂正など、backendが拒否した場合は、HTTP 422とbackendのメッセージが返る | `PunchCorrectionToolsTest::test_a_backend_refusal_is_returned_with_its_message` | 合格 |
-| M22 | MCP | `attendance.entry`機能が無い会社では、訂正はエラー、削除はツールが一覧に出ず呼べない | `PunchCorrectionToolsTest::test_a_company_without_attendance_entry_cannot_correct_or_delete` | 合格 |
-| M23 | MCP | `delete_attendance_punch`は直接公開(`IsDestructive`)、`correct_attendance_punch`は遅延ロード(注釈なし)になる | `PunchCorrectionToolsTest::test_delete_is_the_only_one_exposed_directly_and_it_is_marked_destructive` | 合格 |
-| M24 | MCP | 訂正済み・削除済みの打刻のIDを渡すと422で拒否される(対象は`get_my_attendance_events`の`status=active`だけ) | E11・E12(backend)/ 実機(再削除422)| 合格 |
-| M25 | MCP | MCPからの他人の打刻の訂正・削除は403になる | 実機(他人の打刻403)| 合格 |
-| M26 | MCP | MCPからの提出済み月の打刻の訂正・削除は422になる | 実機(提出済み月は訂正削除422)| 合格 |
-| M27 | MCP | `punch_correct`だけを持つトークンで`delete_attendance_punch`が403にならず実行できる | `PunchCorrectionToolsTest::test_a_token_with_only_the_punch_correct_scope_is_not_refused_with_403` | 合格 |
-| M28 | MCP | `punch_correct`を持たないトークンでは、訂正・削除のツールが見えず、呼んでもbackendに送られない | `PunchCorrectionToolsTest::test_a_token_without_the_punch_correct_scope_does_not_see_or_call_them` | 合格 |
-| M29 | MCP | 訂正・削除のツール説明に、`reason`は利用者の言葉を使い、AIが推測・作文して入れないことが書かれている | `PunchCorrectionToolsTest::test_the_reason_rule_in_the_descriptions_forbids_ai_made_up_reasons` | 合格 |
-| M30 | MCP | `correct_attendance_punch`のツール説明に、`status=active`だけが対象であること・`reason`は利用者の言葉であること・`punched_at`のオフセット必須が書かれている | ツール説明の確認(コードでは記載を確認。テストなし) | 未確認 |
-| M31 | MCP | `tools/list`の直接公開は業務ツール10個+`search_tools`・`execute_tools`の12個で、`correct_attendance_punch`は含まれない | `ProtocolTest`(12個)/ `LazyLoadingTest::test_tools_list_has_only_the_direct_tools`・`::test_every_registered_tool_is_listed_directly_or_deferred` | 合格 |
-| M32 | MCP | `tools/list`のサイズが上限(5500バイト)を超えない(現在5432バイト) | `LazyLoadingTest::test_tools_list_stays_under_the_absolute_byte_limit`・`::test_tools_list_json_is_at_most_40_percent_of_the_full_list` | 合格 |
-| M33 | MCP | 全ツールに注釈があり、破壊的なもの(`delete_attendance_punch`を含む)が破壊的と印付けされる | `LazyLoadingTest::test_every_tool_has_annotations_and_the_destructive_ones_are_marked`・`::test_destructive_tools_are_exposed_directly_and_never_deferred` | 合格 |
-
-### データ(スコープの全登録箇所・契約)
-
-| ID | 区分 | 条件 | 検証方法 | 結果 |
-|---|---|---|---|---|
-| S1 | データ | `attendance:self:punch_correct`が`IntegrationScopeType`のカタログに登録されている | `McpNewScopesVerificationTest::test_the_three_new_scopes_are_in_the_catalog` | 合格 |
-| S2 | データ | `mcp/config/mcp.php`のスコープ表に「自分の打刻を訂正・削除する」が登録されている | `McpScopeConfigTest::test_the_punch_leave_and_approval_scopes_have_the_agreed_labels` | 合格 |
-| S3 | データ | `McpLinkScopePolicy`の4表(更新系・権限・機能・表示名)に`punch_correct`が登録されている | `McpLinkScopePolicyCoverageTest::test_every_catalog_scope_has_a_label`・`::test_every_catalog_scope_is_either_required_or_explicitly_unrequired` / `McpNewScopesVerificationTest`(更新系・表示名)| 合格 |
-| S4 | データ | backend・mcp・frontendのスコープ名と表示名が一致している | `McpScopeCatalogMatchesTest::test_the_mcp_scope_keys_match_the_backend_catalog`・`::test_the_unified_table_covers_exactly_the_backend_catalog`・`::test_the_backend_labels_match_the_unified_table`・`::test_the_mcp_config_labels_match_the_unified_table`・`::test_the_frontend_labels_match_the_unified_table`・`::test_the_backend_mcp_and_frontend_labels_are_identical_to_each_other` | 合格 |
-| S5 | データ | フロントの許可範囲(`integrationScopes.ts`)に`punch_correct`が、出退勤の次の位置に、更新系として登録されている | `integrationScopes.test.ts`「keeps the new scopes in their group order」「classifies punch-correct and approval decide as write scopes…」 | 合格 |
-| S6 | データ | フロントのAPI型(`types.ts`)に`attendance:self:punch_correct`と`is_time_specified: boolean \| null`が定義され、型チェックが通る | `tsc`(型チェック)| 未確認 |
-| S7 | データ | 全MCPツールがスコープ監査表(`ToolScopeCoverageTest`)に載り、呼ぶルートのabilityを必要スコープが満たす | `ToolScopeCoverageTest::test_every_tool_is_listed_in_the_audit_table`・`::test_no_call_has_a_null_ability`・`::test_required_scopes_cover_the_backend_abilities_each_tool_calls` | 合格 |
-| S8 | データ | 打刻4ツール・訂正・削除の宣言(Feature・権限)が呼ぶルートと一致する(打刻4ツールの`attendance.entry`は実行時に確認する例外として記録) | `ToolRouteRequirementsTest::test_every_registered_tool_is_in_the_route_table`・`::test_declared_features_are_the_union_of_the_routes_features`・`::test_declared_permissions_are_the_union_of_the_routes_permission_heads`・`::test_a_tool_without_backend_routes_declares_no_feature_or_permission` | 合格 |
-| S9 | データ | 契約フィクスチャ(`tool_route_requirements.json`)が再生成され、表の全ルートが含まれる | `ToolRouteRequirementsTest::test_every_route_in_the_table_exists_in_the_contract_fixture` / `McpContractTest::test_tool_route_requirements` | 合格 |
-| S10 | データ | `PUT`・`DELETE /attendance-punches/{id}`に`ability:attendance:self:punch_correct`のルートが付いている | R6・R7 | 合格 |
-
-### 過去データ(運用コマンド `attendance:backfill-punch-time-specified`)
-
-| ID | 区分 | 条件 | 検証方法 | 結果 |
-|---|---|---|---|---|
-| H1 | 過去データ | `isTimeSpecified`の無い旧イベントをリビルドすると、すべての打刻が`is_time_specified=null`になる | `BackfillAttendancePunchTimeSpecifiedCommandTest::test_the_legacy_events_rebuild_to_null_for_every_punch` | 合格 |
-| H2 | 過去データ | 試し実行は対象の計画を表示するだけで、イベント・打刻の内容を変えず、バックアップ表も作らない | `BackfillAttendancePunchTimeSpecifiedCommandTest::test_the_dry_run_prints_the_plan_by_source_and_seconds_and_changes_nothing` | 合格 |
-| H3 | 過去データ | 本実行で、過去の`attendance_punch.corrected`が`isTimeSpecified=true`になり、その行が`true`になる | `BackfillAttendancePunchTimeSpecifiedCommandTest::test_the_execution_judges_web_records_by_their_seconds_and_sets_the_other_rules` | 合格 |
-| H4 | 過去データ | 本実行で、`source`が`device:*`・`integration*`の`recorded`が`false`になる | 同上 | 合格 |
-| H5 | 過去データ | 本実行で、`source=system`の旧`recorded`が`false`になる | 個別のテストなし(現行コードに`system`の書き手は無い)| 未確認 |
-| H6 | 過去データ | `source=web`の`recorded`は、`punched_at`の秒以下が全て0なら`true`、0でなければ`false`になる(0秒ちょうど=`true`・1秒=`false`・.250=`false`)。備考: 既存イベントはミリ秒を保存していない(秒精度)ため、過去の打刻ボタンのうちちょうど0秒のもの(約1/60)は`true`と誤判定される既知の限界がある | `BackfillAttendancePunchTimeSpecifiedCommandTest::test_the_execution_judges_web_records_by_their_seconds_and_sets_the_other_rules`・`PunchTimeSpecifiedBackfillerTest::test_the_seconds_and_fractions_decide_whether_a_web_punch_was_time_specified`(`isZeroSecond`の8ケース) | 合格 |
-| H7 | 過去データ | 旧い自由記述の`source`(`mobile`等)の`recorded`は推測せず`null`のままになる | `BackfillAttendancePunchTimeSpecifiedCommandTest::test_the_execution_judges_web_records_by_their_seconds_and_sets_the_other_rules` | 合格 |
-| H8 | 過去データ | 本実行の後にリビルドしても、`is_time_specified`の結果が変わらない | 同上 | 合格 |
-| H9 | 過去データ | 2回目の実行は「対象なし」で何も変えず、バックアップ表も増やさない | `BackfillAttendancePunchTimeSpecifiedCommandTest::test_running_it_again_changes_nothing` | 合格 |
-| H10 | 過去データ | 本実行は、バックアップ表と補正ログ(`stored_event_corrections`)に修正前の内容を残す | `BackfillAttendancePunchTimeSpecifiedCommandTest::test_the_execution_judges_web_records_by_their_seconds_and_sets_the_other_rules` | 合格 |
-| H11 | 過去データ | 作り直しで`attendance_punches`以外のテーブルや打刻の他の列が変わる場合は、例外で止まり作り直しは戻る | 異常系のテストなし(正常系の検証通過のみ。コードに検証あり)| 未確認 |
-| H12 | 過去データ | 旧い訂正行(`actor_user_id`が`null`)を含む実データでも、作り直しの検証が通り、本実行が止まらない(`actor_user_id`が訂正した利用者になり、リビルドでも同じ結果) | `BackfillAttendancePunchTimeSpecifiedCommandTest::test_the_corrected_row_gets_the_correcting_user_as_actor_and_a_rebuild_gives_the_same_result` | 合格 |
-| H13 | 過去データ | イベントのpayloadが読めない場合は、何も書き換えず「問題があるため止めました」で終わる | `BackfillAttendancePunchTimeSpecifiedCommandTest::test_a_web_record_whose_time_cannot_be_read_stops_the_command_and_writes_nothing` | 合格 |
-| H14 | 過去データ | 過去の訂正行の`source`・`integration_id`は書き換えない(過去の事実として残す) | `BackfillAttendancePunchTimeSpecifiedCommandTest`(本実行の検証で他の列が変わらないことを確認)| 合格 |
-
-### 運用
-
-| ID | 区分 | 条件 | 検証方法 | 結果 |
-|---|---|---|---|---|
-| O1 | 運用 | `attendance:backfill-punch-time-specified`が管理画面の運用コマンドとして登録され、CLIだけにならない | `BackfillAttendancePunchTimeSpecifiedCommandTest::test_the_command_is_an_admin_executable_maintenance_command` / `AdminCommandTest`(登録一覧)| 合格 |
-| O2 | 運用 | このコマンドの実行中はメンテナンス扱い(他のリビルド・運用コマンドと排他)になる | 同上(`MAINTENANCE_COMMANDS`への登録)| 合格 |
-| O3 | 運用 | 他のリビルドが実行中のとき、このコマンドは開始されずエラーメッセージが出る | 個別のテストなし | 未確認 |
-| O4 | 運用 | 管理画面の運用コマンドの画面から、試し実行と本実行ができる | 管理画面の画面確認 | 未確認 |
-| O5 | 運用 | 本番で、試し実行 → 本実行 → 2回目の試し実行が「対象なし」になる | 本番での実行(ユーザーの許可後)| 未確認 |
-
-### 文書
-
-| ID | 区分 | 条件 | 検証方法 | 結果 |
-|---|---|---|---|---|
-| W1 | 文書 | `docs/16-database-schema.md`に`is_time_specified`列の定義(`true`/`false`/`null`の意味)がある | 差分 | 合格 |
-| W2 | 文書 | `docs/17-events.md`に`recorded`・`corrected`の`isTimeSpecified`と、訂正行の入力元の変更がある | 差分 | 合格 |
-| W3 | 文書 | `docs/07-usecases-attendance.md`のUC-A012〜A014に、区別・入口別の値・未来時刻も記録できること・過去データの扱い・訂正行の入力元がある | 差分 | 合格 |
-| W4 | 文書 | `docs/25-usecases-integrations-mcp.md`に、新スコープ・時刻指定・訂正/削除ツール・直接公開の一覧がある | 差分 | 合格 |
-| W5 | 文書 | `mcp/README.md`に時刻指定の打刻と訂正・削除の説明がある | 差分 | 合格 |
-| W6 | 文書 | `docs/27-release-runbook.md`に、運用コマンドのリリース手順(3.19)がある | 差分 | 合格 |
-| W7 | 文書 | `docs/changesets/README.md`の索引にこの変更セットがある | 差分 | 合格 |
-| W8 | 文書 | OpenAPI(生成物)に`is_time_specified`と、`POST`・`PUT`の説明が反映されている | OpenAPI生成・確認 | 未確認 |
+| 1 | 画面 | 時刻を指定した打刻(日次画面からの追加・訂正で作った行・MCPで時刻指定した打刻)に「時刻指定」バッジが出る。打刻ボタンの打刻・端末の打刻・旧データ(未記録)には出ない | 勤務日画面と勤怠参照画面。実画面と単体テスト | 一部未確認(勤怠参照画面の実画面) |
+| 2 | 画面 | 時刻指定の打刻を訂正すると、元の行には「時刻指定」と「訂正済み」が並び、新しい行には「時刻指定」が出る | 勤務日画面 | 合格 |
+| 3 | 画面 | 追加・訂正フォームに「時刻を入力した打刻は『時刻指定』として記録されます。」が出る。打刻ボタンの画面に時刻入力欄は増えない | 勤務日画面・今日の打刻画面 | 合格 |
+| 4 | 画面 | 打刻ログの見た目が、モック(`assets/punch-row.txt`)と一致する。Storybookに混在例がある | 画面の撮影と突合 | 未確認 |
+| 5 | 記録 | 入口ごとに値が決まる。打刻ボタン(出勤・休憩・退勤)と端末(再送を含む)=なし、日次画面の追加と訂正・MCPの時刻指定=あり。リクエストで申告しても無視される | 各入口の値。休憩・退勤ボタンと端末の再送は未テスト | 一部未確認(休憩・退勤ボタン、端末の再送) |
+| 6 | 記録 | 未来の時刻でも記録できる | 現在+1日 | 合格 |
+| 7 | 記録 | 時刻のオフセットがないと拒否される | 追加は確認済み。訂正は未テスト | 一部未確認(訂正) |
+| 8 | 訂正 | 訂正すると新しい行ができ、元の行は「訂正済み」になる。新しい行の入力元と操作者は、訂正した人・操作になる | 本人・管理者・MCP | 合格 |
+| 9 | 削除 | 削除は物理削除でなく、「削除済み」として一覧に残る | 本人。管理者による他人の削除は未テスト | 一部未確認(管理者の削除) |
+| 10 | 記録 | 訂正・削除の後、矛盾がなければ日次勤怠が再計算される。二重出勤などの矛盾があっても、記録自体は成功する | 日次勤怠 | 合格 |
+| 11 | 訂正 | 訂正・削除の理由は任意。無くても成功する | 訂正・削除とも | 合格 |
+| 12 | 拒否 | 訂正済み・削除済みの打刻の再操作、他人の打刻(管理者以外)、提出済み以降の月の訂正・削除は拒否される | 再訂正・再削除は確認済み。削除済みの訂正と、提出済みの月への追加の日次未反映は未テスト | 一部未確認(削除済みの訂正、提出済み月への追加) |
+| 13 | MCP | 4つの打刻ツールで、時刻と勤務日を指定できる。勤務日を省略すると時刻の日付、時刻を省略すると従来どおりサーバー時刻で記録される | 出勤・退勤・休憩開始・休憩終了 | 合格 |
+| 14 | MCP | 時刻のオフセットなし、勤務日の形式違い、勤務日だけの指定は、バックエンドを呼ばずにエラーになる | 3パターン | 合格 |
+| 15 | MCP | 打刻の入力機能がない会社では、時刻指定は案内を返して記録しない。時刻を省略した打刻は使える | 機能の有無 | 合格 |
+| 16 | MCP | 時刻指定の応答に、日次勤怠への反映の確認方法が案内される | 応答メッセージ | 合格 |
+| 17 | MCP | 訂正・削除ツールが、打刻ID(UUID)と任意の理由で動き、バックエンドの拒否がメッセージつきで返る | 正常・ID形式・拒否 | 合格 |
+| 18 | MCP | ツール説明に、理由は「利用者が言った場合だけ、AIが作文しない」と、オフセット必須とタイムゾーンの調べ方が書かれている | 削除・訂正・打刻4種の説明 | 一部未確認(訂正ツールの説明) |
+| 19 | MCP | 削除は直接公開(破壊的の注釈つき)、訂正は遅延ロード(注釈なし)。ツール一覧は5500バイト以内(現在5432) | 一覧の内容とサイズ | 合格 |
+| 20 | MCP | `attendance:self:punch_correct` だけの連携で訂正・削除ができ、無いとツールが見えない。更新系のため未検証のクライアントは選べない。許可画面に「自分の打刻を訂正・削除する」と出る。権限や機能がない利用者は選べない | スコープの有無・未検証・表示名 | 一部未確認(権限・機能がない利用者) |
+| 21 | MCP | 訂正の成功が監査ログに実ツール名で記録される | 訂正・時刻指定。削除は未テスト | 一部未確認(削除) |
+| 22 | 過去データ | 運用コマンドの実行後、過去の打刻にバッジが付く。訂正行=あり、端末・連携=なし、Web=秒以下が全て0ならあり・それ以外はなし、旧い自由記述の入力元=不明(バッジなし)。既知の限界: 打刻ボタンがちょうど0秒だった打刻(約60分の1)は「あり」になる | 各ルールと境界(0秒・1秒・0.25秒)。システムの入力元は未テスト | 一部未確認(システムの入力元) |
+| 23 | 過去データ | 試し実行は何も変えず、本実行はバックアップと補正ログを残す。2回目は「対象なし」で、作り直しても結果が変わらない | 試し・本実行・再実行・リビルド | 合格 |
+| 24 | 過去データ | 読めない形式のデータがあれば何も書き換えず止まる。訂正行の操作者の列が埋まる変化は許容し、他の列が変わる場合は止まって戻る | 異常系。「他の列が変わる場合」は未テスト | 一部未確認(他の列が変わる場合) |
+| 25 | 運用 | コマンドが管理画面の運用コマンドとして登録され、実行中は他のリビルドと排他になる。管理画面から試し実行と本実行ができる | 登録・排他は確認済み。他のリビルド中の拒否と、画面の操作は未確認 | 一部未確認(拒否・画面操作) |
+| 26 | 運用 | 本番で、試し実行、本実行、2回目の試し実行の順に動く(リリース時に実行) | 本番での実行 | 未確認(ご許可の後) |
+| 27 | 整合 | スコープ名・表示名がバックエンド・MCP・フロントエンドで一致し、契約ファイルと監査表・ルート表が現状と合う | 整合テスト一式 | 合格 |
+| 28 | 整合 | 文書(docs/07・16・17・25・27、mcp/README、変更セットの索引)が更新されている。OpenAPIが実装と一致し、型チェックが通る | 差分の確認。OpenAPIと型チェックは未確認 | 一部未確認(OpenAPI、型チェック) |
 
 ## 依頼にない追加
 
