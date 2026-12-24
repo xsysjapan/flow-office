@@ -171,9 +171,15 @@ class BackfillAttendancePunchTimeSpecifiedCommandTest extends TestCase
         ];
     }
 
-    /** @return array{int, string} */
+    /**
+     * 実行のたびに時刻を進めてから呼ぶ(旧形式の作り直しから本実行までの間に時刻が進むのが普通。
+     * 作り直しで created_at・updated_at が現在時刻になっても検証が通ることを確かめる)。
+     *
+     * @return array{int, string}
+     */
     private function runCommand(bool $execute): array
     {
+        Carbon::setTestNow(Carbon::now()->addMinutes(5));
         $code = Artisan::call(self::COMMAND, $execute ? ['--execute' => true] : []);
 
         return [$code, Artisan::output()];
@@ -223,6 +229,33 @@ class BackfillAttendancePunchTimeSpecifiedCommandTest extends TestCase
         [$code, $output] = $this->runCommand(true);
 
         $this->assertSame(0, $code, $output);
+        $this->assertLegacyWorldFlags($ids);
+
+        // 補正ログに修正前の内容を残す(書き換えた7件)。
+        $this->assertSame(7, DB::table('stored_event_corrections')->where('correction_key', 'punch-time-specified-20261224')->count());
+        $this->assertCount(1, $this->backupTables());
+    }
+
+    /**
+     * 書き換え済みのイベントに対して作り直しの検証が失敗した後の状態を模擬する: イベントは書き換え済み、
+     * ReadModel(打刻)は作り直し前のまま(is_time_specified は NULL、訂正行の actor_user_id は空)。
+     *
+     * @return array<string, string|bool|null> buildLegacyWorld と同じ
+     */
+    private function buildRewrittenButUnverifiedWorld(): array
+    {
+        $ids = $this->buildLegacyWorld();
+        [$code, $output] = $this->runCommand(true);
+        $this->assertSame(0, $code, $output);
+        DB::table('attendance_punches')->update(['is_time_specified' => null]);
+        DB::table('attendance_punches')->where('id', $ids['a_corrected'])->update(['actor_user_id' => null]);
+
+        return $ids;
+    }
+
+    /** @param  array<string, string|null>  $ids  buildLegacyWorld の結果 */
+    private function assertLegacyWorldFlags(array $ids): void
+    {
         $flags = $this->flags();
         $this->assertTrue($flags[$ids['a_original']], 'web の 09:00:00 は秒0なので true');
         $this->assertTrue($flags[$ids['a_corrected']], '訂正は常に true');
@@ -232,9 +265,52 @@ class BackfillAttendancePunchTimeSpecifiedCommandTest extends TestCase
         $this->assertFalse($flags[$ids['e']], 'web の 13:00:01 は秒ありなので false');
         $this->assertFalse($flags[$ids['f']], 'web の 13:30:00.250 はミリ秒があるので false');
         $this->assertTrue($flags[$ids['g']], 'web の 14:00:00 は秒0なので true');
+    }
 
-        // 補正ログに修正前の内容を残す(書き換えた7件)。
-        $this->assertSame(7, DB::table('stored_event_corrections')->where('correction_key', 'punch-time-specified-20261224')->count());
+    public function test_the_execution_succeeds_when_the_clock_has_moved_a_day_since_the_legacy_rebuild(): void
+    {
+        $ids = $this->buildLegacyWorld();
+        Carbon::setTestNow(Carbon::now()->addDay());
+
+        [$code, $output] = $this->runCommand(true);
+
+        $this->assertSame(0, $code, $output);
+        $this->assertStringNotContainsString('作り直しで', $output);
+        $this->assertLegacyWorldFlags($ids);
+    }
+
+    public function test_a_rerun_after_a_failed_verification_repairs_the_readmodel_from_the_rewritten_events(): void
+    {
+        $ids = $this->buildRewrittenButUnverifiedWorld();
+        $eventsAfterRewrite = $this->fingerprint()['events'];
+
+        [$code, $output] = $this->runCommand(true);
+
+        $this->assertSame(0, $code, $output);
+        $this->assertStringContainsString('書き換えず', $output);
+        $this->assertLegacyWorldFlags($ids);
+        $this->assertSame($ids['a'], AttendancePunch::query()->find($ids['a_corrected'])->actor_user_id);
+        $this->assertSame($eventsAfterRewrite, $this->fingerprint()['events'], '書き換えは行わない');
+        $this->assertCount(1, $this->backupTables(), 'バックアップ表は増やさない');
+
+        $after = $this->fingerprint();
+        [$code, $output] = $this->runCommand(true);
+
+        $this->assertSame(0, $code);
+        $this->assertStringContainsString('対象なし', $output);
+        $this->assertSame($after, $this->fingerprint());
+    }
+
+    public function test_a_dry_run_only_reports_a_readmodel_that_disagrees_with_the_events(): void
+    {
+        $this->buildRewrittenButUnverifiedWorld();
+        $before = $this->fingerprint();
+
+        [$code, $output] = $this->runCommand(false);
+
+        $this->assertSame(0, $code);
+        $this->assertStringContainsString('ReadModelがイベントと食い違っています。--execute で作り直します', $output);
+        $this->assertSame($before, $this->fingerprint());
         $this->assertCount(1, $this->backupTables());
     }
 

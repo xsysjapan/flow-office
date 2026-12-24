@@ -6,6 +6,7 @@ use App\Domain\Attendance\Commands\ApplyLeaveToAttendanceDay;
 use App\Domain\Attendance\Services\AttendanceEditGuard;
 use App\Domain\Attendance\Services\LeaveAttendanceDayRecorder;
 use App\Domain\Attendance\Support\AttendanceDayLeaves;
+use App\Domain\Attendance\Support\AttendanceShiftSwapRequests;
 use App\Domain\Attendance\Support\LeaveApplicabilityPolicy;
 use App\Domain\Attendance\Support\LeaveDayConflictPolicy;
 use App\Domain\EventSourcing\Contracts\Command;
@@ -27,6 +28,7 @@ class ApplyLeaveToAttendanceDayHandler implements CommandHandler
         private readonly LeaveDayConflictPolicy $conflictPolicy,
         private readonly LeaveApplicabilityPolicy $applicabilityPolicy,
         private readonly LeaveAttendanceDayRecorder $recorder,
+        private readonly AttendanceShiftSwapRequests $shiftSwaps,
     ) {}
 
     public function handle(Command $command): mixed
@@ -71,7 +73,12 @@ class ApplyLeaveToAttendanceDayHandler implements CommandHandler
             throw new DomainRuleException($conflict);
         }
 
-        $day = $this->recorder->ensureDay($userId, $workDate, $command->initiatedByUserId ?? $userId);
+        // 申請中の振替休日の対象日・振替先日に休暇を入れる申請は拒む(振替が承認されると同じ日の二重になるため)。
+        if ($this->shiftSwaps->hasPendingOnAnyDate($userId, [$workDate])) {
+            throw new DomainRuleException('同じ日付に申請中の振替休日があります。先にその申請の承認・差戻し・取下げを済ませてください。');
+        }
+
+        $day =$this->recorder->ensureDay($userId, $workDate, $command->initiatedByUserId ?? $userId);
         $this->recorder->recalculate($day);
 
         return null;

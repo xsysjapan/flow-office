@@ -4,6 +4,7 @@ namespace App\Domain\ShiftSwap\Handlers;
 
 use App\Domain\Attendance\Services\ShiftSwappableDayPolicy;
 use App\Domain\Attendance\Services\WorkStyleFallbackResolver;
+use App\Domain\Attendance\Support\AttendanceDayLeaves;
 use App\Domain\Attendance\Support\AttendanceShiftSwapRequests;
 use App\Domain\EventSourcing\Contracts\Command;
 use App\Domain\EventSourcing\Contracts\CommandHandler;
@@ -43,6 +44,7 @@ class RequestShiftSwapHandler implements CommandHandler
         private readonly WorkStyleFallbackResolver $workStyleFallbackResolver,
         private readonly ShiftSwappableDayPolicy $swappable,
         private readonly AttendanceShiftSwapRequests $pendingShiftSwaps,
+        private readonly AttendanceDayLeaves $leaves,
         private readonly LeaveApprovalRequirement $approvalRequirement,
         private readonly ShiftSwapRequestApprover $approver,
     ) {}
@@ -128,12 +130,15 @@ class RequestShiftSwapHandler implements CommandHandler
         $this->swappable->assertSwappable($command->userId, $command->targetDate);
         $this->swappable->assertSwappable($command->userId, $command->substituteDate);
 
-        // 同じ日付に申請中の振替休日がある申請は拒む(二重申請で二重に入れ替わるのを防ぐ。勤怠の振替休日ビューで判定)。
-        if ($this->pendingShiftSwaps->hasPendingOnAnyDate($command->userId, [
-            $targetDate->toDateString(),
-            $substituteDate->toDateString(),
-        ])) {
+        // 同じ日付に申請中の振替休日、または有効な休暇(有給・特別休暇・代休)がある申請は拒む
+        // (二重申請で二重に入れ替わるのを防ぐ。勤怠の振替休日ビュー・休暇ビューで判定)。
+        // 承認済みの振替休日の日は対象外(承認済みの日を起点にした連続の入れ替えは業務上許容される)。
+        $sameDays = [$targetDate->toDateString(), $substituteDate->toDateString()];
+        if ($this->pendingShiftSwaps->hasPendingOnAnyDate($command->userId, $sameDays)) {
             throw new DomainRuleException('同じ日付に申請中の振替休日があります。先にその申請の承認・差戻し・取下げを済ませてください。');
+        }
+        if ($this->leaves->hasActiveOnAnyDate($command->userId, $sameDays)) {
+            throw new DomainRuleException('同じ日付に有効な休暇(有給・特別休暇・代休)があります。先にその休暇を取り消してから申請してください。');
         }
 
         $requestId = $command->requestId ?? (string) Str::uuid();

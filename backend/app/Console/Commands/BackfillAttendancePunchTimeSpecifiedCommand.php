@@ -16,8 +16,10 @@ use Throwable;
  * 再実行しても修正済みの行は触らない(冪等)。
  *
  * - 既定は試し実行(対象の件数と内容を出すだけ。何も書き換えない)。`--execute`で実行する。
- * - 実行: バックアップ表を作ってから stored_events を書き換え、ReadModelを作り直して検証する。
- *   検証が合わなければ作り直しは戻る(バックアップ表とイベントの書き換えは残る。再実行で続けられる)。
+ * - 実行: 書き換えがあるときはバックアップ表を作ってから stored_events を書き換え、ReadModelを作り直して検証する。
+ *   検証が合わなければ作り直しは戻る(バックアップ表とイベントの書き換えは残る)。再実行では、イベントが設定済みで
+ *   ReadModelがイベントと食い違っている場合(検証失敗後の状態)だけ、書き換えずに作り直しと検証を行う。
+ *   食い違いが無ければ「対象なし」で何も変更しない。
  * - 記録・心拍・メンテナンス・排他は`read-models:rebuild`と同じ仕組みを使う。
  */
 #[AdminExecutable(label: '打刻の時刻指定の区別(過去データの作り直し)')]
@@ -124,11 +126,19 @@ class BackfillAttendancePunchTimeSpecifiedCommand extends Command
 
             return;
         }
+        if ($summary['status'] === 'mismatch') {
+            $this->warn('ReadModelがイベントと食い違っています。--execute で作り直します(イベントは変更しません)。');
+            $this->line('食い違いのある打刻: '.$summary['mismatch_count'].' 件');
 
-        $this->table(
-            ['stored_event.id', 'イベント', '入力元(source)', 'is_time_specified'],
-            array_map(fn (array $row) => [$row['stored_event_id'], $row['event_class'], $row['source'] ?? '-', $row['is_time_specified'] ? 'true' : 'false'], $summary['rewrites']),
-        );
+            return;
+        }
+
+        if ($summary['rewrites'] !== []) {
+            $this->table(
+                ['stored_event.id', 'イベント', '入力元(source)', 'is_time_specified'],
+                array_map(fn (array $row) => [$row['stored_event_id'], $row['event_class'], $row['source'] ?? '-', $row['is_time_specified'] ? 'true' : 'false'], $summary['rewrites']),
+            );
+        }
 
         if ($summary['dry_run']) {
             $this->info('試し実行(データは変更していません。--execute で書き換えて作り直します)');
@@ -137,8 +147,12 @@ class BackfillAttendancePunchTimeSpecifiedCommand extends Command
             return;
         }
 
-        $this->info('過去の打刻イベントに isTimeSpecified を書き込み、ReadModelを作り直して検証しました。');
-        $this->line('バックアップ表: '.$summary['backup_table']);
+        if ($summary['backup_table'] === null) {
+            $this->info('イベントは設定済みのため書き換えず、ReadModelをイベントから作り直して検証しました。');
+        } else {
+            $this->info('過去の打刻イベントに isTimeSpecified を書き込み、ReadModelを作り直して検証しました。');
+            $this->line('バックアップ表: '.$summary['backup_table']);
+        }
         $this->line('ReadModelの作り直し: 変更のあったテーブル '.$summary['changed_tables'].' 件');
         $this->table(
             ['テーブル', '前', '後', '変更'],

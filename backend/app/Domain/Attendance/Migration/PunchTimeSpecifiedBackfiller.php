@@ -20,19 +20,25 @@ use Throwable;
  *   秒以下(ミリ秒・マイクロ秒を含む)が全て0かで決める。全て0なら true(日次画面は分単位で入力する)、
  *   0でなければ false(打刻ボタンは押した瞬間の秒を持つ)。小数部が無い値は秒まで、秒の無い値は00秒とみなす。
  *   タイムゾーン付きの文字列でも秒以下の判定は変わらない。判定できない形式の値は止める(problems)。
- * - attendance_punch.recorded のうち source が device:*・system・integration*: false(押した瞬間の時刻)。
+ * - attendance_punch.recorded のうち source が device:*・system・integration*: false(押した時刻)。
  * - それ以外の source(旧 POST /attendance-punches が申告値を保存していた時期の自由記述。mobile等):
  *   推測せず書き換えない(null のまま)。
- * - 既に isTimeSpecified の項目があるイベントは触らない(新しいコードで記録されたもの・2回目の実行)。
+ * - 既に isTimeSpecified の項目があるイベントは書き換えない(新しいコードで記録されたもの・書き換え済みのもの)。
+ *   ただし、その値は ReadModel の期待値に含める。
  *
  * 訂正後の行の actor_user_id は、旧Projectorでは入っていなかったため、作り直しで訂正した利用者
  * (イベントの correctedByUserId)が入る。これは想定された変化として検証で許容する(それ以外の列は変えない)。
+ * 作り直しの前後で比べる行の内容からは、created_at・updated_at を除く(Projector は updateOrCreate のため、
+ * 作り直すと現在時刻になる。時刻が変わるのは想定された変化)。
  *
- * 手順: 計画(読み取りのみ)→ 試し実行(何も書かない。ReadModelの作り直しの差分を dry-run で確かめる)→
- * 本実行(バックアップ表を作ってから、stored_events を書き換え。補正ログに修正前の内容を残す)→
+ * 手順: 計画(読み取りのみ)→ 試し実行(何も書かない。書き換えが無く ReadModel だけが食い違う場合は、
+ * 食い違いを表示するだけ。書き換えがある場合は ReadModel の作り直しの差分を dry-run で確かめる)→
+ * 本実行(書き換えがあるときだけバックアップ表を作ってから、stored_events を書き換え。補正ログに修正前の内容を残す)→
  * 1トランザクションで ReadModel を作り直し、検証(attendance_punches 以外のテーブルが変わらず、
- * 各行の is_time_specified が意図した値で、actor_user_id 以外の列は作り直し前と同じ)。検証が合わなければ例外にする。
+ * 各行の is_time_specified がイベントの値どおりで、actor_user_id 以外の列は作り直し前と同じ)。検証が合わなければ例外にする。
  * バックアップ表は残る。イベントの書き換えは補正ログで冪等(再実行しても修正済みの行は触らない)。
+ * 再実行で、イベントは設定済みだが ReadModel がイベントと食い違う(検証失敗後の状態)場合は、
+ * 書き換えず ReadModel の作り直しと検証だけを行う。食い違いが無ければ何も変更しない。
  */
 final class PunchTimeSpecifiedBackfiller
 {
@@ -40,20 +46,30 @@ final class PunchTimeSpecifiedBackfiller
 
     public const BACKUP_PREFIX = 'stored_events_backup_punch_time_';
 
+    /** 作り直しで現在時刻になる列(作り直しの前後の比較から除く)。 */
+    private const TIMESTAMP_COLUMNS = ['created_at', 'updated_at'];
+
     public function __construct(
         private readonly ReadModelRebuilder $rebuilder,
         private readonly StoredEventCorrector $corrector,
     ) {}
 
     /**
-     * @return array<string, mixed> 要約。status は blocked(問題あり。何も書いていない)・nothing(対象なし)・done
+     * @return array<string, mixed> 要約。status は blocked(問題あり。何も書いていない)・nothing(対象なし)・
+     *                              mismatch(書き換えは無いが ReadModel がイベントと食い違う。試し実行では何も書いていない)・done
      */
     public function migrate(bool $dryRun, float $startedAt): array
     {
         $plan = $this->plan();
         ReadModelRebuilder::heartbeat();
 
-        $status = $plan['problems'] !== [] ? 'blocked' : ($plan['rewrites'] === [] ? 'nothing' : 'done');
+        $mismatched = $plan['problems'] === [] ? $this->mismatchedRows($plan['expectations']) : [];
+        $status = match (true) {
+            $plan['problems'] !== [] => 'blocked',
+            $plan['rewrites'] !== [] => 'done',
+            $mismatched !== [] => 'mismatch',
+            default => 'nothing',
+        };
         $summary = [
             'status' => $status,
             'dry_run' => $dryRun,
@@ -65,8 +81,9 @@ final class PunchTimeSpecifiedBackfiller
             'backup_table' => null,
             'tables' => [],
             'changed_tables' => 0,
+            'mismatch_count' => count($mismatched),
         ];
-        if ($status !== 'done') {
+        if ($status === 'blocked' || $status === 'nothing' || ($status === 'mismatch' && $dryRun)) {
             return $summary;
         }
 
@@ -82,13 +99,17 @@ final class PunchTimeSpecifiedBackfiller
         $before = $this->punchSnapshot();
         $beforeActors = $this->punchActors();
 
-        $backupTable = self::BACKUP_PREFIX.now()->format('YmdHis');
-        $summary['backup_table'] = $backupTable;
-        $this->corrector->apply(
-            new StoredEventCorrectionPlan(self::CORRECTION_KEY, '過去の打刻イベントに isTimeSpecified を書き込む(時刻指定の区別)', $plan['rewrites']),
-            $backupTable,
-        );
-        ReadModelRebuilder::heartbeat();
+        if ($plan['rewrites'] !== []) {
+            $backupTable = self::BACKUP_PREFIX.now()->format('YmdHis');
+            $summary['backup_table'] = $backupTable;
+            $this->corrector->apply(
+                new StoredEventCorrectionPlan(self::CORRECTION_KEY, '過去の打刻イベントに isTimeSpecified を書き込む(時刻指定の区別)', $plan['rewrites']),
+                $backupTable,
+            );
+            ReadModelRebuilder::heartbeat();
+        }
+        // 書き換えが無い(イベントは設定済み)場合は、ReadModel の作り直しと検証だけを行う。
+        $summary['status'] = 'done';
 
         // 外部キーの切り替えはトランザクションの外で行う(SQLiteはトランザクション内で変えられない。RequestTypeEventMigratorと同じ)。
         Schema::disableForeignKeyConstraints();
@@ -117,8 +138,10 @@ final class PunchTimeSpecifiedBackfiller
 
     /**
      * 読み取りのみ。問題があれば problems に積む(呼び出し側は何も書かない)。
+     * expectations は、書き換えた後(または既に設定済みの)イベントから見た打刻の is_time_specified の期待値
+     * (書き換え対象外の旧い自由記述は null)。
      *
-     * @return array{problems: list<string>, counts: array<string, int>, by_source: array<string, array<string, int>>, unchanged_sources: array<string, int>, rewrites: list<StoredEventRewrite>, expectations: array<string, bool>, actors: array<string, string>, preview: list<array<string, mixed>>}
+     * @return array{problems: list<string>, counts: array<string, int>, by_source: array<string, array<string, int>>, unchanged_sources: array<string, int>, rewrites: list<StoredEventRewrite>, expectations: array<string, bool|null>, actors: array<string, string>, preview: list<array<string, mixed>>}
      */
     public function plan(): array
     {
@@ -151,8 +174,15 @@ final class PunchTimeSpecifiedBackfiller
 
                         continue;
                     }
+                    $isCorrection = $event->event_class === 'attendance_punch.corrected';
+
                     if (array_key_exists('isTimeSpecified', $properties)) {
                         $counts['already_set']++;
+                        $rowId = $isCorrection ? (string) ($properties['correctedPunchId'] ?? '') : (string) $event->aggregate_uuid;
+                        $expectations[$rowId] = self::flag($properties['isTimeSpecified']);
+                        if ($isCorrection && is_string($properties['correctedByUserId'] ?? null) && $properties['correctedByUserId'] !== '') {
+                            $actors[$rowId] = $properties['correctedByUserId'];
+                        }
 
                         continue;
                     }
@@ -160,7 +190,7 @@ final class PunchTimeSpecifiedBackfiller
                     $source = is_string($properties['source'] ?? null) ? $properties['source'] : '';
                     $sourceKey = $source === '' ? '(空)' : $source;
 
-                    if ($event->event_class === 'attendance_punch.corrected') {
+                    if ($isCorrection) {
                         $value = true;
                         $counts['corrected_true']++;
                         $rowId = (string) ($properties['correctedPunchId'] ?? '');
@@ -188,12 +218,13 @@ final class PunchTimeSpecifiedBackfiller
                             $counts['recorded_untouched']++;
                             $unchanged[$source] = ($unchanged[$source] ?? 0) + 1;
                             $bySource[$sourceKey]['untouched'] = ($bySource[$sourceKey]['untouched'] ?? 0) + 1;
+                            $expectations[$rowId] = null;
 
                             continue;
                         }
                     }
 
-                    $counts[$value ? 'recorded_true' : 'recorded_false'] += $event->event_class === 'attendance_punch.recorded' ? 1 : 0;
+                    $counts[$value ? 'recorded_true' : 'recorded_false'] += $isCorrection ? 0 : 1;
                     $bySource[$sourceKey][$value ? 'true' : 'false'] = ($bySource[$sourceKey][$value ? 'true' : 'false'] ?? 0) + 1;
 
                     $properties['isTimeSpecified'] = $value;
@@ -233,15 +264,46 @@ final class PunchTimeSpecifiedBackfiller
         return $seconds === '00' && trim($fraction, '0') === '';
     }
 
+    /** ReadModel の is_time_specified(SQLiteでは 0/1/null)を bool|null にそろえる。 */
+    private static function flag(mixed $value): ?bool
+    {
+        return $value === null ? null : (bool) $value;
+    }
+
+    private static function label(?bool $value): string
+    {
+        return $value === null ? 'null' : ($value ? 'true' : 'false');
+    }
+
     /**
-     * 打刻の行の内容(is_time_specified と actor_user_id を除く)。作り直しの前後で比べる。
+     * ReadModel の is_time_specified がイベントの期待値と食い違う打刻の行ID(読み取りのみ)。
+     *
+     * @param  array<string, bool|null>  $expectations
+     * @return list<string>
+     */
+    private function mismatchedRows(array $expectations): array
+    {
+        $actual = DB::table('attendance_punches')->pluck('is_time_specified', 'id')->all();
+
+        $mismatched = [];
+        foreach ($expectations as $rowId => $expected) {
+            if (! array_key_exists($rowId, $actual) || self::flag($actual[$rowId]) !== $expected) {
+                $mismatched[] = (string) $rowId;
+            }
+        }
+
+        return $mismatched;
+    }
+
+    /**
+     * 打刻の行の内容(is_time_specified・actor_user_id・created_at・updated_at を除く)。作り直しの前後で比べる。
      *
      * @return list<string>
      */
     private function punchSnapshot(): array
     {
         $lines = DB::table('attendance_punches')->get()->map(function ($row): string {
-            $values = collect((array) $row)->except(['is_time_specified', 'actor_user_id'])->sortKeys()->all();
+            $values = collect((array) $row)->except(array_merge(['is_time_specified', 'actor_user_id'], self::TIMESTAMP_COLUMNS))->sortKeys()->all();
 
             return json_encode($values, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
         })->all();
@@ -265,7 +327,7 @@ final class PunchTimeSpecifiedBackfiller
     /**
      * @param  list<string>  $before
      * @param  array<string, string|null>  $beforeActors
-     * @param  array<string, bool>  $expectations  打刻の行ID => 意図した is_time_specified
+     * @param  array<string, bool|null>  $expectations  打刻の行ID => イベントから見た is_time_specified
      * @param  array<string, string>  $actors  訂正後の行ID => 想定する actor_user_id(訂正した利用者)
      * @param  list<array{table: string, before: int, after: int, changed: bool}>  $tables
      */
@@ -280,7 +342,7 @@ final class PunchTimeSpecifiedBackfiller
         }
 
         if ($this->punchSnapshot() !== $before) {
-            throw new RuntimeException('作り直しで打刻の行の内容(is_time_specified・actor_user_id 以外)が変わりました。');
+            throw new RuntimeException('作り直しで打刻の行の内容(is_time_specified・actor_user_id・created_at・updated_at 以外)が変わりました。');
         }
 
         // actor_user_id は、訂正後の行で「空から訂正した利用者へ」変わることだけを許容する。
@@ -300,9 +362,12 @@ final class PunchTimeSpecifiedBackfiller
         }
 
         foreach ($expectations as $rowId => $expected) {
-            $actual = DB::table('attendance_punches')->where('id', $rowId)->value('is_time_specified');
-            if ($actual === null || (bool) $actual !== $expected) {
-                throw new RuntimeException("打刻 {$rowId} の is_time_specified が意図した値になりません(期待 ".($expected ? 'true' : 'false').')。');
+            $row = DB::table('attendance_punches')->where('id', $rowId)->first(['is_time_specified']);
+            if ($row === null) {
+                throw new RuntimeException("打刻 {$rowId} が作り直し後のReadModelにありません。");
+            }
+            if (self::flag($row->is_time_specified) !== $expected) {
+                throw new RuntimeException("打刻 {$rowId} の is_time_specified が意図した値になりません(期待 ".self::label($expected).')。');
             }
         }
     }

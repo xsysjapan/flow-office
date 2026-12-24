@@ -42,6 +42,22 @@ final class AttendanceDayLeaves
     }
 
     /**
+     * 指定の日のどれかに有効な休暇(申請中・承認済み。種類を問わない)があるか(振替休日の同日重複の判定)。
+     *
+     * @param  list<string>  $dates  Y-m-d
+     */
+    public function hasActiveOnAnyDate(string $userId, array $dates): bool
+    {
+        return $this->activeQuery($userId)
+            ->where(function (Builder $q) use ($dates): void {
+                foreach ($dates as $date) {
+                    $q->orWhereDate('work_date', $date);
+                }
+            })
+            ->exists();
+    }
+
+    /**
      * その日が全休か(有効な休暇で判定。FullDayLeavePolicy参照)。
      */
     public function isFullDayLeave(string $userId, string $workDate): bool

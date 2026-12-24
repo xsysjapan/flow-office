@@ -217,6 +217,38 @@ class RequestLeaveToolTest extends TestCase
             '未知の kind' => [['kind' => 'unpaid', 'dates' => ['2026-12-28'], 'leave_type' => 'full']],
             '日付の形式が不正' => [['kind' => 'paid', 'dates' => ['2026/12/28'], 'leave_type' => 'full']],
             '承認者がUUIDでない' => [['kind' => 'paid', 'dates' => ['2026-12-28'], 'leave_type' => 'full', 'approver_user_id' => 'abc']],
+
+            // 有給(paid): 必須 dates・leave_type / 指定不可 target_date・special_leave_type_id・substitute_date / hours は hourly のみ
+            '有給に dates が無い' => [['kind' => 'paid', 'leave_type' => 'full']],
+            '有給に special_leave_type_id' => [['kind' => 'paid', 'dates' => ['2026-12-28'], 'leave_type' => 'full', 'special_leave_type_id' => 'st-1']],
+            '有給に substitute_date' => [['kind' => 'paid', 'dates' => ['2026-12-28'], 'leave_type' => 'full', 'substitute_date' => '2026-12-29']],
+            '有給の時間単位に hours が無い' => [['kind' => 'paid', 'dates' => ['2026-12-28'], 'leave_type' => 'hourly']],
+            '有給の全日に hours' => [['kind' => 'paid', 'dates' => ['2026-12-28'], 'leave_type' => 'full', 'hours' => 2]],
+            '有給の半休に hours' => [['kind' => 'paid', 'dates' => ['2026-12-28'], 'leave_type' => 'am_half', 'hours' => 2]],
+            '有給の時間単位が0.5時間未満' => [['kind' => 'paid', 'dates' => ['2026-12-28'], 'leave_type' => 'hourly', 'hours' => 0.25]],
+            '有給の複数日を半休' => [['kind' => 'paid', 'dates' => ['2026-12-28', '2026-12-29'], 'leave_type' => 'am_half']],
+            '有給の複数日を時間単位' => [['kind' => 'paid', 'dates' => ['2026-12-28', '2026-12-29'], 'leave_type' => 'hourly', 'hours' => 2]],
+
+            // 特別休暇(special): 必須 special_leave_type_id・dates・leave_type / 指定不可 target_date・substitute_date
+            '特別休暇に dates が無い' => [['kind' => 'special', 'special_leave_type_id' => 'st-1', 'leave_type' => 'full']],
+            '特別休暇に leave_type が無い' => [['kind' => 'special', 'special_leave_type_id' => 'st-1', 'dates' => ['2026-12-28']]],
+            '特別休暇に target_date' => [['kind' => 'special', 'special_leave_type_id' => 'st-1', 'dates' => ['2026-12-28'], 'leave_type' => 'full', 'target_date' => '2026-12-28']],
+            '特別休暇に substitute_date' => [['kind' => 'special', 'special_leave_type_id' => 'st-1', 'dates' => ['2026-12-28'], 'leave_type' => 'full', 'substitute_date' => '2026-12-29']],
+            '特別休暇の時間単位に hours が無い' => [['kind' => 'special', 'special_leave_type_id' => 'st-1', 'dates' => ['2026-12-28'], 'leave_type' => 'hourly']],
+            '特別休暇の全日に hours' => [['kind' => 'special', 'special_leave_type_id' => 'st-1', 'dates' => ['2026-12-28'], 'leave_type' => 'full', 'hours' => 2]],
+            '特別休暇の複数日を午後半休' => [['kind' => 'special', 'special_leave_type_id' => 'st-1', 'dates' => ['2026-12-28', '2026-12-29'], 'leave_type' => 'pm_half']],
+
+            // 代休(compensatory): 必須 target_date・leave_type / 指定不可 dates・special_leave_type_id・substitute_date
+            '代休に leave_type が無い' => [['kind' => 'compensatory', 'target_date' => '2026-12-26']],
+            '代休に special_leave_type_id' => [['kind' => 'compensatory', 'target_date' => '2026-12-26', 'leave_type' => 'full', 'special_leave_type_id' => 'st-1']],
+            '代休に substitute_date' => [['kind' => 'compensatory', 'target_date' => '2026-12-26', 'leave_type' => 'full', 'substitute_date' => '2026-12-28']],
+            '代休の時間単位に hours が無い' => [['kind' => 'compensatory', 'target_date' => '2026-12-26', 'leave_type' => 'hourly']],
+            '代休の全日に hours' => [['kind' => 'compensatory', 'target_date' => '2026-12-26', 'leave_type' => 'full', 'hours' => 2]],
+
+            // 振替休日(shift_swap): 必須 target_date・substitute_date / 指定不可 dates・leave_type・hours・special_leave_type_id
+            '振替休日に target_date が無い' => [['kind' => 'shift_swap', 'substitute_date' => '2026-12-28']],
+            '振替休日に hours' => [['kind' => 'shift_swap', 'target_date' => '2026-12-26', 'substitute_date' => '2026-12-28', 'hours' => 2]],
+            '振替休日に special_leave_type_id' => [['kind' => 'shift_swap', 'target_date' => '2026-12-26', 'substitute_date' => '2026-12-28', 'special_leave_type_id' => 'st-1']],
         ];
     }
 
@@ -231,6 +263,26 @@ class RequestLeaveToolTest extends TestCase
         $result = $this->request($arguments);
 
         $this->assertTrue($result['isError'], json_encode($result));
+        $this->assertSame([], $this->backendCalls());
+    }
+
+    /** 空文字・空配列は未指定(null)として扱われ、必須の欠落として検証エラーになる(backendは呼ばない)。 */
+    public function test_an_empty_string_or_an_empty_array_counts_as_not_given(): void
+    {
+        $this->fakeAccess();
+        $this->fakeApprovalFreeCompany();
+        $this->actingAsLinkedUser(array_keys(config('mcp.scopes')));
+
+        $emptyLeaveType = $this->request(['kind' => 'paid', 'dates' => ['2026-12-28'], 'leave_type' => '']);
+        $emptyDates = $this->request(['kind' => 'paid', 'dates' => [], 'leave_type' => 'full']);
+        $emptySpecialType = $this->request(['kind' => 'special', 'special_leave_type_id' => '', 'dates' => ['2026-12-28'], 'leave_type' => 'full']);
+        $emptyTargetDate = $this->request(['kind' => 'compensatory', 'target_date' => '', 'leave_type' => 'full']);
+        $emptySubstitute = $this->request(['kind' => 'shift_swap', 'target_date' => '2026-12-26', 'substitute_date' => '']);
+
+        foreach ([$emptyLeaveType, $emptyDates, $emptySpecialType, $emptyTargetDate, $emptySubstitute] as $result) {
+            $this->assertTrue($result['isError'], $result['text']);
+            $this->assertStringContainsString('が必要です。', $result['text']);
+        }
         $this->assertSame([], $this->backendCalls());
     }
 
