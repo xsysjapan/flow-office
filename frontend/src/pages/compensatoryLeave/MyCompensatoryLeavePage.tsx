@@ -7,7 +7,8 @@ import { Badge } from '../../components/Badge/Badge'
 import { Button } from '../../components/Button/Button'
 import { Card } from '../../components/Card/Card'
 import { ConfirmActionDialog } from '../../components/ConfirmActionDialog/ConfirmActionDialog'
-import { RESUBMISSION_OF_PARAM } from '../../utils/resubmission'
+import { RESUBMISSION_OF_PARAM, rejectedOriginOf } from '../../utils/resubmission'
+import { useWorkflowRequest } from '../../hooks/useWorkflowRequests'
 import { LeaveCancelAction } from '../../components/LeaveCancelAction/LeaveCancelAction'
 import { LeaveCancelFromResubmission } from '../../components/LeaveCancelFromResubmission/LeaveCancelFromResubmission'
 import { ResubmissionBanner } from '../../components/ResubmissionBanner/ResubmissionBanner'
@@ -103,6 +104,8 @@ function CompensatoryLeaveRequestForm() {
   const [hours, setHours] = useState(() => searchParams.get('hours') ?? '')
   const [approverUserId, setApproverUserId] = useState<string | undefined>(() => searchParams.get('approver') ?? undefined)
   const [reason, setReason] = useState(() => searchParams.get('reason') ?? '')
+  // 元の申請が却下されたときは、その前回の却下理由を出す(差戻しの表示は変えない)。
+  const resubmissionOrigin = useWorkflowRequest(searchParams.get(RESUBMISSION_OF_PARAM) ?? '')
   // 差し戻された申請の「申請し直す」から来たときの元のワークフローID(新しい申請に元への参照として渡す)。
   const [resubmissionOf, setResubmissionOf] = useState<string | undefined>(
     () => searchParams.get(RESUBMISSION_OF_PARAM) ?? undefined,
@@ -197,7 +200,9 @@ function CompensatoryLeaveRequestForm() {
 
   return (
     <div className="flex flex-col gap-4">
-      {resubmissionOf && <ResubmissionBanner originId={resubmissionOf} />}
+      {resubmissionOf && (
+        <ResubmissionBanner originId={resubmissionOf} rejected={rejectedOriginOf(resubmissionOrigin.data)} />
+      )}
       {rest != null && <ErrorMessage error={rest} />}
       {submitWarnings.length > 0 && (
         <Alert className={WARNING_ALERT_CLASS}>

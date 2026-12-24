@@ -7,7 +7,8 @@ import { ApiError } from '../../api/client'
 import * as specialLeaveApi from '../../api/specialLeave'
 import * as shiftApi from '../../api/employeeShiftAssignments'
 import * as usersApi from '../../api/users'
-import type { Paginated, SpecialLeaveGrant, SpecialLeaveRequest, SpecialLeaveType, User, EmployeeShiftAssignment } from '../../api/types'
+import * as workflowRequestsApi from '../../api/workflowRequests'
+import type { Paginated, SpecialLeaveGrant, SpecialLeaveRequest, SpecialLeaveType, User, EmployeeShiftAssignment, WorkflowRequest } from '../../api/types'
 import { AppSettingsContext } from '../../contexts/AppSettingsContext'
 import { pickDate } from '../../test-support/pickerInteractions'
 import { MySpecialLeavePage } from './MySpecialLeavePage'
@@ -48,6 +49,22 @@ const submittedRequest: SpecialLeaveRequest = {
   returned_at: null,
   cancelled_at: null,
   workflow_request_id: null,
+}
+
+/** 「申請し直す」の元の申請(却下)。再申請の画面に前回の却下理由を出す。 */
+const rejectedOriginWorkflowRequest: WorkflowRequest = {
+  id: 'wf-1',
+  title: '特別休暇申請',
+  status: 'rejected',
+  form_data: {},
+  approver,
+  submitted_at: null,
+  approved_at: null,
+  returned_at: null,
+  cancelled_at: null,
+  rejected_at: '2026-08-02T00:00:00+09:00',
+  rejection_reason: '金額が規程を超えています',
+  created_at: null,
 }
 
 function LocationProbe() {
@@ -449,6 +466,35 @@ describe('MySpecialLeavePage', () => {
     await userEvent.click(await screen.findByRole('button', { name: '取消する' }))
 
     await waitFor(() => expect(specialLeaveApi.cancelSpecialLeaveRequest).toHaveBeenCalledWith(submittedRequest.id))
+  })
+
+  it('says the origin was rejected and shows the previous rejection reason when resubmitting a rejected request', async () => {
+    vi.spyOn(specialLeaveApi, 'fetchMySpecialLeaveGrants').mockResolvedValue([])
+    vi.spyOn(workflowRequestsApi, 'fetchWorkflowRequest').mockResolvedValue(rejectedOriginWorkflowRequest)
+
+    renderPage([], [birthdayType], true, '/special-leave?resubmissionOf=wf-1')
+
+    expect(await screen.findByText('却下された申請を元にしています')).toBeInTheDocument()
+    expect(screen.getByText('前回の却下理由')).toBeInTheDocument()
+    expect(screen.getByText('金額が規程を超えています')).toBeInTheDocument()
+    expect(screen.queryByText('差し戻された申請を元にしています')).not.toBeInTheDocument()
+  })
+
+  it('keeps the returned notice and hides the rejection reason when the origin was returned', async () => {
+    vi.spyOn(specialLeaveApi, 'fetchMySpecialLeaveGrants').mockResolvedValue([])
+    vi.spyOn(workflowRequestsApi, 'fetchWorkflowRequest').mockResolvedValue({
+      ...rejectedOriginWorkflowRequest,
+      status: 'returned',
+      returned_at: '2026-08-02T00:00:00+09:00',
+      rejected_at: null,
+      rejection_reason: null,
+    })
+
+    renderPage([], [birthdayType], true, '/special-leave?resubmissionOf=wf-1')
+
+    expect(await screen.findByText('差し戻された申請を元にしています')).toBeInTheDocument()
+    expect(screen.queryByText('却下された申請を元にしています')).not.toBeInTheDocument()
+    expect(screen.queryByText('前回の却下理由')).not.toBeInTheDocument()
   })
 
   describe('差し戻された取消の申請の「申請し直す」(cancelRequest)', () => {

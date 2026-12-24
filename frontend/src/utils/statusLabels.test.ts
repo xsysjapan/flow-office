@@ -8,6 +8,7 @@ import {
 } from '../generated/historyEventTypes'
 import {
   assetHistoryEventTypeLabel,
+  workflowRequestHistoryActionLabel,
   attendanceDayDisplayLabel,
   attendanceDayOffBadges,
   attendanceDayStatusLabel,
@@ -513,5 +514,16 @@ describe('enum value labels (内部コードを画面に出さない)', () => {
   it('does not treat Object prototype keys as known permission resources', () => {
     expect(permissionResourceLabel('constructor')).toBe('その他')
     expect(permissionResourceLabel('toString')).toBe('その他')
+  })
+})
+
+describe('workflow request history action labels', () => {
+  it('shows every history action in Japanese, including the rejection', () => {
+    expect(workflowRequestHistoryActionLabel('drafted')).toBe('下書き作成')
+    expect(workflowRequestHistoryActionLabel('submitted')).toBe('提出')
+    expect(workflowRequestHistoryActionLabel('approved')).toBe('承認')
+    expect(workflowRequestHistoryActionLabel('returned')).toBe('差戻し')
+    expect(workflowRequestHistoryActionLabel('rejected')).toBe('却下')
+    expect(workflowRequestHistoryActionLabel('cancelled')).toBe('取消')
   })
 })

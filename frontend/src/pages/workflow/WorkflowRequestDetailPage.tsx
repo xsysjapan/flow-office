@@ -203,7 +203,7 @@ export function WorkflowRequestDetailPage() {
 
         {request.status === 'rejected' && (
           <div className="rounded-md border border-warning/40 bg-warning/10 p-3 text-sm text-foreground">
-            却下された申請は、提出も取消もできません。「申請し直す」から新しい申請を作成できます。
+            この申請は終了しています。「申請し直す」から、新しい申請を作成できます。
           </div>
         )}
 
@@ -377,7 +377,7 @@ export function WorkflowRequestDetailPage() {
                       triggerLabel="却下"
                       triggerVariant="danger"
                       title={`「${request.title}」を却下しますか?`}
-                      description="却下は最終状態です。申請者は新しい申請として出し直せます。"
+                      description="却下すると、この申請は終了します。申請者は、内容を直して、「申請し直す」から新しい申請を出せます。直してほしい場合は、差戻しを使ってください。"
                       confirmLabel="却下する"
                       isPending={rejectRequest.isPending}
                       error={rejectErrors.rest}

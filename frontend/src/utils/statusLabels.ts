@@ -601,6 +601,7 @@ const workflowRequestHistoryActionLabels: Record<string, string> = {
   approved: '承認',
   returned: '差戻し',
   cancelled: '取消',
+  rejected: '却下',
 }
 
 export function workflowRequestHistoryActionLabel(action: string): string {

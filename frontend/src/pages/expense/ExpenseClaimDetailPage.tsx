@@ -24,7 +24,8 @@ import {
   useInvalidateClaim,
   useSubmitExpenseClaim,
 } from '../../hooks/useExpenseClaims'
-import { useApproveWorkflowRequest, useReturnWorkflowRequest } from '../../hooks/useWorkflowRequests'
+import { useApproveWorkflowRequest, useReturnWorkflowRequest, useWorkflowRequest } from '../../hooks/useWorkflowRequests'
+import { ResubmissionBanner } from '../../components/ResubmissionBanner/ResubmissionBanner'
 import { notify } from '../../lib/notify'
 import { fieldErrors } from '../../utils/fieldErrors'
 import { mondayOf, formatDate } from '../../utils/weekDates'
@@ -35,7 +36,7 @@ import {
   workLocationTypeLabel,
   workflowRequestHistoryActionLabel,
 } from '../../utils/statusLabels'
-import { RESUBMISSION_OF_PARAM } from '../../utils/resubmission'
+import { RESUBMISSION_OF_PARAM, rejectedOriginOf } from '../../utils/resubmission'
 
 function formatDateTime(value: string): string {
   return new Date(value).toLocaleString('ja-JP', { dateStyle: 'medium', timeStyle: 'short' })
@@ -85,6 +86,9 @@ export function ExpenseClaimDetailPage() {
   // 差し戻された経費の「申請し直す」から来たとき、元のワークフローIDを新しい申請に渡す。
   const [searchParams] = useSearchParams()
   const submitClaim = useSubmitExpenseClaim(claimId, searchParams.get(RESUBMISSION_OF_PARAM) ?? undefined)
+  // 元の申請が却下されたときは、前回の却下理由を出す(差戻しのときは案内を出さず、表示は変えない)。
+  const resubmissionOf = searchParams.get(RESUBMISSION_OF_PARAM) ?? ''
+  const rejectedOrigin = rejectedOriginOf(useWorkflowRequest(resubmissionOf).data)
   // 承認・差戻しは共通の承認API(申請ID指定)で行い、成功後に経費の詳細・一覧を再取得する。
   const invalidateClaim = useInvalidateClaim(claimId)
   const approveRequest = useApproveWorkflowRequest()
@@ -116,8 +120,10 @@ export function ExpenseClaimDetailPage() {
     <div className="flex flex-col gap-4">
       <BackLink />
 
+      {rejectedOrigin && <ResubmissionBanner originId={resubmissionOf} rejected={rejectedOrigin} />}
+
       <Card
-        title={claim.title ? `${claim.title}(${periodLabel})` : `経費精算(${periodLabel})`}
+        title={claim.title ?`${claim.title}(${periodLabel})` : `経費精算(${periodLabel})`}
         actions={<Badge tone={tone}>{label}</Badge>}
       >
         <div className="flex flex-col gap-6">

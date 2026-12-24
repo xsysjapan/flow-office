@@ -392,7 +392,7 @@ describe('WorkflowRequestDetailPage', () => {
       expect(await screen.findByRole('button', { name: '申請し直す' })).toBeInTheDocument()
       expect(screen.queryByRole('button', { name: '提出する' })).not.toBeInTheDocument()
       expect(screen.queryByRole('button', { name: '取消' })).not.toBeInTheDocument()
-      expect(screen.getByText('却下された申請は、提出も取消もできません。「申請し直す」から新しい申請を作成できます。')).toBeInTheDocument()
+      expect(screen.getByText('この申請は終了しています。「申請し直す」から、新しい申請を作成できます。')).toBeInTheDocument()
     })
 
     it('hides "申請し直す" for a rejected app trust request (mcp_client)', async () => {
@@ -756,7 +756,7 @@ describe('WorkflowRequestDetailPage', () => {
     await userEvent.click(await screen.findByRole('button', { name: '却下' }))
 
     const dialog = await screen.findByRole('dialog', { name: '「タクシー代」を却下しますか?' })
-    expect(within(dialog).getByText('却下は最終状態です。申請者は新しい申請として出し直せます。')).toBeInTheDocument()
+    expect(within(dialog).getByText('却下すると、この申請は終了します。申請者は、内容を直して、「申請し直す」から新しい申請を出せます。直してほしい場合は、差戻しを使ってください。')).toBeInTheDocument()
   })
 
   it('rejects a request that has a business subject with the reason (the business side gets the same result as returning)', async () => {

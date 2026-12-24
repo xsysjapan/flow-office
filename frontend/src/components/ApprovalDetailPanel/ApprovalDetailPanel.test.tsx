@@ -505,7 +505,7 @@ describe('ApprovalDetailPanel', () => {
     await user.click(await screen.findByRole('button', { name: '却下' }))
 
     const dialog = await screen.findByRole('dialog', { name: '「名刺作成申請」を却下しますか?' })
-    expect(within(dialog).getByText('却下は最終状態です。申請者は新しい申請として出し直せます。')).toBeInTheDocument()
+    expect(within(dialog).getByText('却下すると、この申請は終了します。申請者は、内容を直して、「申請し直す」から新しい申請を出せます。直してほしい場合は、差戻しを使ってください。')).toBeInTheDocument()
     await user.click(within(dialog).getByRole('button', { name: '却下する' }))
 
     expect(within(dialog).getByText('却下理由を入力してください。')).toBeInTheDocument()

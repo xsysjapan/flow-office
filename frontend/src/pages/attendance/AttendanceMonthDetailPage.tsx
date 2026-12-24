@@ -37,7 +37,9 @@ import {
   legalHolidayWarningLabel,
   type StatusMeta,
 } from '../../utils/statusLabels'
-import { RESUBMISSION_OF_PARAM } from '../../utils/resubmission'
+import { RESUBMISSION_OF_PARAM, rejectedOriginOf } from '../../utils/resubmission'
+import { ResubmissionBanner } from '../../components/ResubmissionBanner/ResubmissionBanner'
+import { useWorkflowRequest } from '../../hooks/useWorkflowRequests'
 import { datesInMonth, formatDate } from '../../utils/weekDates'
 
 /**
@@ -199,6 +201,10 @@ export function AttendanceMonthDetailPage() {
   const workflowEnabled = user?.effective_features === undefined || user.effective_features.includes('workflow.requests')
   const { data: requestTypes } = useRequestTypes(false, workflowEnabled)
   const revertType = requestTypes?.find((type) => type.code === 'attendance_confirmation_revert')
+  // 元の申請が却下されたときは、前回の却下理由を出し、業務の「差戻し理由」(却下の結果として残るコメント)は出さない。
+  const [searchParams] = useSearchParams()
+  const resubmissionOf = searchParams.get(RESUBMISSION_OF_PARAM) ?? ''
+  const rejectedOrigin = rejectedOriginOf(useWorkflowRequest(resubmissionOf).data)
 
   if (!yearMonth) return null
 
@@ -243,6 +249,7 @@ export function AttendanceMonthDetailPage() {
   return (
     <div className="flex flex-col gap-6">
       <BackLink />
+      {rejectedOrigin && <ResubmissionBanner originId={resubmissionOf} rejected={rejectedOrigin} />}
       <Card
         title={`${yearMonth.split('-')[0]}年${Number(yearMonth.split('-')[1])}月の勤怠`}
         actions={monthMeta && <Badge tone={monthMeta.tone}>{monthMeta.label}</Badge>}
@@ -271,7 +278,7 @@ export function AttendanceMonthDetailPage() {
           </div>
         )}
 
-        {month?.status === 'returned' && month.return_comment && (
+        {month?.status === 'returned' && month.return_comment && !rejectedOrigin && (
           <div className="mb-3 rounded-md border border-warning/40 bg-warning/10 p-3 text-sm text-foreground">
             差戻し理由: {month.return_comment}
           </div>

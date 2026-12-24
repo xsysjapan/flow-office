@@ -8,6 +8,7 @@ import { ApiError } from '../../api/client'
 import * as requestTypesApi from '../../api/requestTypes'
 import * as userWorkStyleAssignmentsApi from '../../api/userWorkStyleMonthlyAssignments'
 import * as usersApi from '../../api/users'
+import * as workflowRequestsApi from '../../api/workflowRequests'
 import type {
   AttendanceDay,
   AttendanceMonth,
@@ -15,6 +16,7 @@ import type {
   Paginated,
   RequestType,
   User,
+  WorkflowRequest,
 } from '../../api/types'
 import { AppSettingsContext } from '../../contexts/AppSettingsContext'
 import { AttendanceMonthDetailPage } from './AttendanceMonthDetailPage'
@@ -128,7 +130,12 @@ const dayRecord: AttendanceDay = {
   calculation: null,
 }
 
-function renderPage(initialYearMonth = yearMonth, attendanceRequiresApproval = true, initialState?: unknown) {
+function renderPage(
+  initialYearMonth = yearMonth,
+  attendanceRequiresApproval = true,
+  initialState?: unknown,
+  search = '',
+) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return render(
     <QueryClientProvider client={queryClient}>
@@ -150,7 +157,7 @@ function renderPage(initialYearMonth = yearMonth, attendanceRequiresApproval = t
           isLoading: false,
         }}
       >
-        <MemoryRouter initialEntries={[{ pathname: `/attendance/months/${initialYearMonth}`, state: initialState }]}>
+        <MemoryRouter initialEntries={[{ pathname: `/attendance/months/${initialYearMonth}`, search, state: initialState }]}>
           <Routes>
             <Route path="/attendance/months/:yearMonth" element={<AttendanceMonthDetailPage />} />
           </Routes>
@@ -158,6 +165,22 @@ function renderPage(initialYearMonth = yearMonth, attendanceRequiresApproval = t
       </AppSettingsContext.Provider>
     </QueryClientProvider>,
   )
+}
+
+/** 「申請し直す」の元の月次勤怠の申請。却下のときは前回の却下理由を出し、業務の差戻し理由は出さない。 */
+const originWorkflowRequest: WorkflowRequest = {
+  id: 'wf-1',
+  title: '勤怠の提出',
+  status: 'rejected',
+  form_data: {},
+  approver,
+  submitted_at: null,
+  approved_at: null,
+  returned_at: null,
+  cancelled_at: null,
+  rejected_at: '2026-08-02T00:00:00+09:00',
+  rejection_reason: '打刻漏れの説明が不足しています',
+  created_at: null,
 }
 
 describe('AttendanceMonthDetailPage', () => {
@@ -460,6 +483,46 @@ describe('AttendanceMonthDetailPage', () => {
     renderPage()
 
     expect(await screen.findByText('差戻し理由: 休憩時間の入力に不備があります')).toBeInTheDocument()
+  })
+
+  it('says the origin was rejected and shows the previous rejection reason, not the return comment, when resubmitting a rejected month', async () => {
+    vi.spyOn(attendanceApi, 'fetchMonth').mockResolvedValue({
+      days: [],
+      month: { ...notSubmittedMonth, status: 'returned', return_comment: '打刻漏れの説明が不足しています' },
+      flex_settlement_summary: null,
+      monthly_calculation_totals: zeroMonthlyCalculationTotals,
+    })
+    vi.spyOn(usersApi, 'searchUsers').mockResolvedValue(paginatedApprover)
+    vi.spyOn(workflowRequestsApi, 'fetchWorkflowRequest').mockResolvedValue(originWorkflowRequest)
+
+    renderPage(yearMonth, true, undefined, '?resubmissionOf=wf-1')
+
+    expect(await screen.findByText('却下された申請を元にしています')).toBeInTheDocument()
+    expect(screen.getByText('前回の却下理由')).toBeInTheDocument()
+    expect(screen.getByText('打刻漏れの説明が不足しています')).toBeInTheDocument()
+    expect(screen.queryByText(/差戻し理由/)).not.toBeInTheDocument()
+  })
+
+  it('keeps the return comment and shows no rejection notice when the origin was returned', async () => {
+    vi.spyOn(attendanceApi, 'fetchMonth').mockResolvedValue({
+      days: [],
+      month: { ...notSubmittedMonth, status: 'returned', return_comment: '休憩時間の入力に不備があります' },
+      flex_settlement_summary: null,
+      monthly_calculation_totals: zeroMonthlyCalculationTotals,
+    })
+    vi.spyOn(usersApi, 'searchUsers').mockResolvedValue(paginatedApprover)
+    vi.spyOn(workflowRequestsApi, 'fetchWorkflowRequest').mockResolvedValue({
+      ...originWorkflowRequest,
+      status: 'returned',
+      returned_at: '2026-08-02T00:00:00+09:00',
+      rejected_at: null,
+      rejection_reason: null,
+    })
+
+    renderPage(yearMonth, true, undefined, '?resubmissionOf=wf-1')
+
+    expect(await screen.findByText('差戻し理由: 休憩時間の入力に不備があります')).toBeInTheDocument()
+    expect(screen.queryByText('却下された申請を元にしています')).not.toBeInTheDocument()
   })
 
   it('does not show a return comment notice for a not_submitted month', async () => {

@@ -25,6 +25,21 @@ function assertNever(value: never): never {
 const RESUBMITTABLE_STATUSES: readonly WorkflowRequest['status'][] = ['returned', 'rejected']
 
 /**
+ * 「申請し直す」の元の申請が却下されたものなら、再申請の画面に出す前回の却下理由を返す。
+ * 差戻しの申請・取得できていない場合は`undefined`(差戻しの表示は変えない)。
+ */
+export function rejectedOriginOf(origin: WorkflowRequest | undefined):
+  | { reason: string | null; rejectedByName: string | null; rejectedAt: string | null }
+  | undefined {
+  if (origin?.status !== 'rejected') return undefined
+  return {
+    reason: origin.rejection_reason ?? null,
+    rejectedByName: origin.approver?.name ?? null,
+    rejectedAt: origin.rejected_at ?? null,
+  }
+}
+
+/**
  * 「申請し直す」を出せるかどうか。差戻し・却下された申請で、アプリ利用の依頼(mcp_client)以外。
  * mcp_clientは出さない(再依頼はAI連携の許可画面から接続をやり直す。署名付きのrequestが必要なため
  * 詳細画面からは作れない)。
