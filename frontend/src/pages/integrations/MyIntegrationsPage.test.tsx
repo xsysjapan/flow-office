@@ -691,6 +691,27 @@ describe('MyIntegrationsPage', () => {
     expect(within(dialog).getByLabelText('自分が承認者の申請を承認・差戻し・却下する')).toBeInTheDocument()
   })
 
+  it('shows the same scope note for a general employee and an approver, without saying approval is not allowed', async () => {
+    const user = userEvent.setup()
+    const note =
+      '自分のプロフィール参照は常に許可されます。承認は、承認者本人の連携だけで行えます。他人の勤怠閲覧・組織設定の変更は、この連携では行えません。'
+
+    const general = renderPage([], integrations, () => Promise.resolve({ data: GENERAL_GRANTABLE_SCOPES }))
+    await screen.findByText('Claude Desktop')
+    let dialog = await openWizard(user, '自分で作ったアプリ・個人トークン')
+    await goToPersonalTokenScopeStep(user, dialog)
+    expect(await within(dialog).findByText(note)).toBeInTheDocument()
+    expect(within(dialog).queryByText(/承認は行えません/)).not.toBeInTheDocument()
+    general.unmount()
+
+    renderPage()
+    await screen.findByText('Claude Desktop')
+    dialog = await openWizard(user, '自分で作ったアプリ・個人トークン')
+    await goToPersonalTokenScopeStep(user, dialog)
+    expect(await within(dialog).findByText(note)).toBeInTheDocument()
+    expect(within(dialog).queryByText(/承認は行えません/)).not.toBeInTheDocument()
+  })
+
   it('selects only the visible scopes with すべて選択 and issues the token with them', async () => {
     const user = userEvent.setup()
     const registerSpy = vi.spyOn(integrationsApi, 'registerIntegration').mockResolvedValue({

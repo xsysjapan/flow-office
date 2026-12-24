@@ -496,7 +496,7 @@ function PersonalTokenWizard({ onFinish }: { onFinish: () => void }) {
             </label>
           </div>
           <p className="text-xs text-muted-foreground">
-            自分のプロフィール参照は常に許可されます。他人の勤怠閲覧・承認・組織設定の変更はこの連携では行えません。
+            自分のプロフィール参照は常に許可されます。承認は、承認者本人の連携だけで行えます。他人の勤怠閲覧・組織設定の変更は、この連携では行えません。
           </p>
           <div className="grid gap-2 sm:grid-cols-2">
             {selectableScopes.map((scope) => {
