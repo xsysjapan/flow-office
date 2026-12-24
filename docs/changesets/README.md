@@ -152,3 +152,6 @@
 | [20261224-admin-oauth-client-management](./20261224-admin-oauth-client-management/spec.md) | 管理画面でOAuth2アプリ(クライアント)を登録・保守する | 完了 |
 | [20261224-remove-legacy-suspended-compat](./20261224-remove-legacy-suspended-compat/spec.md) | 認証キーの旧suspended読み替えの削除(過去データ移行ルールの見直し) | 完了 |
 | [20261224-fix-ci-cache-store](./20261224-fix-ci-cache-store/spec.md) | CIの並列テストで.envのCACHE_STOREがphpunit.xmlを上書きする不具合 | 完了 |
+| [20261224-punch-time-specified](./20261224-punch-time-specified/spec.md) | 打刻の時刻指定の区別(バッジ)と、MCPでの打刻の時刻指定・訂正・削除 | ユーザー確認待ち |
+| [20261224-mcp-leave-requests](./20261224-mcp-leave-requests/spec.md) | MCPで休暇(有給・特別休暇・代休・振替休日)を申請・取消する | ユーザー確認待ち |
+| [20261224-mcp-approvals](./20261224-mcp-approvals/spec.md) | MCPで承認待ちの確認・承認・差戻し・却下をする | ユーザー確認待ち |
