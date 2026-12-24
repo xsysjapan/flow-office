@@ -261,4 +261,48 @@ class ApprovalToolsTest extends TestCase
             $this->assertFalse($found[$name]['annotations']['destructiveHint'] ?? false, $name);
         }
     }
+
+    public function test_a_self_approval_is_not_refused_by_mcp_and_returns_the_backend_result(): void
+    {
+        // 申請者本人が承認者の申請の可否は既存の判定(backend)のまま。MCPは独自の拒否を入れず、backendの応答をそのまま返す。
+        $this->fakeAccess();
+        $this->fakeRequest(200, ['id' => self::REQUEST_ID, 'status' => 'approved']);
+        $this->actingAsLinkedUser(['approvals:self:decide']);
+
+        $result = $this->callDirect('approve_request', ['request_id' => self::REQUEST_ID]);
+
+        $this->assertFalse($result['isError'], $result['text']);
+        $this->assertStringContainsString('approved', $result['text']);
+        $this->assertSame([['method' => 'POST', 'path' => self::REQUEST_PATH.'/approve', 'query' => [], 'body' => []]], $this->backendCalls());
+    }
+
+    public function test_a_self_approval_refused_by_backend_is_returned_with_the_backend_message(): void
+    {
+        $this->fakeAccess();
+        $this->fakeRequest(422, ['message' => '自分自身を承認者にするには、承認を実行する権限が必要です。']);
+        $this->actingAsLinkedUser(['approvals:self:decide']);
+
+        $result = $this->callDirect('approve_request', ['request_id' => self::REQUEST_ID]);
+
+        $this->assertTrue($result['isError']);
+        $this->assertStringContainsString('自分自身を承認者にするには、承認を実行する権限が必要です。', $result['text']);
+    }
+
+    public function test_return_and_reject_on_a_non_submitted_request_are_refused_with_the_backend_message(): void
+    {
+        $this->fakeAccess();
+        $this->actingAsLinkedUser(['approvals:self:decide']);
+
+        $this->fakeRequest(422, ['message' => '提出済みの申請のみ差戻しできます。']);
+        $returned = $this->executeDeferred('return_request', ['request_id' => self::REQUEST_ID, 'comment' => 'x']);
+        $this->assertTrue($returned['isError']);
+        $this->assertStringContainsString('HTTP 422', $returned['text']);
+        $this->assertStringContainsString('提出済みの申請のみ差戻しできます。', $returned['text']);
+
+        $this->fakeRequest(422, ['message' => '提出済みの申請のみ却下できます。']);
+        $rejected = $this->executeDeferred('reject_request', ['request_id' => self::REQUEST_ID, 'reason' => 'x']);
+        $this->assertTrue($rejected['isError']);
+        $this->assertStringContainsString('HTTP 422', $rejected['text']);
+        $this->assertStringContainsString('提出済みの申請のみ却下できます。', $rejected['text']);
+    }
 }
