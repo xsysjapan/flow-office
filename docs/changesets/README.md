@@ -159,4 +159,4 @@
 | [20261224-integration-scope-note-text](./20261224-integration-scope-note-text/spec.md) | 個人トークンの許可する操作の固定文を、承認の連携に合わせて直す | 完了 |
 | [20261224-rejection-final-state](./20261224-rejection-final-state/spec.md) | 差戻し・却下を最終状態にし、再申請は常に新しい申請にする | 完了 |
 | [20261224-ui-writing-guidelines](./20261224-ui-writing-guidelines/spec.md) | システムで使われる文書(画面文言・メッセージ・通知)のガイドライン | ユーザー確認待ち |
-| [20261224-rejection-display-business](./20261224-rejection-display-business/spec.md) | 業務側の画面でも、却下を「却下」と表示する | ユーザー確認待ち |
+| [20261224-rejection-display-business](./20261224-rejection-display-business/spec.md) | 業務側の画面でも、却下を「却下」と表示する | 実装中 |
