@@ -150,9 +150,9 @@ class ExpenseClaimAggregate extends AggregateRoot
         return $this;
     }
 
-    public function returnClaim(string $returnedByUserId, string $comment): self
+    public function returnClaim(string $returnedByUserId, string $comment, bool $isRejection = false): self
     {
-        $this->recordThat(new ExpenseClaimReturned(returnedByUserId: $returnedByUserId, comment: $comment));
+        $this->recordThat(new ExpenseClaimReturned(returnedByUserId: $returnedByUserId, comment: $comment, isRejection: $isRejection));
 
         // 差戻し時に提出時のロックを解除し、再編集できるようにする。
         $this->recordThat(new ExpenseClaimUnlocked(unlockedByUserId: $returnedByUserId));

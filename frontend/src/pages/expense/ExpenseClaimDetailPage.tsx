@@ -105,7 +105,7 @@ export function ExpenseClaimDetailPage() {
   if (error) return <ErrorMessage error={error} fallback="経費精算の取得に失敗しました。" />
   if (!claim) return null
 
-  const { label, tone } = expenseClaimStatusLabel(claim.status)
+  const { label, tone } = expenseClaimStatusLabel(claim.status, claim.is_rejection)
   const submitErrors = fieldErrors(submitClaim.error, ['approver_user_id'])
   const cancelErrors = fieldErrors(cancelClaim.error, ['reason'])
   const returnErrors = fieldErrors(returnRequest.error, ['comment'])

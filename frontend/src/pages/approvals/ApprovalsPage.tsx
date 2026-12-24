@@ -126,10 +126,10 @@ function isRowActionable(request: WorkflowRequest): boolean {
  *  subject_type別に対応するステータス種別のラベル関数へ振り分ける。 */
 function rowStatusMeta(request: WorkflowRequest) {
   if (request.subject_type === 'attendance_month' && request.subject_summary && 'year_month' in request.subject_summary) {
-    return attendanceMonthStatusLabel(request.subject_summary.status)
+    return attendanceMonthStatusLabel(request.subject_summary.status, request.subject_summary.is_rejection)
   }
   if (request.subject_type === 'expense_claim' && request.subject_summary && 'total_amount' in request.subject_summary) {
-    return expenseClaimStatusLabel(request.subject_summary.status)
+    return expenseClaimStatusLabel(request.subject_summary.status, request.subject_summary.is_rejection)
   }
   return workflowRequestStatusLabel(request.status)
 }

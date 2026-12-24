@@ -322,7 +322,7 @@ function MyPaidLeaveRequestList() {
     <>
       <ul className="divide-y divide-border">
         {requests.map((req) => {
-          const { label, tone } = paidLeaveRequestStatusLabel(req.status)
+          const { label, tone } = paidLeaveRequestStatusLabel(req.status, req.is_rejection)
           return (
             <li key={req.id} className="flex items-center justify-between gap-3 py-3">
               <div className="flex items-center gap-4 text-sm">
@@ -332,7 +332,9 @@ function MyPaidLeaveRequestList() {
                 <Badge tone={tone}>{label}</Badge>
               </div>
               <div className="flex flex-col items-end gap-2">
-                {req.status === 'returned' && <LeaveReturnedNotice workflowRequestId={req.workflow_request_id} />}
+                {req.status === 'returned' && (
+                  <LeaveReturnedNotice workflowRequestId={req.workflow_request_id} isRejection={req.is_rejection} />
+                )}
                 {/* 取消は元に戻せない操作(SKILL.md §2.12)のため、ConfirmActionDialogで結果を確認させる
                     (WorkflowRequestDetailPageの取消確認と同じ扱い)。差戻しは終わりの結果なので取消できない。 */}
                 {req.status === 'submitted' && (

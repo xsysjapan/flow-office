@@ -42,6 +42,8 @@ class ShiftSwapRequestResource extends JsonResource
             'submitted_at' => $this->submitted_at?->toIso8601String(),
             'approved_at' => $this->approved_at?->toIso8601String(),
             'returned_at' => $this->returned_at?->toIso8601String(),
+            // 却下による差戻しか(状態は returned のまま。画面・MCPは「却下」と表示する)。
+            'is_rejection' => (bool) $this->is_rejection,
             'cancelled_at' => $this->cancelled_at?->toIso8601String(),
         ];
     }

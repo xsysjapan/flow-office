@@ -19,7 +19,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 #[Fillable([
     'id', 'employee_id', 'title', 'period_from', 'period_to', 'status',
     'approver_user_id', 'total_amount', 'submitted_at', 'approved_at',
-    'locked_at', 'unlocked_at',
+    'locked_at', 'unlocked_at', 'is_rejection',
 ])]
 class ExpenseClaim extends Model
 {
@@ -38,6 +38,7 @@ class ExpenseClaim extends Model
             'approved_at' => 'datetime',
             'locked_at' => 'datetime',
             'unlocked_at' => 'datetime',
+            'is_rejection' => 'boolean',
         ];
     }
 

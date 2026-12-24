@@ -31,6 +31,7 @@
                 },
                 "cancelled_at": null,
                 "id": "{uuid:2}",
+                "is_rejection": false,
                 "reason": null,
                 "return_comment": null,
                 "returned_at": null,

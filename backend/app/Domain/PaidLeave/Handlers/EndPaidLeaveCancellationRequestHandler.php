@@ -35,7 +35,7 @@ class EndPaidLeaveCancellationRequestHandler implements CommandHandler
             return null;
         }
 
-        $aggregate->endCancellationRequest($command->workflowRequestId, $command->outcome, $command->endedByUserId)->persist();
+        $aggregate->endCancellationRequest($command->workflowRequestId, $command->outcome, $command->endedByUserId, $command->isRejection)->persist();
 
         return null;
     }

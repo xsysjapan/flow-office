@@ -106,6 +106,7 @@ class ExpenseClaimProjector extends Projector
         ExpenseClaim::query()->whereKey($event->aggregateRootUuid())->update([
             'approver_user_id' => $event->approverUserId,
             'status' => ExpenseClaimStatus::IN_REVIEW,
+            'is_rejection' => false,
             'submitted_at' => $event->createdAt(),
         ]);
     }
@@ -122,6 +123,7 @@ class ExpenseClaimProjector extends Projector
     {
         ExpenseClaim::query()->whereKey($event->aggregateRootUuid())->update([
             'status' => ExpenseClaimStatus::RETURNED,
+            'is_rejection' => $event->isRejection,
         ]);
     }
 

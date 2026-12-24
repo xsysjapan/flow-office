@@ -403,7 +403,7 @@ docs/changesets/20260906-paid-leave-domain-redesign/spec.md)で、旧`paid_leave
 - `paid_leave_request.shared` → `PaidLeaveRequestLifecycleShared`(workflowRequestId)。
   申請・承認文脈のReactor(`SubmitWorkflowRequestOnPaidLeaveRequestSharedReactor`)がワークフローを提出する。
 - `paid_leave_request.approved` → `PaidLeaveRequestLifecycleApproved`(approvedByUserId, userId)。
-- `paid_leave_request.returned` → `PaidLeaveRequestLifecycleReturned`(returnedByUserId, comment, userId)。
+- `paid_leave_request.returned` → `PaidLeaveRequestLifecycleReturned`(returnedByUserId, comment, userId, isRejection)。
   差戻し。申請前の状態に戻り、残数側は未確定の消化記録を取り消す。
 - `paid_leave_request.resubmitted` → `PaidLeaveRequestLifecycleResubmitted`(resubmittedByUserId,
   userId, targetDate, leaveType, hours, requestedDays, approverUserId, reason, requestGroupId,
@@ -476,6 +476,17 @@ AggregateIdは特別休暇の口座と同じく種類ごとの派生IDを使う�
   `compensatory-leave:allocate-unallocated-usages`(試し実行が既定)からも発行する。
   `compensatory_leave_account.usage_designated`(申請時)・`usage_confirmed`(承認時)の項目は変更しない(申請中の消化は再計画の対象外)。
 - (`compensatory_leave_account.migrated`は削除。既存の付与・消化は作り直しで`compensatory_leave_account.*`に変換済み)
+
+## 業務側の差戻しと却下の区別(isRejection)
+
+変更セット`20261224-rejection-display-business`。業務側の差戻しのイベントは、承認者が却下したことによる差戻しかを示す
+項目`isRejection`(bool。既定値 false。末尾の引数)を持つ。状態は`returned`のまま。ワークフローの`workflow_request.rejected`を
+受けるReactorは`true`を渡し、`workflow_request.returned`を受けるReactorは既定値(false)のまま渡す。
+印を持たない旧イベントは差戻し(false)として読む(公開前のため、却下由来の差戻しは存在しない前提。移行は不要)。
+対象: `paid_leave_request.returned`・`special_leave.request_returned`・`compensatory_leave.request_returned`、
+`paid_leave_request.cancellation_ended`・`special_leave.cancellation_ended`・`compensatory_leave.cancellation_ended`(outcome=`returned`のとき)、
+`shift_swap.request_returned`・`attendance_month.returned`・`expense_claim.returned`。
+`expense_claim.returned`で`isRejection`=trueのときは、経費の履歴(`expense_claim_history_entries`)の`action`を`rejected`(却下)として残す。
 
 ## 経費・振替休日・勤怠の申請との連携(購読関係、原則15)
 

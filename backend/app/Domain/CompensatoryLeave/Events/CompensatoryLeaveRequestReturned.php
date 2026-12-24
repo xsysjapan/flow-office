@@ -14,5 +14,7 @@ class CompensatoryLeaveRequestReturned extends ShouldBeStored
         public readonly string $returnedByUserId,
         public readonly string $comment,
         public readonly string $userId,
+        /** 承認者が却下したことによる差戻しか(既定false=差戻し。旧イベントは差戻し)。 */
+        public readonly bool $isRejection = false,
     ) {}
 }

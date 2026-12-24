@@ -488,7 +488,7 @@ describe('AttendanceMonthDetailPage', () => {
   it('says the origin was rejected and shows the previous rejection reason, not the return comment, when resubmitting a rejected month', async () => {
     vi.spyOn(attendanceApi, 'fetchMonth').mockResolvedValue({
       days: [],
-      month: { ...notSubmittedMonth, status: 'returned', return_comment: '打刻漏れの説明が不足しています' },
+      month: { ...notSubmittedMonth, status: 'returned', is_rejection: true, return_comment: '打刻漏れの説明が不足しています' },
       flex_settlement_summary: null,
       monthly_calculation_totals: zeroMonthlyCalculationTotals,
     })
@@ -499,8 +499,24 @@ describe('AttendanceMonthDetailPage', () => {
 
     expect(await screen.findByText('却下された申請を元にしています')).toBeInTheDocument()
     expect(screen.getByText('前回の却下理由')).toBeInTheDocument()
-    expect(screen.getByText('打刻漏れの説明が不足しています')).toBeInTheDocument()
+    expect(screen.getByText('却下理由: 打刻漏れの説明が不足しています')).toBeInTheDocument()
     expect(screen.queryByText(/差戻し理由/)).not.toBeInTheDocument()
+  })
+
+  it('shows 却下 for a rejected month from the month itself, even without resubmissionOf', async () => {
+    vi.spyOn(attendanceApi, 'fetchMonth').mockResolvedValue({
+      days: [],
+      month: { ...notSubmittedMonth, status: 'returned', is_rejection: true, return_comment: '打刻漏れの説明が不足しています' },
+      flex_settlement_summary: null,
+      monthly_calculation_totals: zeroMonthlyCalculationTotals,
+    })
+    vi.spyOn(usersApi, 'searchUsers').mockResolvedValue(paginatedApprover)
+
+    renderPage()
+
+    expect(await screen.findByText('却下理由: 打刻漏れの説明が不足しています')).toBeInTheDocument()
+    expect(screen.queryByText(/差戻し理由/)).not.toBeInTheDocument()
+    expect(screen.getByText('却下')).toBeInTheDocument()
   })
 
   it('keeps the return comment and shows no rejection notice when the origin was returned', async () => {

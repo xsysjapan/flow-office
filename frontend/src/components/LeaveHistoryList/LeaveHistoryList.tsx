@@ -66,7 +66,8 @@ export function LeaveHistoryList({ domain, events, isLoading, error }: LeaveHist
   return (
     <ul className="flex flex-col gap-1" aria-label={text.label}>
       {events.map((event) => {
-        const { label, tone } = text.eventTypeLabel(event.event_type)
+        // 差戻しの履歴は、却下による差戻し(payload.is_rejection)のとき「却下」と表示する。
+        const { label, tone } = text.eventTypeLabel(event.event_type, event.payload.is_rejection === true)
         return (
           <li key={event.id} className="flex flex-wrap items-center gap-3 py-1.5 text-sm">
             <span className="min-w-[10rem] text-muted-foreground">{formatDateTime(event.occurred_at)}</span>

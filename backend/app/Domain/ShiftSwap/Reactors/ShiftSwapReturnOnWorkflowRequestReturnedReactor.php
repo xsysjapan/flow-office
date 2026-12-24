@@ -27,10 +27,10 @@ class ShiftSwapReturnOnWorkflowRequestReturnedReactor extends Reactor
 
     public function onWorkflowRequestRejected(WorkflowRequestRejected $event): void
     {
-        $this->returnRequest($event->aggregateRootUuid(), $event->rejectedByUserId, $event->reason);
+        $this->returnRequest($event->aggregateRootUuid(), $event->rejectedByUserId, $event->reason, isRejection: true);
     }
 
-    private function returnRequest(string $workflowRequestId, string $byUserId, string $comment): void
+    private function returnRequest(string $workflowRequestId, string $byUserId, string $comment, bool $isRejection = false): void
     {
         $link = ShiftSwapWorkflowLink::query()->find($workflowRequestId);
 
@@ -42,6 +42,7 @@ class ShiftSwapReturnOnWorkflowRequestReturnedReactor extends Reactor
             shiftSwapRequestId: $link->shift_swap_request_id,
             returnedByUserId: $byUserId,
             comment: $comment,
+            isRejection: $isRejection,
         ));
     }
 }

@@ -37,6 +37,7 @@ class AttendanceMonthProjector extends Projector
                 'snapshot_json' => $event->snapshot,
                 // 差戻し後の再提出では、前回の差戻し理由を画面に残さない。
                 'return_comment' => null,
+                'is_rejection' => false,
                 // 確定取消後の再提出では、前回の確定取消の理由を画面に残さない。
                 'revert_comment' => null,
             ],
@@ -57,6 +58,7 @@ class AttendanceMonthProjector extends Projector
             'status' => AttendanceMonthStatus::RETURNED,
             'returned_at' => $event->createdAt(),
             'return_comment' => $event->comment,
+            'is_rejection' => $event->isRejection,
         ]);
     }
 
@@ -70,6 +72,7 @@ class AttendanceMonthProjector extends Projector
             'status' => AttendanceMonthStatus::NOT_SUBMITTED,
             'submitted_at' => null,
             'return_comment' => null,
+            'is_rejection' => false,
         ]);
     }
 
@@ -104,6 +107,7 @@ class AttendanceMonthProjector extends Projector
             'submitted_at' => null,
             'approved_at' => null,
             'return_comment' => null,
+            'is_rejection' => false,
             'revert_comment' => $event->reason,
         ]);
     }

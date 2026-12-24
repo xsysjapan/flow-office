@@ -74,13 +74,13 @@ class SpecialLeaveRequestOnWorkflowRequestReactor extends Reactor
         $this->returnRequest($event->aggregateRootUuid(), $event->returnedByUserId, $event->comment);
     }
 
-    /** 却下は差戻しと同じ結果にする(changeset 20261224-rejection-final-state)。 */
+    /** 却下は差戻しと同じ状態にし、却下の印(isRejection)を立てる(changeset 20261224-rejection-final-state)。 */
     public function onWorkflowRequestRejected(WorkflowRequestRejected $event): void
     {
-        $this->returnRequest($event->aggregateRootUuid(), $event->rejectedByUserId, $event->reason);
+        $this->returnRequest($event->aggregateRootUuid(), $event->rejectedByUserId, $event->reason, isRejection: true);
     }
 
-    private function returnRequest(string $workflowRequestId, string $byUserId, string $comment): void
+    private function returnRequest(string $workflowRequestId, string $byUserId, string $comment, bool $isRejection = false): void
     {
         $specialLeaveRequestId = $this->specialLeaveRequestIdFor($workflowRequestId);
         if ($specialLeaveRequestId === null) {
@@ -91,6 +91,7 @@ class SpecialLeaveRequestOnWorkflowRequestReactor extends Reactor
             specialLeaveRequestId: $specialLeaveRequestId,
             returnedByUserId: $byUserId,
             comment: $comment,
+            isRejection: $isRejection,
             viaReactor: true,
             initiatedByUserId: $byUserId,
         ));

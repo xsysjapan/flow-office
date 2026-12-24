@@ -33,7 +33,7 @@ class ReturnCompensatoryLeaveRequestHandler implements CommandHandler
             throw new DomainRuleException('指定された承認者のみ差戻しできます。');
         }
 
-        $aggregate->returnRequest($command->returnedByUserId, $command->comment)->persist();
+        $aggregate->returnRequest($command->returnedByUserId, $command->comment, $command->isRejection)->persist();
 
         return null;
     }

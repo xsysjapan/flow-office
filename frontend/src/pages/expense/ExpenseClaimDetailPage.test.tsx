@@ -96,10 +96,10 @@ const attendanceDay: AttendanceDay = {
   calculation: null,
 }
 
-function renderPage(claim: ExpenseClaim, state?: unknown, search = '') {
+function renderPage(claim: ExpenseClaim, state?: unknown, search = '', history: ExpenseClaimHistoryEntry[] = [historyEntry]) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   vi.spyOn(expenseClaimsApi, 'fetchExpenseClaim').mockResolvedValue(claim)
-  vi.spyOn(expenseClaimsApi, 'fetchExpenseClaimHistory').mockResolvedValue([historyEntry])
+  vi.spyOn(expenseClaimsApi, 'fetchExpenseClaimHistory').mockResolvedValue(history)
   vi.spyOn(attachmentsApi, 'fetchAttachments').mockResolvedValue([])
   vi.spyOn(attendanceApi, 'fetchWeek').mockResolvedValue([attendanceDay])
 
@@ -300,6 +300,26 @@ describe('ExpenseClaimDetailPage', () => {
     renderPage(inReviewClaim)
 
     expect(await screen.findByText('提出')).toBeInTheDocument()
+  })
+
+  it('shows 却下 for a rejected claim and 却下 in the history for the rejected action', async () => {
+    renderPage(
+      { ...inReviewClaim, status: 'returned', is_rejection: true, workflow_request_id: null, approver: undefined },
+      undefined,
+      '',
+      [{ ...historyEntry, id: 2, action: 'rejected', comment: '金額を確認してください' }],
+    )
+
+    const history = await screen.findByRole('list', { name: '履歴' })
+    expect(within(history).getByText('却下: 金額を確認してください')).toBeInTheDocument()
+    expect(screen.getByText('却下')).toBeInTheDocument()
+  })
+
+  it('shows 差戻し for a returned claim without the rejection flag', async () => {
+    renderPage({ ...inReviewClaim, status: 'returned', workflow_request_id: null, approver: undefined })
+
+    expect(await screen.findByText('差戻し')).toBeInTheDocument()
+    expect(screen.queryByText('却下')).not.toBeInTheDocument()
   })
 
   it('shows a placeholder title when the period has not been calculated yet', async () => {

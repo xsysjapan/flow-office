@@ -500,6 +500,16 @@ describe('MyPaidLeavePage', () => {
     expect(screen.getByText('差し戻されました。申請詳細の「申請し直す」で新しい申請を作れます。')).toBeInTheDocument()
   })
 
+  it('shows 却下 and the rejection notice for a rejected request, and 差戻し for a plain return', async () => {
+    vi.spyOn(paidLeaveApi, 'fetchMyPaidLeaveGrants').mockResolvedValue([])
+
+    renderPage([{ ...submittedRequest, status: 'returned', is_rejection: true, workflow_request_id: 'wf-1' }])
+
+    expect(await screen.findByText('却下')).toBeInTheDocument()
+    expect(screen.queryByText('差戻し')).not.toBeInTheDocument()
+    expect(screen.getByText('却下されました。申請詳細の「申請し直す」で新しい申請を作れます。')).toBeInTheDocument()
+  })
+
   it('opens prefilled from "申請し直す" and sends the origin workflow id with the new request', async () => {
     vi.spyOn(paidLeaveApi, 'fetchMyPaidLeaveGrants').mockResolvedValue([])
     vi.spyOn(paidLeaveApi, 'createPaidLeaveWorkflowRequest').mockResolvedValue(submittedRequest)

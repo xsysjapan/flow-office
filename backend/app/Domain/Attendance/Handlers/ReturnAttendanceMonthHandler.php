@@ -36,7 +36,7 @@ class ReturnAttendanceMonthHandler implements CommandHandler
         $periodEnd = Carbon::parse($periodStart)->endOfMonth()->toDateString();
 
         AttendanceMonthAggregate::retrieve($month->id)
-            ->returnToApplicant($month->user_id, $command->returnedByUserId, $command->comment, $periodStart, $periodEnd)
+            ->returnToApplicant($month->user_id, $command->returnedByUserId, $command->comment, $periodStart, $periodEnd, $command->isRejection)
             ->persist();
 
         // 差戻し通知はReturnWorkflowRequestHandler(WorkflowRequestNotificationContent)に

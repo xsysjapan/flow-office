@@ -55,6 +55,7 @@ class SpecialLeaveRequestProjector extends Projector
     {
         SpecialLeaveRequest::query()->whereKey($event->aggregateRootUuid())->update([
             'status' => SpecialLeaveRequestStatus::RETURNED,
+            'is_rejection' => $event->isRejection,
             'returned_at' => $event->createdAt(),
         ]);
     }
@@ -64,6 +65,7 @@ class SpecialLeaveRequestProjector extends Projector
     {
         SpecialLeaveRequest::query()->whereKey($event->aggregateRootUuid())->update([
             'status' => SpecialLeaveRequestStatus::SUBMITTED,
+            'is_rejection' => false,
         ]);
     }
 
@@ -84,6 +86,7 @@ class SpecialLeaveRequestProjector extends Projector
         SpecialLeaveRequest::query()->whereKey($event->aggregateRootUuid())->update([
             'cancellation_workflow_request_id' => $event->workflowRequestId,
             'cancellation_status' => LeaveCancellationRequestStatus::SUBMITTED,
+            'cancellation_is_rejection' => false,
         ]);
     }
 
@@ -93,6 +96,7 @@ class SpecialLeaveRequestProjector extends Projector
         SpecialLeaveRequest::query()->whereKey($event->aggregateRootUuid())->update([
             'cancellation_workflow_request_id' => $event->workflowRequestId,
             'cancellation_status' => $event->outcome,
+            'cancellation_is_rejection' => $event->isRejection,
         ]);
     }
 

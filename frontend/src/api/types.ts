@@ -277,11 +277,15 @@ export type WorkflowRequestSubjectType =
 export interface AttendanceMonthSubjectSummary {
   year_month: string;
   status: AttendanceMonthStatus;
+  /** 却下による差戻しか(status が returned のとき。印なし・差戻しは false)。 */
+  is_rejection?: boolean;
 }
 
 export interface ExpenseClaimSubjectSummary {
   title: string | null;
   status: ExpenseClaimStatus;
+  /** 却下による差戻しか(status が returned のとき。印なし・差戻しは false)。 */
+  is_rejection?: boolean;
   total_amount: number;
 }
 
@@ -337,6 +341,8 @@ export interface WorkflowRequestAttendanceMonthSubject {
   user_id: string;
   year_month: string;
   status: AttendanceMonthStatus;
+  /** 却下による差戻しか(status が returned のとき。印なし・差戻しは false)。 */
+  is_rejection?: boolean;
   submitted_at: string | null;
   approved_at: string | null;
   returned_at: string | null;
@@ -361,6 +367,8 @@ export interface WorkflowRequestExpenseClaimSubject {
   employee_id: string;
   title: string | null;
   status: ExpenseClaimStatus;
+  /** 却下による差戻しか(status が returned のとき。印なし・差戻しは false)。 */
+  is_rejection?: boolean;
   total_amount: number;
   period_from: string | null;
   period_to: string | null;
@@ -384,6 +392,8 @@ export interface WorkflowRequestPaidLeaveRequestSubject {
   id: string;
   user_id: string;
   status: PaidLeaveRequestStatus;
+  /** 却下による差戻しか(status が returned のとき。印なし・差戻しは false)。 */
+  is_rejection?: boolean;
   target_date: string | null;
   /** 申請の日の一覧(昇順)。target_dateは最初の日(互換)。 */
   dates: string[];
@@ -400,6 +410,8 @@ export interface WorkflowRequestPaidLeaveRequestSubject {
   used_days_last_year: number;
   pending_days_last_year: number;
   approved_days_last_year: number;
+  /** 取消の申請(承認が必要な休暇の承認済みの取消)。無ければnull。 */
+  cancellation?: LeaveCancellation | null;
 }
 
 export interface WorkflowRequestCompensatoryLeaveRequestSubject {
@@ -407,6 +419,8 @@ export interface WorkflowRequestCompensatoryLeaveRequestSubject {
   id: string;
   user_id: string;
   status: PaidLeaveRequestStatus;
+  /** 却下による差戻しか(status が returned のとき。印なし・差戻しは false)。 */
+  is_rejection?: boolean;
   target_date: string | null;
   /** 申請の日の一覧(昇順)。target_dateは最初の日(互換)。 */
   dates: string[];
@@ -423,6 +437,8 @@ export interface WorkflowRequestCompensatoryLeaveRequestSubject {
   used_days_last_year: number;
   pending_days_last_year: number;
   approved_days_last_year: number;
+  /** 取消の申請(承認が必要な休暇の承認済みの取消)。無ければnull。 */
+  cancellation?: LeaveCancellation | null;
 }
 
 export interface WorkflowRequestSpecialLeaveRequestSubject {
@@ -430,6 +446,8 @@ export interface WorkflowRequestSpecialLeaveRequestSubject {
   id: string;
   user_id: string;
   status: PaidLeaveRequestStatus;
+  /** 却下による差戻しか(status が returned のとき。印なし・差戻しは false)。 */
+  is_rejection?: boolean;
   target_date: string | null;
   /** 申請の日の一覧(昇順)。target_dateは最初の日(互換)。 */
   dates: string[];
@@ -448,6 +466,8 @@ export interface WorkflowRequestSpecialLeaveRequestSubject {
   used_days_last_year: number;
   pending_days_last_year: number;
   approved_days_last_year: number;
+  /** 取消の申請(承認が必要な休暇の承認済みの取消)。無ければnull。 */
+  cancellation?: LeaveCancellation | null;
 }
 
 export interface WorkflowRequestShiftSwapRequestSubject {
@@ -455,6 +475,8 @@ export interface WorkflowRequestShiftSwapRequestSubject {
   id: string;
   user_id: string;
   status: ShiftSwapRequestStatus;
+  /** 却下による差戻しか(status が returned のとき。印なし・差戻しは false)。 */
+  is_rejection?: boolean;
   target_date: string;
   substitute_date: string;
   reason: string | null;
@@ -808,6 +830,8 @@ export interface AttendanceMonth {
   user?: User;
   year_month: string;
   status: AttendanceMonthStatus;
+  /** 却下による差戻しか(status が returned のとき。印なし・差戻しは false)。 */
+  is_rejection?: boolean;
   approver?: User;
   /** 提出中(最新)の申請のワークフローID。承認・差戻しは`/workflow-requests/{id}/approve|return`で行う。無ければnull。 */
   workflow_request_id: string | null;
@@ -1044,6 +1068,8 @@ export interface CompensatoryLeaveRequest {
   user?: User;
   approver?: User;
   status: PaidLeaveRequestStatus;
+  /** 却下による差戻しか(status が returned のとき。印なし・差戻しは false)。 */
+  is_rejection?: boolean;
   leave_type: PaidLeaveType;
   target_date: string;
   /** 申請の日の一覧(昇順)。target_dateは最初の日(互換)。 */
@@ -1074,6 +1100,8 @@ export type PaidLeaveRequestStatus =
 export interface LeaveCancellation {
   workflow_request_id: string;
   status: PaidLeaveRequestStatus;
+  /** 却下による差戻しか(status が returned のとき。印なし・差戻しは false)。 */
+  is_rejection?: boolean;
 }
 
 /** 取消の申請の入力(承認者は必須)。 */
@@ -1088,6 +1116,8 @@ export interface PaidLeaveRequest {
   user?: User;
   approver?: User;
   status: PaidLeaveRequestStatus;
+  /** 却下による差戻しか(status が returned のとき。印なし・差戻しは false)。 */
+  is_rejection?: boolean;
   leave_type: PaidLeaveType;
   target_date: string;
   /** 申請の日の一覧(昇順)。target_dateは最初の日(互換)。 */
@@ -1330,6 +1360,8 @@ export interface SpecialLeaveRequest {
   special_leave_type_id: string;
   special_leave_type_name?: string;
   status: PaidLeaveRequestStatus;
+  /** 却下による差戻しか(status が returned のとき。印なし・差戻しは false)。 */
+  is_rejection?: boolean;
   leave_type: PaidLeaveType;
   target_date: string;
   /** 申請の日の一覧(昇順)。target_dateは最初の日(互換)。 */
@@ -1357,6 +1389,8 @@ export interface ShiftSwapRequest {
   user?: User;
   approver?: User;
   status: ShiftSwapRequestStatus;
+  /** 却下による差戻しか(status が returned のとき。印なし・差戻しは false)。 */
+  is_rejection?: boolean;
   /** 振替対象の休日(この日に出勤する)。 */
   target_date: string;
   /** 振替先の休日(代わりに休む日)。 */
@@ -1961,6 +1995,8 @@ export interface ExpenseClaim {
   period_from: string | null;
   period_to: string | null;
   status: ExpenseClaimStatus;
+  /** 却下による差戻しか(status が returned のとき。印なし・差戻しは false)。 */
+  is_rejection?: boolean;
   /** 提出中(最新)の申請のワークフローID。承認・差戻しは`/workflow-requests/{id}/approve|return`で行う。無ければnull。 */
   workflow_request_id: string | null;
   approver_user_id: string | null;
@@ -1973,7 +2009,7 @@ export interface ExpenseClaim {
 
 export interface ExpenseClaimHistoryEntry {
   id: number;
-  action: "drafted" | "submitted" | "approved" | "returned" | "cancelled";
+  action: "drafted" | "submitted" | "approved" | "returned" | "cancelled" | "rejected";
   actor_user_id: string | null;
   comment: string | null;
   occurred_at: string;

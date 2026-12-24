@@ -37,6 +37,22 @@ export interface StatusMeta {
   tone: BadgeTone
 }
 
+/** 却下による業務側の差戻し(`is_rejection`が true)の表示。バッジの色は却下と同じ danger。 */
+const REJECTED_BUSINESS_META: StatusMeta = { label: '却下', tone: 'danger' }
+
+/**
+ * 業務側の状態の表示。`returned` が却下による差戻し(`isRejection`)のときだけ「却下」にし、
+ * それ以外(印なし・差戻し)は従来の表示のまま。状態は`returned`のままで、印だけで表記を分ける(変更セット 20261224)。
+ */
+function businessStatusMeta(status: string, meta: StatusMeta, isRejection: boolean | null | undefined): StatusMeta {
+  return status === 'returned' && isRejection === true ? REJECTED_BUSINESS_META : meta
+}
+
+/** 業務側の差戻しの語。却下による差戻し(`is_rejection`)は「却下」、それ以外は「差戻し」。文中・見出しに使う。 */
+export function businessReturnedWord(isRejection: boolean | null | undefined): '却下' | '差戻し' {
+  return isRejection === true ? '却下' : '差戻し'
+}
+
 const workflowRequestStatusMeta: Record<WorkflowRequestStatus, StatusMeta> = {
   draft: { label: '下書き', tone: 'neutral' },
   submitted: { label: '提出済み', tone: 'info' },
@@ -113,8 +129,8 @@ const expenseClaimStatusMeta: Record<ExpenseClaimStatus, StatusMeta> = {
   cancelled: { label: '取消', tone: 'danger' },
 }
 
-export function expenseClaimStatusLabel(status: ExpenseClaimStatus): StatusMeta {
-  return expenseClaimStatusMeta[status]
+export function expenseClaimStatusLabel(status: ExpenseClaimStatus, isRejection?: boolean | null): StatusMeta {
+  return businessStatusMeta(status, expenseClaimStatusMeta[status], isRejection)
 }
 
 /** 申請者が明細・タイトルを編集し続けられる状態か(下書き・差戻し)。 */
@@ -147,8 +163,8 @@ export function paymentBearerLabel(bearer: ExpensePaymentBearer): string {
   return paymentBearerLabels[bearer]
 }
 
-export function attendanceMonthStatusLabel(status: AttendanceMonthStatus): StatusMeta {
-  return attendanceMonthStatusMeta[status]
+export function attendanceMonthStatusLabel(status: AttendanceMonthStatus, isRejection?: boolean | null): StatusMeta {
+  return businessStatusMeta(status, attendanceMonthStatusMeta[status], isRejection)
 }
 
 /**
@@ -265,12 +281,12 @@ export function backOfficeTaskStatusLabel(status: BackOfficeTaskStatus): StatusM
   return backOfficeTaskStatusMeta[status]
 }
 
-export function paidLeaveRequestStatusLabel(status: PaidLeaveRequestStatus): StatusMeta {
-  return paidLeaveRequestStatusMeta[status]
+export function paidLeaveRequestStatusLabel(status: PaidLeaveRequestStatus, isRejection?: boolean | null): StatusMeta {
+  return businessStatusMeta(status, paidLeaveRequestStatusMeta[status], isRejection)
 }
 
-export function shiftSwapRequestStatusLabel(status: ShiftSwapRequestStatus): StatusMeta {
-  return shiftSwapRequestStatusMeta[status]
+export function shiftSwapRequestStatusLabel(status: ShiftSwapRequestStatus, isRejection?: boolean | null): StatusMeta {
+  return businessStatusMeta(status, shiftSwapRequestStatusMeta[status], isRejection)
 }
 
 const paidLeaveScheduleStatusMeta: Record<PaidLeaveScheduleStatus, StatusMeta> = {
@@ -399,9 +415,10 @@ const leaveEventSuffixMeta: Record<
   unallocated_usage_allocated: { label: '未充当の充当', tone: 'info' },
 }
 
-/** 取消の申請の終わりの詳細文(outcome: approved=承認、returned=差戻し、cancelled=取下げ等)。 */
-function cancellationEndedDetail(domainLabel: string, outcome: unknown): string {
+/** 取消の申請の終わりの詳細文(outcome: approved=承認、returned=差戻し・却下、cancelled=取下げ等)。 */
+function cancellationEndedDetail(domainLabel: string, outcome: unknown, isRejection: unknown): string {
   if (outcome === 'approved') return `${domainLabel}の取消の申請が承認されました`
+  if (outcome === 'returned' && isRejection === true) return `${domainLabel}の取消の申請が却下されました(休暇はそのままです)`
   if (outcome === 'returned') return `${domainLabel}の取消の申請が差し戻されました(休暇はそのままです)`
   return `${domainLabel}の取消の申請が取り下げられました(休暇はそのままです)`
 }
@@ -414,17 +431,19 @@ function ownValue<T>(record: Record<string, T>, key: string): T | undefined {
   return Object.prototype.hasOwnProperty.call(record, key) ? record[key] : undefined
 }
 
-function leaveEventTypeLabel(eventType: string): StatusMeta {
+function leaveEventTypeLabel(eventType: string, isRejection?: boolean | null): StatusMeta {
   const suffix = eventType.split('.').slice(1).join('.')
-  return ownValue(leaveEventSuffixMeta, suffix) ?? { label: UNKNOWN_EVENT_LABEL, tone: 'neutral' }
+  const meta = ownValue(leaveEventSuffixMeta, suffix) ?? { label: UNKNOWN_EVENT_LABEL, tone: 'neutral' }
+  // 差戻しのイベントは、却下による差戻し(payload.is_rejection)のとき「却下」と表示する(印なしの旧イベントは差戻し)。
+  return (suffix === 'returned' || suffix === 'request_returned') && isRejection === true ? REJECTED_BUSINESS_META : meta
 }
 
-export function paidLeaveEventTypeLabel(eventType: string): StatusMeta {
-  return leaveEventTypeLabel(eventType)
+export function paidLeaveEventTypeLabel(eventType: string, isRejection?: boolean | null): StatusMeta {
+  return leaveEventTypeLabel(eventType, isRejection)
 }
 
-export function specialLeaveEventTypeLabel(eventType: string): StatusMeta {
-  return leaveEventTypeLabel(eventType)
+export function specialLeaveEventTypeLabel(eventType: string, isRejection?: boolean | null): StatusMeta {
+  return leaveEventTypeLabel(eventType, isRejection)
 }
 
 /** 申請イベントの日の表示(`dates`があればその期間、旧イベントは`target_date`の1日)。 */
@@ -498,7 +517,7 @@ function leaveEventDetail(event: StoredEvent, domainLabel: string): string {
       return `${domainLabel}申請が承認されました`
     case 'returned':
     case 'request_returned':
-      return `${domainLabel}申請が差し戻されました: ${payload.comment}`
+      return `${domainLabel}申請が${payload.is_rejection === true ? '却下' : '差し戻'}されました: ${payload.comment}`
     case 'cancelled':
     case 'request_cancelled':
       return `${domainLabel}申請を取り消しました`
@@ -514,7 +533,7 @@ function leaveEventDetail(event: StoredEvent, domainLabel: string): string {
     case 'cancellation_requested':
       return `${domainLabel}の取消を申請しました`
     case 'cancellation_ended':
-      return cancellationEndedDetail(domainLabel, payload.outcome)
+      return cancellationEndedDetail(domainLabel, payload.outcome, payload.is_rejection)
     default: {
       // 生成された種別の全件を扱っていれば never になる。種別を足して詳細文を足し忘れると tsc が失敗する。
       const unhandled: never = suffix
@@ -532,8 +551,8 @@ export function specialLeaveEventDetail(event: StoredEvent): string {
   return leaveEventDetail(event, '特別休暇')
 }
 
-export function compensatoryLeaveEventTypeLabel(eventType: string): StatusMeta {
-  return leaveEventTypeLabel(eventType)
+export function compensatoryLeaveEventTypeLabel(eventType: string, isRejection?: boolean | null): StatusMeta {
+  return leaveEventTypeLabel(eventType, isRejection)
 }
 
 /**
@@ -570,7 +589,7 @@ export function compensatoryLeaveEventDetail(event: StoredEvent): string {
     case 'request_approved':
       return '代休申請が承認されました'
     case 'request_returned':
-      return `代休申請が差し戻されました: ${payload.comment}`
+      return `代休申請が${payload.is_rejection === true ? '却下' : '差し戻'}されました: ${payload.comment}`
     case 'request_cancelled':
       return '代休申請を取り消しました'
     case 'request_resubmitted':
@@ -580,7 +599,7 @@ export function compensatoryLeaveEventDetail(event: StoredEvent): string {
     case 'cancellation_requested':
       return '代休の取消を申請しました'
     case 'cancellation_ended':
-      return cancellationEndedDetail('代休', payload.outcome)
+      return cancellationEndedDetail('代休', payload.outcome, payload.is_rejection)
     case 'unallocated_usage_allocated': {
       // 再計画の対象は未充当の消化記録の一覧(usages)。件数で示す(充当の内訳は付与の画面で確認する)。
       const count = Array.isArray(payload.usages) ? payload.usages.length : 0

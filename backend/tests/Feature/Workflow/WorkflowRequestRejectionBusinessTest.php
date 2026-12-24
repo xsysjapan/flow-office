@@ -12,6 +12,7 @@ use App\Models\AttendanceMonthStatus;
 use App\Models\BackOfficeTask;
 use App\Models\CompanyCalendar;
 use App\Models\CompensatoryLeaveGrant;
+use App\Models\CompensatoryLeaveRequest;
 use App\Models\ExpenseCategory;
 use App\Models\ExpenseClaim;
 use App\Models\ExpenseClaimStatus;
@@ -94,6 +95,30 @@ class WorkflowRequestRejectionBusinessTest extends TestCase
         return (string) WorkflowRequest::query()->findOrFail($this->workflowRequestIdFor($subjectType, $subjectId))->status;
     }
 
+    /** 業務の一覧(mine)の応答から申請を1件取り出す(UIに依存しない応答の形)。 */
+    private function mineItem(User $employee, string $path, string $requestId): array
+    {
+        $body = $this->actingAs($employee)->getJson($path)->assertOk()->json();
+        // 有給などは data と meta を持つ(ページ送り)。振替は配列をそのまま返す。
+        $items = $body['data'] ?? $body;
+
+        return collect($items)->firstWhere('id', $requestId) ?? throw new \RuntimeException("申請 {$requestId} が一覧に無い");
+    }
+
+    /** 月次勤怠の詳細の応答から、月次勤怠(month)を返す。 */
+    private function monthApi(User $employee, string $yearMonth): array
+    {
+        return $this->actingAs($employee)->getJson("/api/attendance/months/{$yearMonth}")->assertOk()->json('month');
+    }
+
+    /** @return list<string> */
+    private function historyActions(User $employee, string $expenseClaimId): array
+    {
+        // 履歴は配列をそのまま返す(ラップしない)。
+        return collect($this->actingAs($employee)->getJson("/api/expense-claims/{$expenseClaimId}/history")->assertOk()->json())
+            ->pluck('action')->all();
+    }
+
     // ---- 有給 ----
 
     private function submitPaidLeave(User $employee): string
@@ -131,6 +156,11 @@ class WorkflowRequestRejectionBusinessTest extends TestCase
         $this->assertEqualsWithDelta(10.0, $this->paidLeaveRemainingOf($rejected), 0.0001);
         $this->assertSame(0, PaidLeaveUsage::query()->where('paid_leave_request_id', $rejectedId)->where('is_cancelled', false)->count());
         $this->assertSame('rejected', $this->workflowStatusOf('paid_leave', $rejectedId));
+        // 業務側の印: 却下は is_rejection=true(状態は returned のまま)。差戻しは false。
+        $this->assertTrue(PaidLeaveRequest::query()->findOrFail($rejectedId)->is_rejection);
+        $this->assertFalse(PaidLeaveRequest::query()->findOrFail($returnedId)->is_rejection);
+        $this->assertTrue($this->mineItem($rejected, '/api/paid-leave/requests/mine', $rejectedId)['is_rejection']);
+        $this->assertFalse($this->mineItem($returned, '/api/paid-leave/requests/mine', $returnedId)['is_rejection']);
     }
 
     private function paidLeaveRemainingOf(User $employee): float
@@ -171,6 +201,10 @@ class WorkflowRequestRejectionBusinessTest extends TestCase
         $this->assertSame('returned', SpecialLeaveRequest::query()->findOrFail($rejectedId)->status);
         $this->assertEqualsWithDelta(10.0, (float) SpecialLeaveGrant::query()->where('user_id', $rejected->id)->sum('remaining_days'), 0.0001);
         $this->assertSame('rejected', $this->workflowStatusOf('special_leave', $rejectedId));
+        $this->assertTrue(SpecialLeaveRequest::query()->findOrFail($rejectedId)->is_rejection);
+        $this->assertFalse(SpecialLeaveRequest::query()->findOrFail($returnedId)->is_rejection);
+        $this->assertTrue($this->mineItem($rejected, '/api/special-leave/requests/mine', $rejectedId)['is_rejection']);
+        $this->assertFalse($this->mineItem($returned, '/api/special-leave/requests/mine', $returnedId)['is_rejection']);
     }
 
     // ---- 代休 ----
@@ -196,6 +230,10 @@ class WorkflowRequestRejectionBusinessTest extends TestCase
         $this->assertSame('returned', DB::table('compensatory_leave_requests')->where('id', $rejectedId)->value('status'));
         $this->assertEquals(1.0, (float) $rejectedGrant->refresh()->remaining_days);
         $this->assertSame('rejected', $this->workflowStatusOf('compensatory_leave', $rejectedId));
+        $this->assertTrue(CompensatoryLeaveRequest::query()->findOrFail($rejectedId)->is_rejection);
+        $this->assertFalse(CompensatoryLeaveRequest::query()->findOrFail($returnedId)->is_rejection);
+        $this->assertTrue($this->mineItem($rejected, '/api/compensatory-leave/requests/mine', $rejectedId)['is_rejection']);
+        $this->assertFalse($this->mineItem($returned, '/api/compensatory-leave/requests/mine', $returnedId)['is_rejection']);
     }
 
     // ---- 有給の取消の申請 ----
@@ -226,6 +264,87 @@ class WorkflowRequestRejectionBusinessTest extends TestCase
         $this->assertSame('returned', PaidLeaveRequest::query()->findOrFail($rejectedId)->cancellation_status);
         $this->assertSame('rejected', WorkflowRequest::query()->findOrFail($rejectedCancellation)->status);
         $this->assertSame('returned', WorkflowRequest::query()->findOrFail($returnedCancellation)->status);
+        // 取消の申請の印: 却下は cancellation.is_rejection=true、差戻しは false。
+        $this->assertTrue($this->mineItem($rejected, '/api/paid-leave/requests/mine', $rejectedId)['cancellation']['is_rejection']);
+        $this->assertFalse($this->mineItem($returned, '/api/paid-leave/requests/mine', $returnedId)['cancellation']['is_rejection']);
+    }
+
+    // ---- 特別休暇・代休の取消の申請 ----
+
+    public function test_rejecting_a_special_leave_cancellation_request_marks_the_cancellation_as_rejection(): void
+    {
+        $type = $this->createSpecialLeaveType(['name' => '誕生日休暇', 'is_active' => true, 'requires_grant' => true]);
+        $approvedRequest = function (User $employee) use ($type): string {
+            $this->grantSpecialLeave(['user_id' => $employee->id, 'special_leave_type_id' => $type->id, 'granted_on' => '2025-07-01', 'expires_on' => '2027-06-30', 'granted_days' => 10]);
+            foreach (['2026-08-10', '2026-08-11', '2026-08-12'] as $date) {
+                $this->makeCompensatoryWorkingDayShift($employee, $this->leaveWorkStyle, $date);
+            }
+            $requestId = $this->actingAs($employee)->postJson('/api/special-leave/requests/workflow', [
+                'special_leave_type_id' => $type->id, 'dates' => self::LEAVE_DATES, 'leave_type' => 'full', 'approver_user_id' => $this->approver->id,
+            ])->assertCreated()->json('id');
+            $this->approveRequest('special_leave', $requestId, $this->approver)->assertOk();
+
+            return $requestId;
+        };
+        $requestCancellation = function (User $employee, string $requestId): string {
+            $this->actingAs($employee)->postJson("/api/special-leave/requests/{$requestId}/cancellation-requests", [
+                'approver_user_id' => $this->approver->id, 'reason' => '予定変更',
+            ])->assertCreated();
+
+            return (string) WorkflowRequest::query()->where('subject_type', 'special_leave_cancellation')->where('subject_id', $requestId)->value('id');
+        };
+
+        $returned = User::factory()->create();
+        $returnedId = $approvedRequest($returned);
+        $returnedCancellation = $requestCancellation($returned, $returnedId);
+        $this->actingAs($this->approver)->postJson("/api/workflow-requests/{$returnedCancellation}/return", ['comment' => '見直し'])->assertOk();
+
+        $rejected = User::factory()->create();
+        $rejectedId = $approvedRequest($rejected);
+        $rejectedCancellation = $requestCancellation($rejected, $rejectedId);
+        $this->actingAs($this->approver)->postJson("/api/workflow-requests/{$rejectedCancellation}/reject", ['reason' => '今回は認められません'])
+            ->assertOk()->assertJsonPath('status', 'rejected');
+
+        $this->assertSame('approved', SpecialLeaveRequest::query()->findOrFail($rejectedId)->status);
+        $this->assertSame('returned', SpecialLeaveRequest::query()->findOrFail($rejectedId)->cancellation_status);
+        $this->assertTrue(SpecialLeaveRequest::query()->findOrFail($rejectedId)->cancellation_is_rejection);
+        $this->assertFalse(SpecialLeaveRequest::query()->findOrFail($returnedId)->cancellation_is_rejection);
+        $this->assertTrue($this->mineItem($rejected, '/api/special-leave/requests/mine', $rejectedId)['cancellation']['is_rejection']);
+        $this->assertFalse($this->mineItem($returned, '/api/special-leave/requests/mine', $returnedId)['cancellation']['is_rejection']);
+    }
+
+    public function test_rejecting_a_compensatory_leave_cancellation_request_marks_the_cancellation_as_rejection(): void
+    {
+        $approvedRequest = function (User $employee): array {
+            $grant = $this->holidayWorkGrantedAndConfirmed($employee);
+            $requestId = $this->requestCompensatoryLeave($employee, $this->approver, '2026-09-10');
+            $this->approveRequest('compensatory_leave', $requestId, $this->approver)->assertOk();
+
+            return [$requestId, $grant];
+        };
+        $requestCancellation = function (User $employee, string $requestId): string {
+            $this->actingAs($employee)->postJson("/api/compensatory-leave/requests/{$requestId}/cancellation-requests", [
+                'approver_user_id' => $this->approver->id, 'reason' => '予定変更',
+            ])->assertCreated();
+
+            return (string) WorkflowRequest::query()->where('subject_type', 'compensatory_leave_cancellation')->where('subject_id', $requestId)->value('id');
+        };
+
+        $returned = User::factory()->create();
+        [$returnedId] = $approvedRequest($returned);
+        $returnedCancellation = $requestCancellation($returned, $returnedId);
+        $this->actingAs($this->approver)->postJson("/api/workflow-requests/{$returnedCancellation}/return", ['comment' => '見直し'])->assertOk();
+
+        $rejected = User::factory()->create();
+        [$rejectedId] = $approvedRequest($rejected);
+        $rejectedCancellation = $requestCancellation($rejected, $rejectedId);
+        $this->actingAs($this->approver)->postJson("/api/workflow-requests/{$rejectedCancellation}/reject", ['reason' => '今回は認められません'])
+            ->assertOk()->assertJsonPath('status', 'rejected');
+
+        $this->assertTrue(CompensatoryLeaveRequest::query()->findOrFail($rejectedId)->cancellation_is_rejection);
+        $this->assertFalse(CompensatoryLeaveRequest::query()->findOrFail($returnedId)->cancellation_is_rejection);
+        $this->assertTrue($this->mineItem($rejected, '/api/compensatory-leave/requests/mine', $rejectedId)['cancellation']['is_rejection']);
+        $this->assertFalse($this->mineItem($returned, '/api/compensatory-leave/requests/mine', $returnedId)['cancellation']['is_rejection']);
     }
 
     private function requestPaidCancellation(User $employee, string $requestId): string
@@ -264,10 +383,18 @@ class WorkflowRequestRejectionBusinessTest extends TestCase
         $this->assertSame(AttendanceMonthStatus::RETURNED, $rejectedMonth->fresh()->status);
         $this->assertSame($returnedMonth->fresh()->status, $rejectedMonth->fresh()->status);
         $this->assertSame('rejected', $this->workflowStatusOf('attendance_month', $rejectedMonth->id));
+        // 業務側の印: 却下は is_rejection=true、差戻しは false(状態は返されたまま)。
+        $this->assertTrue($rejectedMonth->fresh()->is_rejection);
+        $this->assertFalse($returnedMonth->fresh()->is_rejection);
+        $this->assertTrue($this->monthApi($rejected, $rejectedMonth->year_month)['is_rejection']);
+        $this->assertFalse($this->monthApi($returned, $returnedMonth->year_month)['is_rejection']);
         // 返された月は、もう一度提出できる(差戻しと同じ)。
         $yearMonth = $rejectedMonth->year_month;
         $this->actingAs($rejected)->postJson("/api/attendance/months/{$yearMonth}/submit", ['approver_user_id' => $this->approver->id])
             ->assertSuccessful();
+        // 再提出で印は戻る(差戻しと同じ状態になる)。
+        $this->assertFalse($rejectedMonth->fresh()->is_rejection);
+        $this->assertFalse($this->monthApi($rejected, $yearMonth)['is_rejection']);
     }
 
     // ---- 経費 ----
@@ -303,10 +430,24 @@ class WorkflowRequestRejectionBusinessTest extends TestCase
         // 差戻しと同じく、業務のバックオフィスタスクは作られない。
         $this->assertSame(0, BackOfficeTask::query()->where('source_type', 'expense_claim')->where('source_id', $rejectedId)->count());
         $this->assertSame('rejected', $this->workflowStatusOf('expense_claim', $rejectedId));
+        // 業務側の印と履歴: 却下は is_rejection=true・履歴は「却下」(rejected)。差戻しは false・履歴は returned。
+        $this->assertTrue(ExpenseClaim::query()->findOrFail($rejectedId)->is_rejection);
+        $this->assertFalse(ExpenseClaim::query()->findOrFail($returnedId)->is_rejection);
+        $this->assertTrue($this->actingAs($rejected)->getJson("/api/expense-claims/{$rejectedId}")->assertOk()->json('is_rejection'));
+        $this->assertFalse($this->actingAs($returned)->getJson("/api/expense-claims/{$returnedId}")->assertOk()->json('is_rejection'));
+        $this->assertContains('rejected', $this->historyActions($rejected, $rejectedId));
+        $this->assertNotContains('rejected', $this->historyActions($returned, $returnedId));
+        $this->assertContains('returned', $this->historyActions($returned, $returnedId));
+        // 承認・申請一覧の行バッジに使う要約にも印が出る。
+        $this->assertTrue($this->actingAs($this->approver)->getJson('/api/workflow-requests/'.$this->workflowRequestIdFor('expense_claim', $rejectedId))
+            ->assertOk()->json('subject_summary.is_rejection'));
         // 返された経費は、申請者が明細を直して提出し直せる(差戻しと同じ)。
         $this->actingAs($rejected)->postJson("/api/expense-claims/{$rejectedId}/items", [
             'category_id' => $category->id, 'description' => '追加', 'amount' => 300, 'usage_date' => '2026-07-02',
         ])->assertCreated();
+        // 提出し直すと印は戻る。
+        $this->actingAs($rejected)->postJson("/api/expense-claims/{$rejectedId}/submit", ['approver_user_id' => $this->approver->id])->assertOk();
+        $this->assertFalse(ExpenseClaim::query()->findOrFail($rejectedId)->is_rejection);
     }
 
     // ---- 振替休日 ----
@@ -340,6 +481,10 @@ class WorkflowRequestRejectionBusinessTest extends TestCase
             ShiftSwapRequest::query()->findOrFail($rejectedId)->status,
         );
         $this->assertSame('rejected', $this->workflowStatusOf('shift_swap_request', $rejectedId));
+        $this->assertTrue(ShiftSwapRequest::query()->findOrFail($rejectedId)->is_rejection);
+        $this->assertFalse(ShiftSwapRequest::query()->findOrFail($returnedId)->is_rejection);
+        $this->assertTrue($this->mineItem($rejected, '/api/shift-swap/requests/mine', $rejectedId)['is_rejection']);
+        $this->assertFalse($this->mineItem($returned, '/api/shift-swap/requests/mine', $returnedId)['is_rejection']);
     }
 
     private function createSwapWorkStyle(): WorkStyle

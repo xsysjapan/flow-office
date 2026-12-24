@@ -29,7 +29,7 @@ class ReturnPaidLeaveRequestHandler implements CommandHandler
             return PaidLeaveRequest::query()->findOrFail($command->paidLeaveRequestId);
         }
 
-        $aggregate->return($command->returnedByUserId, $command->comment)->persist();
+        $aggregate->return($command->returnedByUserId, $command->comment, $command->isRejection)->persist();
 
         return PaidLeaveRequest::query()->findOrFail($command->paidLeaveRequestId);
     }

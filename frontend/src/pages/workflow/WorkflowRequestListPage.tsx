@@ -179,10 +179,10 @@ function subjectSubtitle(request: WorkflowRequest): string | null {
  *  あればそちらを優先し、無ければワークフロー自体のstatusを使う(ApprovalsPageと同じ)。 */
 function rowStatusMeta(request: WorkflowRequest) {
   if (request.subject_type === 'attendance_month' && request.subject_summary && 'year_month' in request.subject_summary) {
-    return attendanceMonthStatusLabel(request.subject_summary.status)
+    return attendanceMonthStatusLabel(request.subject_summary.status, request.subject_summary.is_rejection)
   }
   if (request.subject_type === 'expense_claim' && request.subject_summary && 'total_amount' in request.subject_summary) {
-    return expenseClaimStatusLabel(request.subject_summary.status)
+    return expenseClaimStatusLabel(request.subject_summary.status, request.subject_summary.is_rejection)
   }
   return workflowRequestStatusLabel(request.status)
 }

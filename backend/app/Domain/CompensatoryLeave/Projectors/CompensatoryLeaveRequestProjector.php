@@ -56,6 +56,7 @@ class CompensatoryLeaveRequestProjector extends Projector
     {
         CompensatoryLeaveRequest::query()->whereKey($event->aggregateRootUuid())->update([
             'status' => CompensatoryLeaveRequestStatus::RETURNED,
+            'is_rejection' => $event->isRejection,
             'returned_at' => $event->createdAt(),
         ]);
     }
@@ -65,6 +66,7 @@ class CompensatoryLeaveRequestProjector extends Projector
     {
         CompensatoryLeaveRequest::query()->whereKey($event->aggregateRootUuid())->update([
             'status' => CompensatoryLeaveRequestStatus::SUBMITTED,
+            'is_rejection' => false,
         ]);
     }
 
@@ -85,6 +87,7 @@ class CompensatoryLeaveRequestProjector extends Projector
         CompensatoryLeaveRequest::query()->whereKey($event->aggregateRootUuid())->update([
             'cancellation_workflow_request_id' => $event->workflowRequestId,
             'cancellation_status' => LeaveCancellationRequestStatus::SUBMITTED,
+            'cancellation_is_rejection' => false,
         ]);
     }
 
@@ -94,6 +97,7 @@ class CompensatoryLeaveRequestProjector extends Projector
         CompensatoryLeaveRequest::query()->whereKey($event->aggregateRootUuid())->update([
             'cancellation_workflow_request_id' => $event->workflowRequestId,
             'cancellation_status' => $event->outcome,
+            'cancellation_is_rejection' => $event->isRejection,
         ]);
     }
 

@@ -13,7 +13,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * (承認時に employee_calendar_entries への反映が必要なため)。主キーはUUID(HasUuids)。
  * 理由はSpecialLeaveRequestと同じ。
  */
-#[Fillable(['id', 'user_id', 'target_date', 'substitute_date', 'approver_user_id', 'status', 'reason', 'return_comment', 'submitted_at', 'approved_at', 'returned_at', 'cancelled_at'])]
+#[Fillable(['id', 'user_id', 'target_date', 'substitute_date', 'approver_user_id', 'status', 'reason', 'return_comment', 'submitted_at', 'approved_at', 'returned_at', 'cancelled_at', 'is_rejection'])]
 class ShiftSwapRequest extends Model
 {
     use HasUuids;
@@ -30,6 +30,7 @@ class ShiftSwapRequest extends Model
             'submitted_at' => 'datetime',
             'approved_at' => 'datetime',
             'returned_at' => 'datetime',
+            'is_rejection' => 'boolean',
             'cancelled_at' => 'datetime',
         ];
     }

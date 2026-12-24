@@ -1065,3 +1065,10 @@ Command/`GrantCompensatoryLeaveHandler`)。対象日に休日出勤の実績が�
 代休の付与・申請・承認・差戻し・取消のstored_eventsを時系列(新しい順)で確認できる
 (`App\Domain\Leave\Support\LeaveHistoryQuery`共通実装。手動付与・自動導出のどちらの
 Grantも区別なく含まれる)。
+
+## 差戻しと却下の表示(休暇・取消の申請)
+
+変更セット`20261224-rejection-display-business`。有給・特別休暇・代休の申請と、休暇の取消の申請は、承認者が却下した場合も
+状態は`returned`(差戻し)のまま、`is_rejection`(却下による差戻しか)が`true`になる。申請者の画面(一覧カード・詳細・
+再申請の案内・履歴)は`is_rejection`が`true`なら「却下」、`false`なら「差戻し」と表示する。取消の申請の終わりは
+`cancellation.is_rejection`で同じ区別を持つ。編集・再申請・消化の取消は差戻しと同じに動く。

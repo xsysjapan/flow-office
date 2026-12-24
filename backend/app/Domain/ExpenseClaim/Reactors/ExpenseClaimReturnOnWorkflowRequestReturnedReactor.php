@@ -27,10 +27,10 @@ class ExpenseClaimReturnOnWorkflowRequestReturnedReactor extends Reactor
 
     public function onWorkflowRequestRejected(WorkflowRequestRejected $event): void
     {
-        $this->returnClaim($event->aggregateRootUuid(), $event->rejectedByUserId, $event->reason);
+        $this->returnClaim($event->aggregateRootUuid(), $event->rejectedByUserId, $event->reason, isRejection: true);
     }
 
-    private function returnClaim(string $workflowRequestId, string $byUserId, string $comment): void
+    private function returnClaim(string $workflowRequestId, string $byUserId, string $comment, bool $isRejection = false): void
     {
         $link = ExpenseClaimWorkflowLink::query()->find($workflowRequestId);
 
@@ -42,6 +42,7 @@ class ExpenseClaimReturnOnWorkflowRequestReturnedReactor extends Reactor
             claimId: $link->claim_id,
             returnedByUserId: $byUserId,
             comment: $comment,
+            isRejection: $isRejection,
         ));
     }
 }

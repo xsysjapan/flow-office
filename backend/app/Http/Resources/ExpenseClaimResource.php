@@ -35,6 +35,8 @@ class ExpenseClaimResource extends JsonResource
             'period_from' => $this->period_from?->toDateString(),
             'period_to' => $this->period_to?->toDateString(),
             'status' => $this->status,
+            // 却下による差戻しか(状態は returned のまま。画面は「却下」と表示する)。
+            'is_rejection' => (bool) $this->is_rejection,
             'approver_user_id' => $this->approver_user_id,
             'approver' => new UserResource($this->whenLoaded('approver')),
             'total_amount' => $this->total_amount,

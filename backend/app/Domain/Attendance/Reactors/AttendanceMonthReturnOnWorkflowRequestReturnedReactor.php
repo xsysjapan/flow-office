@@ -27,10 +27,10 @@ class AttendanceMonthReturnOnWorkflowRequestReturnedReactor extends Reactor
 
     public function onWorkflowRequestRejected(WorkflowRequestRejected $event): void
     {
-        $this->returnMonth($event->aggregateRootUuid(), $event->rejectedByUserId, $event->reason);
+        $this->returnMonth($event->aggregateRootUuid(), $event->rejectedByUserId, $event->reason, isRejection: true);
     }
 
-    private function returnMonth(string $workflowRequestId, string $byUserId, string $comment): void
+    private function returnMonth(string $workflowRequestId, string $byUserId, string $comment, bool $isRejection = false): void
     {
         $link = AttendanceMonthWorkflowLink::query()->find($workflowRequestId);
 
@@ -42,6 +42,7 @@ class AttendanceMonthReturnOnWorkflowRequestReturnedReactor extends Reactor
             $link->attendance_month_id,
             $byUserId,
             $comment,
+            isRejection: $isRejection,
         ));
     }
 }

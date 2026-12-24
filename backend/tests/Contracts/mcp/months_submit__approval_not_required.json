@@ -13,6 +13,7 @@
             "closed_at": null,
             "compensatory_leave_warnings": [],
             "id": "{uuid:1}",
+            "is_rejection": false,
             "legal_holiday_warnings": [],
             "return_comment": null,
             "returned_at": null,

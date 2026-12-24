@@ -348,6 +348,33 @@ describe('WorkflowRequestListPage', () => {
     expect(await screen.findByText(/権限がありません/)).toBeInTheDocument()
   })
 
+  it('shows 却下 on the row badge of an expense claim rejected by the approver, and 差戻し when it is a plain return', async () => {
+    const row = (id: string, isRejection: boolean): WorkflowRequest => ({
+      id,
+      title: '経費申請',
+      status: isRejection ? 'rejected' : 'returned',
+      form_data: {},
+      submitted_at: '2026-08-01T00:00:00+09:00',
+      approved_at: null,
+      returned_at: null,
+      cancelled_at: null,
+      created_at: null,
+      subject_type: 'expense_claim',
+      subject_summary: { title: '7月分の立替経費', status: 'returned', total_amount: 3000, is_rejection: isRejection },
+    })
+    vi.spyOn(workflowRequestsApi, 'fetchMyWorkflowRequests').mockResolvedValue({
+      data: [row('workflow-request-rejected', true), row('workflow-request-returned', false)],
+      meta: { current_page: 1, last_page: 1, total: 2 },
+      links: { next: null, prev: null },
+    })
+
+    renderPage()
+
+    const table = await screen.findByRole('table')
+    expect(within(table).getAllByText('却下')).toHaveLength(1)
+    expect(within(table).getAllByText('差戻し')).toHaveLength(1)
+  })
+
   it('renders the domain-specific subtitle and status for a subject-linked request', async () => {
     const withData: Paginated<WorkflowRequest> = {
       data: [

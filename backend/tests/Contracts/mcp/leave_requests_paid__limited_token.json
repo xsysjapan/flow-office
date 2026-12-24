@@ -37,6 +37,7 @@
                     ],
                     "hours": null,
                     "id": "{uuid:2}",
+                    "is_rejection": false,
                     "leave_type": "full",
                     "reason": "私用のため",
                     "requested_days": 1,

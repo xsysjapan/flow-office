@@ -142,10 +142,12 @@ class WorkflowRequestResource extends JsonResource
             'attendance_month' => [
                 'year_month' => $subject->year_month,
                 'status' => $subject->status,
+                'is_rejection' => (bool) $subject->is_rejection,
             ],
             'expense_claim' => [
                 'title' => $subject->title,
                 'status' => $subject->status,
+                'is_rejection' => (bool) $subject->is_rejection,
                 'total_amount' => $subject->total_amount,
             ],
             'paid_leave_request', 'paid_leave_cancellation' => [
