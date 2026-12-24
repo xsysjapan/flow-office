@@ -534,11 +534,19 @@ export interface WorkflowRequest {
   attachments?: Attachment[];
   /** 「申請し直す」で作った申請の元(差戻しされたワークフローのID)。 */
   resubmission_of?: string | null;
-  /** 元の申請の差戻しの理由(`resubmission_of`があるとき)。 */
+  /** 元の申請の差戻しの理由(`resubmission_of`があるとき。元が差戻しのときだけ値)。 */
   resubmission_returned?: {
     comment: string | null;
     returned_by: { id: string; name: string } | null;
     returned_at: string | null;
+  } | null;
+  /** 元の申請が却下された(rejected)からの再申請かどうか。 */
+  is_resubmission_of_rejected?: boolean;
+  /** 元の申請の却下の理由(`resubmission_of`があるとき。元が却下のときだけ値)。 */
+  resubmission_rejected?: {
+    reason: string | null;
+    rejected_by: { id: string; name: string } | null;
+    rejected_at: string | null;
   } | null;
   /** 統合承認画面向け。一覧・詳細のいずれにも含まれる。未設定(古いレスポンス)はnull相当として扱う。 */
   subject_type?: WorkflowRequestSubjectType;
@@ -889,7 +897,7 @@ export type BackOfficeTaskSearchResult = Paginated<BackOfficeTask> & {
 /** `GET /workflow-requests/to-approve` の応答。`meta.status_counts`は年月を適用し、状態・ページは適用しない件数(`all`は下書きを除く) */
 export type WorkflowRequestsToApproveResult = Paginated<WorkflowRequest> & {
   meta: {
-    status_counts: Record<"submitted" | "approved" | "returned" | "cancelled" | "all", number>
+    status_counts: Record<"submitted" | "approved" | "returned" | "cancelled" | "rejected" | "all", number>
   }
 }
 

@@ -7,7 +7,9 @@ import { WorkflowRequestSubjectDetail } from '../WorkflowRequestSubjectDetail/Wo
 import { AttachmentPanel } from '../AttachmentPanel/AttachmentPanel'
 import { Badge } from '../Badge/Badge'
 import { Button } from '../Button/Button'
+import { ConfirmActionDialog } from '../ConfirmActionDialog/ConfirmActionDialog'
 import { ErrorMessage } from '../ErrorMessage/ErrorMessage'
+import { FormField } from '../FormField/FormField'
 import { Input } from '../ui/input'
 import { Separator } from '../ui/separator'
 
@@ -67,9 +69,12 @@ export interface ApprovalDetailPanelProps {
   request: WorkflowRequest
   approveIsPending?: boolean
   returnIsPending?: boolean
+  rejectIsPending?: boolean
   actionError?: Error | null
   onApprove: () => void
   onReturn: (comment: string) => void
+  /** 却下。失敗時はPromiseをrejectし、ダイアログは開いたままエラーを出す。 */
+  onReject: (reason: string) => Promise<unknown>
 }
 
 /**
@@ -83,14 +88,23 @@ export function ApprovalDetailPanel({
   request,
   approveIsPending = false,
   returnIsPending = false,
+  rejectIsPending = false,
   actionError,
   onApprove,
   onReturn,
+  onReject,
 }: ApprovalDetailPanelProps) {
   const [comment, setComment] = useState('')
+  const [rejectReason, setRejectReason] = useState('')
+  const [rejectError, setRejectError] = useState<Error | null>(null)
+  const [rejectReasonError, setRejectReasonError] = useState<string | null>(null)
   const actionable = isActionable(request)
+  /** 却下は、アプリ利用の依頼(mcp_client)以外の操作できる申請で使える(詳細画面WorkflowRequestDetailPageと同じ条件。
+   *  変更セット`20261224-rejection-final-state`・論点2)。 */
+  const canReject = actionable && request.subject_type !== 'mcp_client'
   // 差戻しコメントの入力は操作できる状態のときだけ描く。
   const { of, rest } = fieldErrors(actionError, actionable ? ['comment'] : [])
+  const rejectErrors = fieldErrors(rejectError, canReject ? ['reason'] : [])
 
   return (
     <div className="flex flex-col gap-6">
@@ -122,6 +136,53 @@ export function ApprovalDetailPanel({
               <Button variant="secondary" isLoading={returnIsPending} disabled={!comment} onClick={() => onReturn(comment)}>
                 差戻す
               </Button>
+              {canReject && (
+                <ConfirmActionDialog
+                  triggerLabel="却下"
+                  triggerVariant="danger"
+                  title={`「${request.title}」を却下しますか?`}
+                  description="却下は最終状態です。申請者は新しい申請として出し直せます。"
+                  confirmLabel="却下する"
+                  isPending={rejectIsPending}
+                  error={rejectErrors.rest}
+                  onOpenChange={(open) => {
+                    if (open) {
+                      setRejectError(null)
+                      setRejectReasonError(null)
+                    }
+                  }}
+                  onConfirm={async () => {
+                    if (!rejectReason) {
+                      setRejectError(null)
+                      setRejectReasonError('却下理由を入力してください。')
+                      throw new Error('却下理由を入力してください。')
+                    }
+                    setRejectError(null)
+                    setRejectReasonError(null)
+                    try {
+                      await onReject(rejectReason)
+                      setRejectReason('')
+                    } catch (e) {
+                      setRejectError(e as Error)
+                      throw e
+                    }
+                  }}
+                >
+                  <FormField
+                    label="却下理由"
+                    htmlFor="approval-reject-reason"
+                    required
+                    error={rejectReasonError ?? rejectErrors.of('reason')}
+                  >
+                    <Input
+                      id="approval-reject-reason"
+                      placeholder="却下理由"
+                      value={rejectReason}
+                      onChange={(e) => setRejectReason(e.target.value)}
+                    />
+                  </FormField>
+                </ConfirmActionDialog>
+              )}
             </div>
             {of('comment') && <p className="text-xs text-destructive">{of('comment')}</p>}
           </div>

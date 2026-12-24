@@ -90,14 +90,14 @@ class WorkflowRequestController extends Controller
      * 一方、「すべて」を明示的に検索したい場合は`status=all`を渡す(絞り込みなしの意味の
      * 予約語。draft状態の他人の下書きを検索させないよう、'draft'自体は許可しない)。
      * `status=all`は下書き(draft)を除いた全件(rejectedを含む)を返す。
-     * 応答の`meta.status_counts`(submitted/approved/returned/cancelled/all)は、自分が承認者の申請を
+     * 応答の`meta.status_counts`(submitted/approved/returned/cancelled/rejected/all)は、自分が承認者の申請を
      * `year_month`だけで絞った件数(`status`・ページングは件数に影響しない。allはdraftを除く)。
      */
     #[OA\Get(
         path: '/workflow-requests/to-approve',
         operationId: 'workflowRequests.toApprove',
         summary: '承認対象申請一覧を取得する',
-        description: '自分が承認者の申請を返す。status省略時はsubmitted、status=allはdraftを除く全件。meta.status_counts(submitted/approved/returned/cancelled/all)は年月のみ適用した件数で、status・ページングに影響されない。',
+        description: '自分が承認者の申請を返す。status省略時はsubmitted、status=allはdraftを除く全件。meta.status_counts(submitted/approved/returned/cancelled/rejected/all)は年月のみ適用した件数で、status・ページングに影響されない。',
         tags: ['汎用申請'],
         parameters: [
             new OA\Parameter(name: 'status', in: 'query', required: false, schema: new OA\Schema(type: 'string', enum: ['submitted', 'approved', 'returned', 'cancelled', 'rejected', 'all'])),
@@ -136,7 +136,7 @@ class WorkflowRequestController extends Controller
      * 承認対象一覧の状態別件数。year_monthは適用し、statusは適用しない(タブの件数に使う)。
      * allはdraftを除く(rejectedを含む)。
      *
-     * @return array{submitted: int, approved: int, returned: int, cancelled: int, all: int}
+     * @return array{submitted: int, approved: int, returned: int, cancelled: int, rejected: int, all: int}
      */
     private function toApproveStatusCounts(string $userId, ?string $yearMonth): array
     {
@@ -148,8 +148,9 @@ class WorkflowRequestController extends Controller
                 .'SUM(CASE WHEN status = ? THEN 1 ELSE 0 END) AS approved_count, '
                 .'SUM(CASE WHEN status = ? THEN 1 ELSE 0 END) AS returned_count, '
                 .'SUM(CASE WHEN status = ? THEN 1 ELSE 0 END) AS cancelled_count, '
+                .'SUM(CASE WHEN status = ? THEN 1 ELSE 0 END) AS rejected_count, '
                 .'SUM(CASE WHEN status <> ? THEN 1 ELSE 0 END) AS all_count',
-                ['submitted', 'approved', 'returned', 'cancelled', 'draft'],
+                ['submitted', 'approved', 'returned', 'cancelled', 'rejected', 'draft'],
             )
             ->first();
 
@@ -158,6 +159,7 @@ class WorkflowRequestController extends Controller
             'approved' => (int) $row->approved_count,
             'returned' => (int) $row->returned_count,
             'cancelled' => (int) $row->cancelled_count,
+            'rejected' => (int) $row->rejected_count,
             'all' => (int) $row->all_count,
         ];
     }
@@ -512,7 +514,7 @@ class WorkflowRequestController extends Controller
         operationId: 'workflowRequests.store',
         summary: '申請の下書きを作成する',
         tags: ['汎用申請'],
-        requestBody: new OA\RequestBody(required: true, content: new OA\JsonContent(required: ['request_type_code', 'title', 'form_data'], properties: [new OA\Property(property: 'request_type_code', type: 'string'), new OA\Property(property: 'title', type: 'string'), new OA\Property(property: 'form_data', type: 'object'), new OA\Property(property: 'approver_user_id', type: 'string', format: 'uuid', nullable: true), new OA\Property(property: 'resubmission_of', type: 'string', format: 'uuid', nullable: true, description: '「申請し直す」の元の(差戻しされた)申請ID')])),
+        requestBody: new OA\RequestBody(required: true, content: new OA\JsonContent(required: ['request_type_code', 'title', 'form_data'], properties: [new OA\Property(property: 'request_type_code', type: 'string'), new OA\Property(property: 'title', type: 'string'), new OA\Property(property: 'form_data', type: 'object'), new OA\Property(property: 'approver_user_id', type: 'string', format: 'uuid', nullable: true), new OA\Property(property: 'resubmission_of', type: 'string', format: 'uuid', nullable: true, description: '「申請し直す」の元の(差戻し・却下された)申請ID')])),
         responses: [new OA\Response(response: 201, description: 'Created'), new OA\Response(response: 401, description: 'Unauthenticated'), new OA\Response(response: 422, description: 'Validation error')],
     )]
     public function store(Request $request, CommandBus $commandBus): JsonResponse
@@ -542,7 +544,7 @@ class WorkflowRequestController extends Controller
     #[OA\Post(
         path: '/workflow-requests/{workflowRequest}/resubmit-draft',
         operationId: 'workflowRequests.resubmitDraft',
-        summary: '差し戻された汎用申請を「申請し直す」ための新しい下書きを作る(元のフォームの値・添付を複製する)',
+        summary: '差し戻された・却下された汎用申請を「申請し直す」ための新しい下書きを作る(元のフォームの値・添付を複製する)',
         tags: ['汎用申請'],
         parameters: [new OA\Parameter(name: 'workflowRequest', in: 'path', required: true, schema: new OA\Schema(type: 'string', format: 'uuid'))],
         responses: [new OA\Response(response: 201, description: 'Created'), new OA\Response(response: 401, description: 'Unauthenticated'), new OA\Response(response: 422, description: 'Validation error')],
@@ -629,9 +631,8 @@ class WorkflowRequestController extends Controller
     }
 
     /**
-     * spec 論点2-2 (UC-L09相当): 承認者が申請を却下する(編集・再提出不可の終端状態)。
-     * 全申請種別で共通利用可能な汎用APIだが、現時点では備品貸出申請(asset_loan)のみが
-     * 却下ボタンをフロントに露出する想定。
+     * spec 論点2-2 (UC-L09相当): 承認者が申請を却下する(最終状態。再申請は「申請し直す」で新しい申請を作る)。
+     * 業務と連携した申請も却下できる(業務側は差戻しと同じ結果)。MCPクライアントの認定の依頼は却下できない。
      */
     #[OA\Post(
         path: '/workflow-requests/{workflowRequest}/reject',

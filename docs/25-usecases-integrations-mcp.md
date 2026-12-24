@@ -237,7 +237,7 @@ mcpは、この403(`integration_disabled`)では連携を失効させない(`doc
   - 依頼の判定(Handler): 既に認定済み・依頼者が`mcp_client.trust`を持つ・承認者が`mcp_client.trust`を持たない(422 `approver_user_id`)・
     同じクライアントの依頼者による下書き・承認待ちの依頼がある(重複)は拒否する
   - 承認されると、承認者を操作主体として認定する(冪等)。承認の時点で承認者が`mcp_client.trust`を失っていれば承認は失敗し、巻き戻る。
-    業務と連携した申請は却下できない(既存の業務ルール。docs/10)ため、承認者は差戻しを使う。差戻し・取下げでは認定されない
+    MCP認定の依頼は却下できない(docs/10 UC-W003-2)ため、承認者は差戻しを使う。差戻し・却下・取下げでは認定されない
   - 依頼中(下書き・承認待ち)の行は`mcp_trust_request_links`(Integration文脈の対応表。`workflow_requests`を読まない)で判定する
 
 API(`McpLinkController`・`McpClientTrustController`):
@@ -515,7 +515,8 @@ backendの`GET /users/search`を`permission=approval.execute&matches_any_scope=1
   「承認は取り消せません。内容を利用者に確認してから実行する」の注意書きを付ける。一括承認は出さない。
 - `return_request`(遅延ロード・注釈なし。`approvals:self:decide`): `POST /workflow-requests/{id}/return`(`comment`必須)。
 - `reject_request`(遅延ロード・注釈なし。`approvals:self:decide`): `POST /workflow-requests/{id}/reject`(`reason`必須)。
-  業務と連携した申請(休暇・勤怠等)は却下できず、backendが422で拒否する(差戻しを使う)。
+  今回は認められない場合に使う。直して出し直してほしい場合は差戻し(`return_request`)。どちらも最終の結果で、再申請は新しい申請になる。
+  MCP認定の依頼(`mcp_client`)は却下できず、backendが422で拒否する(差戻しを使う)。
 - 承認者でない申請・2回目の承認・自己承認などはbackendが判定する。403は「承認者本人だけが承認・差戻し・却下できます」の案内に変換し、
   422はbackendのメッセージをそのまま返す。
 

@@ -106,11 +106,10 @@ export function WorkflowRequestDetailPage() {
   const { label, tone } = workflowRequestStatusLabel(request.status)
   const isApplicant = user?.id === request.applicant?.id
   const isApprover = user?.id === request.approver?.id
-  /** 却下ボタンはspec論点2-2の通り、備品貸出申請(asset_loan)にのみ表示する
-   *  (却下Command/Event自体は全申請種別で使える汎用実装だが、フロントの露出はここに限定)。
-   *  業務側(subject_type)を持つ申請は却下できない(変更セット論点16。backendのRejectWorkflowRequestHandlerも拒否する)
-   *  ため、差戻しを使う。 */
-  const canReject = request.request_type?.code === 'asset_loan' && request.subject_type == null
+  /** 却下は、アプリ利用の依頼(mcp_client)以外の全申請で使える(変更セット`20261224-rejection-final-state`)。
+   *  業務側のある申請(休暇・振替・月次勤怠・経費)でも、却下されると業務側は差戻しと同じ結果になる。
+   *  MCP認定の依頼は画面から却下しない(論点2。従来どおり差戻しのみ)。 */
+  const canReject = request.subject_type !== 'mcp_client'
   /** 月次勤怠申請(attendance_month)の取消(取り下げ)は専用権限attendance.submission_revoke
    *  で個別に管理する(承認と別系列の権限。docs/07-usecases-attendance.md UC-A010参照)。
    *  他のsubject_type(経費精算・有給等)は申請者本人であれば従来通り取消可能。 */
@@ -177,9 +176,34 @@ export function WorkflowRequestDetailPage() {
           </div>
         )}
 
+        {request.resubmission_rejected && (
+          <div className="rounded-md border border-warning/40 bg-warning/10 p-3 text-sm text-foreground">
+            <p className="font-medium">前の申請の却下理由</p>
+            <p>{request.resubmission_rejected.reason ?? '(理由なし)'}</p>
+            <p className="text-xs text-muted-foreground">
+              {request.resubmission_rejected.rejected_by?.name ?? '承認者'}
+              {request.resubmission_rejected.rejected_at ? `・${formatDateTime(request.resubmission_rejected.rejected_at)}` : ''}
+              {request.resubmission_of && (
+                <>
+                  {' '}
+                  <Link to={`/requests/${request.resubmission_of}`} className="text-primary hover:underline">
+                    前回の申請を開く
+                  </Link>
+                </>
+              )}
+            </p>
+          </div>
+        )}
+
         {request.status === 'returned' && (
           <div className="rounded-md border border-warning/40 bg-warning/10 p-3 text-sm text-foreground">
             差し戻された申請は、提出も取消もできません。「申請し直す」から新しい申請を作成してください。
+          </div>
+        )}
+
+        {request.status === 'rejected' && (
+          <div className="rounded-md border border-warning/40 bg-warning/10 p-3 text-sm text-foreground">
+            却下された申請は、提出も取消もできません。「申請し直す」から新しい申請を作成できます。
           </div>
         )}
 
@@ -249,7 +273,7 @@ export function WorkflowRequestDetailPage() {
             <p className="text-sm text-muted-foreground">再度依頼するには、AI連携の許可画面から接続をやり直してください。</p>
           )}
 
-          {isApplicant && request.status === 'returned' && canResubmit(request) && (
+          {isApplicant && canResubmit(request) && (
             <div className="flex flex-col gap-2">
               <Button
                 isLoading={resubmitDraft.isPending}
@@ -348,54 +372,54 @@ export function WorkflowRequestDetailPage() {
                   >
                     差戻す
                   </Button>
+                  {canReject && (
+                    <ConfirmActionDialog
+                      triggerLabel="却下"
+                      triggerVariant="danger"
+                      title={`「${request.title}」を却下しますか?`}
+                      description="却下は最終状態です。申請者は新しい申請として出し直せます。"
+                      confirmLabel="却下する"
+                      isPending={rejectRequest.isPending}
+                      error={rejectErrors.rest}
+                      onConfirm={async () => {
+                        if (!rejectReason) {
+                          setRejectError(null)
+                          setRejectReasonError('却下理由を入力してください。')
+                          throw new Error('却下理由を入力してください。')
+                        }
+                        setRejectError(null)
+                        setRejectReasonError(null)
+                        try {
+                          await rejectRequest.mutateAsync({ id: requestId, reason: rejectReason })
+                          setRejectReason('')
+                          notify.success('申請を却下しました')
+                        } catch (e) {
+                          setRejectError(e as Error)
+                          throw e
+                        }
+                      }}
+                      onOpenChange={(open) => {
+                        if (open) {
+                          setRejectError(null)
+                          setRejectReasonError(null)
+                        }
+                      }}
+                    >
+                      <FormField label="却下理由" htmlFor="reject-reason" required error={rejectReasonError ?? rejectErrors.of('reason')}>
+                        <Input
+                          id="reject-reason"
+                          placeholder="却下理由"
+                          value={rejectReason}
+                          onChange={(e) => setRejectReason(e.target.value)}
+                        />
+                      </FormField>
+                    </ConfirmActionDialog>
+                  )}
                 </div>
                 {returnErrors.of('comment') && <p className="text-xs text-destructive">{returnErrors.of('comment')}</p>}
                 {!comment && <p className="text-xs text-muted-foreground">差戻しコメントを入力してください。</p>}
                 {returnErrors.rest != null && <ErrorMessage error={returnErrors.rest} />}
               </div>
-              {canReject && (
-                <ConfirmActionDialog
-                  triggerLabel="却下"
-                  triggerVariant="danger"
-                  title={`「${request.title}」を却下しますか?`}
-                  description="この操作は元に戻せません。申請者は編集・再提出できなくなります。"
-                  confirmLabel="却下する"
-                  isPending={rejectRequest.isPending}
-                  error={rejectErrors.rest}
-                  onConfirm={async () => {
-                    if (!rejectReason) {
-                      setRejectError(null)
-                      setRejectReasonError('却下理由を入力してください。')
-                      throw new Error('却下理由を入力してください。')
-                    }
-                    setRejectError(null)
-                    setRejectReasonError(null)
-                    try {
-                      await rejectRequest.mutateAsync({ id: requestId, reason: rejectReason })
-                      setRejectReason('')
-                      notify.success('申請を却下しました')
-                    } catch (e) {
-                      setRejectError(e as Error)
-                      throw e
-                    }
-                  }}
-                  onOpenChange={(open) => {
-                    if (open) {
-                      setRejectError(null)
-                      setRejectReasonError(null)
-                    }
-                  }}
-                >
-                  <FormField label="却下理由" htmlFor="reject-reason" required error={rejectReasonError ?? rejectErrors.of('reason')}>
-                    <Input
-                      id="reject-reason"
-                      placeholder="却下理由"
-                      value={rejectReason}
-                      onChange={(e) => setRejectReason(e.target.value)}
-                    />
-                  </FormField>
-                </ConfirmActionDialog>
-              )}
             </>
           )}
         </div>

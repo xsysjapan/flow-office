@@ -80,9 +80,9 @@
 - `workflow_request.approved`
 - `workflow_request.returned`
 - `workflow_request.cancelled`
-- `workflow_request.rejected` (編集・再申請不可の終端状態。`RejectWorkflowRequest`/
-  `WorkflowRequestRejected`。全申請種別で共通利用可能な汎用機能だが、現時点では備品貸出申請
-  (`asset_loan`)のみが却下ボタンをUIに露出する。docs/34-usecases-asset-management.md参照)
+- `workflow_request.rejected` (最終の結果。取消・同じIDでの提出は不可。再申請は新しい申請。`RejectWorkflowRequest`/
+  `WorkflowRequestRejected`。全申請種別で共通。業務側を持つ申請も却下でき、業務側は差戻しと同じ結果になる
+  (新しい業務イベントは作らない。変更セット `20261224-rejection-final-state`。docs/10 UC-W003-2))
 
 
 ## BackOffice

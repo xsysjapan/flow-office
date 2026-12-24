@@ -19,16 +19,23 @@ function assertNever(value: never): never {
 }
 
 /**
- * 「申請し直す」を出せるかどうか。アプリ利用の依頼(mcp_client)は出さない。再依頼は
- * AI連携の許可画面から接続をやり直す(署名付きのrequestが必要なため詳細画面からは作れない)。
+ * 「申請し直す」を出せる元の申請の状態。差戻しと却下はどちらも最終状態で、同じ申請は提出し直せない。
+ * 差戻しも却下も、新しい申請ID(`resubmission_of`に元のIDを保持)で出し直す。
+ */
+const RESUBMITTABLE_STATUSES: readonly WorkflowRequest['status'][] = ['returned', 'rejected']
+
+/**
+ * 「申請し直す」を出せるかどうか。差戻し・却下された申請で、アプリ利用の依頼(mcp_client)以外。
+ * mcp_clientは出さない(再依頼はAI連携の許可画面から接続をやり直す。署名付きのrequestが必要なため
+ * 詳細画面からは作れない)。
  */
 export function canResubmit(request: WorkflowRequest): boolean {
-  return request.subject?.type !== 'mcp_client'
+  return RESUBMITTABLE_STATUSES.includes(request.status) && request.subject?.type !== 'mcp_client'
 }
 
 /**
- * 差し戻された申請の「申請し直す」の移動先(元の内容を入れた新規申請の画面)。
- * 差戻しは最終の結果で同じ申請は提出し直せないため、全ての種類で新しい申請を作る画面へ移る。
+ * 差し戻し・却下された申請の「申請し直す」の移動先(元の内容を入れた新規申請の画面)。
+ * 差戻し・却下は最終の結果で同じ申請は提出し直せないため、全ての種類で新しい申請を作る画面へ移る。
  * `null`を返すのは備品の貸出(`subject_type`なし・専用の画面なし)のみで、呼び出し側が
  * 複製した新しい下書きを作るAPI(resubmit-draft)を使う。
  */

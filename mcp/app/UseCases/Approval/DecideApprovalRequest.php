@@ -26,7 +26,7 @@ class DecideApprovalRequest
         return $this->decide('差し戻', $requestId, '/return', ['comment' => $comment]);
     }
 
-    /** 却下する(理由必須)。業務と連携した申請(休暇・勤怠等)は backend が422にする(差戻しを使う)。 */
+    /** 却下する(理由必須)。MCP認定の依頼は backend が422にする(差戻しを使う)。 */
     public function reject(string $requestId, string $reason): mixed
     {
         return $this->decide('却下', $requestId, '/reject', ['reason' => $reason]);

@@ -67,10 +67,11 @@ MCP(AIアプリ)からの承認(承認者本人の個人連携。変更セット
 
 ## UC-W003-2: 承認者が申請を却下する
 
-`workflow_requests`本体が持つ汎用機能(全申請種別で共通利用可能。
-`changesets/20260830-equipment-management/spec.md`論点2-2)。編集・再申請不可の終端状態
-`REJECTED`へ遷移する点で、「申請し直す」で新しい申請を作れる差戻し(UC-W004)とは異なる(却下は申請し直さない。
-どちらも終わりの状態で、同じワークフローは提出も取消もできない)。
+`workflow_requests`本体が持つ汎用機能(全申請種別で共通利用可能。変更セット
+`changesets/20260830-equipment-management/spec.md`論点2-2、`20261224-rejection-final-state`)。
+却下は「今回は認められない」の判断で、終わりの状態`REJECTED`へ遷移する。差戻し(UC-W004)は「直して出し直してほしい」の判断で、
+どちらも最終の結果であり、同じワークフローは提出も取消もできない。再申請は「申請し直す」で**新しい申請**を作り、
+前の申請IDを保持する(`resubmission_of`。差戻しと同じ)。
 
 1. 承認者が申請詳細を開く
 2. 却下理由を入力する
@@ -78,12 +79,22 @@ MCP(AIアプリ)からの承認(承認者本人の個人連携。変更セット
    `workflow_requests.rejected_at`/`rejection_reason`に反映)
 4. 申請者へ通知する
 
-Command/Event自体は全申請種別で汎用的に使えるが、却下ボタンは現時点では備品貸出申請
-(`asset_loan`)の承認画面(`WorkflowRequestDetailPage`)にのみ表示する。
+却下できるのは、提出済みの申請を承認者本人が却下する場合だけ(それ以外は422)。業務側(`subject_type`)を持つ申請も却下できる。
+業務側の結果は差戻しと同じで、新しい状態は作らない(画面では差戻しとして扱い、却下理由を表示する。変更セット論点1 A)。
 
-業務側(`subject_type`)を持つ申請は却下できない(`RejectWorkflowRequestHandler`が拒否する。
-画面にも却下を出さない。変更セット`20261009-keep-leave-work-type-on-edit`の論点16)。
-却下されると業務側の申請が申請中のまま残り、行き詰まるため、業務側を持つ申請は差戻し(UC-W004)を使う。
+| 業務(`subject_type`) | 却下したときの業務側の結果(差戻しと同じ) |
+|---|---|
+| 有給・特別休暇・代休(`*_request`) | 休暇の申請は差戻しで終わる。未確定の消化記録は取り消され、残数が戻る |
+| 休暇の取消の申請(`*_cancellation`) | 取消の申請は差戻しで終わる(outcome=returned)。休暇は承認済みのまま残り、残数も変わらない |
+| 振替休日(`shift_swap_request`) | 申請は差戻しで終わる |
+| 月次勤怠(`attendance_month`)・経費精算(`expense_claim`) | 業務の対象は差戻しと同じく編集できる状態に戻る(提出し直せる) |
+| 備品の貸出(`asset_loan`) | 貸出の申請は`rejected`になる(既存の動き。`asset_loan_requests`の状態の扱いは[34章 UC-L09](./34-usecases-asset-management.md)) |
+
+MCPクライアントの認定の依頼(`subject_type=mcp_client`)は却下できない(422。画面からも差戻しを使う。連携からは
+「このアプリの認定は、連携からは却下できません。画面から行ってください。」)。それ以外の経路では
+「このアプリの認定の依頼は却下できません。差戻しを使ってください。」。
+
+却下は画面の承認待ち一覧の「却下」タブに出る(変更セット論点3)。
 
 ## UC-W004: 承認者が差戻しする
 
@@ -95,13 +106,16 @@ Command/Event自体は全申請種別で汎用的に使えるが、却下ボタ�
 
 MCP(AIアプリ)からも差戻しできる(承認者本人の個人連携。`approvals:self:decide`。comment必須)。ただし
 MCPクライアントの認定の依頼(`subject_type=mcp_client`)は連携からは差戻しできない(422。画面から行う。変更セット `20261224-mcp-approvals`)。
+差戻し・却下の使い分け(MCP `return_request`・`reject_request`の説明と同じ): 却下=今回は認められない。差戻し=直して出し直してほしい。どちらも最終の結果で、再申請は新しい申請になる。
 
 差戻しは申請(ワークフロー)の**最終の結果**で、承認・却下・取消と同じ終わりの状態になる(変更セット
 `20261128-returned-is-final`)。差戻しのワークフローは提出も取消もできない(`SubmitWorkflowRequestHandler`が拒否し、
 `WorkflowRequestStatus::cancellable()`に差戻しを含めない)。再申請は**新しいワークフロー**を始める。新しい申請は
-`workflow_request.drafted`の`resubmissionOf`(任意項目)で元の差戻しの申請を指す。検証は、同じ申請者・元が差戻し・
-同じ種類(汎用は申請種別、それ以外は`subject_type`)。新しい申請の応答に、元の差戻しの理由(`resubmission_returned`:
-コメント・差し戻した人・日時)を含める(元と違う承認者は元の申請を開けないため)。
+`workflow_request.drafted`の`resubmissionOf`(任意項目)で元の申請を指す。検証は、同じ申請者・元が差戻しまたは却下・同じ種類
+(汎用は申請種別、それ以外は`subject_type`)。新しい申請の応答に、元の差戻しの理由(`resubmission_returned`:
+コメント・差し戻した人・日時)を含める(元と違う承認者は元の申請を開けないため)。元が却下されていれば、
+`is_resubmission_of_rejected`(true)と`resubmission_rejected`(却下理由`reason`・却下した人`rejected_by`・日時`rejected_at`)を返す
+(差戻しのときは`resubmission_returned`を見る。`resubmission_rejected`は元が却下のときだけ値を持つ)。
 
 「申請し直す」は、**備品の貸出を除き全て、元の項目を初期値にした新規申請の画面へ遷移する**(変更セット`20261205-resubmission-via-new-request-screen`。提出するまで何も作らない)。備品の貸出だけは専用の新規画面が無いため、下書きを作るAPI(`resubmit-draft`)を残す例外とする。
 
@@ -116,7 +130,8 @@ MCPクライアントの認定の依頼(`subject_type=mcp_client`)は連携か�
 | 汎用の申請種別 | `/requests/new`を元の内容(フォームの値・承認者)で開き、種別は固定。元の添付は読み取り専用で「引き継ぐ」と表示し、`POST /workflow-requests`に`resubmission_of`を付けて提出すると、添付の文脈のReactorが元の添付を複製する(添付が必須の判定に通る) |
 | 備品の貸出(例外) | 元の内容(フォームの値・添付)を複製した新しい下書きを作る(`POST /workflow-requests/{id}/resubmit-draft`)。添付は添付の文脈のReactorが複製する |
 
-同じ差戻しから何度でも申し直せる(再申請は新しいワークフローで、提出するまで何も作られない)。
+同じ差戻しから何度でも申し直せる(再申請は新しいワークフローで、提出するまで何も作られない)。却下された申請も同じく
+「申請し直す」から新しい申請を作れる(前の申請IDを保持する。却下からの申請し直しの範囲は汎用・休暇・月次勤怠・経費・振替休日の全て)。
 
 業務側を持つ申請では、差戻しに連動して業務の申請も差し戻された状態になる。休暇・振替休日・備品の貸出は差戻しで業務の申請も
 終わる(休暇は未確定の消化記録を取り消す。備品の貸出は`asset_loan_requests.status`を`returned`にする。既存の差し戻された行は補正しない)。
@@ -235,5 +250,4 @@ Projectorと集約が今までどおり読む(作り直しで同じ状態にな�
 MCPクライアントの認定を管理者に依頼する申請(変更セット `20261220-trusted-mcp-clients`)。申請種別マスタは使わず、
 経費精算・月次勤怠と同じくsubject型で作る(`subject_id`はMCPクライアントの`client_id`)。依頼のイベント
 (`mcp_client.trust_requested`)を受けて、ワークフロー側のReactorが下書きと提出を行う。承認されると、Integration文脈の
-Reactorが組織として認定する(承認者が`mcp_client.trust`を失っていれば承認は失敗する)。業務と連携した申請のため、
-却下はできず差戻しを使う(上の業務ルール)。詳細は[25章 UC-I005](./25-usecases-integrations-mcp.md)。
+Reactorが組織として認定する(承認者が`mcp_client.trust`を失っていれば承認は失敗する)。MCP認定の依頼は却下できず、差戻しを使う(UC-W003-2)。詳細は[25章 UC-I005](./25-usecases-integrations-mcp.md)。

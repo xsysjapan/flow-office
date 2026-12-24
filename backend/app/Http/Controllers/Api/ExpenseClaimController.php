@@ -289,7 +289,7 @@ class ExpenseClaimController extends Controller
         summary: '経費精算を申請する',
         tags: ['経費精算'],
         parameters: [new OA\Parameter(name: 'expenseClaim', in: 'path', required: true, schema: new OA\Schema(type: 'string', format: 'uuid'))],
-        requestBody: new OA\RequestBody(required: true, content: new OA\JsonContent(properties: [new OA\Property(property: 'approver_user_id', type: 'string', format: 'uuid', nullable: true, description: '承認者。承認が必要な場合は必須(未指定は422)。承認不要(設定・しきい値以下)の場合は指定しても無視される'), new OA\Property(property: 'resubmission_of', type: 'string', format: 'uuid', nullable: true, description: '「申請し直す」の元の(差戻しされた)申請のワークフローID')])),
+        requestBody: new OA\RequestBody(required: true, content: new OA\JsonContent(properties: [new OA\Property(property: 'approver_user_id', type: 'string', format: 'uuid', nullable: true, description: '承認者。承認が必要な場合は必須(未指定は422)。承認不要(設定・しきい値以下)の場合は指定しても無視される'), new OA\Property(property: 'resubmission_of', type: 'string', format: 'uuid', nullable: true, description: '「申請し直す」の元の(差戻し・却下された)申請のワークフローID')])),
         responses: [new OA\Response(response: 200, description: 'Successful response'), new OA\Response(response: 401, description: 'Unauthenticated'), new OA\Response(response: 403, description: 'Forbidden'), new OA\Response(response: 422, description: 'Validation error')],
     )]
     public function submit(Request $request, ExpenseClaim $expenseClaim, CommandBus $commandBus): ExpenseClaimResource

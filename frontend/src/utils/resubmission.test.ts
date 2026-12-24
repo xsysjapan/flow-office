@@ -167,4 +167,46 @@ describe('canResubmit', () => {
       }),
     ).toBe(true)
   })
+
+  it('is true for a rejected request (the rejection is final and is resubmitted as a new request)', () => {
+    expect(canResubmit({ ...base, status: 'rejected', rejection_reason: '金額が規程を超えています' })).toBe(true)
+  })
+
+  it('is false for a rejected app trust request (mcp_client)', () => {
+    expect(
+      canResubmit({
+        ...base,
+        status: 'rejected',
+        subject_type: 'mcp_client',
+        subject: { type: 'mcp_client', client_id: 'client-1', client_name: null, redirect_host: null, purpose: null },
+      }),
+    ).toBe(false)
+  })
+
+  it.each(['draft', 'submitted', 'approved', 'cancelled'] as const)('is false for a %s request', (status) => {
+    expect(canResubmit({ ...base, status })).toBe(false)
+  })
+})
+
+describe('resubmissionPath for a rejected request', () => {
+  it('opens the new request screen with the origin id for a rejected generic request', () => {
+    const path = resubmissionPath({
+      ...base,
+      status: 'rejected',
+      subject_type: null,
+      request_type: requestType('general'),
+      form_data: { purpose: '出張' },
+    })
+    expect(path).toBe('/requests/new?type=general&resubmissionOf=wf-1&approver=approver-1&purpose=%E5%87%BA%E5%BC%B5')
+  })
+
+  it('opens the paid leave screen with the origin id for a rejected paid leave request', () => {
+    const path = resubmissionPath({
+      ...base,
+      status: 'rejected',
+      subject_type: 'paid_leave_request',
+      subject: { type: 'paid_leave_request', target_date: '2026-08-10', leave_type: 'full', hours: null, reason: null } as never,
+    })
+    expect(path).toBe('/paid-leave?resubmissionOf=wf-1&date=2026-08-10&leaveType=full&approver=approver-1')
+  })
 })

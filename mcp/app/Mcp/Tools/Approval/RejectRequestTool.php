@@ -12,15 +12,16 @@ use Laravel\Mcp\Server\Tools\Annotations\IsDestructive;
 
 /**
  * 申請の却下(薄いアダプタ。業務の流れは App\UseCases\Approval\DecideApprovalRequest)。
- * 業務と連携した申請(休暇・勤怠等)はbackendが422で却下を拒否する。その場合は差戻しを使う。
+ * MCP認定の依頼はbackendが422で却下を拒否する(差戻しを使う)。却下・差戻しは最終の結果で、再申請は新しい申請になる。
  */
 #[IsDestructive(false)]
 class RejectRequestTool extends FlowOfficeTool
 {
     protected string $name = 'reject_request';
 
-    protected string $description = '申請を却下する(reason必須)。承認者本人のみ。業務と連携した申請(休暇・勤怠等)は却下できない(422)。'.
-        'その場合は差戻し(return_request)を使う。却下の理由(reason)は利用者の言葉を使い、AIが作らない。';
+    protected string $description = '申請を却下する(reason必須)。承認者本人のみ。今回は認められない場合に使い、'.
+        '直して出し直してほしい場合は差戻し(return_request)を使う。どちらも最終の結果で、再申請は新しい申請になる。'.
+        '却下の理由(reason)は利用者の言葉を使い、AIが作らない。';
 
     public function schema(JsonSchema $schema): array
     {

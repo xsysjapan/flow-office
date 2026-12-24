@@ -132,7 +132,7 @@ const expenseDetail: WorkflowRequest = {
   },
 }
 
-const statusCounts = { submitted: 3, approved: 5, returned: 2, cancelled: 1, all: 11 }
+const statusCounts = { submitted: 3, approved: 5, returned: 2, rejected: 1, cancelled: 1, all: 11 }
 
 function LocationProbe() {
   const location = useLocation()
@@ -228,6 +228,29 @@ describe('ApprovalsPage', () => {
 
     expect(returnWorkflowRequest).toHaveBeenCalledWith('workflow-request-3', '要修正')
     await waitFor(() => expect(notify.success).toHaveBeenCalledWith('申請を差し戻しました'))
+  })
+
+  it('opens the detail panel and rejects a generic request with the reason through the common workflow-request API', async () => {
+    const user = userEvent.setup()
+    const withData: WorkflowRequestsToApproveResult = {
+      data: [genericRequest],
+      meta: { current_page: 1, last_page: 1, total: 1, status_counts: statusCounts },
+      links: { next: null, prev: null },
+    }
+    vi.spyOn(workflowRequestsApi, 'fetchWorkflowRequestsToApprove').mockResolvedValue(withData)
+    vi.spyOn(workflowRequestsApi, 'fetchWorkflowRequest').mockResolvedValue(genericRequest)
+    const rejectWorkflowRequest = vi.spyOn(workflowRequestsApi, 'rejectWorkflowRequest').mockResolvedValue({} as never)
+
+    renderPage()
+
+    await user.click(await screen.findByText('名刺作成申請'))
+    await user.click(await screen.findByRole('button', { name: '却下' }))
+    const dialog = await screen.findByRole('dialog', { name: '「名刺作成申請」を却下しますか?' })
+    await user.type(within(dialog).getByPlaceholderText('却下理由'), '要件を満たしていません')
+    await user.click(within(dialog).getByRole('button', { name: '却下する' }))
+
+    await waitFor(() => expect(rejectWorkflowRequest).toHaveBeenCalledWith('workflow-request-1', '要件を満たしていません'))
+    await waitFor(() => expect(notify.success).toHaveBeenCalledWith('申請を却下しました'))
   })
 
   it('approves a generic workflow request (subject_type=null) via the workflow-request API', async () => {
@@ -636,8 +659,21 @@ describe('ApprovalsPage', () => {
     expect(await screen.findByRole('tab', { name: '承認待ち 3件' })).toHaveAttribute('aria-selected', 'true')
     expect(screen.getByRole('tab', { name: '承認済み 5件' })).toBeInTheDocument()
     expect(screen.getByRole('tab', { name: '差戻し済み 2件' })).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: '却下 1件' })).toBeInTheDocument()
     expect(screen.getByRole('tab', { name: '取消 1件' })).toBeInTheDocument()
     expect(screen.getByRole('tab', { name: 'すべて 11件' })).toBeInTheDocument()
+  })
+
+  it('shows the rejected requests when the 却下 tab is selected', async () => {
+    const fetchToApprove = vi.spyOn(workflowRequestsApi, 'fetchWorkflowRequestsToApprove').mockResolvedValue(emptyResult())
+
+    renderPage()
+    const tab = await screen.findByRole('tab', { name: '却下 1件', hidden: true })
+    fireEvent.mouseDown(tab, { button: 0 })
+
+    await waitFor(() => expect(screen.getByTestId('location-search').textContent).toContain('status=rejected'))
+    expect(fetchToApprove).toHaveBeenLastCalledWith(expect.objectContaining({ status: 'rejected' }))
+    expect(await screen.findByText('却下された申請はありません。')).toBeInTheDocument()
   })
 
   it('switching the tab changes status in the URL, drops page and keeps yearMonth and requestId', async () => {

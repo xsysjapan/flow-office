@@ -10,6 +10,7 @@ use App\Domain\LeaveRequestLink\LeaveRequestWorkflowLinks;
 use App\Domain\Workflow\Events\WorkflowRequestApproved;
 use App\Domain\Workflow\Events\WorkflowRequestCancelled;
 use App\Domain\Workflow\Events\WorkflowRequestDrafted;
+use App\Domain\Workflow\Events\WorkflowRequestRejected;
 use App\Domain\Workflow\Events\WorkflowRequestReturned;
 use App\Domain\Workflow\Support\WorkflowRequestNotificationContent;
 use App\Models\LeaveRequestWorkflowLink;
@@ -64,6 +65,12 @@ class SpecialLeaveCancellationOnWorkflowRequestReactor extends Reactor
     public function onWorkflowRequestReturned(WorkflowRequestReturned $event): void
     {
         $this->end($event->aggregateRootUuid(), LeaveCancellationRequestStatus::RETURNED, $event->returnedByUserId);
+    }
+
+    /** 却下は差戻しと同じ結果にする(outcome=returned。changeset 20261224-rejection-final-state)。 */
+    public function onWorkflowRequestRejected(WorkflowRequestRejected $event): void
+    {
+        $this->end($event->aggregateRootUuid(), LeaveCancellationRequestStatus::RETURNED, $event->rejectedByUserId);
     }
 
     public function onWorkflowRequestCancelled(WorkflowRequestCancelled $event): void

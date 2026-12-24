@@ -10,6 +10,7 @@ use App\Domain\Leave\Support\LeaveRequestDates;
 use App\Domain\LeaveRequestLink\LeaveRequestWorkflowLinks;
 use App\Domain\Workflow\Events\WorkflowRequestCancelled;
 use App\Domain\Workflow\Events\WorkflowRequestDrafted;
+use App\Domain\Workflow\Events\WorkflowRequestRejected;
 use App\Domain\Workflow\Events\WorkflowRequestReturned;
 use App\Domain\Workflow\Support\WorkflowRequestNotificationContent;
 use App\Models\LeaveRequestWorkflowLink;
@@ -62,17 +63,28 @@ class CompensatoryLeaveRequestOnWorkflowRequestReactor extends Reactor
 
     public function onWorkflowRequestReturned(WorkflowRequestReturned $event): void
     {
-        $compensatoryLeaveRequestId = $this->compensatoryLeaveRequestIdFor($event->aggregateRootUuid());
+        $this->returnRequest($event->aggregateRootUuid(), $event->returnedByUserId, $event->comment);
+    }
+
+    /** 却下は差戻しと同じ結果にする(changeset 20261224-rejection-final-state)。 */
+    public function onWorkflowRequestRejected(WorkflowRequestRejected $event): void
+    {
+        $this->returnRequest($event->aggregateRootUuid(), $event->rejectedByUserId, $event->reason);
+    }
+
+    private function returnRequest(string $workflowRequestId, string $byUserId, string $comment): void
+    {
+        $compensatoryLeaveRequestId = $this->compensatoryLeaveRequestIdFor($workflowRequestId);
         if ($compensatoryLeaveRequestId === null) {
             return;
         }
 
         $this->commandBus->dispatch(new ReturnCompensatoryLeaveRequest(
             compensatoryLeaveRequestId: $compensatoryLeaveRequestId,
-            returnedByUserId: $event->returnedByUserId,
-            comment: $event->comment,
+            returnedByUserId: $byUserId,
+            comment: $comment,
             viaReactor: true,
-            initiatedByUserId: $event->returnedByUserId,
+            initiatedByUserId: $byUserId,
         ));
     }
 

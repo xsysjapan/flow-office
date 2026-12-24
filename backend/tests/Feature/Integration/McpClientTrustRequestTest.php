@@ -144,10 +144,10 @@ class McpClientTrustRequestTest extends TestCase
     }
 
     /**
-     * 業務と連携した申請(subject_type付き)は却下できない(既存の業務ルール。論点16)。却下の代わりに差戻しを使い、
-     * その間は認定されない。却下の拒否で、申請は承認待ちのまま残り、認定もされない。
+     * MCPクライアントの認定の依頼は却下できない(差戻しを使う。changeset 20261224-rejection-final-state 決定2)。
+     * 却下の拒否で、申請は承認待ちのまま残り、認定もされない。
      */
-    public function test_rejecting_a_request_linked_to_a_subject_is_refused_and_does_not_certify(): void
+    public function test_rejecting_a_certification_request_is_refused_and_does_not_certify(): void
     {
         $admin = $this->admin();
         $employee = $this->employee();
@@ -155,9 +155,9 @@ class McpClientTrustRequestTest extends TestCase
 
         try {
             $this->bus()->dispatch(new RejectWorkflowRequest(workflowRequestId: $workflowRequestId, rejectedByUserId: $admin->id, reason: '利用範囲を確認してから'));
-            $this->fail('subject付きの申請が却下できてしまった。');
+            $this->fail('MCP認定の依頼が却下できてしまった。');
         } catch (DomainRuleException $exception) {
-            $this->assertStringContainsString('差戻し', $exception->getMessage());
+            $this->assertSame('このアプリの認定の依頼は却下できません。差戻しを使ってください。', $exception->getMessage());
         }
 
         $this->assertSame(WorkflowRequestStatus::SUBMITTED, WorkflowRequest::query()->findOrFail($workflowRequestId)->status);

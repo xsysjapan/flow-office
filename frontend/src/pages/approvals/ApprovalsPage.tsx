@@ -24,7 +24,7 @@ import type { WorkflowRequest, WorkflowRequestSubjectType } from '../../api/type
 import type { FetchWorkflowRequestsToApproveOptions } from '../../api/workflowRequests'
 import { useSearchParamsKeepingBackState } from '../../navigation/backState'
 import { notify } from '../../lib/notify'
-import { useApproveApprovalItem, useReturnApprovalItem } from '../../hooks/useApprovals'
+import { useApproveApprovalItem, useRejectApprovalItem, useReturnApprovalItem } from '../../hooks/useApprovals'
 import { useBulkApproveWorkflowRequests, useWorkflowRequest, useWorkflowRequestsToApprove } from '../../hooks/useWorkflowRequests'
 import { isValidPageParam } from '../../utils/searchParamValidators'
 import { attendanceMonthStatusLabel, expenseClaimStatusLabel, workflowRequestStatusLabel } from '../../utils/statusLabels'
@@ -34,10 +34,15 @@ const DEFAULT_STATUS: NonNullable<FetchWorkflowRequestsToApproveOptions['status'
 type ApprovalStatus = NonNullable<FetchWorkflowRequestsToApproveOptions['status']>
 
 /** 状態タブ。並び順はこの順に固定する。emptyTitleはフィルターが無いときの空状態の文言。 */
-const STATUS_TABS: Array<{ value: 'submitted' | 'approved' | 'returned' | 'cancelled' | 'all'; label: string; emptyTitle: string }> = [
+const STATUS_TABS: Array<{
+  value: 'submitted' | 'approved' | 'returned' | 'rejected' | 'cancelled' | 'all'
+  label: string
+  emptyTitle: string
+}> = [
   { value: 'submitted', label: '承認待ち', emptyTitle: '承認待ちの申請はありません。' },
   { value: 'approved', label: '承認済み', emptyTitle: '承認済みの申請はありません。' },
   { value: 'returned', label: '差戻し済み', emptyTitle: '差戻し済みの申請はありません。' },
+  { value: 'rejected', label: '却下', emptyTitle: '却下された申請はありません。' },
   { value: 'cancelled', label: '取消', emptyTitle: '取消された申請はありません。' },
   { value: 'all', label: 'すべて', emptyTitle: '承認対象の申請はありません。' },
 ]
@@ -207,6 +212,7 @@ export function ApprovalsPage() {
   } = useWorkflowRequest(selectedId ?? '')
   const approveItem = useApproveApprovalItem()
   const returnItem = useReturnApprovalItem()
+  const rejectItem = useRejectApprovalItem()
   const bulkApprove = useBulkApproveWorkflowRequests()
 
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
@@ -227,6 +233,7 @@ export function ApprovalsPage() {
     setApproveConfirmOpen(false)
     approveItem.reset()
     returnItem.reset()
+    rejectItem.reset()
   }
 
   function changeStatus(next: string) {
@@ -407,6 +414,7 @@ export function ApprovalsPage() {
               request={selectedRequest}
               approveIsPending={approveItem.isPending}
               returnIsPending={returnItem.isPending}
+              rejectIsPending={rejectItem.isPending}
               actionError={returnItem.error}
               onApprove={() => {
                 approveItem.reset()
@@ -415,6 +423,7 @@ export function ApprovalsPage() {
               onReturn={(comment) =>
                 returnItem.mutate({ request: selectedRequest, comment }, { onSuccess: () => notify.success('申請を差し戻しました') })
               }
+              onReject={(reason) => rejectItem.mutateAsync({ request: selectedRequest, reason }).then(() => notify.success('申請を却下しました'))}
             />
           ) : null}
         </DialogContent>

@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, waitFor } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import * as attachmentsApi from '../../api/attachments'
@@ -232,14 +232,15 @@ function renderPanel(request: WorkflowRequest, overrides: Partial<Parameters<typ
 
   const onApprove = vi.fn()
   const onReturn = vi.fn()
+  const onReject = vi.fn().mockResolvedValue(undefined)
 
   render(
     <QueryClientProvider client={queryClient}>
-      <ApprovalDetailPanel request={request} onApprove={onApprove} onReturn={onReturn} {...overrides} />
+      <ApprovalDetailPanel request={request} onApprove={onApprove} onReturn={onReturn} onReject={onReject} {...overrides} />
     </QueryClientProvider>,
   )
 
-  return { onApprove, onReturn }
+  return { onApprove, onReturn, onReject }
 }
 
 describe('ApprovalDetailPanel', () => {
@@ -470,5 +471,70 @@ describe('ApprovalDetailPanel', () => {
     renderPanel(groupedPaidLeaveRequest)
 
     expect(await screen.findByText(/期間指定で3日分\(2026-08-10 〜 2026-08-12\)まとめて申請されています。/)).toBeInTheDocument()
+  })
+
+  it('shows a 却下 button next to 差戻す for an actionable generic request', async () => {
+    renderPanel(genericRequest)
+
+    expect(await screen.findByRole('button', { name: '却下' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '差戻す' })).toBeInTheDocument()
+  })
+
+  it('does not show a 却下 button for an app trust request (mcp_client), which is rejected only by returning it', async () => {
+    renderPanel({
+      ...genericRequest,
+      subject_type: 'mcp_client',
+      subject: { type: 'mcp_client', client_id: 'client-1', client_name: 'Claude Desktop', redirect_host: 'claude.ai', purpose: null },
+    })
+
+    expect(await screen.findByRole('button', { name: '差戻す' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '却下' })).not.toBeInTheDocument()
+  })
+
+  it('does not show a 却下 button when the request is not actionable', () => {
+    renderPanel({ ...genericRequest, status: 'rejected' })
+
+    expect(screen.getByText('この申請は現在操作できません。')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '却下' })).not.toBeInTheDocument()
+  })
+
+  it('explains that rejection is final in the reject dialog and requires a reason', async () => {
+    const user = userEvent.setup()
+    const { onReject } = renderPanel(genericRequest)
+
+    await user.click(await screen.findByRole('button', { name: '却下' }))
+
+    const dialog = await screen.findByRole('dialog', { name: '「名刺作成申請」を却下しますか?' })
+    expect(within(dialog).getByText('却下は最終状態です。申請者は新しい申請として出し直せます。')).toBeInTheDocument()
+    await user.click(within(dialog).getByRole('button', { name: '却下する' }))
+
+    expect(within(dialog).getByText('却下理由を入力してください。')).toBeInTheDocument()
+    expect(onReject).not.toHaveBeenCalled()
+  })
+
+  it('calls onReject with the reason from the reject dialog', async () => {
+    const user = userEvent.setup()
+    const { onReject } = renderPanel(genericRequest)
+
+    await user.click(await screen.findByRole('button', { name: '却下' }))
+    const dialog = await screen.findByRole('dialog', { name: '「名刺作成申請」を却下しますか?' })
+    await user.type(within(dialog).getByPlaceholderText('却下理由'), '要件を満たしていません')
+    await user.click(within(dialog).getByRole('button', { name: '却下する' }))
+
+    await waitFor(() => expect(onReject).toHaveBeenCalledWith('要件を満たしていません'))
+  })
+
+  it('keeps the reject dialog open and shows the error when rejecting fails', async () => {
+    const user = userEvent.setup()
+    const onReject = vi.fn().mockRejectedValue(new ApiError(422, '却下できません', { reason: ['却下できません。'] }))
+    renderPanel(genericRequest, { onReject })
+
+    await user.click(await screen.findByRole('button', { name: '却下' }))
+    const dialog = await screen.findByRole('dialog', { name: '「名刺作成申請」を却下しますか?' })
+    await user.type(within(dialog).getByPlaceholderText('却下理由'), '理由')
+    await user.click(within(dialog).getByRole('button', { name: '却下する' }))
+
+    expect(await within(dialog).findByText('却下できません。')).toBeInTheDocument()
+    expect(screen.getByRole('dialog', { name: '「名刺作成申請」を却下しますか?' })).toBeInTheDocument()
   })
 })

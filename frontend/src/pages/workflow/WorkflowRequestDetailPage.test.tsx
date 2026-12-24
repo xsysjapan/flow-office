@@ -378,6 +378,90 @@ describe('WorkflowRequestDetailPage', () => {
     })
   })
 
+  describe('rejected request is final', () => {
+    const rejectedRequest: WorkflowRequest = {
+      ...submittedRequest,
+      status: 'rejected',
+      rejected_at: '2026-07-02T00:00:00+09:00',
+      rejection_reason: '金額が規程を超えています',
+    }
+
+    it('shows "申請し直す" but neither submit nor cancel for the applicant, and says it can be resubmitted as a new request', async () => {
+      renderPage(rejectedRequest)
+
+      expect(await screen.findByRole('button', { name: '申請し直す' })).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: '提出する' })).not.toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: '取消' })).not.toBeInTheDocument()
+      expect(screen.getByText('却下された申請は、提出も取消もできません。「申請し直す」から新しい申請を作成できます。')).toBeInTheDocument()
+    })
+
+    it('hides "申請し直す" for a rejected app trust request (mcp_client)', async () => {
+      renderPage({
+        ...rejectedRequest,
+        subject_type: 'mcp_client',
+        subject: { type: 'mcp_client', client_id: 'client-1', client_name: 'Claude Desktop', redirect_host: 'claude.ai', purpose: null },
+      })
+
+      expect(await screen.findByText('却下理由: 金額が規程を超えています')).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: '申請し直す' })).not.toBeInTheDocument()
+    })
+
+    it('does not show "申請し直す" to someone other than the applicant', async () => {
+      currentUser = approver
+      renderPage(rejectedRequest)
+
+      await screen.findByText('却下理由: 金額が規程を超えています')
+      expect(screen.queryByRole('button', { name: '申請し直す' })).not.toBeInTheDocument()
+    })
+
+    it('opens the new request screen with the original content for a rejected generic request, keeping the origin id', async () => {
+      const resubmitDraft = vi.spyOn(workflowRequestsApi, 'resubmitDraftWorkflowRequest')
+
+      renderPage({
+        ...rejectedRequest,
+        subject_type: null,
+        request_type: requestTypeWith('general', [{ key: 'amount', label: '金額', type: 'number', required: true }]),
+      })
+      await userEvent.click(await screen.findByRole('button', { name: '申請し直す' }))
+
+      expect(await screen.findByTestId('new-request-location')).toHaveTextContent(
+        '/requests/new?type=general&resubmissionOf=workflow-request-1&approver=approver-1&amount=1200',
+      )
+      expect(resubmitDraft).not.toHaveBeenCalled()
+    })
+
+    it('shows the previous rejection reason with a link to the previous request on the new request', async () => {
+      renderPage({
+        ...submittedRequest,
+        resubmission_of: 'workflow-request-0',
+        is_resubmission_of_rejected: true,
+        resubmission_rejected: {
+          reason: '金額が規程を超えています',
+          rejected_by: { id: 'approver-1', name: '承認者花子' },
+          rejected_at: '2026-06-30T00:00:00+09:00',
+        },
+      })
+
+      expect(await screen.findByText('前の申請の却下理由')).toBeInTheDocument()
+      expect(screen.getByText('金額が規程を超えています')).toBeInTheDocument()
+      expect(screen.getByText(/^承認者花子・/)).toBeInTheDocument()
+      expect(screen.getByRole('link', { name: '前回の申請を開く' })).toHaveAttribute('href', '/requests/workflow-request-0')
+      expect(screen.queryByText('前回の差戻しの理由')).not.toBeInTheDocument()
+    })
+
+    it('shows the previous return reason (not the rejection) when the origin was returned', async () => {
+      renderPage({
+        ...submittedRequest,
+        resubmission_of: 'workflow-request-0',
+        resubmission_returned: { comment: '金額を確認してください', returned_by: { id: 'approver-1', name: '承認者花子' }, returned_at: null },
+        resubmission_rejected: null,
+      })
+
+      expect(await screen.findByText('前回の差戻しの理由')).toBeInTheDocument()
+      expect(screen.queryByText('前の申請の却下理由')).not.toBeInTheDocument()
+    })
+  })
+
   it('cancels the request with a reason via the confirmation dialog', async () => {
     vi.spyOn(workflowRequestsApi, 'cancelWorkflowRequest').mockResolvedValue({
       ...submittedRequest,
@@ -621,7 +705,7 @@ describe('WorkflowRequestDetailPage', () => {
     expect(screen.queryByText('purpose')).not.toBeInTheDocument()
   })
 
-  it('shows a reject button (with reason dialog) for the approver only on asset_loan requests', async () => {
+  it('shows a reject button (with reason dialog) for the approver on an asset_loan request', async () => {
     currentUser = approver
     vi.spyOn(assetApi, 'getAsset').mockResolvedValue(asset)
     renderPage(assetLoanRequest)
@@ -629,21 +713,65 @@ describe('WorkflowRequestDetailPage', () => {
     expect(await screen.findByRole('button', { name: '却下' })).toBeInTheDocument()
   })
 
-  it('does not show a reject button for non-asset_loan requests', async () => {
+  it('shows a reject button for the approver on a generic request', async () => {
     currentUser = approver
     renderPage(submittedRequest)
 
     await screen.findByRole('button', { name: '承認する' })
-    expect(screen.queryByRole('button', { name: '却下' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '却下' })).toBeInTheDocument()
   })
 
-  it('does not show a reject button for a request that has a business subject (subject_type), even if asset_loan', async () => {
+  it('shows a reject button for the approver on a request that has a business subject (paid leave)', async () => {
     currentUser = approver
-    vi.spyOn(assetApi, 'getAsset').mockResolvedValue(asset)
-    renderPage({ ...assetLoanRequest, subject_type: 'paid_leave_request' })
+    renderPage({ ...submittedRequest, subject_type: 'paid_leave_request', subject: undefined })
+
+    await screen.findByRole('button', { name: '承認する' })
+    expect(screen.getByRole('button', { name: '却下' })).toBeInTheDocument()
+  })
+
+  it('does not show a reject button for an app trust request (mcp_client), which is rejected only by returning it', async () => {
+    currentUser = approver
+    renderPage({
+      ...submittedRequest,
+      subject_type: 'mcp_client',
+      subject: { type: 'mcp_client', client_id: 'client-1', client_name: 'Claude Desktop', redirect_host: 'claude.ai', purpose: null },
+    })
 
     await screen.findByRole('button', { name: '承認する' })
     expect(screen.queryByRole('button', { name: '却下' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '差戻す' })).toBeInTheDocument()
+  })
+
+  it('does not show a reject button for the applicant', async () => {
+    renderPage(submittedRequest)
+
+    await screen.findByRole('button', { name: '取消' })
+    expect(screen.queryByRole('button', { name: '却下' })).not.toBeInTheDocument()
+  })
+
+  it('explains that rejection is final and the applicant can resubmit as a new request in the reject dialog', async () => {
+    currentUser = approver
+    renderPage(submittedRequest)
+
+    await userEvent.click(await screen.findByRole('button', { name: '却下' }))
+
+    const dialog = await screen.findByRole('dialog', { name: '「タクシー代」を却下しますか?' })
+    expect(within(dialog).getByText('却下は最終状態です。申請者は新しい申請として出し直せます。')).toBeInTheDocument()
+  })
+
+  it('rejects a request that has a business subject with the reason (the business side gets the same result as returning)', async () => {
+    currentUser = approver
+    const rejectSpy = vi
+      .spyOn(workflowRequestsApi, 'rejectWorkflowRequest')
+      .mockResolvedValue({ ...submittedRequest, status: 'rejected' })
+    renderPage({ ...submittedRequest, subject_type: 'paid_leave_request', subject: undefined })
+
+    await userEvent.click(await screen.findByRole('button', { name: '却下' }))
+    await userEvent.type(screen.getByPlaceholderText('却下理由'), '日程が重なるため')
+    await userEvent.click(screen.getByRole('button', { name: '却下する' }))
+
+    await waitFor(() => expect(rejectSpy).toHaveBeenCalledWith('workflow-request-1', '日程が重なるため'))
+    await waitFor(() => expect(notify.success).toHaveBeenCalledWith('申請を却下しました'))
   })
 
   it('rejects an asset_loan request with a reason via the confirmation dialog', async () => {

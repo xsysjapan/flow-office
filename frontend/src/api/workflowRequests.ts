@@ -105,8 +105,9 @@ export function cancelWorkflowRequest(id: string, reason: string): Promise<Workf
 }
 
 /**
- * UC-L09相当・spec論点2-2: 却下(編集・再提出不可の終端状態)。全申請種別で共通利用可能な
- * 汎用APIだが、現時点ではフロントは備品貸出申請(asset_loan)のみ却下ボタンを露出する。
+ * 却下(最終状態。取消・同じIDでの提出はできない)。全申請種別で使える。MCP認定の依頼(mcp_client)だけは
+ * 画面から却下しない。却下された申請は「申請し直す」で新しい申請IDの申請として出し直せる
+ * (前の申請IDは`resubmission_of`で保持する。変更セット`20261224-rejection-final-state`)。
  */
 export function rejectWorkflowRequest(id: string, reason: string): Promise<WorkflowRequest> {
   return apiFetch(`/workflow-requests/${id}/reject`, { method: 'POST', body: { reason } })

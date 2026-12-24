@@ -177,16 +177,27 @@ class ApprovalToolsTest extends TestCase
         $this->assertSame([['method' => 'POST', 'path' => self::REQUEST_PATH.'/reject', 'query' => [], 'body' => ['reason' => '対象外の申請']]], $this->backendCalls());
     }
 
-    public function test_rejecting_a_business_linked_request_is_refused_with_the_guidance_to_return_it(): void
+    public function test_rejecting_a_certification_request_is_refused_with_the_guidance_to_return_it(): void
     {
         $this->fakeAccess();
-        $this->fakeRequest(422, ['message' => '業務と連携した申請は却下できません。差戻しを使ってください。']);
+        $this->fakeRequest(422, ['message' => 'このアプリの認定の依頼は却下できません。差戻しを使ってください。']);
         $this->actingAsLinkedUser(array_keys(config('mcp.scopes')));
 
         $result = $this->executeDeferred('reject_request', ['request_id' => self::REQUEST_ID, 'reason' => 'x']);
 
         $this->assertTrue($result['isError']);
         $this->assertStringContainsString('差戻しを使ってください', $result['text']);
+    }
+
+    public function test_rejecting_a_business_linked_request_is_passed_to_the_backend_and_the_reason_is_posted(): void
+    {
+        $this->fakeAccess();
+        $this->fakeRequest(200, ['id' => self::REQUEST_ID, 'status' => 'rejected']);
+        $this->actingAsLinkedUser(array_keys(config('mcp.scopes')));
+
+        $this->decodeOk($this->executeDeferred('reject_request', ['request_id' => self::REQUEST_ID, 'reason' => '日程が重なります']));
+
+        $this->assertSame([['method' => 'POST', 'path' => self::REQUEST_PATH.'/reject', 'query' => [], 'body' => ['reason' => '日程が重なります']]], $this->backendCalls());
     }
 
     public function test_a_company_without_the_workflow_feature_shows_no_approval_tool(): void

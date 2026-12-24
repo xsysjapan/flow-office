@@ -382,6 +382,7 @@ class WorkflowRequestFlowTest extends TestCase
             'approved' => 1,
             'returned' => 1,
             'cancelled' => 1,
+            'rejected' => 1,
             'all' => 5, // rejectedを含み、draftを除く
         ];
 
@@ -394,6 +395,25 @@ class WorkflowRequestFlowTest extends TestCase
         $all->assertOk()->assertJsonCount(5, 'data');
         $this->assertNotContains($draftId, collect($all->json('data'))->pluck('id')->all());
         $this->assertSame($counts, $all->json('meta.status_counts'));
+    }
+
+    public function test_index_to_approve_status_counts_rejected_is_counted_separately_from_returned(): void
+    {
+        ['applicant' => $applicant, 'approver' => $approver, 'requestType' => $requestType] = $this->makeApprovableRequestType();
+
+        $rejectedId = $this->createSubmittedRequest($applicant, $approver, $requestType, '却下申請');
+        $this->actingAs($approver)->postJson("/api/workflow-requests/{$rejectedId}/reject", ['reason' => '要件を満たしていません'])->assertOk();
+
+        $returnedId = $this->createSubmittedRequest($applicant, $approver, $requestType, '差戻し申請');
+        $this->actingAs($approver)->postJson("/api/workflow-requests/{$returnedId}/return", ['comment' => '修正してください'])->assertOk();
+
+        $counts = ['submitted' => 0, 'approved' => 0, 'returned' => 1, 'cancelled' => 0, 'rejected' => 1, 'all' => 2];
+
+        $this->assertSame($counts, $this->actingAs($approver)->getJson('/api/workflow-requests/to-approve?status=rejected')->json('meta.status_counts'));
+        $this->actingAs($approver)->getJson('/api/workflow-requests/to-approve?status=rejected')
+            ->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.id', $rejectedId);
     }
 
     public function test_index_to_approve_status_counts_follow_year_month_but_not_status_or_page(): void
@@ -409,8 +429,8 @@ class WorkflowRequestFlowTest extends TestCase
         $this->createSubmittedRequest($applicant, $approver, $requestType, '7月の承認待ち申請');
         $this->travelBack();
 
-        $allMonths = ['submitted' => 2, 'approved' => 1, 'returned' => 0, 'cancelled' => 0, 'all' => 3];
-        $juneOnly = ['submitted' => 1, 'approved' => 1, 'returned' => 0, 'cancelled' => 0, 'all' => 2];
+        $allMonths = ['submitted' => 2, 'approved' => 1, 'returned' => 0, 'cancelled' => 0, 'rejected' => 0, 'all' => 3];
+        $juneOnly = ['submitted' => 1, 'approved' => 1, 'returned' => 0, 'cancelled' => 0, 'rejected' => 0, 'all' => 2];
 
         $this->assertSame($allMonths, $this->actingAs($approver)->getJson('/api/workflow-requests/to-approve')->json('meta.status_counts'));
         $this->assertSame($allMonths, $this->actingAs($approver)->getJson('/api/workflow-requests/to-approve?status=approved')->json('meta.status_counts'));
@@ -430,11 +450,11 @@ class WorkflowRequestFlowTest extends TestCase
         $this->createSubmittedRequest($applicant, $otherApprover, $requestType, '他人が承認者の申請');
 
         $this->assertSame(
-            ['submitted' => 0, 'approved' => 0, 'returned' => 0, 'cancelled' => 0, 'all' => 0],
+            ['submitted' => 0, 'approved' => 0, 'returned' => 0, 'cancelled' => 0, 'rejected' => 0, 'all' => 0],
             $this->actingAs($approver)->getJson('/api/workflow-requests/to-approve?status=all')->json('meta.status_counts'),
         );
         $this->assertSame(
-            ['submitted' => 1, 'approved' => 0, 'returned' => 0, 'cancelled' => 0, 'all' => 1],
+            ['submitted' => 1, 'approved' => 0, 'returned' => 0, 'cancelled' => 0, 'rejected' => 0, 'all' => 1],
             $this->actingAs($otherApprover)->getJson('/api/workflow-requests/to-approve')->json('meta.status_counts'),
         );
     }

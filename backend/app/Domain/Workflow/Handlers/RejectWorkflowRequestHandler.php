@@ -31,16 +31,13 @@ class RejectWorkflowRequestHandler implements CommandHandler
 
         $workflowRequest = WorkflowRequest::query()->findOrFail($command->workflowRequestId);
 
-        // 連携からは、MCPクライアントの認定の依頼の申請を却下させない(画面からのみ)。
-        if ($workflowRequest->subject_type === self::MCP_CLIENT_SUBJECT_TYPE
-            && $this->operationContext->current()->operationRoute === OperationContext::ROUTE_INTEGRATION
-        ) {
-            throw new DomainRuleException('このアプリの認定は、連携からは却下できません。画面から行ってください。');
-        }
+        // MCPクライアントの認定の依頼は却下できない(差戻しを使う)。連携からは、既存の案内を返す(画面からのみ)。
+        if ($workflowRequest->subject_type === self::MCP_CLIENT_SUBJECT_TYPE) {
+            if ($this->operationContext->current()->operationRoute === OperationContext::ROUTE_INTEGRATION) {
+                throw new DomainRuleException('このアプリの認定は、連携からは却下できません。画面から行ってください。');
+            }
 
-        // 業務側(subject_type)を持つ申請は、却下すると業務側が申請中のまま残り行き詰まるため却下できない(論点16)。
-        if ($workflowRequest->subject_type !== null) {
-            throw new DomainRuleException('業務と連携した申請は却下できません。差戻しを使ってください。');
+            throw new DomainRuleException('このアプリの認定の依頼は却下できません。差戻しを使ってください。');
         }
 
         if ($workflowRequest->status !== WorkflowRequestStatus::SUBMITTED) {

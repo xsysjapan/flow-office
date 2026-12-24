@@ -48,7 +48,7 @@ class DecideApprovalRequestTest extends TestCase
 
     public function test_a_422_is_rethrown_with_the_backend_message(): void
     {
-        $backend = (new FakeBackendPort)->respond('POST /workflow-requests/'.self::ID.'/reject', new BackendApiException('業務と連携した申請は却下できません。', 422, null));
+        $backend = (new FakeBackendPort)->respond('POST /workflow-requests/'.self::ID.'/reject', new BackendApiException('提出済みの申請のみ却下できます。', 422, null));
 
         $this->expectException(BackendApiException::class);
         (new DecideApprovalRequest($backend))->reject(self::ID, 'x');
