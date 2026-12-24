@@ -18,13 +18,13 @@ class DeleteAttendancePunchTool extends FlowOfficeTool
 {
     protected string $name = 'delete_attendance_punch';
 
-    protected string $description = '打刻を削除する(UC-A014)。利用者の指示時のみ。punch_idはget_my_attendance_eventsのid(active)。';
+    protected string $description = '打刻を削除する(UC-A014)。利用者の指示時のみ。punch_idはget_my_attendance_eventsのid(active)。reasonは利用者が言った場合だけ、利用者の言葉で入れる。AIが推測・作文して入れない。言われていなければ省略する。';
 
     public function schema(JsonSchema $schema): array
     {
         return [
             'punch_id' => $schema->string()->format('uuid')->required(),
-            'reason' => $schema->string()->required(),
+            'reason' => $schema->string(),
         ];
     }
 
@@ -57,7 +57,7 @@ class DeleteAttendancePunchTool extends FlowOfficeTool
     {
         return [
             'punch_id' => ['required', 'uuid'],
-            'reason' => ['required', 'string'],
+            'reason' => ['nullable', 'string'],
         ];
     }
 
@@ -68,8 +68,23 @@ class DeleteAttendancePunchTool extends FlowOfficeTool
         ];
     }
 
+    /** 空文字の reason は未指定(null)として扱う(送らない)。 */
+    protected function normalizeInput(array $input): array
+    {
+        if (($input['reason'] ?? null) === '') {
+            $input['reason'] = null;
+        }
+
+        return $input;
+    }
+
     protected function run(Request $request, BackendApiClient $client, McpUser $user): mixed
     {
-        return (new DeleteAttendancePunch($client))->handle((string) $request->get('punch_id'), (string) $request->get('reason'));
+        $reason = $request->get('reason');
+
+        return (new DeleteAttendancePunch($client))->handle(
+            (string) $request->get('punch_id'),
+            $reason === null ? null : (string) $reason,
+        );
     }
 }

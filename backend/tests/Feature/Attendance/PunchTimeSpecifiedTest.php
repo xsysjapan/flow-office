@@ -15,8 +15,8 @@ use Tests\TestCase;
 
 /**
  * 打刻の「時刻指定」の区別(is_time_specified)の入口ごとの値(変更セット 20261224-punch-time-specified 決定2・4)、
- * 未来時刻の拒否(決定7)、訂正の時刻指定(決定4・10は PunchInputSourceTest)、限定トークンの訂正・削除(決定9)。
- * 基準時刻は2026-07-09 12:00(JST)に固定し、未来時刻の判定を決まった値で確かめる。
+ * 未来時刻は拒否しない(決定7)、訂正の時刻指定(決定4・10は PunchInputSourceTest)、限定トークンの訂正・削除(決定9)。
+ * 基準時刻は2026-07-09 12:00(JST)に固定する。
  */
 class PunchTimeSpecifiedTest extends TestCase
 {
@@ -122,45 +122,26 @@ class PunchTimeSpecifiedTest extends TestCase
         $this->assertSame(true, Arr::get($this->eventProperties('attendance_punch.corrected')[0], 'isTimeSpecified'));
     }
 
-    public function test_a_punch_five_minutes_ahead_is_accepted_and_six_minutes_ahead_is_rejected(): void
+    public function test_a_punch_with_a_future_time_is_recorded_as_time_specified(): void
     {
+        // 未来時刻は拒否しない(変更セット 20261224-punch-time-specified 決定7・利用者の指示 2026-12-24)。
+        // 手動の記録か正しい記録かが分かれば足りる。
         $employee = User::factory()->create();
+        $future = Carbon::now()->addDay()->setTime(9, 0, 0)->format('Y-m-d\TH:i:sP');
 
         $this->actingAs($employee)->postJson('/api/attendance-punches', [
-            'work_date' => self::WORK_DATE,
+            'work_date' => Carbon::parse($future)->toDateString(),
             'punch_type' => 'clock_in',
-            'punched_at' => self::WORK_DATE.'T12:05:00+09:00',
-        ])->assertSuccessful();
+            'punched_at' => $future,
+        ])->assertSuccessful()->assertJsonPath('is_time_specified', true);
 
-        $this->actingAs($employee)->postJson('/api/attendance-punches', [
-            'work_date' => self::WORK_DATE,
-            'punch_type' => 'clock_out',
-            'punched_at' => self::WORK_DATE.'T12:06:00+09:00',
-        ])->assertStatus(422)->assertJsonPath('message', '未来の時刻は指定できません。');
-
+        $this->assertTrue((bool) $this->punchOf($employee)->is_time_specified);
         $this->assertSame(1, AttendancePunch::query()->where('user_id', $employee->id)->count());
     }
 
-    public function test_the_future_check_compares_absolute_instants_across_offsets(): void
+    public function test_a_correction_and_a_deletion_without_a_reason_succeed(): void
     {
-        // 基準 12:00+09:00 = 03:00Z。UTCで表した +5分(03:05Z)は可、+6分(03:06Z)は不可。
-        $employee = User::factory()->create();
-
-        $this->actingAs($employee)->postJson('/api/attendance-punches', [
-            'work_date' => self::WORK_DATE,
-            'punch_type' => 'clock_in',
-            'punched_at' => '2026-07-09T03:05:00Z',
-        ])->assertSuccessful();
-
-        $this->actingAs($employee)->postJson('/api/attendance-punches', [
-            'work_date' => self::WORK_DATE,
-            'punch_type' => 'clock_out',
-            'punched_at' => '2026-07-09T03:06:00Z',
-        ])->assertStatus(422);
-    }
-
-    public function test_a_correction_to_a_future_time_is_rejected_and_nothing_changes(): void
-    {
+        // 訂正・削除の reason は任意(利用者の指示 2026-12-24)。省略した場合は null で記録し、作り直しても一致する。
         $employee = User::factory()->create();
         $this->actingAs($employee)->postJson('/api/attendance-punches', [
             'work_date' => self::WORK_DATE,
@@ -171,12 +152,14 @@ class PunchTimeSpecifiedTest extends TestCase
 
         $this->actingAs($employee)->putJson("/api/attendance-punches/{$original->id}", [
             'punch_type' => 'clock_in',
-            'punched_at' => self::WORK_DATE.'T12:06:00+09:00',
-            'reason' => '誤り',
-        ])->assertStatus(422)->assertJsonPath('message', '未来の時刻は指定できません。');
+            'punched_at' => self::WORK_DATE.'T08:50:00+09:00',
+        ])->assertSuccessful();
+        $this->assertNull(Arr::get($this->eventProperties('attendance_punch.corrected')[0], 'reason'));
+        $corrected = $this->punchOf($employee);
 
-        $this->assertSame('active', $this->punchOf($employee)->status);
-        $this->assertSame(1, AttendancePunch::query()->where('user_id', $employee->id)->count());
+        $this->actingAs($employee)->deleteJson("/api/attendance-punches/{$corrected->id}")->assertSuccessful();
+        $this->assertNull(Arr::get($this->eventProperties('attendance_punch.deleted')[0], 'reason'));
+        $this->assertSame('deleted', $this->punchOf($employee, 'deleted')->status);
     }
 
     public function test_a_limited_token_with_punch_correct_can_correct_and_delete_its_own_punch(): void

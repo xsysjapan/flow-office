@@ -472,16 +472,17 @@ backendの`GET /users/search`を`permission=approval.execute&matches_any_scope=1
 - 時刻を省略すると従来どおり今の時刻で記録する(`/attendance/*`。`is_time_specified=false`)。
 - `punched_at`(ISO8601・**オフセット必須**。利用者のオフセットは`get_my_profile`のタイムゾーンから求める)を指定すると、
   時刻指定の打刻として`POST /attendance-punches`で記録する(`is_time_specified=true`。`work_date`は省略時`punched_at`の日付)。
-  時刻指定には`attendance.entry`の機能が要る(無い会社は記録せず案内を返す)。未来時刻などbackendの422はメッセージをそのまま返す。
+  時刻指定には`attendance.entry`の機能が要る(無い会社は記録せず案内を返す)。未来時刻は拒否しない(backendへそのまま送る)。backendの422はメッセージをそのまま返す。
   応答に「記録した。日次勤怠への反映は`get_my_attendance_day`で確認する(提出済みの月は反映されない)」を添える
   (変更セット `20261224-punch-time-specified` 決定7)。
 
 **打刻の訂正・削除**(`attendance:self:punch_correct`スコープが必要。要権限`attendance.update`・要Feature`attendance.entry`)
 
-- `correct_attendance_punch`(遅延ロード・注釈なし): `PUT /attendance-punches/{id}`で訂正する(`punch_type`・`punched_at`(オフセット必須)・`reason`)。訂正後の行は時刻指定の打刻になる。
-- `delete_attendance_punch`(直接公開・`IsDestructive`): `DELETE /attendance-punches/{id}`で削除する(`reason`)。
+- `correct_attendance_punch`(遅延ロード・注釈なし): `PUT /attendance-punches/{id}`で訂正する(`punch_type`・`punched_at`(オフセット必須)・`reason`任意)。訂正後の行は時刻指定の打刻になる。
+- `delete_attendance_punch`(直接公開・`IsDestructive`): `DELETE /attendance-punches/{id}`で削除する(`reason`任意)。
+- `reason`は任意。指定したときだけbackendへ送り、無ければ本文に含めない。利用者が言った場合だけ利用者の言葉で入れ、AIが推測・作文して入れない(ツール説明に明記)。
 - `punch_id`は`get_my_attendance_events`の`id`で、`status=active`のものだけが対象(訂正済み・削除済みは422)。
-  `reason`は利用者の言葉を使い、AIが作らない。提出済みの月・他人の打刻・未来時刻はbackendが拒否する。
+  提出済みの月・他人の打刻はbackendが拒否する。
 
 **休暇の申請・取消**(`leave:self:create`スコープが必要。変更セット `20261224-mcp-leave-requests`)
 

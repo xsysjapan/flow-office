@@ -882,8 +882,8 @@ WHERE m.status = 'submitted'
 - 手順: マイグレーション(`attendance_punches.is_time_specified` の列追加。データは補正しない)→ 配備 →
   管理画面の運用コマンド「打刻の時刻指定の区別(過去データの作り直し)」(`attendance:backfill-punch-time-specified`)で
   試し実行 → 結果の確認と本番実行の許可 → 管理画面で実行 → 2回目の試し実行で「対象なし」。
-- 試し実行の出力: 訂正=true・端末/system/integration=false・web は変更しない・判別できない旧値(`ic_card`・`mobile`等)は変更しない、
-  の件数。判別できない旧値の一覧を確認してから本実行する。
+- 試し実行の出力: 訂正=true・web の記録(秒0なら true、秒ありなら false)・端末/system/integration=false・判別できない旧値
+  (`ic_card`・`mobile`等)は変更しない、の件数と、入力元(source)別の一覧、`web` で秒0の件数。判別できない旧値の一覧を確認してから本実行する。
 - 本実行: バックアップ表(`stored_events_backup_punch_time_<日時>`)を作り、`stored_events` の対象イベントに `isTimeSpecified` を書き込み、
   ReadModel を作り直して検証する(打刻以外のテーブルが変わらないこと、打刻の行の内容が変わらないことを確かめる)。
   実行中は全利用者がメンテナンス中(全API 503)になる。日次バッチの時刻(1:00〜2:20)を避けること。

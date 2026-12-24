@@ -181,7 +181,8 @@
 - `attendance_punch.recorded` (payloadに`isTimeSpecified`(?bool。既定null。時刻指定の区別。
   入口ごとの値は docs/07 UC-A012。過去イベントの`null`は旧データで判別できないこと。変更セット
   20261224-punch-time-specified。過去の`recorded`は運用コマンド`attendance:backfill-punch-time-specified`で
-  `device:*`・`system`・`integration*`を`false`に作り直す。`source=web`は書き換えない)を追加。
+  `device:*`・`system`・`integration*`を`false`に作り直す。`source=web`は`punchedAt`の秒以下が全て0なら`true`、
+  0でなければ`false`に作り直す)を追加。
   payloadに`deviceId`/`authenticationKeyId`/`actorUserId`/
   `integrationId`/`isOffline`/`idempotencyKey`/`requestId`を追加。docs/23〜docs/25の端末・
   認証キー・アプリ連携経由の打刻に対応するための追記であり、イベント種別自体は増やさない。
@@ -189,11 +190,11 @@
   欠けた過去イベントは復元できないため`EventRestorabilityChecker`で報告される(要確認。変更セット
   20261220-input-source-display 参照))。`source`は`web`・`integration:<client_type>`・`device:<device_type>`の
   いずれか(リクエストの申告値は使わない)
-- `attendance_punch.corrected` (UC-A013 打刻ログを訂正する。payloadに`integrationId`・`isTimeSpecified`(?bool。
+- `attendance_punch.corrected` (UC-A013 打刻ログを訂正する。payloadの`reason`は任意(nullable)。payloadに`integrationId`・`isTimeSpecified`(?bool。
   訂正後の行は常に`true`。過去の訂正も運用コマンドで`true`に作り直した)を含む。
   訂正後の行の`source`・`integrationId`は、訂正した操作の入力元(`PunchInputSource`)で決める。
   元の打刻の入力元は引き継がない(変更セット 20261224-punch-time-specified 決定10。過去の訂正の行は変更しない))
-- `attendance_punch.deleted` (UC-A014 打刻ログを削除する)
+- `attendance_punch.deleted` (UC-A014 打刻ログを削除する。payloadの`reason`は任意(nullable)。利用者が理由を言った場合のみ入れる)
 - `attendance_day.synced_from_punches`
 - `attendance_day.live_status_synced` (打刻ログがまだ矛盾なく1日分の勤務として組み立て
   られない間(出勤のみ・休憩開始のみ等)に、最新の打刻から`attendance_days.status`のみを

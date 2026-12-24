@@ -5,7 +5,7 @@ namespace App\Mcp\Support;
 /**
  * 時刻指定の入力(打刻・訂正の punched_at)の形式。ISO8601で、オフセットを必ず付ける(例: 2026-12-24T09:00:00+09:00)。
  * オフセットの無い時刻は、どのタイムゾーンの時刻か決められないため受け付けない(利用者のタイムゾーンは get_my_profile で確認する)。
- * 日付の妥当性・未来時刻などの業務の判定はbackendが行う。
+ * 日付の妥当性などの業務の判定はbackendが行う。
  */
 final class OffsetDateTime
 {

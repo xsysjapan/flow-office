@@ -6,7 +6,6 @@ use App\Domain\Attendance\Aggregates\AttendancePunchAggregate;
 use App\Domain\Attendance\Commands\CorrectAttendancePunch;
 use App\Domain\Attendance\Services\AttendanceDayPunchSyncer;
 use App\Domain\Attendance\Services\AttendanceEditGuard;
-use App\Domain\Attendance\Support\PunchFutureTimeRule;
 use App\Domain\Attendance\Support\PunchInputSource;
 use App\Domain\EventSourcing\Contracts\Command;
 use App\Domain\EventSourcing\Contracts\CommandHandler;
@@ -28,7 +27,6 @@ use Spatie\EventSourcing\AggregateRoots\AggregateRoot;
  *
  * 訂正は利用者が時刻を入力した操作なので、訂正後の行は常に時刻指定(is_time_specified=true)とする。
  * 訂正後の行の入力元(source・integration_id)は、訂正した操作の入力元にする(原則11。元の打刻の入力元は引き継がない)。
- * 訂正後の時刻の未来時刻は拒否する(PunchFutureTimeRule)。
  *
  * 打刻の訂正と、それによって生じる日次勤怠への反映は、`AggregateRoot::persistInTransaction()`
  * で1トランザクションにまとめて記録する。
@@ -59,8 +57,6 @@ class CorrectAttendancePunchHandler implements CommandHandler
             ->whereDate('work_date', $workDate)
             ->first();
         $this->guard->assertMutable($day, $original->user_id, $workDate);
-
-        PunchFutureTimeRule::assertNotFuture($command->punchedAt);
 
         // 入力元は訂正操作の文脈(認証情報)から決める。リクエストの申告値は使わない(PunchInputSource)。
         $context = $this->operationContext->current();

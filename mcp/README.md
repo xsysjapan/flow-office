@@ -276,7 +276,8 @@ docs/25-usecases-integrations-mcp.md「MCPツール一覧」に対応する全43
 **時刻指定の打刻と訂正・削除**(変更セット `20261224-punch-time-specified`): 打刻4ツールは任意の`punched_at`(ISO8601・オフセット必須)と
 `work_date`を受ける。`punched_at`を指定すると`POST /attendance-punches`(時刻指定)で記録し、`attendance.entry`が無い会社は案内を返す
 (宣言は`attendance.clock`のまま。`ToolRouteRequirementsTest`の`FEATURES_CHECKED_IN_RUN`で例外を記録)。`correct_attendance_punch`・
-`delete_attendance_punch`は`attendance:self:punch_correct`。
+`delete_attendance_punch`は`attendance:self:punch_correct`。訂正・削除の`reason`は任意(利用者が言った場合だけ利用者の言葉で入れ、
+AIが推測・作文しない。無ければ本文に含めない)。未来時刻はMCPでは拒否しない(backendへそのまま送る)。
 
 **休暇の申請・取消**(変更セット `20261224-mcp-leave-requests`): `request_leave`は`kind`(paid・special・compensatory・shift_swap)で項目を検証してから、
 直接申請`POST /{kind}/requests`を呼ぶ。backendが`error_code=approval_required`(承認必須の会社)で拒否したときだけ、`approver_user_id`が

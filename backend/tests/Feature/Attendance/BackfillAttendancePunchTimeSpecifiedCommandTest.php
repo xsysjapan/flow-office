@@ -7,6 +7,7 @@ use App\Domain\EventSourcing\Rebuild\ReadModelRebuilder;
 use App\Models\AttendancePunch;
 use App\Models\IntegrationClientType;
 use App\Models\IntegrationScopeType;
+use App\Models\User;
 use App\Services\EventSourcing\ReadModelRebuildRunService;
 use Illuminate\Foundation\Testing\DatabaseMigrations;
 use Illuminate\Support\Arr;
@@ -18,12 +19,14 @@ use Tests\TestCase;
 
 /**
  * 運用コマンド attendance:backfill-punch-time-specified(過去の打刻イベントに isTimeSpecified を書き込む。
- * 変更セット 20261224-punch-time-specified 決定3)のシナリオテスト。
+ * 変更セット 20261224-punch-time-specified 決定3・11)のシナリオテスト。
  *
  * 旧形式(isTimeSpecifiedの無いイベント)の打刻を作り、次を確かめる:
- * - 訂正は true、端末・integration の押した時刻は false、web(判別できない)と旧い自由記述の source は null のまま。
+ * - 訂正は true。source=web の記録は punchedAt の秒以下が全て0なら true、0でなければ false(ミリ秒を含む)。
+ * - 端末・integration の押した時刻は false。旧い自由記述の source(mobile)は推測せず null のまま。
  * - 試し実行は何も変えない。本実行はバックアップ表と補正ログを残し、作り直しの後も同じ結果になる。
- * - 2回目は対象なし(冪等)。
+ * - 訂正行の actor_user_id は、旧Projectorで空だったものが訂正した利用者で埋まる(それ以外の列は変わらない)。
+ * - 2回目は対象なし(冪等)。判定できない punchedAt の形式があれば止めて何も書かない。
  * 実際に全テーブルを空にして再生するので DatabaseMigrations を使う。
  */
 class BackfillAttendancePunchTimeSpecifiedCommandTest extends TestCase
@@ -56,25 +59,35 @@ class BackfillAttendancePunchTimeSpecifiedCommandTest extends TestCase
         parent::tearDown();
     }
 
+    /** Web(POST /attendance-punches)で1件記録し、その行IDを返す。 */
+    private function webPunch(User $user, string $punchedAt, string $punchType = 'clock_in'): string
+    {
+        $this->actingAsEventUser($user)->postJson('/api/attendance-punches', [
+            'work_date' => self::WORK_DATE, 'punch_type' => $punchType, 'punched_at' => $punchedAt,
+        ])->assertSuccessful();
+
+        return (string) AttendancePunch::query()->where('user_id', $user->id)->value('id');
+    }
+
     /**
      * 旧形式の打刻を作る。
-     * - A: Web(store・source=web)で記録し、訂正する → 元の行(recorded・web)は null、訂正後の行(corrected)は true になる。
+     * - A: Web で 09:00:00 に記録し、08:50:00 に訂正する → 元の行(web・0秒)は true、訂正後の行(corrected)は true。
      * - B: 連携(MCP)の出勤ボタン → source=integration:mcp_client → false。
-     * - C: 旧 store で device:nfc_reader と申告された行(端末経路の値として扱う) → false。
+     * - C: 旧 store で device:nfc_reader と申告された行 → false。
      * - D: 旧 store で mobile と申告された行(端末経路では書かれていない値) → null のまま。
+     * - E: Web で 13:00:01 → 秒ありで false。F: Web で 13:00:00.250 → ミリ秒があるので false。G: Web で 14:00:00 → 0秒で true。
      * 最後に isTimeSpecified を全イベントから取り除き、作り直す(旧イベントの形で再生した状態)。
+     * A の訂正行の actor_user_id は、旧Projectorが入れなかった状態(null)に戻す。
      *
-     * @return array{a_original: string, a_corrected: string, b: string, c: string, d: string}
+     * @return array<string, string> 行ID・利用者IDのキー
      */
     private function buildLegacyWorld(): array
     {
         $a = $this->createEventUser('Punch A');
-        $this->actingAsEventUser($a)->postJson('/api/attendance-punches', [
-            'work_date' => self::WORK_DATE, 'punch_type' => 'clock_in', 'punched_at' => self::WORK_DATE.'T09:00:00+09:00',
-        ])->assertSuccessful();
-        $aOriginal = (string) AttendancePunch::query()->where('user_id', $a->id)->value('id');
+        $aOriginal = $this->webPunch($a, self::WORK_DATE.'T09:00:00+09:00');
+        // 理由を省略した訂正(reason は任意)。作り直しでも null のまま一致する。
         $this->actingAsEventUser($a)->putJson("/api/attendance-punches/{$aOriginal}", [
-            'punch_type' => 'clock_in', 'punched_at' => self::WORK_DATE.'T08:50:00+09:00', 'reason' => '時刻の誤り',
+            'punch_type' => 'clock_in', 'punched_at' => self::WORK_DATE.'T08:50:00+09:00',
         ])->assertSuccessful();
         $aCorrected = (string) AttendancePunch::query()->where('user_id', $a->id)->where('status', 'active')->value('id');
 
@@ -90,18 +103,23 @@ class BackfillAttendancePunchTimeSpecifiedCommandTest extends TestCase
         $bPunch = (string) AttendancePunch::query()->where('user_id', $b->id)->value('id');
 
         $c = $this->createEventUser('Punch C');
-        $this->actingAsEventUser($c)->postJson('/api/attendance-punches', [
-            'work_date' => self::WORK_DATE, 'punch_type' => 'clock_in', 'punched_at' => self::WORK_DATE.'T10:00:00+09:00',
-        ])->assertSuccessful();
-        $cPunch = (string) AttendancePunch::query()->where('user_id', $c->id)->value('id');
-        $this->setRecordedSource($cPunch, 'device:nfc_reader');
+        $cPunch = $this->webPunch($c, self::WORK_DATE.'T10:00:00+09:00');
+        $this->setRecordedField($cPunch, 'source', 'device:nfc_reader');
 
         $d = $this->createEventUser('Punch D');
-        $this->actingAsEventUser($d)->postJson('/api/attendance-punches', [
-            'work_date' => self::WORK_DATE, 'punch_type' => 'clock_in', 'punched_at' => self::WORK_DATE.'T11:00:00+09:00',
-        ])->assertSuccessful();
-        $dPunch = (string) AttendancePunch::query()->where('user_id', $d->id)->value('id');
-        $this->setRecordedSource($dPunch, 'mobile');
+        $dPunch = $this->webPunch($d, self::WORK_DATE.'T11:00:00+09:00');
+        $this->setRecordedField($dPunch, 'source', 'mobile');
+
+        $e = $this->createEventUser('Punch E');
+        $ePunch = $this->webPunch($e, self::WORK_DATE.'T13:00:00+09:00');
+        $this->setRecordedField($ePunch, 'punchedAt', self::WORK_DATE.'T13:00:01+09:00');
+
+        $f = $this->createEventUser('Punch F');
+        $fPunch = $this->webPunch($f, self::WORK_DATE.'T13:30:00+09:00');
+        $this->setRecordedField($fPunch, 'punchedAt', self::WORK_DATE.'T13:30:00.250+09:00');
+
+        $g = $this->createEventUser('Punch G');
+        $gPunch = $this->webPunch($g, self::WORK_DATE.'T14:00:00+09:00');
 
         // 旧形式: isTimeSpecified の無いイベントで作り直す。
         $this->app['auth']->forgetGuards();
@@ -111,20 +129,32 @@ class BackfillAttendancePunchTimeSpecifiedCommandTest extends TestCase
             DB::table('stored_events')->where('id', $row->id)->update(['event_properties' => json_encode($properties, JSON_UNESCAPED_UNICODE)]);
         }
         (new ReadModelRebuilder)->rebuild(false);
+        // 旧Projectorは訂正行の actor_user_id を入れていなかった状態を再現する。
+        DB::table('attendance_punches')->where('id', $aCorrected)->update(['actor_user_id' => null]);
 
-        return ['a_original' => $aOriginal, 'a_corrected' => $aCorrected, 'b' => $bPunch, 'c' => $cPunch, 'd' => $dPunch];
+        return [
+            'a' => $a->id,
+            'a_original' => $aOriginal,
+            'a_corrected' => $aCorrected,
+            'b' => $bPunch,
+            'c' => $cPunch,
+            'd' => $dPunch,
+            'e' => $ePunch,
+            'f' => $fPunch,
+            'g' => $gPunch,
+        ];
     }
 
-    /** 記録イベント(recorded)のsourceを旧い値に書き換える(旧コードで書かれた行の再現)。 */
-    private function setRecordedSource(string $punchId, string $source): void
+    /** 記録イベント(recorded)の項目を書き換える(旧コードで書かれた値の再現)。 */
+    private function setRecordedField(string $punchId, string $key, string $value): void
     {
         $row = DB::table('stored_events')->where('event_class', 'attendance_punch.recorded')->where('aggregate_uuid', $punchId)->first();
         $properties = json_decode((string) $row->event_properties, true);
-        $properties['source'] = $source;
+        $properties[$key] = $value;
         DB::table('stored_events')->where('id', $row->id)->update(['event_properties' => json_encode($properties, JSON_UNESCAPED_UNICODE)]);
     }
 
-    /** @return array<string, mixed> 打刻の行ID => is_time_specified */
+    /** @return array<string, bool|null> 打刻の行ID => is_time_specified */
     private function flags(): array
     {
         return DB::table('attendance_punches')->orderBy('id')->pluck('is_time_specified', 'id')
@@ -170,7 +200,7 @@ class BackfillAttendancePunchTimeSpecifiedCommandTest extends TestCase
         $this->assertSame([], array_values(array_filter($this->flags(), fn ($v) => $v !== null)));
     }
 
-    public function test_the_dry_run_prints_the_plan_and_changes_nothing(): void
+    public function test_the_dry_run_prints_the_plan_by_source_and_seconds_and_changes_nothing(): void
     {
         $this->buildLegacyWorld();
         $before = $this->fingerprint();
@@ -179,11 +209,14 @@ class BackfillAttendancePunchTimeSpecifiedCommandTest extends TestCase
 
         $this->assertSame(0, $code);
         $this->assertStringContainsString('試し実行', $output);
+        // web の記録: 0秒は A(元の行)と G の2件、秒ありは E と F の2件。
+        $this->assertStringContainsString('web の記録で秒0の件数: 2 件(秒ありの件数: 2 件)', $output);
+        $this->assertStringContainsString('入力元(source)', $output);
         $this->assertSame($before, $this->fingerprint());
         $this->assertSame([], $this->backupTables());
     }
 
-    public function test_the_execution_sets_the_flags_by_the_rules_and_a_later_rebuild_gives_the_same_result(): void
+    public function test_the_execution_judges_web_records_by_their_seconds_and_sets_the_other_rules(): void
     {
         $ids = $this->buildLegacyWorld();
 
@@ -191,19 +224,34 @@ class BackfillAttendancePunchTimeSpecifiedCommandTest extends TestCase
 
         $this->assertSame(0, $code, $output);
         $flags = $this->flags();
-        $this->assertTrue($flags[$ids['a_corrected']]);
-        $this->assertNull($flags[$ids['a_original']], '元の行は訂正前の内容(source=web・判別できない)のまま null');
-        $this->assertFalse($flags[$ids['b']]);
-        $this->assertFalse($flags[$ids['c']]);
+        $this->assertTrue($flags[$ids['a_original']], 'web の 09:00:00 は秒0なので true');
+        $this->assertTrue($flags[$ids['a_corrected']], '訂正は常に true');
+        $this->assertFalse($flags[$ids['b']], '連携は押した時刻で false');
+        $this->assertFalse($flags[$ids['c']], '端末は押した時刻で false');
         $this->assertNull($flags[$ids['d']], '旧い自由記述の source は推測せず null のまま');
+        $this->assertFalse($flags[$ids['e']], 'web の 13:00:01 は秒ありなので false');
+        $this->assertFalse($flags[$ids['f']], 'web の 13:30:00.250 はミリ秒があるので false');
+        $this->assertTrue($flags[$ids['g']], 'web の 14:00:00 は秒0なので true');
 
-        // 補正ログに修正前の内容を残す(訂正・端末・連携の3件)。
-        $this->assertSame(3, DB::table('stored_event_corrections')->where('correction_key', 'punch-time-specified-20261224')->count());
+        // 補正ログに修正前の内容を残す(書き換えた7件)。
+        $this->assertSame(7, DB::table('stored_event_corrections')->where('correction_key', 'punch-time-specified-20261224')->count());
         $this->assertCount(1, $this->backupTables());
+    }
+
+    public function test_the_corrected_row_gets_the_correcting_user_as_actor_and_a_rebuild_gives_the_same_result(): void
+    {
+        $ids = $this->buildLegacyWorld();
+        $this->assertNull(AttendancePunch::query()->find($ids['a_corrected'])->actor_user_id);
+
+        [$code, $output] = $this->runCommand(true);
+
+        $this->assertSame(0, $code, $output);
+        $this->assertSame($ids['a'], AttendancePunch::query()->find($ids['a_corrected'])->actor_user_id);
 
         $after = $this->flags();
         (new ReadModelRebuilder)->rebuild(false);
         $this->assertSame($after, $this->flags());
+        $this->assertSame($ids['a'], AttendancePunch::query()->find($ids['a_corrected'])->actor_user_id);
     }
 
     public function test_running_it_again_changes_nothing(): void
@@ -220,20 +268,18 @@ class BackfillAttendancePunchTimeSpecifiedCommandTest extends TestCase
         $this->assertCount(1, $this->backupTables());
     }
 
-    public function test_the_web_recorded_events_are_never_rewritten(): void
+    public function test_a_web_record_whose_time_cannot_be_read_stops_the_command_and_writes_nothing(): void
     {
         $ids = $this->buildLegacyWorld();
-        $webEventBefore = DB::table('stored_events')
-            ->where('event_class', 'attendance_punch.recorded')
-            ->where('aggregate_uuid', $ids['a_original'])
-            ->value('event_properties');
+        // 日付と時刻の区切りが T でない値は判定できない(止める)。
+        $this->setRecordedField($ids['e'], 'punchedAt', '2026-07-09 13:00:00');
+        $before = $this->fingerprint();
 
-        $this->runCommand(true);
+        [$code, $output] = $this->runCommand(true);
 
-        $this->assertSame($webEventBefore, DB::table('stored_events')
-            ->where('event_class', 'attendance_punch.recorded')
-            ->where('aggregate_uuid', $ids['a_original'])
-            ->value('event_properties'));
-        $this->assertFalse(Arr::has(json_decode((string) $webEventBefore, true), 'isTimeSpecified'));
+        $this->assertSame(1, $code);
+        $this->assertStringContainsString('問題があるため止めました', $output);
+        $this->assertSame($before, $this->fingerprint());
+        $this->assertSame([], $this->backupTables());
     }
 }

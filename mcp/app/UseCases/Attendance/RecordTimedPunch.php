@@ -6,7 +6,7 @@ use App\UseCases\Ports\BackendPort;
 
 /**
  * 時刻を指定した打刻(利用者が指定した時刻で記録する。is_time_specified=true)。打刻の判定・記録はbackendが行う
- * (POST /attendance-punches。未来時刻・矛盾の扱いはbackend)。日次勤怠への反映の結果は応答に含まれないため、
+ * (POST /attendance-punches。矛盾の扱いはbackend)。日次勤怠への反映の結果は応答に含まれないため、
  * 利用者には get_my_attendance_day で確認するよう案内する。
  */
 class RecordTimedPunch

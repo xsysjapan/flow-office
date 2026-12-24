@@ -12,7 +12,8 @@ use Tests\TestCase;
 
 /**
  * 打刻の訂正(correct_attendance_punch)と削除(delete_attendance_punch)。変更セット 20261224-punch-time-specified 決定8。
- * 訂正・削除ができるかどうか(状態・提出済み月・他人の打刻・未来時刻)は backend が判定し、MCPは422・403のメッセージを返す。
+ * 訂正・削除ができるかどうか(状態・提出済み月・他人の打刻)は backend が判定し、MCPは422・403のメッセージを返す。
+ * reason は任意(無ければ本文に含めない)。
  */
 class PunchCorrectionToolsTest extends TestCase
 {
@@ -99,18 +100,44 @@ class PunchCorrectionToolsTest extends TestCase
         $this->assertSame([], $this->backendCalls());
     }
 
-    public function test_reason_is_required_for_both_tools(): void
+    public function test_reason_is_optional_and_is_left_out_of_the_backend_body_when_not_given(): void
     {
         $this->fakeAccess();
         $this->fakePunchRoute();
         $this->actingAsLinkedUser(array_keys(config('mcp.scopes')));
 
         $correct = $this->executeDeferred('correct_attendance_punch', ['punch_id' => self::PUNCH_ID, 'punch_type' => 'clock_in', 'punched_at' => '2026-12-24T08:55:00+09:00']);
+        $correctEmpty = $this->executeDeferred('correct_attendance_punch', ['punch_id' => self::PUNCH_ID, 'punch_type' => 'clock_in', 'punched_at' => '2026-12-24T08:55:00+09:00', 'reason' => '']);
         $delete = $this->callDirect('delete_attendance_punch', ['punch_id' => self::PUNCH_ID]);
+        $deleteEmpty = $this->callDirect('delete_attendance_punch', ['punch_id' => self::PUNCH_ID, 'reason' => '']);
 
-        $this->assertTrue($correct['isError']);
-        $this->assertTrue($delete['isError']);
-        $this->assertSame([], $this->backendCalls());
+        $this->assertFalse($correct['isError'], $correct['text']);
+        $this->assertFalse($correctEmpty['isError'], $correctEmpty['text']);
+        $this->assertFalse($delete['isError'], $delete['text']);
+        $this->assertFalse($deleteEmpty['isError'], $deleteEmpty['text']);
+
+        $puts = $this->backendCallsTo('PUT', self::PUNCH_API_PATH);
+        $this->assertCount(2, $puts);
+        $this->assertSame(['punch_type' => 'clock_in', 'punched_at' => '2026-12-24T08:55:00+09:00'], $puts[0]['body']);
+        $this->assertSame(['punch_type' => 'clock_in', 'punched_at' => '2026-12-24T08:55:00+09:00'], $puts[1]['body']);
+
+        $deletes = $this->backendCallsTo('DELETE', self::PUNCH_API_PATH);
+        $this->assertCount(2, $deletes);
+        $this->assertSame([], $deletes[0]['body']);
+        $this->assertSame([], $deletes[1]['body']);
+    }
+
+    public function test_the_reason_rule_in_the_descriptions_forbids_ai_made_up_reasons(): void
+    {
+        $this->fakeAccess();
+        $this->actingAsLinkedUser(array_keys(config('mcp.scopes')));
+
+        $deferred = array_column($this->searchTools(''), null, 'name');
+        $direct = array_column($this->rpc('tools/list')->json('result.tools'), null, 'name');
+
+        foreach ([$deferred['correct_attendance_punch']['description'], $direct['delete_attendance_punch']['description']] as $description) {
+            $this->assertStringContainsString('reasonは利用者が言った場合だけ、利用者の言葉で入れる。AIが推測・作文して入れない。言われていなければ省略する。', $description);
+        }
     }
 
     public function test_correct_needs_an_offset_and_a_known_punch_type(): void

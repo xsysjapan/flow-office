@@ -5,7 +5,6 @@ namespace App\Domain\Attendance\Handlers;
 use App\Domain\Attendance\Aggregates\AttendancePunchAggregate;
 use App\Domain\Attendance\Commands\RecordAttendancePunch;
 use App\Domain\Attendance\Services\AttendanceDayPunchSyncer;
-use App\Domain\Attendance\Support\PunchFutureTimeRule;
 use App\Domain\Attendance\Support\PunchInputSource;
 use App\Domain\EventSourcing\Contracts\Command;
 use App\Domain\EventSourcing\Contracts\CommandHandler;
@@ -59,11 +58,6 @@ class RecordAttendancePunchHandler implements CommandHandler
                 // 新しい行を追加せず既存の結果をそのまま返す(docs/23-usecases-devices.md)。
                 return $existing;
             }
-        }
-
-        // 利用者が指定した時刻(POST /attendance-punches・日次画面)の未来時刻は拒否する。押した瞬間の時刻には適用しない。
-        if ($command->isTimeSpecified) {
-            PunchFutureTimeRule::assertNotFuture($command->punchedAt);
         }
 
         $user = User::query()->findOrFail($command->userId);

@@ -16,17 +16,22 @@ use Throwable;
  * (変更セット 20261224-punch-time-specified 決定3。.claude/skills/data-correction の部分的な書き換え)。
  *
  * - attendance_punch.corrected: 訂正は利用者が時刻を入力した操作でしか作られない → true。
- * - attendance_punch.recorded のうち source が device:*・system・integration* → false(押した瞬間の時刻。
- *   旧コードでも端末打刻は device:<種別> のみを書いていた)。
- * - source=web の recorded: 打刻ボタンか日次画面からの入力か決められないため書き換えない(null のまま)。
- * - それ以外の source(旧 POST /attendance-punches が申告値を保存していた時期の自由記述。ic_card・mobile等):
- *   端末経路では書かれていない値のため推測で false にせず、書き換えない(null のまま)。
+ * - attendance_punch.recorded のうち source=web: 打刻ボタンか日次画面からの入力かを、payload の punchedAt の
+ *   秒以下(ミリ秒・マイクロ秒を含む)が全て0かで決める。全て0なら true(日次画面は分単位で入力する)、
+ *   0でなければ false(打刻ボタンは押した瞬間の秒を持つ)。小数部が無い値は秒まで、秒の無い値は00秒とみなす。
+ *   タイムゾーン付きの文字列でも秒以下の判定は変わらない。判定できない形式の値は止める(problems)。
+ * - attendance_punch.recorded のうち source が device:*・system・integration*: false(押した瞬間の時刻)。
+ * - それ以外の source(旧 POST /attendance-punches が申告値を保存していた時期の自由記述。mobile等):
+ *   推測せず書き換えない(null のまま)。
  * - 既に isTimeSpecified の項目があるイベントは触らない(新しいコードで記録されたもの・2回目の実行)。
+ *
+ * 訂正後の行の actor_user_id は、旧Projectorでは入っていなかったため、作り直しで訂正した利用者
+ * (イベントの correctedByUserId)が入る。これは想定された変化として検証で許容する(それ以外の列は変えない)。
  *
  * 手順: 計画(読み取りのみ)→ 試し実行(何も書かない。ReadModelの作り直しの差分を dry-run で確かめる)→
  * 本実行(バックアップ表を作ってから、stored_events を書き換え。補正ログに修正前の内容を残す)→
  * 1トランザクションで ReadModel を作り直し、検証(attendance_punches 以外のテーブルが変わらず、
- * 各行の is_time_specified が意図した値で、それ以外の列は作り直し前と同じ)。検証が合わなければ例外にする。
+ * 各行の is_time_specified が意図した値で、actor_user_id 以外の列は作り直し前と同じ)。検証が合わなければ例外にする。
  * バックアップ表は残る。イベントの書き換えは補正ログで冪等(再実行しても修正済みの行は触らない)。
  */
 final class PunchTimeSpecifiedBackfiller
@@ -54,6 +59,7 @@ final class PunchTimeSpecifiedBackfiller
             'dry_run' => $dryRun,
             'problems' => $plan['problems'],
             'counts' => $plan['counts'],
+            'by_source' => $plan['by_source'],
             'unchanged_sources' => $plan['unchanged_sources'],
             'rewrites' => $plan['preview'],
             'backup_table' => null,
@@ -74,6 +80,7 @@ final class PunchTimeSpecifiedBackfiller
         }
 
         $before = $this->punchSnapshot();
+        $beforeActors = $this->punchActors();
 
         $backupTable = self::BACKUP_PREFIX.now()->format('YmdHis');
         $summary['backup_table'] = $backupTable;
@@ -93,7 +100,7 @@ final class PunchTimeSpecifiedBackfiller
             $summary['tables'] = $rebuild['tables'];
             $summary['changed_tables'] = $rebuild['changed_tables'];
 
-            $this->verify($before, $plan['expectations'], $rebuild['tables']);
+            $this->verify($before, $beforeActors, $plan['expectations'], $plan['actors'], $rebuild['tables']);
 
             DB::commit();
         } catch (Throwable $e) {
@@ -111,22 +118,32 @@ final class PunchTimeSpecifiedBackfiller
     /**
      * 読み取りのみ。問題があれば problems に積む(呼び出し側は何も書かない)。
      *
-     * @return array{problems: list<string>, counts: array<string, int>, unchanged_sources: array<string, int>, rewrites: list<StoredEventRewrite>, expectations: array<string, bool>, preview: list<array<string, mixed>>}
+     * @return array{problems: list<string>, counts: array<string, int>, by_source: array<string, array<string, int>>, unchanged_sources: array<string, int>, rewrites: list<StoredEventRewrite>, expectations: array<string, bool>, actors: array<string, string>, preview: list<array<string, mixed>>}
      */
     public function plan(): array
     {
         $problems = [];
-        $counts = ['corrected_true' => 0, 'recorded_false' => 0, 'recorded_web_untouched' => 0, 'recorded_unknown_untouched' => 0, 'already_set' => 0];
+        $counts = [
+            'corrected_true' => 0,
+            'recorded_true' => 0,
+            'recorded_false' => 0,
+            'recorded_untouched' => 0,
+            'already_set' => 0,
+            'web_zero_seconds' => 0,
+            'web_nonzero_seconds' => 0,
+        ];
+        $bySource = [];
         $unchanged = [];
         $rewrites = [];
         $expectations = [];
+        $actors = [];
         $preview = [];
 
         DB::table('stored_events')
             ->whereIn('event_class', ['attendance_punch.recorded', 'attendance_punch.corrected'])
             ->orderBy('id')
             ->select(['id', 'event_class', 'aggregate_uuid', 'event_properties'])
-            ->chunkById(500, function ($events) use (&$problems, &$counts, &$unchanged, &$rewrites, &$expectations, &$preview): void {
+            ->chunkById(500, function ($events) use (&$problems, &$counts, &$bySource, &$unchanged, &$rewrites, &$expectations, &$actors, &$preview): void {
                 foreach ($events as $event) {
                     $properties = json_decode((string) $event->event_properties, true);
                     if (! is_array($properties)) {
@@ -140,28 +157,44 @@ final class PunchTimeSpecifiedBackfiller
                         continue;
                     }
 
+                    $source = is_string($properties['source'] ?? null) ? $properties['source'] : '';
+                    $sourceKey = $source === '' ? '(空)' : $source;
+
                     if ($event->event_class === 'attendance_punch.corrected') {
                         $value = true;
                         $counts['corrected_true']++;
                         $rowId = (string) ($properties['correctedPunchId'] ?? '');
-                    } else {
-                        $source = (string) ($properties['source'] ?? '');
-                        $rowId = (string) $event->aggregate_uuid;
-                        if ($source === 'web') {
-                            $counts['recorded_web_untouched']++;
+                        $correctedBy = $properties['correctedByUserId'] ?? null;
+                        if (! is_string($correctedBy) || $correctedBy === '') {
+                            $problems[] = "stored_events.id={$event->id} の correctedByUserId がありません。";
 
                             continue;
                         }
-                        if (str_starts_with($source, 'device:') || $source === 'system' || str_starts_with($source, 'integration')) {
+                        $actors[$rowId] = $correctedBy;
+                    } else {
+                        $rowId = (string) $event->aggregate_uuid;
+                        if ($source === 'web') {
+                            $zero = self::isZeroSecond((string) ($properties['punchedAt'] ?? ''));
+                            if ($zero === null) {
+                                $problems[] = "stored_events.id={$event->id} の punchedAt の形式を読めません。";
+
+                                continue;
+                            }
+                            $value = $zero;
+                            $counts[$zero ? 'web_zero_seconds' : 'web_nonzero_seconds']++;
+                        } elseif (str_starts_with($source, 'device:') || $source === 'system' || str_starts_with($source, 'integration')) {
                             $value = false;
-                            $counts['recorded_false']++;
                         } else {
-                            $counts['recorded_unknown_untouched']++;
+                            $counts['recorded_untouched']++;
                             $unchanged[$source] = ($unchanged[$source] ?? 0) + 1;
+                            $bySource[$sourceKey]['untouched'] = ($bySource[$sourceKey]['untouched'] ?? 0) + 1;
 
                             continue;
                         }
                     }
+
+                    $counts[$value ? 'recorded_true' : 'recorded_false'] += $event->event_class === 'attendance_punch.recorded' ? 1 : 0;
+                    $bySource[$sourceKey][$value ? 'true' : 'false'] = ($bySource[$sourceKey][$value ? 'true' : 'false'] ?? 0) + 1;
 
                     $properties['isTimeSpecified'] = $value;
                     $rewrites[] = StoredEventRewrite::rewrite((int) $event->id, $properties);
@@ -175,22 +208,40 @@ final class PunchTimeSpecifiedBackfiller
         return [
             'problems' => $problems,
             'counts' => $counts,
+            'by_source' => $bySource,
             'unchanged_sources' => $unchanged,
             'rewrites' => $rewrites,
             'expectations' => $expectations,
+            'actors' => $actors,
             'preview' => $preview,
         ];
     }
 
     /**
-     * 打刻の行の内容(is_time_specified を除く)。作り直しの前後で比べる。
+     * punchedAt(YYYY-MM-DDTHH:MM[:SS[.小数部]][オフセット])の秒以下(小数部を含む)が全て0かを判定する。
+     * 秒の無い値は00秒とみなす。形式を読めない場合は null(呼び出し側が止める)。
+     */
+    public static function isZeroSecond(string $punchedAt): ?bool
+    {
+        if (preg_match('/T\d{2}:\d{2}(?::(\d{2})(?:\.(\d+))?)?/', $punchedAt, $matches) !== 1) {
+            return null;
+        }
+
+        $seconds = $matches[1] ?? '00';
+        $fraction = $matches[2] ?? '';
+
+        return $seconds === '00' && trim($fraction, '0') === '';
+    }
+
+    /**
+     * 打刻の行の内容(is_time_specified と actor_user_id を除く)。作り直しの前後で比べる。
      *
      * @return list<string>
      */
     private function punchSnapshot(): array
     {
         $lines = DB::table('attendance_punches')->get()->map(function ($row): string {
-            $values = collect((array) $row)->except('is_time_specified')->sortKeys()->all();
+            $values = collect((array) $row)->except(['is_time_specified', 'actor_user_id'])->sortKeys()->all();
 
             return json_encode($values, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
         })->all();
@@ -200,11 +251,25 @@ final class PunchTimeSpecifiedBackfiller
     }
 
     /**
+     * 打刻の行ID => actor_user_id。
+     *
+     * @return array<string, string|null>
+     */
+    private function punchActors(): array
+    {
+        return DB::table('attendance_punches')->pluck('actor_user_id', 'id')
+            ->map(fn ($value) => $value === null ? null : (string) $value)
+            ->all();
+    }
+
+    /**
      * @param  list<string>  $before
+     * @param  array<string, string|null>  $beforeActors
      * @param  array<string, bool>  $expectations  打刻の行ID => 意図した is_time_specified
+     * @param  array<string, string>  $actors  訂正後の行ID => 想定する actor_user_id(訂正した利用者)
      * @param  list<array{table: string, before: int, after: int, changed: bool}>  $tables
      */
-    private function verify(array $before, array $expectations, array $tables): void
+    private function verify(array $before, array $beforeActors, array $expectations, array $actors, array $tables): void
     {
         $changed = array_values(array_map(
             fn (array $row) => $row['table'],
@@ -215,7 +280,23 @@ final class PunchTimeSpecifiedBackfiller
         }
 
         if ($this->punchSnapshot() !== $before) {
-            throw new RuntimeException('作り直しで打刻の行の内容(is_time_specified 以外)が変わりました。');
+            throw new RuntimeException('作り直しで打刻の行の内容(is_time_specified・actor_user_id 以外)が変わりました。');
+        }
+
+        // actor_user_id は、訂正後の行で「空から訂正した利用者へ」変わることだけを許容する。
+        $afterActors = $this->punchActors();
+        foreach ($afterActors as $rowId => $actual) {
+            if ($actual === ($beforeActors[$rowId] ?? null)) {
+                continue;
+            }
+            if (($beforeActors[$rowId] ?? null) !== null || ($actors[$rowId] ?? null) !== $actual) {
+                throw new RuntimeException("打刻 {$rowId} の actor_user_id が想定外に変わりました。");
+            }
+        }
+        foreach ($actors as $rowId => $expected) {
+            if (($afterActors[$rowId] ?? null) !== $expected) {
+                throw new RuntimeException("打刻 {$rowId} の actor_user_id が訂正した利用者になりません。");
+            }
         }
 
         foreach ($expectations as $rowId => $expected) {

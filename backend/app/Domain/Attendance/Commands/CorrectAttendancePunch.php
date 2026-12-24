@@ -14,7 +14,8 @@ class CorrectAttendancePunch implements Command
         public readonly string $attendancePunchId,
         public readonly string $punchType,
         public readonly string $punchedAt,
-        public readonly string $reason,
+        // 任意(利用者が理由を言った場合のみ。AIが作文しない運用。変更セット 20261224-punch-time-specified 決定8)。
+        public readonly ?string $reason,
         public readonly string $correctedByUserId,
     ) {}
 }

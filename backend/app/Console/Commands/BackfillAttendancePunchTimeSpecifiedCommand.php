@@ -26,7 +26,7 @@ class BackfillAttendancePunchTimeSpecifiedCommand extends Command
     protected $signature = 'attendance:backfill-punch-time-specified
         {--execute : 過去の打刻イベントを書き換えて作り直す(省略時は試し実行で、何も変更しない)}';
 
-    protected $description = '過去の打刻イベントに isTimeSpecified を書き込む(訂正=true、端末・system・integration=false、web と判別できない旧値は null のまま)し、ReadModelを作り直して検証する。'
+    protected $description = '過去の打刻イベントに isTimeSpecified を書き込む(訂正=true、web は秒0ならtrue・秒ありならfalse、端末・system・integration=false、それ以外の旧い値は null のまま)し、ReadModelを作り直して検証する。'
         .'既定は試し実行(--execute で実行)。実行中は全利用者がメンテナンス中(全API 503)になる。日次バッチの時刻(1:00〜2:20)を避けて実行すること。本番の実行はユーザーの明示的な許可を得てから。';
 
     public function handle(PunchTimeSpecifiedBackfiller $backfiller, ReadModelRebuildRunService $runService): int
@@ -90,9 +90,18 @@ class BackfillAttendancePunchTimeSpecifiedCommand extends Command
     {
         $counts = $summary['counts'];
         $this->line(sprintf(
-            '対象: 訂正=true %d 件・端末/system/integration=false %d 件・web は変更しない %d 件・判別できない旧値は変更しない %d 件・設定済み %d 件',
-            $counts['corrected_true'], $counts['recorded_false'], $counts['recorded_web_untouched'], $counts['recorded_unknown_untouched'], $counts['already_set'],
+            '対象: 訂正=true %d 件・記録=true %d 件・記録=false %d 件・判別できない旧値は変更しない %d 件・設定済み %d 件',
+            $counts['corrected_true'], $counts['recorded_true'], $counts['recorded_false'], $counts['recorded_untouched'], $counts['already_set'],
         ));
+        $this->line(sprintf('web の記録で秒0の件数: %d 件(秒ありの件数: %d 件)', $counts['web_zero_seconds'], $counts['web_nonzero_seconds']));
+
+        if ($summary['by_source'] !== []) {
+            $rows = [];
+            foreach ($summary['by_source'] as $source => $results) {
+                $rows[] = [$source, $results['true'] ?? 0, $results['false'] ?? 0, $results['untouched'] ?? 0];
+            }
+            $this->table(['入力元(source)', 'true', 'false', '変更しない(null)'], $rows);
+        }
 
         if ($summary['unchanged_sources'] !== []) {
             $this->line('判別できない旧値(変更しない・null のまま): '.implode(', ', array_map(

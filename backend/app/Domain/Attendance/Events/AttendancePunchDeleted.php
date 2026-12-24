@@ -13,7 +13,8 @@ use Spatie\EventSourcing\StoredEvents\ShouldBeStored;
 class AttendancePunchDeleted extends ShouldBeStored
 {
     public function __construct(
-        public readonly string $reason,
+        // 任意。過去イベントは必ず理由を持つが、新しい削除は理由を省略できる(変更セット 20261224-punch-time-specified 決定8)。
+        public readonly ?string $reason,
         public readonly string $deletedByUserId,
     ) {}
 }

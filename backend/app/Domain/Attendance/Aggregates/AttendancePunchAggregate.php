@@ -61,7 +61,7 @@ class AttendancePunchAggregate extends AggregateRoot
         string $punchedAt,
         string $source,
         ?string $note,
-        string $reason,
+        ?string $reason,
         string $correctedByUserId,
         bool $isTimeSpecified,
         ?string $integrationId = null,
@@ -83,7 +83,7 @@ class AttendancePunchAggregate extends AggregateRoot
         return $this;
     }
 
-    public function delete(string $reason, string $deletedByUserId): self
+    public function delete(?string $reason, string $deletedByUserId): self
     {
         $this->recordThat(new AttendancePunchDeleted(
             reason: $reason,

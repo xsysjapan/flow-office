@@ -156,17 +156,18 @@ class TimedPunchToolTest extends TestCase
         $this->assertCount(1, $this->backendCallsTo('POST', '/attendance/clock-in'));
     }
 
-    public function test_a_backend_refusal_for_a_future_time_is_returned_with_its_message(): void
+    public function test_a_future_time_is_not_refused_by_mcp_and_is_sent_to_backend_as_given(): void
     {
         $this->fakeAccess();
-        $this->fakeBackend(['*/attendance-punches' => Http::response(['message' => '未来の時刻は指定できません。'], 422)]);
+        $this->fakePunchRecord();
         $this->actingAsLinkedUser(array_keys(config('mcp.scopes')));
 
         $result = $this->callDirect('clock_in', ['punched_at' => '2099-01-01T09:00:00+09:00']);
 
-        $this->assertTrue($result['isError']);
-        $this->assertStringContainsString('HTTP 422', $result['text']);
-        $this->assertStringContainsString('未来の時刻は指定できません。', $result['text']);
+        $this->assertFalse($result['isError'], $result['text']);
+        $calls = $this->backendCallsTo('POST', '/attendance-punches');
+        $this->assertCount(1, $calls);
+        $this->assertSame('2099-01-01T09:00:00+09:00', $calls[0]['body']['punched_at']);
     }
 
     public function test_the_tool_descriptions_mention_the_offset_and_the_profile_timezone(): void
