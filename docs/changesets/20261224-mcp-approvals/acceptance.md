@@ -3,73 +3,33 @@
 AIアプリ(MCP)から、承認者本人が承認待ちの申請を確認し、承認・差戻し・却下できるようにする変更です。承認は取り消せないため、できない操作の判定はすべてbackendで行います。
 仕様の決定は [spec.md](./spec.md)。このファイルは、決定を「合格・不合格を判断できる条件」に分解して全件並べたものです。
 
-結果の凡例: 合格=自動テストの通過または2026-12-24の実機確認で確かめ済み / 未確認=根拠がまだ無い / 不合格=確認したが満たしていない。
-テスト略称: BE=`backend/tests/`、MCP=`mcp/tests/`、FE=`frontend/src/pages/integrations/`。実機=2026-12-24の実backend+MCPでの確認(テスト実績: backend 3264・mcp 447・frontend 2264 通過)。
+- 書き方: 1行=利用者から見て確かめられる1つの振る舞い。細かい組み合わせは「確かめる範囲」にまとめる。詳細な旧版(60件)は履歴を参照。
+- 結果: 自動テスト(backend 3266・mcp 448・frontend 2264 通過)と2026-12-24の実機確認で確かめたものが「合格」。確かめていない部分は「一部未確認」とし、内容を書く。
 
 ## 受け入れ条件
 
-| ID | 区分 | 条件 | 検証方法 | 結果 |
+| # | 区分 | 条件 | 確かめる範囲 | 結果 |
 |---|---|---|---|---|
-| A1 | MCP | `list_pending_approvals`は、自分が承認者の申請を一覧し、ページ情報を返す | MCP `Feature/Mcp/ApprovalToolsTest::test_list_returns_the_pending_requests_with_page_information` | 合格 |
-| A2 | MCP | `list_pending_approvals`の`status`の既定は`submitted`である | 同 `test_list_passes_the_status_year_month_and_page_when_given`(指定なしの既定も確認) | 合格 |
-| A3 | MCP | `list_pending_approvals`は`status`・`year_month`・`per_page`・`page`を指定でき、backendへ渡す | 同 `test_list_passes_the_status_year_month_and_page_when_given` | 合格 |
-| A4 | エラー | `list_pending_approvals`の`per_page`が範囲外(0以下・101以上)のとき、backendを呼ばずに入力エラーにする | 同 `test_list_rejects_out_of_range_input_before_calling_backend` | 合格 |
-| A5 | MCP | `get_approval_request`は、指定した申請の詳細を返す | 同 `test_get_fetches_the_request_detail` | 合格 |
-| A6 | MCP | `approve_request`は、承認者本人が呼ぶと本文なしで承認を実行する | 同 `test_approve_is_direct_destructive_and_posts_without_a_body`・`DecideApprovalRequestTest::test_approve_posts_to_the_approve_route_with_an_empty_body`・実機 | 合格 |
-| A7 | データ | 承認すると、承認後の連鎖(休暇の付与消化等)が画面から承認したときと同じ結果になる(実機: 有給残10日→9日) | 実機(実backend+MCP) | 合格 |
-| A8 | MCP | `return_request`は、`comment`を付けて差戻しを実行する | 同 `test_return_requires_a_comment_and_posts_it`・`DecideApprovalRequestTest::test_return_and_reject_post_their_comment_or_reason` | 合格 |
-| A9 | エラー | `return_request`は、`comment`が無いと拒否される | 同 `test_return_requires_a_comment_and_posts_it`・実機 | 合格 |
-| A10 | MCP | `reject_request`は、`reason`を付けて却下を実行する | 同 `test_reject_requires_a_reason_and_posts_it`・`DecideApprovalRequestTest::test_return_and_reject_post_their_comment_or_reason` | 合格 |
-| A11 | エラー | `reject_request`は、`reason`が無いと拒否される | 同 `test_reject_requires_a_reason_and_posts_it` | 合格 |
-| A12 | エラー | 休暇など業務と連携した申請の`reject_request`は422になり、「差戻しを使う」案内が出る | 同 `test_rejecting_a_business_linked_request_is_refused_with_the_guidance_to_return_it`・実機(休暇に422) | 合格 |
-| A13 | エラー | 既に承認済みの申請を2回目に承認すると422になり、backendのメッセージをそのまま返す | 同 `test_a_second_approval_is_refused_with_the_backend_message`・実機(2回目422) | 合格 |
-| A14 | エラー | 提出済み以外の状態の申請は、承認・差戻し・却下できない(backendが拒否する) | 実機(承認済みへの再承認が422)。差戻し・却下の状態違いは個別に未確認 | 未確認 |
-| A15 | 権限 | 指定された承認者でない人は、承認できない(422) | 実機(指定承認者でない人の承認が422)・MCP `test_a_refusal_for_a_non_approver_is_explained_as_a_permission_matter`・`DecideApprovalRequestTest::test_a_403_becomes_guidance_that_only_the_approver_can_decide` | 合格 |
-| A16 | 権限 | 自己承認(申請者本人が承認者)の可否は、既存の判定(20261205-self-approval-requires-permission)のままである | 本変更では検証していない(既存Handlerの規則) | 未確認 |
-| A17 | エラー | 承認・差戻し・却下の拒否のメッセージは、MCPがそのまま利用者へ返す | MCP `DecideApprovalRequestTest::test_a_422_is_rethrown_with_the_backend_message` | 合格 |
-| A18 | MCP | 一括承認(`bulk-approve`)のツールは存在しない | `ToolRouteRequirementsTest::test_every_registered_tool_is_in_the_route_table`(登録5ツールのみ)・MCP/README | 合格 |
-| A19 | 権限 | スコープ`approvals:self:read`(自分が承認者の申請を閲覧する)が追加され、読み取り扱いである | BE `Feature/Integration/McpNewScopesVerificationTest::test_the_three_new_scopes_are_in_the_catalog`・`test_the_punch_correction_and_the_decision_scopes_are_write_scopes_and_the_read_scope_is_not`・FE `integrationScopes.test.ts` | 合格 |
-| A20 | 権限 | スコープ`approvals:self:decide`(自分が承認者の申請を承認・差戻し・却下する)が追加され、書き込み扱いである | 同上 | 合格 |
-| A21 | 権限 | 2つのスコープの表示名は、決めた文言で許可画面に出る | BE `McpNewScopesVerificationTest::test_the_labels_are_described_for_the_consent_screen`・FE `integrationScopes.test.ts`(registers the punch-correct and approval scopes with the agreed labels) | 合格 |
-| A22 | 権限 | スコープの登録箇所(mcp/config・IntegrationScopeType・McpLinkScopePolicy・integrationScopes.ts・types.ts)が一致している | BE `Unit/Integration/McpScopeCatalogMatchesTest`・MCP `Unit/McpScopeConfigTest`・`ToolScopeCoverageTest::test_required_scopes_cover_the_backend_abilities_each_tool_calls` | 合格 |
-| A23 | 権限 | `approvals:self:decide`だけの限定トークンで、承認が403にならない | MCP `ApprovalToolsTest::test_a_token_with_only_the_decide_scope_is_not_refused_with_403_on_approve`・BE `ApprovalAbilityTest::test_approve_return_and_reject_need_the_approvals_decide_ability`・実機 | 合格 |
-| A24 | 権限 | `approvals:self:read`だけの限定トークンでは、一覧・詳細は使えるが、承認・差戻し・却下は403になる | BE `ApprovalAbilityTest::test_approve_return_and_reject_need_the_approvals_decide_ability`・MCP `test_a_token_with_only_the_read_scope_can_list_but_not_decide`・実機(readのみでapproveは見えない) | 合格 |
-| A25 | 権限 | `approvals:self:read`の無いトークンは、承認待ち一覧(`to-approve`)を403で拒否される | BE `ApprovalAbilityTest::test_to_approve_list_needs_the_approvals_read_ability` | 合格 |
-| A26 | 権限 | 承認系・休暇の書き込み系のルートに`ability`が宣言されている(限定トークンのデフォルト拒否) | BE `ApprovalAbilityTest::test_the_ability_middleware_is_declared_on_the_approval_and_leave_routes`・`McpContract/McpContractTest` | 合格 |
-| A27 | 権限 | 権限`approval.execute`が無い利用者には、承認系ツールが登録されず、呼び出してもbackendを呼ばない | MCP `ApprovalToolsTest::test_a_user_without_the_approval_permission_gets_no_approval_tool_and_no_call`・`ToolRouteRequirementsTest::test_declared_permissions_are_the_union_of_the_routes_permission_heads` | 合格 |
-| A28 | 権限 | Feature`workflow.requests`が無い会社には、承認系ツールが出ない | MCP `ApprovalToolsTest::test_a_company_without_the_workflow_feature_shows_no_approval_tool`・`ToolRouteRequirementsTest::test_declared_features_are_the_union_of_the_routes_features` | 合格 |
-| A29 | 権限 | 承認者でない申請の詳細は、限定トークンでは見られない(403) | BE `ApprovalAbilityTest::test_show_for_a_limited_token_is_allowed_only_for_the_applicant_and_the_approver`・`Unit/Workflow/WorkflowRequestViewPolicyTest::test_authorize_view_throws_403_for_a_limited_token_stranger`・実機(限定トークンで他人の申請の詳細は403) | 合格 |
-| A30 | 権限 | 限定トークンでも、申請者本人・承認者本人は申請の詳細を見られる | BE `ApprovalAbilityTest::test_show_for_a_limited_token_is_allowed_only_for_the_applicant_and_the_approver`・`WorkflowRequestViewPolicyTest::test_a_request_without_a_subject_is_visible_only_to_the_applicant_and_approver_for_a_limited_token` | 合格 |
-| A31 | 権限 | 共有先の人は、限定トークンでも申請の詳細を見られる(`subject_type`ありの申請) | BE `WorkflowRequestViewPolicyTest::test_a_request_with_a_subject_is_visible_to_a_stranger_only_when_shared` | 合格 |
-| A32 | 権限 | Web(フルアクセス)からの申請の詳細の閲覧は、従来どおり変わらない | BE `ApprovalAbilityTest::test_show_for_the_web_session_still_returns_any_request_without_a_subject`・`WorkflowRequestViewPolicyTest::test_a_request_without_a_subject_is_visible_to_anyone_with_full_access` | 合格 |
-| A33 | 権限 | MCPクライアントの認定の依頼(`subject_type=mcp_client`)は、連携(限定トークン)から承認・差戻し・却下すると422になり、状態は変わらない | BE `McpClientTrustRequestTest::test_an_integration_token_cannot_approve_return_or_reject_a_certification_request`・実機(連携から422) | 合格 |
-| A34 | 権限 | MCPクライアントの認定の依頼は、Web(画面)からは従来どおり承認できる | BE `McpClientTrustRequestTest::test_the_certification_request_can_still_be_approved_from_the_web`・実機(Webは200) | 合格 |
-| A35 | 権限 | 月次勤怠(`subject_type=attendance_month`)の申請は、承認者本人の連携からも承認できる | 実機(月次勤怠申請も連携から承認できた)。自動テストは未作成 | 合格(実機のみ) |
-| A36 | 権限 | 未検証クライアント(DCR)は、決裁スコープ`approvals:self:decide`を選べない | BE `McpNewScopesVerificationTest::test_an_unverified_client_cannot_select_the_decision_or_punch_correction_scope`・FE `IntegrationScopeDialog.test.tsx`(disables the decide scope for an unverified client...)・実機 | 合格 |
-| A37 | 権限 | 未検証クライアントでも、参照スコープ`approvals:self:read`は選べる | BE `McpNewScopesVerificationTest::test_an_unverified_client_can_select_the_read_scope_for_approvals`・FE 同上 | 合格 |
-| A38 | 権限 | 検証済みクライアントで`approval.execute`を持つ人は、決裁スコープを選べる | BE `McpNewScopesVerificationTest::test_a_verified_client_with_the_approval_permission_can_select_the_decision_scope` | 合格 |
-| A39 | 権限 | `approval.execute`を持たない人は、決裁スコープを選べない | BE `McpNewScopesVerificationTest::test_the_decision_scope_is_refused_for_a_user_without_the_approval_permission` | 合格 |
-| A40 | 権限 | 個人トークンの発行で、権限の無いスコープ(承認権限の無い人の`approvals:self:*`)を指定すると拒否される | BE `Feature/Integration/PersonalIntegrationAccessTest::test_an_employee_without_approval_permission_cannot_issue_a_token_with_the_approval_scope`・`test_an_out_of_permission_scope_is_rejected_even_when_mixed_with_allowed_scopes`・実機(修正前は発行できた不具合を修正) | 合格 |
-| A41 | 権限 | 承認者は、個人トークンに承認スコープを付けて発行できる | BE `PersonalIntegrationAccessTest::test_an_approver_can_issue_a_token_with_the_approval_scope` | 合格 |
-| A42 | 権限 | 個人トークンのスコープを、権限の無いスコープへ広げる変更は拒否され、承認者が承認スコープへ広げる変更は通る | BE `PersonalIntegrationAccessTest::test_widening_the_scopes_to_an_out_of_permission_scope_is_rejected`・`test_widening_the_scopes_to_the_approval_scope_is_allowed_for_an_approver` | 合格 |
-| A43 | 権限 | 個人トークンのスコープを減らす変更は、常に許可される | BE `PersonalIntegrationAccessTest::test_narrowing_the_scopes_is_always_allowed` | 合格 |
-| A44 | 権限 | 管理者であっても承認権限が無ければ、他人の個人トークンを承認スコープへ広げられない | BE `PersonalIntegrationAccessTest::test_an_admin_is_not_allowed_to_widen_a_personal_token_to_the_approval_scope` | 合格 |
-| A45 | 画面 | 連携の許可画面で、決裁スコープの直下に「承認は取り消せません」の警告が出る | FE `McpLinkPage.test.tsx`(shows the irreversible-approval warning under the decide scope only)・実機 | 合格 |
-| A46 | 画面 | 警告は決裁スコープの直下だけに出て、参照スコープには出ない | FE `McpLinkPage.test.tsx` 同上(1件だけ)・実機 | 合格 |
-| A47 | 画面 | 連携のウィザードのスコープ選択でも、決裁スコープの直下に警告が出る | 実機(自動テストは未確認) | 合格(実機のみ) |
-| A48 | 画面 | 連携の権限の変更ダイアログでも、決裁スコープの直下に警告が出る | FE `IntegrationScopeDialog.test.tsx`(shows the irreversible-approval warning under the decide scope only)・実機 | 合格 |
-| A49 | 画面 | 個人トークンの発行画面で、権限の無いスコープを選んで送信するとエラー(422)が画面に出る | 画面確認(現状は選択肢から外さず、送信時に422)。表示の確認は未実施 | 未確認 |
-| A50 | MCP | ツールの説明に「承認は取り消せません。内容を利用者に確認してから実行する」と書かれている | MCP `ApprovalToolsTest::test_approve_states_that_it_cannot_be_undone` | 合格 |
-| A51 | MCP | `approve_request`だけが破壊的注釈(`IsDestructive`)付きで、`tools/list`に直接公開される | MCP `ApprovalToolsTest::test_approve_is_direct_destructive_and_posts_without_a_body`・`LazyLoadingTest::test_destructive_tools_are_exposed_directly_and_never_deferred`・`test_every_tool_has_annotations_and_the_destructive_ones_are_marked` | 合格 |
-| A52 | MCP | `list_pending_approvals`・`get_approval_request`は読み取り専用かつ冪等で、`return_request`・`reject_request`は遅延ロード(直接公開しない)である | MCP `ApprovalToolsTest::test_the_read_tools_are_read_only_and_idempotent_and_return_and_reject_are_deferred` | 合格 |
-| A53 | MCP | `tools/list`の上限(5500B以下・全ツール定義の40%以下)を守る | MCP `LazyLoadingTest::test_tools_list_json_is_at_most_40_percent_of_the_full_list`・`test_tools_list_stays_under_the_absolute_byte_limit` | 合格 |
-| A54 | MCP | 付与されたスコープの無いツールは、`tools/list`・検索・実行のいずれにも出ない | MCP `LazyLoadingTest::test_tools_list_hides_direct_tools_outside_granted_scopes`・`test_search_tools_does_not_return_tools_outside_granted_scopes`・`test_execute_tools_rejects_tools_outside_granted_scopes_without_calling_backend` | 合格 |
-| A55 | MCP | 全ツールが、スコープ・backendのability・feature・権限の対応表に載っている | MCP `ToolScopeCoverageTest::test_every_tool_is_listed_in_the_audit_table`・`test_no_call_has_a_null_ability`・`ToolRouteRequirementsTest::test_every_route_in_the_table_exists_in_the_contract_fixture` | 合格 |
-| A56 | 監査 | 承認・差戻し・却下のMCP呼び出しが、監査ログに実際のツール名で残る | 実機(監査ログに実ツール名) | 合格 |
-| A57 | 監査 | 承認のイベント(`stored_events`)のメタに`operation_route=integration`が入り、MCP経由と分かる | 実機 | 合格 |
-| A58 | データ | `approve_request`の応答は、backendが返す結果(状態・次の承認者等)をそのまま返す | MCP `ApprovalToolsTest::test_approve_is_direct_destructive_and_posts_without_a_body`(応答の確認を含む) | 合格 |
-| A59 | 文書 | docs/25の「個人連携で禁止」節が改定され、承認者本人の個人連携で承認できる方針とスコープ表・ツール一覧が書かれている | docs/25 UC-I002・「承認者本人の個人連携による承認」節の目視 | 合格 |
-| A60 | 文書 | docs/10・mcp/README の記述が、実際の挙動(月次勤怠の申請も連携から承認できる)と一致している | docs/10 の「月次勤怠の承認は別ルートのため、MCPからは対象外」の記述が実機の結果と食い違う(docs/25 は月次を承認可と記載) | 不合格 |
+| 1 | 一覧・詳細 | `list_pending_approvals` で、自分が承認者の申請を一覧できる。状態(既定は提出済み)・年月・1ページの件数(既定20、1〜100)・ページを指定でき、範囲外の件数はバックエンドを呼ばずエラーになる。`get_approval_request` で申請の詳細を見られる | テスト・実機 | 合格 |
+| 2 | 承認 | 承認者本人が `approve_request` で承認でき、承認後の連鎖が画面から承認したときと同じ結果になる(有給の残日数が減る)。応答はバックエンドの結果をそのまま返す | テスト。実機で有給残10→9 | 合格 |
+| 3 | 差戻し・却下 | `return_request` はコメント、`reject_request` は理由が必須で、無いと拒否される。休暇など業務と連携した申請の却下は422で、「差戻しを使う」案内が出る | テスト・実機 | 合格 |
+| 4 | 拒否 | 2回目の承認、承認者でない人の承認は422。バックエンドの拒否メッセージは、そのまま利用者へ返る。提出済み以外の差戻し・却下の拒否は未テスト | 承認の再実行・非承認者は実機とテスト | 一部未確認(差戻し・却下の状態違い) |
+| 5 | 一括承認 | 一括承認のツールは作らない | 登録5ツールのみ | 合格 |
+| 6 | 自己承認 | 申請者本人が承認者の場合の可否は、既存の判定のまま | 本変更では確認していない | 未確認 |
+| 7 | 閲覧の制限 | 限定トークンでは、申請者・承認者・共有先だけが申請の詳細を見られ、他人の申請は403。Web(フルアクセス)は従来どおり | テスト・実機 | 合格 |
+| 8 | 認定の依頼 | MCPクライアントの認定の依頼は、連携(限定トークン)からは承認・差戻し・却下が422で拒否され、状態は変わらない。画面からは従来どおり承認できる | テスト・実機 | 合格 |
+| 9 | 月次勤怠 | 月次勤怠の申請も、承認者本人の連携から承認できる | 実機のみ。自動テストは未作成 | 一部未確認(自動テスト) |
+| 10 | スコープ | `approvals:self:read`(閲覧)と `approvals:self:decide`(承認・差戻し・却下)の2つがあり、表示名が許可画面に出る。登録箇所(バックエンド・MCP・フロントエンド)が一致する | 整合テスト | 合格 |
+| 11 | スコープ | `decide` だけで承認が403にならない。`read` だけでは、承認・差戻し・却下が403になる。`read` がないと一覧が403になる。限定トークンには、承認系と休暇系のルートに権限指定が要る | テスト・実機 | 合格 |
+| 12 | 権限 | 承認の権限がない利用者と、ワークフロー機能がない会社には、承認系ツールが出ず、呼んでもバックエンドを呼ばない。付与されていないスコープのツールは、一覧・検索・実行のどれにも出ない | テスト | 合格 |
+| 13 | 未検証 | 未検証クライアントは、`decide` を選べず、`read` は選べる。検証済みで承認の権限がある人は選べ、権限がない人は選べない | テスト | 合格 |
+| 14 | 個人トークン | 個人トークンの発行・スコープの拡大で、権限のないスコープは拒否される。承認者は承認スコープ付きで発行・拡大できる。縮小は常に許可。管理者でも承認権限がなければ、他人の個人トークンを拡大できない | テスト・実機 | 合格 |
+| 15 | 画面 | 「承認は取り消せません」の警告が、決裁スコープの直下だけに出る。許可画面、連携のウィザード、権限の変更ダイアログの3か所 | 許可画面と変更ダイアログはテスト。ウィザードは実機のみ | 一部未確認(ウィザードの自動テスト) |
+| 16 | 画面 | 個人トークンの発行画面で、権限のないスコープを選んで送信すると、エラーが出る(現状は選択肢から外していない) | 画面確認 | 未確認(決めてほしいこと2) |
+| 17 | 公開 | `approve_request` だけが、破壊的の注釈つきで直接公開される。他は遅延ロード。説明に「承認は取り消せません。内容を利用者に確認してから実行する」と書かれている。ツール一覧は上限内 | テスト | 合格 |
+| 18 | 監査 | 承認・差戻し・却下のMCP呼び出しが、監査ログに実ツール名で残り、承認イベントのメタに入力元(連携)が記録される | 実機 | 合格 |
+| 19 | 整合 | 全ツールが、スコープ・権限指定・機能・権限の対応表に載っている | 整合テスト | 合格 |
+| 20 | 文書 | docs/25の方針が改定され、docs/10が実際の挙動(月次勤怠の申請も連携から承認できる)と一致している | 差分の確認 | 合格 |
 
 ## 依頼にない追加
 

@@ -56,7 +56,7 @@ MCP(AIアプリ)からの承認(承認者本人の個人連携。変更セット
 5つの`ability`で制限する(`approvals:self:read`=`to-approve`・詳細、`approvals:self:decide`=承認・差戻し・却下)。
 承認者本人の連携でも、承認者でない申請・状態に反する操作はbackendが拒否する。承認は取り消せないため、連携からは
 `MCPクライアントの認定の依頼`(`subject_type=mcp_client`)を承認・差戻し・却下させない(422。画面からのみ行う)。
-月次勤怠の承認は別ルートのため、MCPからは対象外。
+月次勤怠の申請(`subject_type=attendance_month`)も、承認者本人の連携から承認できる(できない操作はバックエンドが判定する)。連携から拒否するのは、MCPクライアントの認定(`mcp_client`)の承認・差戻し・却下だけ。
 申請詳細(`GET /workflow-requests/{id}`)は、フルアクセス以外のトークンでは申請者・承認者・共有先のときだけ返す(403)。
 
 承認一覧からの「まとめて承認」は、選んだワークフローの申請のIDを一括承認のAPI(`POST /workflow-requests/bulk-approve`。
