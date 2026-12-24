@@ -17,14 +17,14 @@
 |---|---|---|---|
 | 1 | 区別の定義 | `is_time_specified`(真偽値)。**指定あり**=利用者が時刻を入力して記録した打刻(`POST /attendance-punches`・訂正・MCPで時刻を指定した打刻)。**指定なし**=押した瞬間のサーバー時刻の打刻(`/attendance/clock-in`等・端末・システム)。`is_offline`・`source`とは独立 | ユーザーの回答 |
 | 2 | 保存 | `attendance_punches.is_time_specified`(nullable boolean)と、`attendance_punch.recorded`/`corrected`イベントの`isTimeSpecified`(nullable)。訂正で作られる新しい行は常に`true`。サーバーが入口で決める(リクエストの申告値は受けない。`source`と同じ流儀) | 申告で偽装されない |
-| 3 | 過去データ(原則2「仕様変更が過去データに及ぼす影響」) | 旧イベントには区別が記録されていない=**過去の事実が決められない**。旧行・旧イベントは`null`(未記録)のままにし、バッジを出さない。推測で`true/false`を埋めない(読み替えもしない)。リビルドでも同じ(`null`)。移行コマンドは作らない | 事実が不明なものを作らない |
-| 4 | 入口ごとの値 | Webの打刻ボタン=`false`、Web `PunchAddForm`=`true`、訂正=`true`、MCP `clock_in/out/start_break/end_break`で`punched_at`省略=`false`(従来どおり`/attendance/*`)、指定=`true`(`POST /attendance-punches`)。端末・system=`false` | 入口で決まる |
-| 5 | 画面 | 打刻ログの一覧(勤務日画面・履歴・管理者の打刻ログ)で、`is_time_specified=true`の行に「時刻指定」バッジ(`InputSourceBadge`の隣。訂正済み・削除済みと並べられる)。`false`・`null`は何も出さない。入力フォーム(`PunchAddForm`・訂正)の説明に「時刻を入力した打刻は『時刻指定』として記録されます」を出す。モックは`assets/punch-row.txt` | ユーザーの回答(バッジ) |
-| 6 | Webの打刻ボタン | 変更しない(時刻指定の入口にしない) | 要望は『打刻入力』=ログの追加・訂正 |
-| 7 | MCPの時刻指定 | 既存4ツールに任意の`punched_at`(ISO8601・オフセット付き。省略=今)と任意の`work_date`(省略=`punched_at`のローカル日付。夜勤で別日に属する場合に指定)を追加。指定時は`POST /attendance-punches`を呼ぶ(スコープ`attendance:self:clock`は既存)。未来時刻はbackendで拒否(422「未来の時刻は指定できません。」。現状は検証が無い=ルール追加。`is_time_specified=true`の入口のみ。端末の時刻ずれ・再送には影響しない) | 打刻漏れの後入力を可能にし、誤入力を防ぐ |
-| 8 | MCPの訂正・削除 | 新ツール `correct_attendance_punch`(`punch_id`・`punch_type`・`punched_at`・`reason`)と `delete_attendance_punch`(`punch_id`・`reason`)。`PUT`/`DELETE /attendance-punches/{id}`を呼ぶ。新スコープ `attendance:self:punch_correct`(「自分の打刻を訂正・削除する」。4か所に登録)。月次提出済み以降の拒否はbackend(`AttendanceEditGuard`)。`delete`は`IsDestructive`。`punch_id`は`get_my_attendance_events`の応答のidを使う(応答にidが無ければ追加=実装時に確認) | 既存仕様UC-A013・A014 |
-| 9 | 権限 | 訂正・削除は本人の打刻のみ(MCPは本人トークン)。backendの`permission:attendance.update,any`は管理者向けで、MCPから呼ぶ経路に`ability:attendance:self:punch_correct`と本人判定(他人の打刻はnot found)を足す。**限定トークンのデフォルト拒否(`EnsureFullAccessOrExplicitAbility`)に注意**: `ability:`が無いルートは403 | 調査 |
-| 10 | 入力元の記録(原則11) | 訂正・削除のイベントに`integration_id`・`source`を記録(既存の`AttendancePunchCorrected`は引き継ぎ。削除に無ければ追加)。MCP監査ログに`correct_attendance_punch`等 | 原則11 |
+| 3 | 過去データ(原則2) | 旧コードの書き手で決められる分は**過去イベントを作り直す**(管理画面の運用コマンド。`data-correction`。試し実行・検証・リビルド): `attendance_punch.corrected`=`true`(訂正は利用者が時刻を入力した操作でしか作られない)、`recorded`のうち`source`が`device:*`・`system`・`integration*`(MCPの旧`clock_*`は時刻指定できない)=`false`。**`source=web`の`recorded`は、打刻ボタンか日次画面からの入力か決められない**ため`null`(未記録)のままとし、バッジを出さない(推測で埋めない・読み替えない)。旧行は`attendance_punches`のリビルドで反映 | 決められる事実は過去へ反映する |
+| 4 | 入口ごとの値 | Webの打刻ボタン=`false`、**Webの日次画面(`PunchAddForm`・訂正)からの入力=`true`**(ユーザー確認 2026-12-24「現行の日次画面からの入力は時刻指定での打刻とみなす」)、MCP `clock_*`で`punched_at`省略=`false`、指定=`true`(`POST /attendance-punches`)。端末・system=`false` | ユーザーの回答 |
+| 5 | 画面 | 打刻ログの行(勤務日画面`AttendanceDayPage`・`AttendanceReferencePage`の2か所。管理者の打刻ログ専用画面は無い)で、`is_time_specified=true`の行に「時刻指定」バッジ(`InputSourceBadge`の隣、「訂正済み」「削除済み」と並べる)。`false`・`null`は出さない。**訂正後の行は常に`true`**なので全て「時刻指定」になる(訂正前の行は「訂正済み」)。`AttendancePunchResource`に`is_time_specified`を追加(OpenAPI・型・story・test)。入力フォームの説明に「時刻を入力した打刻は『時刻指定』として記録されます」。モックは`assets/punch-row.txt` | ユーザーの回答(バッジ) |
+| 6 | Webの打刻ボタン | 変更しない(ユーザー確認済み: 日次画面の入力が時刻指定の入口) | ユーザーの回答 |
+| 7 | MCPの時刻指定 | 既存4ツールに任意の`punched_at`(ISO8601・**オフセット必須**。利用者のオフセットは`get_my_profile`のタイムゾーンから。ツール説明に明記)と任意の`work_date`(省略=`punched_at`の日付)を追加。指定時は`POST /attendance-punches`を呼ぶ。**`/attendance-punches`は矛盾(二重出勤等)があっても記録成功し、日次勤怠への反映だけが条件付き**(`AttendanceDayPunchSyncer`。提出済み月は反映されない)なので、応答に「記録された/日次勤怠へ反映された・されていない」を返す(`AttendancePunchResource`に`is_reflected`を追加せず、MCPは`get_my_attendance_day`の再取得を案内する。実装時に最小の方法を確認)。**未来時刻はbackendで拒否**(422「未来の時刻は指定できません。」。許容は現在+5分。`POST /attendance-punches`の`punched_at`と`PUT`の訂正後時刻。Webの日次画面・管理者の代理追加も同じ。端末・`/attendance/*`には適用しない)。ツールの`requiredFeatures`は`clock_*`が`attendance.clock`、時刻指定時は`attendance.entry`も要る: 指定時に`attendance.entry`が無い会社では案内を返す(宣言は`attendance.clock`のまま) | 打刻漏れの後入力・誤入力防止 |
+| 8 | MCPの訂正・削除 | 新ツール `correct_attendance_punch`(`punch_id`(UUID)・`punch_type`・`punched_at`・`reason`)と `delete_attendance_punch`(`punch_id`・`reason`)。`PUT`/`DELETE /attendance-punches/{id}`を呼ぶ。`punch_id`は`get_my_attendance_events`の応答の`id`で、**`status=active`のものだけ**が対象(ツール説明に明記。訂正済み・削除済みは422)。`reason`は利用者の言葉を使う(AIが作らない)とツール説明に書く。新スコープ`attendance:self:punch_correct`。`delete`は`IsDestructive`(直接公開)、`correct`は注釈なしで遅延ロード | 既存仕様UC-A013・A014・ツール上限 |
+| 9 | 権限 | 本人は元から`PUT`/`DELETE`を呼べる(所有者判定は`abortUnlessOwnerOrAdmin`、他人は403)。足りないのは限定トークン用の`ability:attendance:self:punch_correct`だけ(デフォルト拒否=`EnsureFullAccessOrExplicitAbility`)。ルートに追加し、契約フィクスチャ`tool_route_requirements.json`を再生成 | レビューで訂正 |
+| 10 | 入力元の記録(原則11) | **訂正後の新しい行の`source`・`integration_id`は、訂正した操作の入力元にする**(従来は元の行を引き継いでいた=`CorrectAttendancePunchHandler`のコメントを仕様変更。`is_time_specified=true`の行が`device:*`のままになる矛盾を避ける)。変更は過去データに影響しない(過去の訂正行は元のまま。事実の記録)。削除は行の`status`と`stored_events`のメタ(`operation_route`等。全イベントに自動付与)で足りる。MCP監査ログに実ツール名 | 原則11 |
 
 ## 対象外
 Webの今日の打刻ボタンへの時刻入力、日次勤怠(`attendance_days`)の直接編集のMCP化(別の機能=`BulkUpdateAttendanceDays`が既にある)、過去の打刻の`is_time_specified`の補完。
@@ -33,7 +33,8 @@ Webの今日の打刻ボタンへの時刻入力、日次勤怠(`attendance_days
 docs/16(列)・17(イベント項目)・07(UC-A012〜A014に区別と入口別の値)・25(スコープ表・ツール一覧)・mcp/README。
 
 ## 受け入れ条件
+- [ ] 過去イベントの作り直し(運用コマンド): 試し実行で変化なし、本実行、2回目は対象なし、リビルドで同じ結果、`source=web`の`recorded`は`null`のまま。
 - [ ] 各入口の`is_time_specified`が決定4のとおり記録され、旧イベントのリビルドで`null`になる。
 - [ ] 画面で`true`の行にバッジが出て、`false`・`null`は出ない。実画面を撮影して`assets/punch-row.txt`と突合する。
-- [ ] MCPで時刻指定・訂正・削除ができ、未来時刻・提出済み月・他人の打刻は拒否される。スコープ4か所の一致テスト・ToolRouteRequirements・LazyLoadingの上限テストが通る。
+- [ ] MCPで時刻指定・訂正・削除ができ、未来時刻・(訂正・削除の)提出済み月・他人の打刻は拒否される。提出済み月への時刻指定追加は記録されるが日次へ反映されない旨が応答で分かる。スコープの全登録箇所(mcp/config・IntegrationScopeType・McpLinkScopePolicyの4表・integrationScopes.ts(+test)・types.ts・McpScopeCatalogMatchesTest・McpLinkScopePolicyCoverageTest)・ToolScopeCoverageTest・ToolRouteRequirementsTest・LazyLoadingTestの定数・契約フィクスチャ再生成を更新し、全て通る。
 - [ ] 限定トークン(`attendance:self:punch_correct`のみ等)で403にならない。
