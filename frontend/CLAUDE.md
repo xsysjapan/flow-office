@@ -86,3 +86,5 @@ src/
 - `ui-interaction-patterns` — 操作(CRUD・保存/キャンセル/戻る・Dialog/Sheet/Pageの使い分け・
   削除確認・Loading/Empty/Error/Permission・検索/フィルター/ページングとURL状態・
   キーボード操作・実装前メモ)。新規画面や画面刷新では`ui-design-system`と併用する
+- `ui-writing` — 文言(画面の文言・確認ダイアログ・エラー・空状態・通知。開発用語を出さない・
+  理由と次の行動・用語表。基準は`docs/35-ui-writing-guidelines.md`)。画面の文言を書く・直すときに必ず参照する

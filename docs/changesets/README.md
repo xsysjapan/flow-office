@@ -158,3 +158,4 @@
 | [20261224-hide-ungrantable-scopes](./20261224-hide-ungrantable-scopes/spec.md) | 権限のないスコープを個人トークンの画面に表示しない | 完了 |
 | [20261224-integration-scope-note-text](./20261224-integration-scope-note-text/spec.md) | 個人トークンの許可する操作の固定文を、承認の連携に合わせて直す | 完了 |
 | [20261224-rejection-final-state](./20261224-rejection-final-state/spec.md) | 差戻し・却下を最終状態にし、再申請は常に新しい申請にする | 実装中 |
+| [20261224-ui-writing-guidelines](./20261224-ui-writing-guidelines/spec.md) | システムで使われる文書(画面文言・メッセージ・通知)のガイドライン | ユーザー確認待ち |

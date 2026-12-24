@@ -68,6 +68,7 @@ database/        mcp/自身のDBのmigrations(backend/のDBとは無関係)。�
 ## 開発でよく使うパターン
 
 `backend/`側のドメインロジック追加は`backend/CLAUDE.md`・`.claude/skills/`を参照。
+ツールの説明・返却メッセージの文言は`.claude/skills/ui-writing`(`docs/35-ui-writing-guidelines.md` §4.5)に従う。
 mcp/固有のスキルは現状なし。
 
 ## ツールの追加・変更
