@@ -147,13 +147,13 @@
 | H3 | 過去データ | 本実行で、過去の`attendance_punch.corrected`が`isTimeSpecified=true`になり、その行が`true`になる | `BackfillAttendancePunchTimeSpecifiedCommandTest::test_the_execution_sets_the_flags_by_the_rules_and_a_later_rebuild_gives_the_same_result` | 合格 |
 | H4 | 過去データ | 本実行で、`source`が`device:*`・`integration*`の`recorded`が`false`になる | 同上 | 合格 |
 | H5 | 過去データ | 本実行で、`source=system`の旧`recorded`が`false`になる | 個別のテストなし(現行コードに`system`の書き手は無い)| 未確認 |
-| H6 | 過去データ | `source=web`の`recorded`のイベントは書き換えられず、`null`のままになる(推測で埋めない) | `BackfillAttendancePunchTimeSpecifiedCommandTest::test_the_web_recorded_events_are_never_rewritten` | 合格 |
+| H6 | 過去データ | `source=web`の`recorded`は、`punched_at`の秒以下が全て0なら`true`、0でなければ`false`になる(境界: 0秒ちょうど=`true`、1秒=`false`) | 要実装(現行は`null`のままにする実装=不合格相当)。`BackfillAttendancePunchTimeSpecifiedCommandTest`を更新 | 未確認 |
 | H7 | 過去データ | 旧い自由記述の`source`(`mobile`等)の`recorded`は推測せず`null`のままになる | `BackfillAttendancePunchTimeSpecifiedCommandTest::test_the_execution_sets_the_flags_by_the_rules_and_a_later_rebuild_gives_the_same_result` | 合格 |
 | H8 | 過去データ | 本実行の後にリビルドしても、`is_time_specified`の結果が変わらない | 同上 | 合格 |
 | H9 | 過去データ | 2回目の実行は「対象なし」で何も変えず、バックアップ表も増やさない | `BackfillAttendancePunchTimeSpecifiedCommandTest::test_running_it_again_changes_nothing` | 合格 |
 | H10 | 過去データ | 本実行は、バックアップ表と補正ログ(`stored_event_corrections`)に修正前の内容を残す | `BackfillAttendancePunchTimeSpecifiedCommandTest::test_the_execution_sets_the_flags_by_the_rules_and_a_later_rebuild_gives_the_same_result` | 合格 |
 | H11 | 過去データ | 作り直しで`attendance_punches`以外のテーブルや打刻の他の列が変わる場合は、例外で止まり作り直しは戻る | 異常系のテストなし(正常系の検証通過のみ。コードに検証あり)| 未確認 |
-| H12 | 過去データ | 旧い訂正行(`actor_user_id`が`null`)を含む実データでも、作り直しの検証(他の列が変わらない)が通り、本実行が止まらない | 旧訂正行を含む試し実行(下の「決めてほしいこと」2)| 未確認 |
+| H12 | 過去データ | 旧い訂正行(`actor_user_id`が`null`)を含む実データでも、作り直しの検証が通り、本実行が止まる(`actor_user_id`の変化を許容)ことがない | 旧訂正行を含むテスト(要追加) | 未確認 |
 | H13 | 過去データ | イベントのpayloadが読めない場合は、何も書き換えず「問題があるため止めました」で終わる | 個別のテストなし | 未確認 |
 | H14 | 過去データ | 過去の訂正行の`source`・`integration_id`は書き換えない(過去の事実として残す) | `BackfillAttendancePunchTimeSpecifiedCommandTest`(本実行の検証で他の列が変わらないことを確認)| 合格 |
 
@@ -186,11 +186,11 @@
 
 | 項目 | なぜ入れたか | なくした場合の影響 | ユーザー承認 |
 |---|---|---|---|
-| 運用コマンド `attendance:backfill-punch-time-specified`(管理画面登録・排他・バックアップ・補正ログ・リリース手順 docs/27 3.19・テスト) | 原則2(旧データは過去イベントを作り直す)に従い、過去の訂正=true・端末/連携=false を反映するため | 過去の訂正行・端末/連携の行は`null`のまま。バッジは出ないだけで誤表示にはならないが、原則2の「決められる事実は過去へ反映する」から外れる(H1〜H14・O1〜O5が不要になる) | 未承認(ユーザーは「聞いていない」と指摘。削除か残すかは未決) |
+| 運用コマンド `attendance:backfill-punch-time-specified`(管理画面登録・排他・バックアップ・補正ログ・リリース手順 docs/27 3.19・テスト) | 原則2(旧データは過去イベントを作り直す)に従い、過去の訂正=true・端末/連携=false を反映するため | 過去の訂正行・端末/連携の行は`null`のまま。バッジは出ないだけで誤表示にはならないが、原則2の「決められる事実は過去へ反映する」から外れる(H1〜H14・O1〜O5が不要になる) | 承認済み(2026-12-24「記録済みの打刻にバッジをつけて欲しい」。web打刻は秒以下が0かで判定) |
 | 新スコープ `attendance:self:punch_correct`(カタログ・`McpLinkScopePolicy`4表・同意画面の表示名・フロントの許可範囲・`PUT`/`DELETE`のabilityミドルウェア・契約フィクスチャ) | 限定トークンで訂正・削除を許す/許さないを分けるため(`attendance:self:clock`では足りない) | 訂正・削除は`clock`スコープに混ざるか、MCPから使えない。R6〜R12・S1〜S10の一部が不要になる | 未承認 |
 | 未来時刻の拒否(現在+5分まで許容。422「未来の時刻は指定できません。」)。MCPだけでなく、Webの日次画面・管理者の代理追加・訂正にも適用される | 打刻漏れの後入力での誤入力防止 | Webの日次画面などで、これまで入力できた未来時刻の打刻が拒否される挙動変更になる。なくせば拒否されなくなる(E1〜E6・G12が不要になる) | 未承認 |
 | 訂正後の行の入力元(`source`・`integration_id`)を、元の行の引き継ぎから「訂正した操作の入力元」へ変更(原則11の運用改定) | `is_time_specified=true`の行が`device:*`のままになる矛盾を避けるため | 訂正行が元の入力元のままになり、時刻指定(true)と入力元(端末など)が矛盾する(P9・P10が不要になる) | 未承認 |
-| 訂正後の行の`actor_user_id`を訂正した利用者にする(`PunchCorrectionActorTest`)。spec.mdに記載なし | 打刻追加(`RecordAttendancePunch`)と同じ流儀にそろえるため | 訂正行の`actor_user_id`は`null`のまま(P17が不要になる)。なお過去の訂正行は、リビルドで`actor_user_id`が変わる懸念がある(H12・「決めてほしいこと」2) | 未承認 |
+| 訂正後の行の`actor_user_id`を訂正した利用者にする(`PunchCorrectionActorTest`)。spec.mdに記載なし | 打刻追加(`RecordAttendancePunch`)と同じ流儀にそろえるため | 訂正行の`actor_user_id`は`null`のまま(P17が不要になる)。なお過去の訂正行は、リビルドで`actor_user_id`が変わる懸念がある(H12) | 承認済み(2026-12-24「監査の役に立つので記録に残してください」) |
 | ツール説明・引数説明の圧縮(打刻4ツール、`delete_attendance_day_draft`、`submit_monthly_attendance`、`list_approver_candidates`の引数) | `tools/list`のサイズ上限内に収めるため | 上限を超えてテストが落ちる(上限の引き上げか、他の削減が必要)。説明の情報量は減っている | 未承認 |
 | `tools/list`の直接公開を増やし(`delete_attendance_punch`を追加し、承認と合わせて12個)、上限バイトを4538から5280へ引き上げ | 削除は破壊的操作なので遅延ロードに置かず直接公開するため | 削除ツールが遅延ロードになり、破壊的操作は直接公開の方針から外れる | 未承認 |
 | MCPの時刻指定に`attendance.entry`機能を要求し、無い会社では案内を返す(宣言は`attendance.clock`のまま。契約テストの例外表`FEATURES_CHECKED_IN_RUN`) | `POST /attendance-punches`が`attendance.entry`を要求するため、呼ぶ前に案内するため | 該当会社では時刻指定がbackendの403で失敗する(M9・M10が不要になる) | 未承認 |
