@@ -114,6 +114,16 @@ docs/33-usecases-attendance-external-api.md)とは別概念・別テーブルで
 - 限定トークン(連携自身)からは呼べない。このルートには`ability:`を付けず、`EnsureFullAccessOrExplicitAbility`で403になる(連携自身が自分の権限を広げられない)。
 - 一覧(`GET /users/me/integrations`)の各連携に`scopes`と`allows_write_scopes`(その連携で更新系を拡大できるか。個人トークンは常にtrue)を返す。
 
+### 付与できるスコープだけを表示する(changesets/20261224-hide-ungrantable-scopes)
+
+個人トークンの画面(「連携を始める」の許可する操作、「許可する操作の変更」ダイアログ)は、発行者本人が付与できるスコープだけを表示する。権限・Featureを満たさないスコープは無効化せず表示しない(選べないものを並べない)。
+
+- API: `GET /users/me/integrations/grantable-scopes`(認証必須。通常ログインのトークンから呼ぶ。限定トークンからは403)。応答は `{"data": ["attendance:self:read", ...]}`(スコープキーの配列)。
+- 判定はbackendが行う。カタログの全スコープを`McpLinkScopePolicy::accessViolations`で1件ずつ判定し、違反が無いものだけを返す。発行(`POST /users/me/integrations`)と拡大の422と同じ判定なので、一覧に含まれるスコープは発行して422にならない。画面は権限・Featureの規則を持たない。
+- 付与済みのスコープは、一覧に無くても変更ダイアログで表示し、外せる(縮小は常に許可)。
+- 一覧の取得中・失敗時は、スコープを選べない状態にしてエラーを表示する(全スコープを表示しない)。
+- 既存の許可画面(`/mcp-link`)の表示は変えない。過去のデータへの影響は無い(表示だけの変更)。
+
 ## UC-I003: 連携を無効化・有効化・削除する
 
 (changeset `20261224-integration-disable-enable-delete`。画面の文言は「無効化」「有効化」「削除」。

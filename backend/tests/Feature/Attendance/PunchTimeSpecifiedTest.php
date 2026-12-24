@@ -188,6 +188,59 @@ class PunchTimeSpecifiedTest extends TestCase
         ])->assertSuccessful();
     }
 
+    public function test_the_break_and_clock_out_buttons_are_recorded_as_not_time_specified(): void
+    {
+        $employee = User::factory()->create();
+
+        $this->actingAs($employee)->postJson('/api/attendance/clock-in')->assertSuccessful();
+        Carbon::setTestNow(Carbon::parse(self::WORK_DATE.'T12:10:00+09:00'));
+        $this->actingAs($employee)->postJson('/api/attendance/break/start')->assertSuccessful();
+        Carbon::setTestNow(Carbon::parse(self::WORK_DATE.'T12:20:00+09:00'));
+        $this->actingAs($employee)->postJson('/api/attendance/break/end')->assertSuccessful();
+        Carbon::setTestNow(Carbon::parse(self::WORK_DATE.'T12:30:00+09:00'));
+        $this->actingAs($employee)->postJson('/api/attendance/clock-out')->assertSuccessful();
+
+        $punches = AttendancePunch::query()->where('user_id', $employee->id)->get();
+        $this->assertCount(4, $punches);
+        $this->assertSame([false, false, false, false], $punches->pluck('is_time_specified')->all());
+        $recorded = $this->eventProperties('attendance_punch.recorded');
+        $this->assertCount(4, $recorded);
+        $this->assertSame([false, false, false, false], array_map(fn (array $p) => Arr::get($p, 'isTimeSpecified'), $recorded));
+    }
+
+    public function test_an_offline_resend_of_a_device_punch_is_recorded_as_not_time_specified(): void
+    {
+        $employee = User::factory()->create();
+        $this->actingAs($employee)->postJson('/api/users/me/authentication-keys', [
+            'key_type' => AuthenticationKeyType::NFC_UID,
+            'display_name' => 'カード',
+            'raw_key_value' => 'NFC-TIME-002',
+        ])->assertCreated();
+
+        $device = Device::factory()->create(['owner_type' => DeviceOwnerType::ORGANIZATION_SHARED]);
+        $token = $device->createToken('device', ['recorder:punch'])->plainTextToken;
+        $payload = [
+            'work_date' => self::WORK_DATE,
+            'punch_type' => 'clock_in',
+            'punched_at' => self::WORK_DATE.'T09:00:00+09:00',
+            'authentication_key_value' => 'NFC-TIME-002',
+            'is_offline' => true,
+            'idempotency_key' => 'offline-resend-time-001',
+        ];
+
+        $this->app['auth']->forgetGuards();
+        $this->flushHeaders()->withToken($token)->postJson('/api/device-punches', $payload)->assertSuccessful();
+        // オフラインキューからの再送(同じ冪等性キー)。
+        $this->app['auth']->forgetGuards();
+        $this->flushHeaders()->withToken($token)->postJson('/api/device-punches', $payload)->assertSuccessful();
+
+        $punch = $this->punchOf($employee);
+        $this->assertTrue((bool) $punch->is_offline);
+        $this->assertFalse($punch->is_time_specified);
+        $this->assertSame(1, AttendancePunch::query()->count());
+        $this->assertSame(false, Arr::get($this->eventProperties('attendance_punch.recorded')[0], 'isTimeSpecified'));
+    }
+
     public function test_a_limited_token_without_punch_correct_cannot_correct_or_delete_punches(): void
     {
         $employee = User::factory()->create();

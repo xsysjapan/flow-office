@@ -3,6 +3,7 @@
 namespace Tests\Feature\Attendance;
 
 use App\Console\AdminCommandRegistry;
+use App\Models\AdminCommandRun;
 use App\Domain\EventSourcing\Rebuild\ReadModelRebuilder;
 use App\Models\AttendancePunch;
 use App\Models\IntegrationClientType;
@@ -121,6 +122,10 @@ class BackfillAttendancePunchTimeSpecifiedCommandTest extends TestCase
         $g = $this->createEventUser('Punch G');
         $gPunch = $this->webPunch($g, self::WORK_DATE.'T14:00:00+09:00');
 
+        $h = $this->createEventUser('Punch H');
+        $hPunch = $this->webPunch($h, self::WORK_DATE.'T15:00:00+09:00');
+        $this->setRecordedField($hPunch, 'source', 'system');
+
         // 旧形式: isTimeSpecified の無いイベントで作り直す。
         $this->app['auth']->forgetGuards();
         foreach (DB::table('stored_events')->whereIn('event_class', ['attendance_punch.recorded', 'attendance_punch.corrected'])->get() as $row) {
@@ -142,6 +147,7 @@ class BackfillAttendancePunchTimeSpecifiedCommandTest extends TestCase
             'e' => $ePunch,
             'f' => $fPunch,
             'g' => $gPunch,
+            'h' => $hPunch,
         ];
     }
 
@@ -199,6 +205,47 @@ class BackfillAttendancePunchTimeSpecifiedCommandTest extends TestCase
         $this->assertContains(self::COMMAND, ReadModelRebuildRunService::MAINTENANCE_COMMANDS);
     }
 
+    public function test_a_column_change_during_the_rebuild_stops_the_command_and_the_rebuild_is_rolled_back(): void
+    {
+        $this->buildLegacyWorld();
+        $before = $this->fingerprint()['punches'];
+        // 作り直しの後に打刻の他の列(note)を変える、想定外の書き込みを再現する。
+        $this->app->instance(ReadModelRebuilder::class, new class extends ReadModelRebuilder
+        {
+            public function rebuild(bool $dryRun, ?float $startedAt = null): array
+            {
+                $result = parent::rebuild($dryRun, $startedAt);
+                DB::table('attendance_punches')->update(['note' => '作り直し中の想定外の変更']);
+
+                return $result;
+            }
+        });
+
+        [$code, $output] = $this->runCommand(true);
+
+        $this->assertSame(1, $code);
+        $this->assertStringContainsString('書き込めませんでした', $output);
+        $this->assertStringContainsString('作り直しは戻しています', $output);
+        // 作り直し(is_time_specified・actor_user_id の書き込みと想定外の変更)は戻り、打刻は実行前のまま。
+        $this->assertSame($before, $this->fingerprint()['punches']);
+        $this->assertSame([null], array_values(array_unique(array_values($this->flags()))));
+    }
+
+    public function test_the_command_does_not_start_while_a_rebuild_is_running(): void
+    {
+        $this->buildLegacyWorld();
+        $before = $this->fingerprint();
+        $this->assertNotNull(app(ReadModelRebuildRunService::class)->startDirectRun(false));
+
+        [$code, $output] = $this->runCommand(true);
+
+        $this->assertSame(1, $code);
+        $this->assertStringContainsString(ReadModelRebuildRunService::REBUILD_ACTIVE_MESSAGE, $output);
+        $this->assertSame($before, $this->fingerprint());
+        $this->assertSame(0, AdminCommandRun::query()->where('command_name', self::COMMAND)->count());
+        $this->assertSame([], $this->backupTables());
+    }
+
     public function test_the_legacy_events_rebuild_to_null_for_every_punch(): void
     {
         $this->buildLegacyWorld();
@@ -231,8 +278,8 @@ class BackfillAttendancePunchTimeSpecifiedCommandTest extends TestCase
         $this->assertSame(0, $code, $output);
         $this->assertLegacyWorldFlags($ids);
 
-        // 補正ログに修正前の内容を残す(書き換えた7件)。
-        $this->assertSame(7, DB::table('stored_event_corrections')->where('correction_key', 'punch-time-specified-20261224')->count());
+        // 補正ログに修正前の内容を残す(書き換えた8件)。
+        $this->assertSame(8, DB::table('stored_event_corrections')->where('correction_key', 'punch-time-specified-20261224')->count());
         $this->assertCount(1, $this->backupTables());
     }
 
@@ -265,6 +312,7 @@ class BackfillAttendancePunchTimeSpecifiedCommandTest extends TestCase
         $this->assertFalse($flags[$ids['e']], 'web の 13:00:01 は秒ありなので false');
         $this->assertFalse($flags[$ids['f']], 'web の 13:30:00.250 はミリ秒があるので false');
         $this->assertTrue($flags[$ids['g']], 'web の 14:00:00 は秒0なので true');
+        $this->assertFalse($flags[$ids['h']], 'system(自動処理)は押した時刻で false');
     }
 
     public function test_the_execution_succeeds_when_the_clock_has_moved_a_day_since_the_legacy_rebuild(): void

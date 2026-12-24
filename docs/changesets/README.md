@@ -155,3 +155,4 @@
 | [20261224-punch-time-specified](./20261224-punch-time-specified/spec.md) | 打刻の時刻指定の区別(バッジ)と、MCPでの打刻の時刻指定・訂正・削除 | 完了 |
 | [20261224-mcp-leave-requests](./20261224-mcp-leave-requests/spec.md) | MCPで休暇(有給・特別休暇・代休・振替休日)を申請・取消する | 完了 |
 | [20261224-mcp-approvals](./20261224-mcp-approvals/spec.md) | MCPで承認待ちの確認・承認・差戻し・却下をする | 完了 |
+| [20261224-hide-ungrantable-scopes](./20261224-hide-ungrantable-scopes/spec.md) | 権限のないスコープを個人トークンの画面に表示しない | 完了 |

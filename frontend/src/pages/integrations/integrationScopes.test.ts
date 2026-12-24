@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import { SCOPE_LABELS, SELECTABLE_SCOPES, isScopeSelectable, isWriteScope, scopeNote } from './integrationScopes'
+import {
+  SCOPE_LABELS,
+  SELECTABLE_SCOPES,
+  isScopeSelectable,
+  isWriteScope,
+  scopeNote,
+  visibleSelectableScopes,
+} from './integrationScopes'
 
 /** スコープの表示名の統一表(docs/changesets/20261221-ui-polish-wizard-warnings-labels/spec.md §1.3)。backendのUnitテストと同じ文字列。 */
 const UNIFIED_LABELS: Record<string, string> = {
@@ -80,5 +87,21 @@ describe('integrationScopes (スコープ表示名の統一)', () => {
     expect(scopeNote('approvals:self:read')).toBeUndefined()
     expect(scopeNote('attendance:self:clock')).toBeUndefined()
     expect(scopeNote('attendance:self:punch_correct')).toBeUndefined()
+  })
+
+  it('shows only the grantable scopes', () => {
+    const values = visibleSelectableScopes(['attendance:self:read', 'leave:self:read']).map((scope) => scope.value)
+
+    expect(values).toEqual(['attendance:self:read', 'leave:self:read'])
+  })
+
+  it('keeps an already granted scope visible even when it is not grantable', () => {
+    const values = visibleSelectableScopes(['attendance:self:read'], ['approvals:self:read']).map((scope) => scope.value)
+
+    expect(values).toEqual(['attendance:self:read', 'approvals:self:read'])
+  })
+
+  it('returns nothing when the grantable list is empty and nothing is granted', () => {
+    expect(visibleSelectableScopes([])).toEqual([])
   })
 })

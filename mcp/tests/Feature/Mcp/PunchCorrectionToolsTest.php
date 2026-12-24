@@ -72,6 +72,31 @@ class PunchCorrectionToolsTest extends TestCase
         ]], $this->backendCalls());
     }
 
+    public function test_a_successful_delete_is_audit_logged_under_its_real_tool_name(): void
+    {
+        $this->fakeAccess();
+        $this->fakePunchRoute(200, ['id' => self::PUNCH_ID, 'status' => 'deleted']);
+        $this->actingAsLinkedUser(array_keys(config('mcp.scopes')));
+
+        $this->callDirect('delete_attendance_punch', ['punch_id' => self::PUNCH_ID, 'reason' => '二重に押した']);
+
+        $log = McpAuditLog::query()->where('tool_name', 'delete_attendance_punch')->latest('id')->first();
+        $this->assertNotNull($log);
+        $this->assertSame(McpAuditLog::RESULT_SUCCESS, $log->result);
+    }
+
+    public function test_the_correct_description_says_only_active_punches_and_an_offset_is_required(): void
+    {
+        $this->fakeAccess();
+        $this->actingAsLinkedUser(array_keys(config('mcp.scopes')));
+
+        $deferred = array_column($this->searchTools(''), null, 'name');
+        $description = $deferred['correct_attendance_punch']['description'];
+
+        $this->assertStringContainsString('status=activeのみ', $description);
+        $this->assertStringContainsString('punched_atはオフセット必須', $description);
+    }
+
     public function test_delete_is_the_only_one_exposed_directly_and_it_is_marked_destructive(): void
     {
         $this->fakeAccess();

@@ -158,6 +158,52 @@ class AttendancePunchCorrectionTest extends TestCase
         ])->assertStatus(422);
     }
 
+    public function test_correcting_a_punch_with_a_time_without_an_offset_is_rejected(): void
+    {
+        $employee = User::factory()->create();
+        $punchId = $this->recordPunch($employee, '2026-07-09', 'clock_in', '2026-07-09T09:00:00+09:00')
+            ->assertSuccessful()->json('id');
+
+        $this->actingAs($employee)->putJson("/api/attendance-punches/{$punchId}", [
+            'punch_type' => 'clock_in',
+            'punched_at' => '2026-07-09T08:50:00',
+            'reason' => 'オフセット無し',
+        ])->assertStatus(422)->assertJsonValidationErrors(['punched_at']);
+
+        $this->assertSame('active', AttendancePunch::query()->find($punchId)->status);
+    }
+
+    public function test_correcting_a_deleted_punch_is_rejected(): void
+    {
+        $employee = User::factory()->create();
+        $punchId = $this->recordPunch($employee, '2026-07-09', 'clock_in', '2026-07-09T09:00:00+09:00')
+            ->assertSuccessful()->json('id');
+        $this->actingAs($employee)->deleteJson("/api/attendance-punches/{$punchId}", ['reason' => '削除'])->assertOk();
+
+        $this->actingAs($employee)->putJson("/api/attendance-punches/{$punchId}", [
+            'punch_type' => 'clock_in',
+            'punched_at' => '2026-07-09T08:50:00+09:00',
+            'reason' => '削除後の訂正',
+        ])->assertStatus(422);
+
+        $this->assertSame('deleted', AttendancePunch::query()->find($punchId)->status);
+    }
+
+    public function test_an_admin_can_delete_another_users_punch(): void
+    {
+        $employee = User::factory()->create();
+        $punchId = $this->recordPunch($employee, '2026-07-09', 'clock_in', '2026-07-09T09:00:00+09:00')
+            ->assertSuccessful()->json('id');
+
+        $admin = User::factory()->create();
+        $this->assignRole($admin, Role::query()->create(['code' => Role::ADMIN, 'name' => '管理者']));
+
+        $this->actingAs($admin)->deleteJson("/api/attendance-punches/{$punchId}", ['reason' => '管理者による削除'])
+            ->assertSuccessful();
+
+        $this->assertSame('deleted', AttendancePunch::query()->find($punchId)->status);
+    }
+
     public function test_deleting_an_already_deleted_punch_is_rejected(): void
     {
         $employee = User::factory()->create();

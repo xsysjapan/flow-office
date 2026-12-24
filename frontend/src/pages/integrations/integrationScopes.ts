@@ -42,6 +42,17 @@ const SCOPE_NOTES: Record<string, string> = {
     '承認は取り消せません。この連携から承認すると、申請の処理(休暇の付与消化など)がそのまま進みます。',
 }
 
+/**
+ * 画面に表示する選択肢。付与できるスコープ(`grantable`)だけを残す。ただし既に付与済み(`granted`)のものは
+ * 付与できる一覧に無くても残す(外せるようにするため)。
+ */
+export function visibleSelectableScopes(
+  grantable: readonly string[],
+  granted: readonly string[] = [],
+): Array<{ value: IntegrationScopeType; label: string }> {
+  return SELECTABLE_SCOPES.filter((scope) => grantable.includes(scope.value) || granted.includes(scope.value))
+}
+
 export function scopeNote(scope: string): string | undefined {
   return SCOPE_NOTES[scope]
 }

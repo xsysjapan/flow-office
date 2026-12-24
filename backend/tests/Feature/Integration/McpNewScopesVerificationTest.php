@@ -4,8 +4,12 @@ namespace Tests\Feature\Integration;
 
 use App\Domain\Integration\Services\McpLinkScopePolicy;
 use App\Models\IntegrationScopeType;
+use App\Models\Role;
 use App\Models\User;
+use Database\Seeders\AccessControlSeeder;
+use Database\Seeders\UserManagementSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Tests\Support\GrantsApprovalPermission;
 use Tests\TestCase;
 
@@ -55,6 +59,29 @@ class McpNewScopesVerificationTest extends TestCase
         $this->assertSame('自分の休暇(有給・特別休暇・代休・振替休日)を申請・取消する', $items['leave:self:create']['label']);
         $this->assertTrue($items['approvals:self:decide']['write']);
         $this->assertFalse($items['approvals:self:read']['write']);
+    }
+
+    public function test_the_punch_correction_scope_needs_the_attendance_update_permission_and_the_attendance_entry_feature(): void
+    {
+        // 本番の認可境界(Feature・Permissionのカタログ)で確かめるため、互換モードを切って seed する。
+        config(['access_control.allow_unconfigured_catalog' => false]);
+        $this->seed([UserManagementSeeder::class, AccessControlSeeder::class]);
+        $scope = IntegrationScopeType::ATTENDANCE_SELF_PUNCH_CORRECT;
+        $refusal = ["あなたの権限の範囲外のスコープが含まれています: {$scope}"];
+        $policy = app(McpLinkScopePolicy::class);
+
+        // attendance.update 権限が無い一般社員は選べない。
+        $this->assertSame($refusal, $policy->accessViolations(User::factory()->create(), [$scope]));
+
+        // 権限(ロール)とFeatureが揃う管理者は選べる。
+        $admin = User::factory()->create();
+        $this->assignRole($admin, Role::query()->where('code', Role::ADMIN)->firstOrFail());
+        $this->assertSame([], $policy->accessViolations($admin, [$scope]));
+
+        // 会社に attendance.entry が無ければ、権限があっても選べない。
+        $featureId = DB::table('features')->where('code', 'attendance.entry')->value('id');
+        DB::table('group_feature_assignments')->where('feature_id', $featureId)->delete();
+        $this->assertSame($refusal, $policy->accessViolations($admin, [$scope]));
     }
 
     public function test_an_unverified_client_cannot_select_the_decision_or_punch_correction_scope(): void

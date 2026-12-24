@@ -4,9 +4,10 @@ import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError } from '../../api/client'
 import * as integrationsApi from '../../api/integrations'
-import type { ApplicationIntegration } from '../../api/types'
+import type { ApplicationIntegration, IntegrationScopeType } from '../../api/types'
 import { notify } from '../../lib/notify'
 import { IntegrationScopeDialog } from './IntegrationScopeDialog'
+import { SELECTABLE_SCOPES } from './integrationScopes'
 
 vi.mock('../../lib/notify', () => ({ notify: { success: vi.fn() } }))
 
@@ -42,8 +43,17 @@ const unverifiedIntegration: ApplicationIntegration = {
   created_at: '2026-07-01T09:00:00+09:00',
 }
 
-function renderDialog(integration: ApplicationIntegration) {
+/** 承認権限のある社員が付与できるスコープ(選択肢の全件) */
+const ALL_GRANTABLE_SCOPES: IntegrationScopeType[] = SELECTABLE_SCOPES.map((scope) => scope.value)
+/** 一般社員が付与できるスコープ(承認系を含まない) */
+const GENERAL_GRANTABLE_SCOPES = ALL_GRANTABLE_SCOPES.filter((scope) => !scope.startsWith('approvals:'))
+
+function mountDialog(
+  integration: ApplicationIntegration,
+  grantable: () => Promise<{ data: IntegrationScopeType[] }> = () => Promise.resolve({ data: ALL_GRANTABLE_SCOPES }),
+) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
+  vi.spyOn(integrationsApi, 'fetchGrantableScopes').mockImplementation(grantable)
   const onClose = vi.fn()
   render(
     <QueryClientProvider client={queryClient}>
@@ -53,14 +63,24 @@ function renderDialog(integration: ApplicationIntegration) {
   return { onClose, dialog: screen.getByRole('dialog') }
 }
 
+/** 付与できる操作の取得が終わり、選択肢が出るまで待ってから返す。 */
+async function renderDialog(
+  integration: ApplicationIntegration,
+  grantable?: () => Promise<{ data: IntegrationScopeType[] }>,
+) {
+  const mounted = mountDialog(integration, grantable)
+  await screen.findByText('(必須・外せません)')
+  return mounted
+}
+
 describe('IntegrationScopeDialog', () => {
   beforeEach(() => {
     vi.restoreAllMocks()
     vi.mocked(notify.success).mockClear()
   })
 
-  it('shows the current scopes, fixes the required profile scope and disables 保存 until something changes', () => {
-    renderDialog(personalIntegration)
+  it('shows the current scopes, fixes the required profile scope and disables 保存 until something changes', async () => {
+    await renderDialog(personalIntegration)
 
     expect(screen.getByText('許可する操作を変更')).toBeInTheDocument()
     expect(screen.getByLabelText('自分の勤怠を閲覧する')).toBeChecked()
@@ -71,8 +91,8 @@ describe('IntegrationScopeDialog', () => {
     expect(screen.getByText('許可する操作を変えると保存できます。')).toBeInTheDocument()
   })
 
-  it('shows the note that the change applies at once and may need a reconnect on the AI app side', () => {
-    renderDialog(personalIntegration)
+  it('shows the note that the change applies at once and may need a reconnect on the AI app side', async () => {
+    await renderDialog(personalIntegration)
 
     expect(
       screen.getByText('変更はすぐ反映されます。AIアプリ側の表示には再接続が必要な場合があります。'),
@@ -84,7 +104,7 @@ describe('IntegrationScopeDialog', () => {
     const changeSpy = vi.spyOn(integrationsApi, 'changeIntegrationScopes').mockResolvedValue({
       data: { ...personalIntegration, scopes: ['profile:self:read', 'attendance:self:read', 'attendance:self:clock'] },
     })
-    const { onClose, dialog } = renderDialog(personalIntegration)
+    const { onClose, dialog } = await renderDialog(personalIntegration)
 
     await user.click(within(dialog).getByLabelText('自分の打刻を行う'))
     await user.click(within(dialog).getByRole('button', { name: '保存' }))
@@ -98,7 +118,7 @@ describe('IntegrationScopeDialog', () => {
 
   it('lets a personal token add write scopes', async () => {
     const user = userEvent.setup()
-    renderDialog(personalIntegration)
+    await renderDialog(personalIntegration)
 
     const clock = screen.getByLabelText('自分の打刻を行う')
     expect(clock).toBeEnabled()
@@ -107,8 +127,8 @@ describe('IntegrationScopeDialog', () => {
     expect(screen.getByRole('button', { name: '保存' })).toBeEnabled()
   })
 
-  it('disables the write scopes that the MCP client cannot newly grant, with the reason', () => {
-    renderDialog(unverifiedIntegration)
+  it('disables the write scopes that the MCP client cannot newly grant, with the reason', async () => {
+    await renderDialog(unverifiedIntegration)
 
     const draft = screen.getByLabelText(/自分の月次勤怠下書きを作成・編集する/)
     const update = screen.getByLabelText(/自分の日次勤怠を編集する/)
@@ -125,7 +145,7 @@ describe('IntegrationScopeDialog', () => {
     const changeSpy = vi.spyOn(integrationsApi, 'changeIntegrationScopes').mockResolvedValue({
       data: { ...unverifiedIntegration, scopes: ['profile:self:read', 'attendance:self:read'] },
     })
-    const { dialog } = renderDialog(unverifiedIntegration)
+    const { dialog } = await renderDialog(unverifiedIntegration)
 
     const clock = within(dialog).getByLabelText('自分の打刻を行う')
     expect(clock).toBeEnabled()
@@ -139,7 +159,7 @@ describe('IntegrationScopeDialog', () => {
 
   it('disables 保存 again when the selection returns to the current scopes', async () => {
     const user = userEvent.setup()
-    renderDialog(personalIntegration)
+    await renderDialog(personalIntegration)
 
     const read = screen.getByLabelText('自分の勤怠を閲覧する')
     await user.click(read)
@@ -155,7 +175,7 @@ describe('IntegrationScopeDialog', () => {
         scopes: ['許可する操作に指定できないものが含まれています。'],
       }),
     )
-    const { onClose, dialog } = renderDialog(personalIntegration)
+    const { onClose, dialog } = await renderDialog(personalIntegration)
 
     await user.click(within(dialog).getByLabelText('自分の打刻を行う'))
     await user.click(within(dialog).getByRole('button', { name: '保存' }))
@@ -175,7 +195,7 @@ describe('IntegrationScopeDialog', () => {
     vi.spyOn(integrationsApi, 'changeIntegrationScopes').mockRejectedValue(
       new ApiError(403, '権限がありません。'),
     )
-    const { onClose, dialog } = renderDialog(personalIntegration)
+    const { onClose, dialog } = await renderDialog(personalIntegration)
 
     await user.click(within(dialog).getByLabelText('自分の打刻を行う'))
     await user.click(within(dialog).getByRole('button', { name: '保存' }))
@@ -184,8 +204,8 @@ describe('IntegrationScopeDialog', () => {
     expect(onClose).not.toHaveBeenCalled()
   })
 
-  it('shows the irreversible-approval warning under the decide scope only', () => {
-    renderDialog({
+  it('shows the irreversible-approval warning under the decide scope only', async () => {
+    await renderDialog({
       ...personalIntegration,
       scopes: ['profile:self:read', 'attendance:self:read'],
     })
@@ -195,10 +215,54 @@ describe('IntegrationScopeDialog', () => {
     expect(screen.getByLabelText('自分が承認者の申請を閲覧する')).toBeEnabled()
   })
 
-  it('disables the decide scope for an unverified client, while the read scope stays selectable', () => {
-    renderDialog(unverifiedIntegration)
+  it('disables the decide scope for an unverified client, while the read scope stays selectable', async () => {
+    await renderDialog(unverifiedIntegration)
 
     expect(screen.getByLabelText(/自分が承認者の申請を承認・差戻し・却下する/)).toBeDisabled()
     expect(screen.getByLabelText('自分が承認者の申請を閲覧する')).toBeEnabled()
+  })
+
+  it('shows only the scopes a general employee can grant, hiding the approval scopes', async () => {
+    await renderDialog(personalIntegration, () => Promise.resolve({ data: GENERAL_GRANTABLE_SCOPES }))
+
+    expect(screen.getByLabelText('自分の勤怠を閲覧する')).toBeEnabled()
+    expect(screen.queryByLabelText(/自分が承認者の申請を/)).not.toBeInTheDocument()
+  })
+
+  it('keeps an already granted scope that is no longer grantable, and lets the owner remove it', async () => {
+    const user = userEvent.setup()
+    const changeSpy = vi.spyOn(integrationsApi, 'changeIntegrationScopes').mockResolvedValue({
+      data: { ...personalIntegration, scopes: ['profile:self:read', 'attendance:self:read'] },
+    })
+    const { dialog } = await renderDialog(
+      { ...personalIntegration, scopes: ['profile:self:read', 'attendance:self:read', 'approvals:self:read'] },
+      () => Promise.resolve({ data: GENERAL_GRANTABLE_SCOPES }),
+    )
+
+    const approvalsRead = within(dialog).getByLabelText('自分が承認者の申請を閲覧する')
+    expect(approvalsRead).toBeChecked()
+    expect(approvalsRead).toBeEnabled()
+    await user.click(approvalsRead)
+    await user.click(within(dialog).getByRole('button', { name: '保存' }))
+
+    await waitFor(() => expect(changeSpy).toHaveBeenCalledTimes(1))
+    expect(changeSpy).toHaveBeenCalledWith('integration-3', { scopes: ['profile:self:read', 'attendance:self:read'] })
+  })
+
+  it('shows a loading state, no scope choices and no way to save until the grantable scopes arrive', () => {
+    mountDialog(personalIntegration, () => new Promise(() => {}))
+
+    expect(screen.getByText('付与できる操作を読み込み中...')).toBeInTheDocument()
+    expect(screen.queryByLabelText('自分の勤怠を閲覧する')).not.toBeInTheDocument()
+    expect(screen.queryByText('(必須・外せません)')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '保存' })).toBeDisabled()
+  })
+
+  it('shows the error and no scope choices when the grantable scopes fail to load', async () => {
+    mountDialog(personalIntegration, () => Promise.reject(new ApiError(500, '付与できる操作の取得に失敗しました。')))
+
+    expect(await screen.findByText('付与できる操作の取得に失敗しました。')).toBeInTheDocument()
+    expect(screen.queryByLabelText('自分の勤怠を閲覧する')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '保存' })).toBeDisabled()
   })
 })

@@ -22,6 +22,7 @@ import type { ApplicationIntegration, IntegrationClientType, IntegrationScopeTyp
 import {
   useDisableIntegration,
   useEnableIntegration,
+  useGrantableScopes,
   useMyIntegrations,
   useReissueIntegrationToken,
   useRegisterIntegration,
@@ -32,7 +33,7 @@ import { notify } from '../../lib/notify'
 import { fieldErrors } from '../../utils/fieldErrors'
 import { GUIDE_NOTICE, getEmployeeGuide, type GuideStep, type ServiceKey } from './aiConnectGuides'
 import { IntegrationScopeDialog } from './IntegrationScopeDialog'
-import { SCOPE_LABELS, SELECTABLE_SCOPES, scopeNote } from './integrationScopes'
+import { SCOPE_LABELS, scopeNote, visibleSelectableScopes } from './integrationScopes'
 
 const CLIENT_TYPE_LABELS: Record<IntegrationClientType, string> = {
   api_client: 'APIクライアント',
@@ -386,6 +387,9 @@ function ServiceWizard({
  */
 function PersonalTokenWizard({ onFinish }: { onFinish: () => void }) {
   const registerIntegration = useRegisterIntegration()
+  // 付与できるスコープだけを選択肢に出す。取得中・失敗時は選択肢を出さない(全スコープを出さない)。
+  const grantableScopes = useGrantableScopes()
+  const selectableScopes = visibleSelectableScopes(grantableScopes.data ?? [])
 
   const [clientType, setClientType] = useState<IntegrationClientType>('api_client')
   const [clientName, setClientName] = useState('')
@@ -472,16 +476,20 @@ function PersonalTokenWizard({ onFinish }: { onFinish: () => void }) {
     },
     {
       title: '許可する操作',
-      content: (
+      content: grantableScopes.isPending ? (
+        <LoadingState label="付与できる操作を読み込み中..." />
+      ) : grantableScopes.isError ? (
+        <ErrorMessage error={grantableScopes.error} fallback="付与できる操作を取得できませんでした。" />
+      ) : (
         <fieldset className="flex flex-col gap-3">
           <div className="flex items-center justify-between">
             <legend className="text-sm font-medium text-foreground">許可する操作</legend>
             <label className="flex items-center gap-2 text-sm text-foreground">
               <Checkbox
-                disabled={locked}
-                checked={scopes.length === SELECTABLE_SCOPES.length}
+                disabled={locked || selectableScopes.length === 0}
+                checked={selectableScopes.length > 0 && scopes.length === selectableScopes.length}
                 onCheckedChange={() =>
-                  setScopes(scopes.length === SELECTABLE_SCOPES.length ? [] : SELECTABLE_SCOPES.map((s) => s.value))
+                  setScopes(scopes.length === selectableScopes.length ? [] : selectableScopes.map((s) => s.value))
                 }
               />
               すべて選択
@@ -491,7 +499,7 @@ function PersonalTokenWizard({ onFinish }: { onFinish: () => void }) {
             自分のプロフィール参照は常に許可されます。他人の勤怠閲覧・承認・組織設定の変更はこの連携では行えません。
           </p>
           <div className="grid gap-2 sm:grid-cols-2">
-            {SELECTABLE_SCOPES.map((scope) => {
+            {selectableScopes.map((scope) => {
               const note = scopeNote(scope.value)
               return (
                 <Fragment key={scope.value}>

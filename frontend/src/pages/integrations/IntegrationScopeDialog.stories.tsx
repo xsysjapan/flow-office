@@ -2,8 +2,9 @@ import type { ReactNode } from 'react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { fn } from 'storybook/test'
-import type { ApplicationIntegration } from '../../api/types'
+import type { ApplicationIntegration, IntegrationScopeType } from '../../api/types'
 import { IntegrationScopeDialog } from './IntegrationScopeDialog'
+import { SELECTABLE_SCOPES } from './integrationScopes'
 
 const personalIntegration: ApplicationIntegration = {
   id: 'integration-3',
@@ -35,7 +36,13 @@ const unverifiedIntegration: ApplicationIntegration = {
   created_at: '2026-07-01T09:00:00+09:00',
 }
 
-const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+/** 付与できる操作(承認系を含まない一般社員の範囲)。承認系は一覧に出ず、付与済みのものだけ残る */
+const GRANTABLE_SCOPES: IntegrationScopeType[] = SELECTABLE_SCOPES.map((scope) => scope.value).filter(
+  (scope) => !scope.startsWith('approvals:'),
+)
+
+const queryClient = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } })
+queryClient.setQueryData(['integrations', 'grantable-scopes'], { data: GRANTABLE_SCOPES })
 
 function withClient(Story: () => ReactNode) {
   return <QueryClientProvider client={queryClient}>{Story()}</QueryClientProvider>

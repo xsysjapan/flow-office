@@ -72,6 +72,11 @@ export function fetchMyIntegrations(): Promise<ApplicationIntegration[]> {
   return apiFetch('/users/me/integrations')
 }
 
+/** ログイン中の利用者が、個人トークン・連携の許可する操作として付与できるスコープのキー一覧(権限・Featureを満たすもの)。 */
+export function fetchGrantableScopes(): Promise<{ data: IntegrationScopeType[] }> {
+  return apiFetch('/users/me/integrations/grantable-scopes')
+}
+
 export interface RegisterIntegrationInput {
   client_type: IntegrationClientType
   client_name: string

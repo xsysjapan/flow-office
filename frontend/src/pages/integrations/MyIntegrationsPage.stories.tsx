@@ -2,9 +2,10 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { userEvent, within } from 'storybook/test'
 import { MemoryRouter } from 'react-router-dom'
-import type { ApplicationIntegration, User } from '../../api/types'
+import type { ApplicationIntegration, IntegrationScopeType, User } from '../../api/types'
 import { AuthContext, type AuthContextValue } from '../../auth/AuthContext'
 import { MyIntegrationsPage } from './MyIntegrationsPage'
+import { SELECTABLE_SCOPES } from './integrationScopes'
 
 const integrations: ApplicationIntegration[] = [
   {
@@ -57,9 +58,13 @@ const mockAuthValue: AuthContextValue = {
   logout: async () => {},
 }
 
+/** 付与できる操作(承認権限のある社員の範囲。個人トークンの許可する操作の選択肢になる) */
+const GRANTABLE_SCOPES: IntegrationScopeType[] = SELECTABLE_SCOPES.map((scope) => scope.value)
+
 function withSeeded(seeded: ApplicationIntegration[]) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } })
   queryClient.setQueryData(['integrations', 'me'], seeded)
+  queryClient.setQueryData(['integrations', 'grantable-scopes'], { data: GRANTABLE_SCOPES })
 
   return function Decorator() {
     return (

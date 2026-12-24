@@ -562,6 +562,8 @@ Route::middleware(['auth:sanctum', 'account.active', 'integration.enabled', 'fea
     // (ability指定なし。scoped自身のトークンではこのAPIを呼べない=連携管理は連携自身に
     // 権限を持たせない)。
     Route::get('/users/me/integrations', [IntegrationController::class, 'indexMine']);
+    // 本人が個人トークンに付与できるスコープのキー一覧(changeset 20261224-hide-ungrantable-scopes)。発行・拡大の422と同じ判定。
+    Route::get('/users/me/integrations/grantable-scopes', [IntegrationController::class, 'grantableScopes']);
     Route::post('/users/me/integrations', [IntegrationController::class, 'store']);
     // UC-I004: AIクライアントのMCP連携(SSOログイン済みの本人の承認)。
     Route::get('/users/me/integrations/mcp-link-requests', [McpLinkController::class, 'show'])->middleware('throttle:30,1');
