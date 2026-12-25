@@ -395,6 +395,15 @@ describe('WorkflowRequestDetailPage', () => {
       expect(screen.getByText('この申請は終了しています。「申請し直す」から、新しい申請を作成できます。')).toBeInTheDocument()
     })
 
+    it('tells the approver only that the request was rejected and is closed, without the resubmission guidance', async () => {
+      currentUser = approver
+      renderPage(rejectedRequest)
+
+      expect(await screen.findByText('この申請は却下され、終了しています。')).toBeInTheDocument()
+      expect(screen.queryByText('この申請は終了しています。「申請し直す」から、新しい申請を作成できます。')).not.toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: '申請し直す' })).not.toBeInTheDocument()
+    })
+
     it('hides "申請し直す" for a rejected app trust request (mcp_client)', async () => {
       renderPage({
         ...rejectedRequest,

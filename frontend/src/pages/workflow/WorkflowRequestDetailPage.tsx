@@ -203,7 +203,9 @@ export function WorkflowRequestDetailPage() {
 
         {request.status === 'rejected' && (
           <div className="rounded-md border border-warning/40 bg-warning/10 p-3 text-sm text-foreground">
-            この申請は終了しています。「申請し直す」から、新しい申請を作成できます。
+            {isApplicant
+              ? 'この申請は終了しています。「申請し直す」から、新しい申請を作成できます。'
+              : 'この申請は却下され、終了しています。'}
           </div>
         )}
 
