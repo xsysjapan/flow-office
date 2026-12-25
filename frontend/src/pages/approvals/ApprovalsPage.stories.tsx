@@ -58,7 +58,7 @@ const sample: WorkflowRequest[] = [
   },
 ]
 
-const statusCounts = { submitted: 3, approved: 5, returned: 2, cancelled: 1, all: 11 }
+const statusCounts = { submitted: 3, approved: 5, returned: 2, cancelled: 1, rejected: 1, all: 12 }
 
 function withSeededList(data: WorkflowRequestsToApproveResult) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } })

@@ -21,6 +21,8 @@ class SpecialLeaveRequestReturned extends ShouldBeStored
         public readonly ?string $leaveType = null,
         public readonly ?float $hours = null,
         public readonly ?float $requestedDays = null,
+        /** 承認者が却下したことによる差戻しか(既定false=差戻し。旧イベントは差戻し)。 */
+        public readonly bool $isRejection = false,
     ) {
         $this->specialLeaveTypeId = $specialLeaveTypeId === null ? null : (string) $specialLeaveTypeId;
     }

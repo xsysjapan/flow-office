@@ -92,6 +92,8 @@ database/        migrations(タイムスタンプ順、素朴なLaravel構成) /
 ## 開発でよく使うパターン (スキル)
 
 `.claude/skills/` 配下のスキルを、該当する作業の際は必ず参照すること。
+利用者に返るメッセージ(`DomainRuleException`・バリデーション・通知文)を書く・直すときは`.claude/skills/ui-writing`
+(`docs/35-ui-writing-guidelines.md`)に従う(開発用語・内部IDを出さず、理由と次の行動を書く)。
 
 - `add-domain-event` — 新しいドメインイベント(Command/Event/Projector反映)を追加する
 - `add-projection` — 新しいProjection Table + Projector + 再生成コマンドを追加する

@@ -14,7 +14,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * ステータス系列として持つ(承認時にattendance_days/compensatory_leave_grantsへの
  * 反映が必要なため)。主キーはUUID(HasUuids)。
  */
-#[Fillable(['id', 'request_group_id', 'user_id', 'approver_user_id', 'status', 'leave_type', 'target_date', 'hours', 'requested_days', 'requested_minutes', 'reason', 'submitted_at', 'approved_at', 'returned_at', 'cancelled_at', 'cancellation_workflow_request_id', 'cancellation_status'])]
+#[Fillable(['id', 'request_group_id', 'user_id', 'approver_user_id', 'status', 'leave_type', 'target_date', 'hours', 'requested_days', 'requested_minutes', 'reason', 'submitted_at', 'approved_at', 'returned_at', 'cancelled_at', 'cancellation_workflow_request_id', 'cancellation_status', 'is_rejection', 'cancellation_is_rejection'])]
 class CompensatoryLeaveRequest extends Model
 {
     use HasUuids;
@@ -32,6 +32,8 @@ class CompensatoryLeaveRequest extends Model
             'submitted_at' => 'datetime',
             'approved_at' => 'datetime',
             'returned_at' => 'datetime',
+            'is_rejection' => 'boolean',
+            'cancellation_is_rejection' => 'boolean',
             'cancelled_at' => 'datetime',
         ];
     }

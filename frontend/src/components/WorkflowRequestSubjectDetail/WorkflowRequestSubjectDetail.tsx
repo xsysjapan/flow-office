@@ -14,6 +14,7 @@ import type {
 import { AttendanceMonthReferenceTabs } from '../../pages/attendance/AttendanceReferencePage'
 import {
   attendanceMonthStatusLabel,
+  businessReturnedWord,
   expenseClaimStatusLabel,
   paidLeaveRequestStatusLabel,
   paymentBearerLabel,
@@ -56,7 +57,7 @@ function leaveRequestedAmountLabel(subject: { leave_type: string; hours: number 
  * 遷移できない。
  */
 export function AttendanceMonthSubjectView({ subject }: { subject: WorkflowRequestAttendanceMonthSubject }) {
-  const { label, tone } = attendanceMonthStatusLabel(subject.status)
+  const { label, tone } = attendanceMonthStatusLabel(subject.status, subject.is_rejection)
 
   return (
     <div className="flex flex-col gap-4">
@@ -67,7 +68,7 @@ export function AttendanceMonthSubjectView({ subject }: { subject: WorkflowReque
 
       {subject.return_comment && (
         <div className="rounded-md border border-warning/40 bg-warning/10 p-3 text-sm text-foreground">
-          差戻し理由: {subject.return_comment}
+          {businessReturnedWord(subject.is_rejection)}理由: {subject.return_comment}
         </div>
       )}
 
@@ -77,7 +78,7 @@ export function AttendanceMonthSubjectView({ subject }: { subject: WorkflowReque
 }
 
 export function ExpenseClaimSubjectView({ subject }: { subject: WorkflowRequestExpenseClaimSubject }) {
-  const { label, tone } = expenseClaimStatusLabel(subject.status)
+  const { label, tone } = expenseClaimStatusLabel(subject.status, subject.is_rejection)
   const periodLabel =
     subject.period_from && subject.period_to ? `${subject.period_from} 〜 ${subject.period_to}` : '対象期間未確定'
 
@@ -141,7 +142,7 @@ function RequestGroupNotice({ dates }: { dates: string[] | null }) {
 }
 
 export function PaidLeaveRequestSubjectView({ subject }: { subject: WorkflowRequestPaidLeaveRequestSubject }) {
-  const { label, tone } = paidLeaveRequestStatusLabel(subject.status)
+  const { label, tone } = paidLeaveRequestStatusLabel(subject.status, subject.is_rejection)
 
   return (
     <div className="flex flex-col gap-4">
@@ -171,7 +172,7 @@ export function PaidLeaveRequestSubjectView({ subject }: { subject: WorkflowRequ
 }
 
 export function CompensatoryLeaveRequestSubjectView({ subject }: { subject: WorkflowRequestCompensatoryLeaveRequestSubject }) {
-  const { label, tone } = paidLeaveRequestStatusLabel(subject.status)
+  const { label, tone } = paidLeaveRequestStatusLabel(subject.status, subject.is_rejection)
 
   return (
     <div className="flex flex-col gap-4">
@@ -201,7 +202,7 @@ export function CompensatoryLeaveRequestSubjectView({ subject }: { subject: Work
 }
 
 export function SpecialLeaveRequestSubjectView({ subject }: { subject: WorkflowRequestSpecialLeaveRequestSubject }) {
-  const { label, tone } = paidLeaveRequestStatusLabel(subject.status)
+  const { label, tone } = paidLeaveRequestStatusLabel(subject.status, subject.is_rejection)
 
   return (
     <div className="flex flex-col gap-4">
@@ -279,7 +280,7 @@ export function LeaveCancellationSubjectView({
 }
 
 export function ShiftSwapRequestSubjectView({ subject }: { subject: WorkflowRequestShiftSwapRequestSubject }) {
-  const { label, tone } = shiftSwapRequestStatusLabel(subject.status)
+  const { label, tone } = shiftSwapRequestStatusLabel(subject.status, subject.is_rejection)
 
   return (
     <div className="flex flex-col gap-4">
@@ -289,7 +290,7 @@ export function ShiftSwapRequestSubjectView({ subject }: { subject: WorkflowRequ
 
       {subject.return_comment && (
         <div className="rounded-md border border-warning/40 bg-warning/10 p-3 text-sm text-foreground">
-          差戻し理由: {subject.return_comment}
+          {businessReturnedWord(subject.is_rejection)}理由: {subject.return_comment}
         </div>
       )}
 

@@ -2,7 +2,12 @@
 
 namespace App\Mcp\Servers;
 
+use App\Mcp\Tools\Approval\ApproveRequestTool;
+use App\Mcp\Tools\Approval\GetApprovalRequestTool;
 use App\Mcp\Tools\Approval\ListApproverCandidatesTool;
+use App\Mcp\Tools\Approval\ListPendingApprovalsTool;
+use App\Mcp\Tools\Approval\RejectRequestTool;
+use App\Mcp\Tools\Approval\ReturnRequestTool;
 use App\Mcp\Tools\Attendance\GetMyAttendanceDayTool;
 use App\Mcp\Tools\Attendance\GetMyAttendanceEventsTool;
 use App\Mcp\Tools\Attendance\GetMyAttendanceMonthTool;
@@ -23,6 +28,8 @@ use App\Mcp\Tools\ImportSession\CreateAttendanceImportSessionTool;
 use App\Mcp\Tools\ImportSession\GetAttendanceImportStatusTool;
 use App\Mcp\Tools\ImportSession\PreviewAttendanceImportTool;
 use App\Mcp\Tools\ImportSession\UploadAttendanceImportDataTool;
+use App\Mcp\Tools\Leave\CancelLeaveRequestTool;
+use App\Mcp\Tools\Leave\RequestLeaveTool;
 use App\Mcp\Tools\MonthlyDraft\BulkUpdateAttendanceDaysTool;
 use App\Mcp\Tools\MonthlyDraft\CancelMonthlyAttendanceSubmissionTool;
 use App\Mcp\Tools\MonthlyDraft\ConfirmAttendanceDraftFieldTool;
@@ -36,16 +43,18 @@ use App\Mcp\Tools\MonthlyDraft\SubmitMonthlyAttendanceTool;
 use App\Mcp\Tools\MonthlyDraft\UpdateAttendanceDayDraftTool;
 use App\Mcp\Tools\MonthlyDraft\ValidateMonthlyAttendanceTool;
 use App\Mcp\Tools\Profile\GetMyProfileTool;
+use App\Mcp\Tools\Punch\CorrectAttendancePunchTool;
+use App\Mcp\Tools\Punch\DeleteAttendancePunchTool;
 use Laravel\Mcp\Server;
 use Laravel\Mcp\Server\Tools\ToolSearch;
 
 /**
- * flow-office勤怠MCPサーバー(laravel/mcp)。tools/list に載せるのは次の10個だけで、残りの24個は
- * 標準のToolSearch(search_tools・execute_tools)配下の遅延ロード対象にする。
+ * flow-office勤怠MCPサーバー(laravel/mcp)。tools/list に載せるのは次の業務ツール10個と標準の search_tools・execute_tools だけで、
+ * 残りは標準のToolSearch(search_tools・execute_tools)配下の遅延ロード対象にする(業務ツール全体は43個)。
  *
  * - 頻用ツール(従来の定義のまま): get_my_attendance_day・get_my_attendance_month・clock_in・clock_out
  * - 破壊的な更新ツール: submit_monthly_attendance・cancel_monthly_attendance_submission・
- *   delete_attendance_day_draft・apply_import_to_monthly_draft。execute_tools の注釈は IsOpenWorld のみで、
+ *   delete_attendance_day_draft・apply_import_to_monthly_draft・delete_attendance_punch・approve_request。execute_tools の注釈は IsOpenWorld のみで、
  *   遅延ロード対象の個別の注釈(破壊的か)はクライアントから見えないため、確認動作を効かせたい
  *   破壊的ツールは遅延ロードに入れず直接公開する(tools/call)。
  *
@@ -71,6 +80,8 @@ class FlowOfficeServer extends Server
         CancelMonthlyAttendanceSubmissionTool::class,
         DeleteAttendanceDayDraftTool::class,
         ApplyImportToMonthlyDraftTool::class,
+        DeleteAttendancePunchTool::class,
+        ApproveRequestTool::class,
         ToolSearch::class => [
             GetMyProfileTool::class,
             GetMyAttendanceEventsTool::class,
@@ -98,6 +109,13 @@ class FlowOfficeServer extends Server
             CompareImportWithExistingAttendanceTool::class,
             GetAttendanceImportStatusTool::class,
             ListApproverCandidatesTool::class,
+            CorrectAttendancePunchTool::class,
+            RequestLeaveTool::class,
+            CancelLeaveRequestTool::class,
+            ListPendingApprovalsTool::class,
+            GetApprovalRequestTool::class,
+            ReturnRequestTool::class,
+            RejectRequestTool::class,
         ],
     ];
 }

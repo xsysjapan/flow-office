@@ -5,11 +5,12 @@ import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError } from '../../api/client'
 import * as integrationsApi from '../../api/integrations'
-import type { ApplicationIntegration, User } from '../../api/types'
+import type { ApplicationIntegration, IntegrationScopeType, User } from '../../api/types'
 import { AuthContext, type AuthContextValue } from '../../auth/AuthContext'
 import { notify } from '../../lib/notify'
 import { getMcpEndpointUrl } from '../../lib/mcpEndpoint'
 import { MyIntegrationsPage } from './MyIntegrationsPage'
+import { SELECTABLE_SCOPES } from './integrationScopes'
 
 vi.mock('../../lib/notify', () => ({ notify: { success: vi.fn() } }))
 
@@ -81,9 +82,19 @@ function authValue(permissions: string[] = []): AuthContextValue {
   }
 }
 
-function renderPage(permissions: string[] = [], list: ApplicationIntegration[] = integrations) {
+/** 承認権限のある社員が付与できるスコープ(選択肢の全件) */
+const ALL_GRANTABLE_SCOPES: IntegrationScopeType[] = SELECTABLE_SCOPES.map((scope) => scope.value)
+/** 一般社員が付与できるスコープ(承認系を含まない) */
+const GENERAL_GRANTABLE_SCOPES = ALL_GRANTABLE_SCOPES.filter((scope) => !scope.startsWith('approvals:'))
+
+function renderPage(
+  permissions: string[] = [],
+  list: ApplicationIntegration[] = integrations,
+  grantable: () => Promise<{ data: IntegrationScopeType[] }> = () => Promise.resolve({ data: ALL_GRANTABLE_SCOPES }),
+) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   vi.spyOn(integrationsApi, 'fetchMyIntegrations').mockResolvedValue(list)
+  vi.spyOn(integrationsApi, 'fetchGrantableScopes').mockImplementation(grantable)
 
   return render(
     <QueryClientProvider client={queryClient}>
@@ -109,11 +120,16 @@ function wizardFinishButton(dialog: HTMLElement) {
   return within(dialog).getAllByRole('button', { name: '閉じる' })[0]
 }
 
-/** 個人トークンのウィザードで、名称と許可する操作を入れて手順3まで進める。 */
-async function fillPersonalTokenStepsUntilConfirm(user: ReturnType<typeof userEvent.setup>, dialog: HTMLElement) {
+/** 個人トークンのウィザードで、名称を入れて手順2(許可する操作)まで進める。 */
+async function goToPersonalTokenScopeStep(user: ReturnType<typeof userEvent.setup>, dialog: HTMLElement) {
   await user.type(within(dialog).getByLabelText('名称'), 'Claude Code')
   await user.click(within(dialog).getByRole('button', { name: '次へ' }))
-  await user.click(within(dialog).getByLabelText('自分の勤怠を閲覧する'))
+}
+
+/** 個人トークンのウィザードで、名称と許可する操作を入れて手順3まで進める。 */
+async function fillPersonalTokenStepsUntilConfirm(user: ReturnType<typeof userEvent.setup>, dialog: HTMLElement) {
+  await goToPersonalTokenScopeStep(user, dialog)
+  await user.click(await within(dialog).findByLabelText('自分の勤怠を閲覧する'))
   await user.click(within(dialog).getByRole('button', { name: '次へ' }))
 }
 
@@ -365,24 +381,26 @@ describe('MyIntegrationsPage', () => {
 
     await screen.findByText('Claude Desktop')
     const dialog = await openWizard(user, '自分で作ったアプリ・個人トークン')
-    await user.type(within(dialog).getByLabelText('名称'), 'Claude Code')
-    await user.click(within(dialog).getByRole('button', { name: '次へ' }))
+    await goToPersonalTokenScopeStep(user, dialog)
 
-    const selectAll = within(dialog).getByLabelText('すべて選択')
+    const selectAll = await within(dialog).findByLabelText('すべて選択')
     const scopeLabels = [
       '自分の勤怠を閲覧する',
       '自分の打刻を行う',
+      '自分の打刻を訂正・削除する',
       '自分の月次勤怠下書きを作成・編集する',
       '自分の日次勤怠を編集する',
       '自分の月次勤怠下書きを検証する',
       '自分の月次勤怠を提出する',
       '自分の休暇(有給・特別休暇・代休)を閲覧する',
-      '自分の有給・特別休暇を申請する',
+      '自分の休暇(有給・特別休暇・代休・振替休日)を申請・取消する',
       '自分の勤務予定を閲覧する',
       '承認者候補(氏名・所属)を検索する',
       '作業報告書を取り込む',
       '自分の通知を閲覧する',
       '自分の申請・タスクを閲覧する',
+      '自分が承認者の申請を閲覧する',
+      '自分が承認者の申請を承認・差戻し・却下する',
     ]
 
     await user.click(selectAll)
@@ -429,11 +447,10 @@ describe('MyIntegrationsPage', () => {
 
     await screen.findByText('Claude Desktop')
     const dialog = await openWizard(user, '自分で作ったアプリ・個人トークン')
-    await user.type(within(dialog).getByLabelText('名称'), 'Claude Code')
-    await user.click(within(dialog).getByRole('button', { name: '次へ' }))
+    await goToPersonalTokenScopeStep(user, dialog)
 
     expect(within(dialog).getByRole('button', { name: '次へ' })).toBeDisabled()
-    await user.click(within(dialog).getByLabelText('自分の勤怠を閲覧する'))
+    await user.click(await within(dialog).findByLabelText('自分の勤怠を閲覧する'))
     expect(within(dialog).getByRole('button', { name: '次へ' })).toBeEnabled()
   })
 
@@ -647,5 +664,98 @@ describe('MyIntegrationsPage', () => {
     )
 
     expect(await screen.findByText('まだ連携していません。上の「連携を始める」から始めてください')).toBeInTheDocument()
+  })
+
+  it('shows only the scopes a general employee can grant in the personal token wizard', async () => {
+    const user = userEvent.setup()
+    renderPage([], integrations, () => Promise.resolve({ data: GENERAL_GRANTABLE_SCOPES }))
+
+    await screen.findByText('Claude Desktop')
+    const dialog = await openWizard(user, '自分で作ったアプリ・個人トークン')
+    await goToPersonalTokenScopeStep(user, dialog)
+
+    expect(await within(dialog).findByLabelText('自分の勤怠を閲覧する')).toBeInTheDocument()
+    expect(within(dialog).queryByLabelText('自分が承認者の申請を閲覧する')).not.toBeInTheDocument()
+    expect(within(dialog).queryByLabelText('自分が承認者の申請を承認・差戻し・却下する')).not.toBeInTheDocument()
+  })
+
+  it('shows the approval scopes in the personal token wizard for a user who can grant them', async () => {
+    const user = userEvent.setup()
+    renderPage()
+
+    await screen.findByText('Claude Desktop')
+    const dialog = await openWizard(user, '自分で作ったアプリ・個人トークン')
+    await goToPersonalTokenScopeStep(user, dialog)
+
+    expect(await within(dialog).findByLabelText('自分が承認者の申請を閲覧する')).toBeInTheDocument()
+    expect(within(dialog).getByLabelText('自分が承認者の申請を承認・差戻し・却下する')).toBeInTheDocument()
+  })
+
+  it('shows the same scope note for a general employee and an approver, without saying approval is not allowed', async () => {
+    const user = userEvent.setup()
+    const note =
+      '自分のプロフィール参照は常に許可されます。承認は、承認者本人の連携だけで行えます。他人の勤怠閲覧・組織設定の変更は、この連携では行えません。'
+
+    const general = renderPage([], integrations, () => Promise.resolve({ data: GENERAL_GRANTABLE_SCOPES }))
+    await screen.findByText('Claude Desktop')
+    let dialog = await openWizard(user, '自分で作ったアプリ・個人トークン')
+    await goToPersonalTokenScopeStep(user, dialog)
+    expect(await within(dialog).findByText(note)).toBeInTheDocument()
+    expect(within(dialog).queryByText(/承認は行えません/)).not.toBeInTheDocument()
+    general.unmount()
+
+    renderPage()
+    await screen.findByText('Claude Desktop')
+    dialog = await openWizard(user, '自分で作ったアプリ・個人トークン')
+    await goToPersonalTokenScopeStep(user, dialog)
+    expect(await within(dialog).findByText(note)).toBeInTheDocument()
+    expect(within(dialog).queryByText(/承認は行えません/)).not.toBeInTheDocument()
+  })
+
+  it('selects only the visible scopes with すべて選択 and issues the token with them', async () => {
+    const user = userEvent.setup()
+    const registerSpy = vi.spyOn(integrationsApi, 'registerIntegration').mockResolvedValue({
+      integration: integrations[0],
+      token: 'plain-text-token-visible',
+    })
+    renderPage([], integrations, () => Promise.resolve({ data: GENERAL_GRANTABLE_SCOPES }))
+
+    await screen.findByText('Claude Desktop')
+    const dialog = await openWizard(user, '自分で作ったアプリ・個人トークン')
+    await goToPersonalTokenScopeStep(user, dialog)
+
+    await user.click(await within(dialog).findByLabelText('すべて選択'))
+    await user.click(within(dialog).getByRole('button', { name: '次へ' }))
+    await user.click(within(dialog).getByRole('button', { name: '発行' }))
+
+    expect(registerSpy).toHaveBeenCalledWith(expect.objectContaining({ scopes: GENERAL_GRANTABLE_SCOPES }))
+  })
+
+  it('shows a loading state and no scope choices until the grantable scopes arrive', async () => {
+    const user = userEvent.setup()
+    renderPage([], integrations, () => new Promise(() => {}))
+
+    await screen.findByText('Claude Desktop')
+    const dialog = await openWizard(user, '自分で作ったアプリ・個人トークン')
+    await goToPersonalTokenScopeStep(user, dialog)
+
+    expect(within(dialog).getByText('付与できる操作を読み込み中...')).toBeInTheDocument()
+    expect(within(dialog).queryByLabelText('自分の勤怠を閲覧する')).not.toBeInTheDocument()
+    expect(within(dialog).queryByLabelText('すべて選択')).not.toBeInTheDocument()
+    expect(within(dialog).getByRole('button', { name: '次へ' })).toBeDisabled()
+  })
+
+  it('shows the error and no scope choices when the grantable scopes fail to load', async () => {
+    const user = userEvent.setup()
+    renderPage([], integrations, () => Promise.reject(new ApiError(500, '付与できる操作の取得に失敗しました。')))
+
+    await screen.findByText('Claude Desktop')
+    const dialog = await openWizard(user, '自分で作ったアプリ・個人トークン')
+    await goToPersonalTokenScopeStep(user, dialog)
+
+    expect(await within(dialog).findByText('付与できる操作の取得に失敗しました。')).toBeInTheDocument()
+    expect(within(dialog).queryByLabelText('自分の勤怠を閲覧する')).not.toBeInTheDocument()
+    expect(within(dialog).queryByLabelText('すべて選択')).not.toBeInTheDocument()
+    expect(within(dialog).getByRole('button', { name: '次へ' })).toBeDisabled()
   })
 })

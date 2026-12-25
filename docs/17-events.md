@@ -80,9 +80,9 @@
 - `workflow_request.approved`
 - `workflow_request.returned`
 - `workflow_request.cancelled`
-- `workflow_request.rejected` (編集・再申請不可の終端状態。`RejectWorkflowRequest`/
-  `WorkflowRequestRejected`。全申請種別で共通利用可能な汎用機能だが、現時点では備品貸出申請
-  (`asset_loan`)のみが却下ボタンをUIに露出する。docs/34-usecases-asset-management.md参照)
+- `workflow_request.rejected` (最終の結果。取消・同じIDでの提出は不可。再申請は新しい申請。`RejectWorkflowRequest`/
+  `WorkflowRequestRejected`。全申請種別で共通。業務側を持つ申請も却下でき、業務側は差戻しと同じ結果になる
+  (新しい業務イベントは作らない。変更セット `20261224-rejection-final-state`。docs/10 UC-W003-2))
 
 
 ## BackOffice
@@ -178,16 +178,23 @@
   (WarnUnsubmittedAttendanceHandler)の対象から個別に除外する。誤ってその月を提出対象に
   してしまった場合等の例外的対応で、usage_start_date/hire_dateによる除外条件とは別の
   汎用的な除外リストとして持つ)
-- `attendance_punch.recorded` (payloadに`deviceId`/`authenticationKeyId`/`actorUserId`/
+- `attendance_punch.recorded` (payloadに`isTimeSpecified`(?bool。既定null。時刻指定の区別。
+  入口ごとの値は docs/07 UC-A012。過去イベントの`null`は旧データで判別できないこと。変更セット
+  20261224-punch-time-specified。過去の`recorded`は運用コマンド`attendance:backfill-punch-time-specified`で
+  `device:*`・`system`・`integration*`を`false`に作り直す。`source=web`は`punchedAt`の秒以下が全て0なら`true`、
+  0でなければ`false`に作り直す)を追加。
+  payloadに`deviceId`/`authenticationKeyId`/`actorUserId`/
   `integrationId`/`isOffline`/`idempotencyKey`/`requestId`を追加。docs/23〜docs/25の端末・
   認証キー・アプリ連携経由の打刻に対応するための追記であり、イベント種別自体は増やさない。
   これらのフィールドを持たない過去のイベントはnull相当として扱う。ただし`isOffline`は既定値を持たず、
   欠けた過去イベントは復元できないため`EventRestorabilityChecker`で報告される(要確認。変更セット
   20261220-input-source-display 参照))。`source`は`web`・`integration:<client_type>`・`device:<device_type>`の
   いずれか(リクエストの申告値は使わない)
-- `attendance_punch.corrected` (UC-A013 打刻ログを訂正する。payloadに`integrationId`を含む。
-  訂正は元の打刻の`source`・`integrationId`を引き継ぎ、訂正操作の文脈では決めない)
-- `attendance_punch.deleted` (UC-A014 打刻ログを削除する)
+- `attendance_punch.corrected` (UC-A013 打刻ログを訂正する。payloadの`reason`は任意(nullable)。payloadに`integrationId`・`isTimeSpecified`(?bool。
+  訂正後の行は常に`true`。過去の訂正も運用コマンドで`true`に作り直した)を含む。
+  訂正後の行の`source`・`integrationId`は、訂正した操作の入力元(`PunchInputSource`)で決める。
+  元の打刻の入力元は引き継がない(変更セット 20261224-punch-time-specified 決定10。過去の訂正の行は変更しない))
+- `attendance_punch.deleted` (UC-A014 打刻ログを削除する。payloadの`reason`は任意(nullable)。利用者が理由を言った場合のみ入れる)
 - `attendance_day.synced_from_punches`
 - `attendance_day.live_status_synced` (打刻ログがまだ矛盾なく1日分の勤務として組み立て
   られない間(出勤のみ・休憩開始のみ等)に、最新の打刻から`attendance_days.status`のみを
@@ -396,7 +403,7 @@ docs/changesets/20260906-paid-leave-domain-redesign/spec.md)で、旧`paid_leave
 - `paid_leave_request.shared` → `PaidLeaveRequestLifecycleShared`(workflowRequestId)。
   申請・承認文脈のReactor(`SubmitWorkflowRequestOnPaidLeaveRequestSharedReactor`)がワークフローを提出する。
 - `paid_leave_request.approved` → `PaidLeaveRequestLifecycleApproved`(approvedByUserId, userId)。
-- `paid_leave_request.returned` → `PaidLeaveRequestLifecycleReturned`(returnedByUserId, comment, userId)。
+- `paid_leave_request.returned` → `PaidLeaveRequestLifecycleReturned`(returnedByUserId, comment, userId, isRejection)。
   差戻し。申請前の状態に戻り、残数側は未確定の消化記録を取り消す。
 - `paid_leave_request.resubmitted` → `PaidLeaveRequestLifecycleResubmitted`(resubmittedByUserId,
   userId, targetDate, leaveType, hours, requestedDays, approverUserId, reason, requestGroupId,
@@ -469,6 +476,17 @@ AggregateIdは特別休暇の口座と同じく種類ごとの派生IDを使う�
   `compensatory-leave:allocate-unallocated-usages`(試し実行が既定)からも発行する。
   `compensatory_leave_account.usage_designated`(申請時)・`usage_confirmed`(承認時)の項目は変更しない(申請中の消化は再計画の対象外)。
 - (`compensatory_leave_account.migrated`は削除。既存の付与・消化は作り直しで`compensatory_leave_account.*`に変換済み)
+
+## 業務側の差戻しと却下の区別(isRejection)
+
+変更セット`20261224-rejection-display-business`。業務側の差戻しのイベントは、承認者が却下したことによる差戻しかを示す
+項目`isRejection`(bool。既定値 false。末尾の引数)を持つ。状態は`returned`のまま。ワークフローの`workflow_request.rejected`を
+受けるReactorは`true`を渡し、`workflow_request.returned`を受けるReactorは既定値(false)のまま渡す。
+印を持たない旧イベントは差戻し(false)として読む(公開前のため、却下由来の差戻しは存在しない前提。移行は不要)。
+対象: `paid_leave_request.returned`・`special_leave.request_returned`・`compensatory_leave.request_returned`、
+`paid_leave_request.cancellation_ended`・`special_leave.cancellation_ended`・`compensatory_leave.cancellation_ended`(outcome=`returned`のとき)、
+`shift_swap.request_returned`・`attendance_month.returned`・`expense_claim.returned`。
+`expense_claim.returned`で`isRejection`=trueのときは、経費の履歴(`expense_claim_history_entries`)の`action`を`rejected`(却下)として残す。
 
 ## 経費・振替休日・勤怠の申請との連携(購読関係、原則15)
 

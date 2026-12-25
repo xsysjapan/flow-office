@@ -445,4 +445,34 @@ describe('McpLinkPage', () => {
     expect(await screen.findByText(/この許可リクエストは無効か、有効期限が切れています/)).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '許可する' })).not.toBeInTheDocument()
   })
+
+  it('shows the irreversible-approval warning under the decide scope only', async () => {
+    mockRequest({
+      scopes: [
+        { key: 'profile:self:read', label: '自分のプロフィールを閲覧する', required: true, write: false },
+        { key: 'approvals:self:read', label: '自分が承認者の申請を閲覧する', required: false, write: false },
+        { key: 'approvals:self:decide', label: '自分が承認者の申請を承認・差戻し・却下する', required: false, write: true },
+      ],
+    })
+    renderPage()
+
+    expect(await screen.findByText('承認は取り消せません。この連携から承認すると、申請の処理(休暇の付与消化など)がそのまま進みます。')).toBeInTheDocument()
+    expect(screen.getAllByText(/承認は取り消せません/)).toHaveLength(1)
+  })
+
+  it('disables the decide scope for an unverified client and keeps the read scope selectable', async () => {
+    mockRequest({
+      verified: false,
+      scopes: [
+        { key: 'profile:self:read', label: '自分のプロフィールを閲覧する', required: true, write: false },
+        { key: 'approvals:self:read', label: '自分が承認者の申請を閲覧する', required: false, write: false },
+        { key: 'approvals:self:decide', label: '自分が承認者の申請を承認・差戻し・却下する', required: false, write: true },
+      ],
+    })
+    renderPage()
+
+    expect(await screen.findByText('未検証')).toBeInTheDocument()
+    expect(screen.getByLabelText(/自分が承認者の申請を承認・差戻し・却下する/)).toBeDisabled()
+    expect(screen.getByLabelText('自分が承認者の申請を閲覧する')).toBeEnabled()
+  })
 })

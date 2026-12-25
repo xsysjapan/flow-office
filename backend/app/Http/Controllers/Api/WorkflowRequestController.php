@@ -14,13 +14,13 @@ use App\Domain\Workflow\Commands\DraftWorkflowRequest;
 use App\Domain\Workflow\Commands\RejectWorkflowRequest;
 use App\Domain\Workflow\Commands\ReturnWorkflowRequest;
 use App\Domain\Workflow\Commands\SubmitWorkflowRequest;
+use App\Domain\Workflow\Support\WorkflowRequestViewPolicy;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\WorkflowRequestHistoryEntryResource;
 use App\Http\Resources\WorkflowRequestResource;
 use App\Models\AttendanceDay;
 use App\Models\AttendanceMonth;
 use App\Models\CompensatoryLeaveRequest;
-use App\Models\EntityShare;
 use App\Models\ExpenseClaim;
 use App\Models\PaidLeaveRequest;
 use App\Models\ShiftSwapRequest;
@@ -28,6 +28,7 @@ use App\Models\SpecialLeaveRequest;
 use App\Models\User;
 use App\Models\WorkflowRequest;
 use App\Models\WorkflowRequestHistoryEntry;
+use App\Support\TokenAccess;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -89,14 +90,14 @@ class WorkflowRequestController extends Controller
      * 一方、「すべて」を明示的に検索したい場合は`status=all`を渡す(絞り込みなしの意味の
      * 予約語。draft状態の他人の下書きを検索させないよう、'draft'自体は許可しない)。
      * `status=all`は下書き(draft)を除いた全件(rejectedを含む)を返す。
-     * 応答の`meta.status_counts`(submitted/approved/returned/cancelled/all)は、自分が承認者の申請を
+     * 応答の`meta.status_counts`(submitted/approved/returned/cancelled/rejected/all)は、自分が承認者の申請を
      * `year_month`だけで絞った件数(`status`・ページングは件数に影響しない。allはdraftを除く)。
      */
     #[OA\Get(
         path: '/workflow-requests/to-approve',
         operationId: 'workflowRequests.toApprove',
         summary: '承認対象申請一覧を取得する',
-        description: '自分が承認者の申請を返す。status省略時はsubmitted、status=allはdraftを除く全件。meta.status_counts(submitted/approved/returned/cancelled/all)は年月のみ適用した件数で、status・ページングに影響されない。',
+        description: '自分が承認者の申請を返す。status省略時はsubmitted、status=allはdraftを除く全件。meta.status_counts(submitted/approved/returned/cancelled/rejected/all)は年月のみ適用した件数で、status・ページングに影響されない。',
         tags: ['汎用申請'],
         parameters: [
             new OA\Parameter(name: 'status', in: 'query', required: false, schema: new OA\Schema(type: 'string', enum: ['submitted', 'approved', 'returned', 'cancelled', 'rejected', 'all'])),
@@ -135,7 +136,7 @@ class WorkflowRequestController extends Controller
      * 承認対象一覧の状態別件数。year_monthは適用し、statusは適用しない(タブの件数に使う)。
      * allはdraftを除く(rejectedを含む)。
      *
-     * @return array{submitted: int, approved: int, returned: int, cancelled: int, all: int}
+     * @return array{submitted: int, approved: int, returned: int, cancelled: int, rejected: int, all: int}
      */
     private function toApproveStatusCounts(string $userId, ?string $yearMonth): array
     {
@@ -147,8 +148,9 @@ class WorkflowRequestController extends Controller
                 .'SUM(CASE WHEN status = ? THEN 1 ELSE 0 END) AS approved_count, '
                 .'SUM(CASE WHEN status = ? THEN 1 ELSE 0 END) AS returned_count, '
                 .'SUM(CASE WHEN status = ? THEN 1 ELSE 0 END) AS cancelled_count, '
+                .'SUM(CASE WHEN status = ? THEN 1 ELSE 0 END) AS rejected_count, '
                 .'SUM(CASE WHEN status <> ? THEN 1 ELSE 0 END) AS all_count',
-                ['submitted', 'approved', 'returned', 'cancelled', 'draft'],
+                ['submitted', 'approved', 'returned', 'cancelled', 'rejected', 'draft'],
             )
             ->first();
 
@@ -157,6 +159,7 @@ class WorkflowRequestController extends Controller
             'approved' => (int) $row->approved_count,
             'returned' => (int) $row->returned_count,
             'cancelled' => (int) $row->cancelled_count,
+            'rejected' => (int) $row->rejected_count,
             'all' => (int) $row->all_count,
         ];
     }
@@ -176,8 +179,11 @@ class WorkflowRequestController extends Controller
         parameters: [new OA\Parameter(name: 'workflowRequest', in: 'path', required: true, schema: new OA\Schema(type: 'string', format: 'uuid'))],
         responses: [new OA\Response(response: 200, description: 'Successful response'), new OA\Response(response: 401, description: 'Unauthenticated')],
     )]
-    public function show(Request $request, WorkflowRequest $workflowRequest): JsonResponse
+    public function show(Request $request, WorkflowRequest $workflowRequest, WorkflowRequestViewPolicy $viewPolicy): JsonResponse
     {
+        // 閲覧の可否はWorkflowRequestViewPolicy(フルアクセス以外は申請者・承認者・共有先のみ)。
+        $viewPolicy->authorizeView($workflowRequest, $request->user(), TokenAccess::hasFullAccess($request));
+
         $workflowRequest->load(['requestType', 'applicant', 'approver', 'attachments']);
 
         // AppServiceProviderでJsonResource::withoutWrapping()しているため、他のエンドポイント
@@ -189,8 +195,6 @@ class WorkflowRequestController extends Controller
         if ($workflowRequest->subject_type === null) {
             return response()->json($data);
         }
-
-        $this->authorizeSubjectAccess($workflowRequest, $request->user());
 
         $data['subject'] = match ($workflowRequest->subject_type) {
             'attendance_month' => $this->buildAttendanceMonthSubject($workflowRequest->subject_id),
@@ -204,27 +208,6 @@ class WorkflowRequestController extends Controller
         };
 
         return response()->json($data);
-    }
-
-    /**
-     * subject_type付きの行(月次勤怠申請・経費精算申請)の詳細を閲覧できるのは、
-     * 申請者・承認者、またはentity_sharesで自分宛に共有されている場合のみ
-     * (ルートCLAUDE.md「絶対に外してはいけない設計原則」12・docs/25参照の考え方を
-     * 他ドメインにも適用)。
-     */
-    private function authorizeSubjectAccess(WorkflowRequest $workflowRequest, User $user): void
-    {
-        if ($user->id === $workflowRequest->applicant_user_id || $user->id === $workflowRequest->approver_user_id) {
-            return;
-        }
-
-        $isShared = EntityShare::query()
-            ->where('shareable_type', $workflowRequest->subject_type)
-            ->where('shareable_id', $workflowRequest->subject_id)
-            ->where('shared_with_user_id', $user->id)
-            ->exists();
-
-        abort_unless($isShared, 403, 'この申請を閲覧する権限がありません。');
     }
 
     /**
@@ -251,6 +234,7 @@ class WorkflowRequestController extends Controller
             'user_id' => $month->user_id,
             'year_month' => $month->year_month,
             'status' => $month->status,
+            'is_rejection' => (bool) $month->is_rejection,
             'submitted_at' => $month->submitted_at?->toIso8601String(),
             'approved_at' => $month->approved_at?->toIso8601String(),
             'returned_at' => $month->returned_at?->toIso8601String(),
@@ -287,6 +271,7 @@ class WorkflowRequestController extends Controller
             'employee_id' => $claim->employee_id,
             'title' => $claim->title,
             'status' => $claim->status,
+            'is_rejection' => (bool) $claim->is_rejection,
             'total_amount' => $claim->total_amount,
             'period_from' => $claim->period_from?->toDateString(),
             'period_to' => $claim->period_to?->toDateString(),
@@ -323,6 +308,7 @@ class WorkflowRequestController extends Controller
             'id' => $request->id,
             'user_id' => $request->user_id,
             'status' => $request->status,
+            'is_rejection' => (bool) $request->is_rejection,
             // 日の一覧(昇順。期間・複数日の申請は2日以上。日数はrequested_days)。target_dateは日の一覧の最初の日(互換)。
             'dates' => $request->days->map(fn ($day): string => substr((string) $day->work_date, 0, 10))->values()->all(),
             'target_date' => $request->target_date?->toDateString(),
@@ -337,7 +323,7 @@ class WorkflowRequestController extends Controller
             'approved_at' => $request->approved_at?->toIso8601String(),
             'returned_at' => $request->returned_at?->toIso8601String(),
             'cancelled_at' => $request->cancelled_at?->toIso8601String(),
-            'cancellation' => LeaveCancellationRequestStatus::summary($request->cancellation_workflow_request_id, $request->cancellation_status),
+            'cancellation' => LeaveCancellationRequestStatus::summary($request->cancellation_workflow_request_id, $request->cancellation_status, (bool) $request->cancellation_is_rejection),
             'request_group_dates' => $this->requestGroupDates(PaidLeaveRequest::class, $request->request_group_id),
             'used_days_last_year' => LeaveUsageQuery::usedDaysWithinPastYear($request->user_id, PaidLeaveRequest::class),
             ...$this->leaveUsageBreakdownFields($request->user_id, PaidLeaveRequest::class),
@@ -361,6 +347,7 @@ class WorkflowRequestController extends Controller
             'id' => $request->id,
             'user_id' => $request->user_id,
             'status' => $request->status,
+            'is_rejection' => (bool) $request->is_rejection,
             // 日の一覧(昇順。期間・複数日の申請は2日以上。日数はrequested_days)。target_dateは日の一覧の最初の日(互換)。
             'dates' => $request->days->map(fn ($day): string => substr((string) $day->work_date, 0, 10))->values()->all(),
             'target_date' => $request->target_date?->toDateString(),
@@ -377,7 +364,7 @@ class WorkflowRequestController extends Controller
             'approved_at' => $request->approved_at?->toIso8601String(),
             'returned_at' => $request->returned_at?->toIso8601String(),
             'cancelled_at' => $request->cancelled_at?->toIso8601String(),
-            'cancellation' => LeaveCancellationRequestStatus::summary($request->cancellation_workflow_request_id, $request->cancellation_status),
+            'cancellation' => LeaveCancellationRequestStatus::summary($request->cancellation_workflow_request_id, $request->cancellation_status, (bool) $request->cancellation_is_rejection),
             'request_group_dates' => $this->requestGroupDates(SpecialLeaveRequest::class, $request->request_group_id),
             'used_days_last_year' => LeaveUsageQuery::usedDaysWithinPastYear(
                 $request->user_id,
@@ -459,6 +446,7 @@ class WorkflowRequestController extends Controller
             'id' => $request->id,
             'user_id' => $request->user_id,
             'status' => $request->status,
+            'is_rejection' => (bool) $request->is_rejection,
             // 日の一覧(昇順。期間・複数日の申請は2日以上。日数はrequested_days)。target_dateは日の一覧の最初の日(互換)。
             'dates' => $request->days->map(fn ($day): string => substr((string) $day->work_date, 0, 10))->values()->all(),
             'target_date' => $request->target_date?->toDateString(),
@@ -473,7 +461,7 @@ class WorkflowRequestController extends Controller
             'approved_at' => $request->approved_at?->toIso8601String(),
             'returned_at' => $request->returned_at?->toIso8601String(),
             'cancelled_at' => $request->cancelled_at?->toIso8601String(),
-            'cancellation' => LeaveCancellationRequestStatus::summary($request->cancellation_workflow_request_id, $request->cancellation_status),
+            'cancellation' => LeaveCancellationRequestStatus::summary($request->cancellation_workflow_request_id, $request->cancellation_status, (bool) $request->cancellation_is_rejection),
             'request_group_dates' => $this->requestGroupDates(CompensatoryLeaveRequest::class, $request->request_group_id),
             'used_days_last_year' => LeaveUsageQuery::usedDaysWithinPastYear($request->user_id, CompensatoryLeaveRequest::class),
             ...$this->leaveUsageBreakdownFields($request->user_id, CompensatoryLeaveRequest::class),
@@ -515,6 +503,7 @@ class WorkflowRequestController extends Controller
             'id' => $swap->id,
             'user_id' => $swap->user_id,
             'status' => $swap->status,
+            'is_rejection' => (bool) $swap->is_rejection,
             'target_date' => $swap->target_date?->toDateString(),
             'substitute_date' => $swap->substitute_date?->toDateString(),
             'reason' => $swap->reason,
@@ -531,7 +520,7 @@ class WorkflowRequestController extends Controller
         operationId: 'workflowRequests.store',
         summary: '申請の下書きを作成する',
         tags: ['汎用申請'],
-        requestBody: new OA\RequestBody(required: true, content: new OA\JsonContent(required: ['request_type_code', 'title', 'form_data'], properties: [new OA\Property(property: 'request_type_code', type: 'string'), new OA\Property(property: 'title', type: 'string'), new OA\Property(property: 'form_data', type: 'object'), new OA\Property(property: 'approver_user_id', type: 'string', format: 'uuid', nullable: true), new OA\Property(property: 'resubmission_of', type: 'string', format: 'uuid', nullable: true, description: '「申請し直す」の元の(差戻しされた)申請ID')])),
+        requestBody: new OA\RequestBody(required: true, content: new OA\JsonContent(required: ['request_type_code', 'title', 'form_data'], properties: [new OA\Property(property: 'request_type_code', type: 'string'), new OA\Property(property: 'title', type: 'string'), new OA\Property(property: 'form_data', type: 'object'), new OA\Property(property: 'approver_user_id', type: 'string', format: 'uuid', nullable: true), new OA\Property(property: 'resubmission_of', type: 'string', format: 'uuid', nullable: true, description: '「申請し直す」の元の(差戻し・却下された)申請ID')])),
         responses: [new OA\Response(response: 201, description: 'Created'), new OA\Response(response: 401, description: 'Unauthenticated'), new OA\Response(response: 422, description: 'Validation error')],
     )]
     public function store(Request $request, CommandBus $commandBus): JsonResponse
@@ -561,7 +550,7 @@ class WorkflowRequestController extends Controller
     #[OA\Post(
         path: '/workflow-requests/{workflowRequest}/resubmit-draft',
         operationId: 'workflowRequests.resubmitDraft',
-        summary: '差し戻された汎用申請を「申請し直す」ための新しい下書きを作る(元のフォームの値・添付を複製する)',
+        summary: '差し戻された・却下された汎用申請を「申請し直す」ための新しい下書きを作る(元のフォームの値・添付を複製する)',
         tags: ['汎用申請'],
         parameters: [new OA\Parameter(name: 'workflowRequest', in: 'path', required: true, schema: new OA\Schema(type: 'string', format: 'uuid'))],
         responses: [new OA\Response(response: 201, description: 'Created'), new OA\Response(response: 401, description: 'Unauthenticated'), new OA\Response(response: 422, description: 'Validation error')],
@@ -648,9 +637,8 @@ class WorkflowRequestController extends Controller
     }
 
     /**
-     * spec 論点2-2 (UC-L09相当): 承認者が申請を却下する(編集・再提出不可の終端状態)。
-     * 全申請種別で共通利用可能な汎用APIだが、現時点では備品貸出申請(asset_loan)のみが
-     * 却下ボタンをフロントに露出する想定。
+     * spec 論点2-2 (UC-L09相当): 承認者が申請を却下する(最終状態。再申請は「申請し直す」で新しい申請を作る)。
+     * 業務と連携した申請も却下できる(業務側は差戻しと同じ結果)。MCPクライアントの認定の依頼は却下できない。
      */
     #[OA\Post(
         path: '/workflow-requests/{workflowRequest}/reject',

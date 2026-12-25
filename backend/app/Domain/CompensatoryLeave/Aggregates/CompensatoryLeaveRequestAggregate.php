@@ -125,7 +125,7 @@ class CompensatoryLeaveRequestAggregate extends AggregateRoot
         return $this;
     }
 
-    public function returnRequest(string $returnedByUserId, string $comment): self
+    public function returnRequest(string $returnedByUserId, string $comment, bool $isRejection = false): self
     {
         $this->assertStatus([self::STATUS_SUBMITTED], '申請中でない代休申請は差し戻せません。');
 
@@ -133,6 +133,7 @@ class CompensatoryLeaveRequestAggregate extends AggregateRoot
             returnedByUserId: $returnedByUserId,
             comment: $comment,
             userId: $this->userId,
+            isRejection: $isRejection,
         ));
 
         return $this;
@@ -203,7 +204,7 @@ class CompensatoryLeaveRequestAggregate extends AggregateRoot
      * 取消の申請の終わり(差戻し・取下げ)を記録する。代休申請の状態は変えない。
      * outcomeはreturned・cancelled(承認はapproveCancellation)。
      */
-    public function endCancellationRequest(string $workflowRequestId, string $outcome, ?string $endedByUserId): self
+    public function endCancellationRequest(string $workflowRequestId, string $outcome, ?string $endedByUserId, bool $isRejection = false): self
     {
         if (! in_array($outcome, [LeaveCancellationRequestStatus::RETURNED, LeaveCancellationRequestStatus::CANCELLED], true)) {
             throw new DomainRuleException('取消の申請の終わりの種類が不正です。');
@@ -216,6 +217,7 @@ class CompensatoryLeaveRequestAggregate extends AggregateRoot
             workflowRequestId: $workflowRequestId,
             outcome: $outcome,
             endedByUserId: $endedByUserId,
+            isRejection: $isRejection,
         ));
 
         return $this;

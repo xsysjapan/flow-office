@@ -133,7 +133,7 @@ export function AttendanceMonthsPage() {
         <>
           <ul className="divide-y divide-border">
             {displayedMonths.map(({ year_month, month }) => {
-              const status = month ? attendanceMonthStatusLabel(month.status) : { label: '未提出', tone: 'neutral' as const }
+              const status = month ? attendanceMonthStatusLabel(month.status, month.is_rejection) : { label: '未提出', tone: 'neutral' as const }
               return (
                 <li key={year_month}>
                   <Link

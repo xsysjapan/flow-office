@@ -15,5 +15,8 @@ final class ExpenseClaimHistoryAction
 
     public const RETURNED = 'returned';
 
+    /** 承認者が却下した(状態は差戻しと同じ)。 */
+    public const REJECTED = 'rejected';
+
     public const CANCELLED = 'cancelled';
 }

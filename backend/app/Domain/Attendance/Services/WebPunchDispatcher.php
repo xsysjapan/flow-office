@@ -44,6 +44,8 @@ class WebPunchDispatcher
             punchType: $punchType,
             punchedAt: LocalDateTime::formatWithOffsetMinutes($punchedAt, $punchedAt->utcOffset()),
             note: null,
+            // 打刻ボタン(/attendance/clock-in等)は押した瞬間の時刻なので時刻指定ではない。
+            isTimeSpecified: false,
             actorUserId: $userId,
         ));
 

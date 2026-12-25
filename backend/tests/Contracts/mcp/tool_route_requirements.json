@@ -1,4 +1,13 @@
 {
+    "DELETE /attendance-punches/{attendancePunch}": {
+        "abilities": [
+            "attendance:self:punch_correct"
+        ],
+        "feature": "attendance.entry",
+        "permissions": [
+            "attendance.update,any"
+        ]
+    },
     "DELETE /attendance/days/{attendanceDay}": {
         "abilities": [
             "attendance:self:update"
@@ -68,6 +77,31 @@
         "feature": null,
         "permissions": []
     },
+    "GET /workflow-requests/to-approve": {
+        "abilities": [
+            "approvals:self:read"
+        ],
+        "feature": "workflow.requests",
+        "permissions": [
+            "approval.execute"
+        ]
+    },
+    "GET /workflow-requests/{workflowRequest}": {
+        "abilities": [
+            "approvals:self:read"
+        ],
+        "feature": "workflow.requests",
+        "permissions": []
+    },
+    "POST /attendance-punches": {
+        "abilities": [
+            "attendance:self:clock"
+        ],
+        "feature": "attendance.entry",
+        "permissions": [
+            "attendance.update,self"
+        ]
+    },
     "POST /attendance/break/end": {
         "abilities": [
             "attendance:self:clock"
@@ -129,6 +163,42 @@
         "feature": "attendance.timesheet",
         "permissions": [
             "attendance.update,self"
+        ]
+    },
+    "POST /workflow-requests/{workflowRequest}/approve": {
+        "abilities": [
+            "approvals:self:decide"
+        ],
+        "feature": "workflow.requests",
+        "permissions": [
+            "approval.execute"
+        ]
+    },
+    "POST /workflow-requests/{workflowRequest}/reject": {
+        "abilities": [
+            "approvals:self:decide"
+        ],
+        "feature": "workflow.requests",
+        "permissions": [
+            "approval.execute"
+        ]
+    },
+    "POST /workflow-requests/{workflowRequest}/return": {
+        "abilities": [
+            "approvals:self:decide"
+        ],
+        "feature": "workflow.requests",
+        "permissions": [
+            "approval.execute"
+        ]
+    },
+    "PUT /attendance-punches/{attendancePunch}": {
+        "abilities": [
+            "attendance:self:punch_correct"
+        ],
+        "feature": "attendance.entry",
+        "permissions": [
+            "attendance.update,any"
         ]
     },
     "PUT /attendance/days/{attendanceDay}": {

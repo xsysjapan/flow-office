@@ -10,6 +10,7 @@ use App\Domain\LeaveRequestLink\LeaveRequestWorkflowLinks;
 use App\Domain\Workflow\Events\WorkflowRequestApproved;
 use App\Domain\Workflow\Events\WorkflowRequestCancelled;
 use App\Domain\Workflow\Events\WorkflowRequestDrafted;
+use App\Domain\Workflow\Events\WorkflowRequestRejected;
 use App\Domain\Workflow\Events\WorkflowRequestReturned;
 use App\Domain\Workflow\Support\WorkflowRequestNotificationContent;
 use App\Models\LeaveRequestWorkflowLink;
@@ -66,12 +67,18 @@ class CompensatoryLeaveCancellationOnWorkflowRequestReactor extends Reactor
         $this->end($event->aggregateRootUuid(), LeaveCancellationRequestStatus::RETURNED, $event->returnedByUserId);
     }
 
+    /** 却下は差戻しと同じ状態にし、却下の印(isRejection)を立てる(outcome=returned。changeset 20261224-rejection-final-state)。 */
+    public function onWorkflowRequestRejected(WorkflowRequestRejected $event): void
+    {
+        $this->end($event->aggregateRootUuid(), LeaveCancellationRequestStatus::RETURNED, $event->rejectedByUserId, isRejection: true);
+    }
+
     public function onWorkflowRequestCancelled(WorkflowRequestCancelled $event): void
     {
         $this->end($event->aggregateRootUuid(), LeaveCancellationRequestStatus::CANCELLED, $event->cancelledByUserId);
     }
 
-    private function end(string $workflowRequestId, string $outcome, ?string $actorUserId): void
+    private function end(string $workflowRequestId, string $outcome, ?string $actorUserId, bool $isRejection = false): void
     {
         $link = $this->links->findCancellation($workflowRequestId);
 
@@ -84,6 +91,7 @@ class CompensatoryLeaveCancellationOnWorkflowRequestReactor extends Reactor
             workflowRequestId: $workflowRequestId,
             outcome: $outcome,
             endedByUserId: $actorUserId,
+            isRejection: $isRejection,
             viaReactor: true,
             initiatedByUserId: $actorUserId,
         ));

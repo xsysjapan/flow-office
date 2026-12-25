@@ -140,6 +140,42 @@ describe('WorkflowRequestSubjectDetail', () => {
     expect(screen.getByText('来客対応')).toBeInTheDocument()
   })
 
+  it('shows 却下 and 却下理由 for a shift swap rejected by the approver, and 差戻し for a plain return', () => {
+    const subject = (isRejection: boolean | undefined) => ({
+      type: 'shift_swap_request' as const,
+      id: 'shift-swap-1',
+      user_id: 'applicant-1',
+      status: 'returned' as const,
+      is_rejection: isRejection,
+      target_date: '2026-08-10',
+      substitute_date: '2026-08-12',
+      reason: null,
+      return_comment: '振替先を確認してください',
+      submitted_at: null,
+      approved_at: null,
+      returned_at: '2026-08-02T00:00:00+09:00',
+      cancelled_at: null,
+    })
+
+    const { unmount } = render(
+      <WorkflowRequestSubjectDetail
+        request={{ ...baseRequest, status: 'rejected', subject_type: 'shift_swap_request', subject: subject(true) }}
+      />,
+    )
+    expect(screen.getByText('却下')).toBeInTheDocument()
+    expect(screen.getByText('却下理由: 振替先を確認してください')).toBeInTheDocument()
+    expect(screen.queryByText(/差戻し理由/)).not.toBeInTheDocument()
+    unmount()
+
+    render(
+      <WorkflowRequestSubjectDetail
+        request={{ ...baseRequest, status: 'returned', subject_type: 'shift_swap_request', subject: subject(false) }}
+      />,
+    )
+    expect(screen.getByText('差戻し')).toBeInTheDocument()
+    expect(screen.getByText('差戻し理由: 振替先を確認してください')).toBeInTheDocument()
+  })
+
   it('renders nothing when the request has no subject_type', () => {
     const { container } = render(<WorkflowRequestSubjectDetail request={{ ...baseRequest, subject_type: null }} />)
 

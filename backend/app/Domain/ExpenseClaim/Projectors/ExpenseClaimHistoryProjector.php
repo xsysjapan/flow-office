@@ -37,7 +37,9 @@ class ExpenseClaimHistoryProjector extends Projector
 
     public function onExpenseClaimReturned(ExpenseClaimReturned $event): void
     {
-        $this->record($event, ExpenseClaimHistoryAction::RETURNED, $event->returnedByUserId, $event->comment);
+        // 却下による差戻しは「却下」として履歴に残す(状態は差戻しのまま。changeset 20261224-rejection-display-business)。
+        $action = $event->isRejection ? ExpenseClaimHistoryAction::REJECTED : ExpenseClaimHistoryAction::RETURNED;
+        $this->record($event, $action, $event->returnedByUserId, $event->comment);
     }
 
     public function onExpenseClaimCancelled(ExpenseClaimCancelled $event): void

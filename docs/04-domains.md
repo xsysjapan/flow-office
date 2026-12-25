@@ -34,7 +34,7 @@
 (docs/03-architecture.md 3.10)。
 
 - **申請・承認**(Workflow): 誰が・何を・いつ申請し誰が承認するかの進行状況(`workflow_requests`)。業務固有の
-  判断(残数・衝突・締め)は持たない。業務側(`subject_type`)を持つ申請は却下できない。
+  判断(残数・衝突・締め)は持たない。業務側(`subject_type`)を持つ申請も却下でき、業務側は差戻しと同じ結果になる(10章 UC-W003-2)。MCPクライアントの認定の依頼は却下できない。
 - **休暇申請**(PaidLeaveRequest・SpecialLeave・CompensatoryLeave の申請部分): 休暇の申請状態
   (申請中・差戻し・承認済み・取消)。申請Handlerは他文脈の集約・テーブルを読み書きしない。
   ワークフローIDから申請への対応表(`leave_request_workflow_links`)を持つ。

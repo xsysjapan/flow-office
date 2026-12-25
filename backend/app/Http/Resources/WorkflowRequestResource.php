@@ -2,8 +2,10 @@
 
 namespace App\Http\Resources;
 
+use App\Models\WorkflowRequest;
 use App\Models\WorkflowRequestHistoryAction;
 use App\Models\WorkflowRequestHistoryEntry;
+use App\Models\WorkflowRequestStatus;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -42,6 +44,12 @@ class WorkflowRequestResource extends JsonResource
                 $this->resubmission_of !== null,
                 fn () => $this->buildResubmissionReturned(),
             ),
+            // 元の申請が却下された(rejected)かどうか。却下からの再申請は`resubmission_rejected`(却下理由・却下した人・日時)を見る。
+            'is_resubmission_of_rejected' => $this->isResubmissionOfRejected(),
+            'resubmission_rejected' => $this->when(
+                $this->resubmission_of !== null,
+                fn () => $this->buildResubmissionRejected(),
+            ),
             'subject_summary' => $this->when(
                 $this->subject_type !== null,
                 fn () => $this->buildSubjectSummary(),
@@ -76,6 +84,50 @@ class WorkflowRequestResource extends JsonResource
     }
 
     /**
+     * 元の申請の状態が却下(rejected)であるか。元が無い(新規の申請)・差戻し・それ以外はfalse。
+     */
+    private function isResubmissionOfRejected(): bool
+    {
+        if ($this->resubmission_of === null) {
+            return false;
+        }
+
+        return WorkflowRequest::query()
+            ->whereKey($this->resubmission_of)
+            ->value('status') === WorkflowRequestStatus::REJECTED;
+    }
+
+    /**
+     * 元の申請の却下(却下理由・却下した人・日時)。元が却下されていなければnull。
+     *
+     * @return array{reason: ?string, rejected_by: ?array{id: string, name: string}, rejected_at: ?string}|null
+     */
+    private function buildResubmissionRejected(): ?array
+    {
+        if (! $this->isResubmissionOfRejected()) {
+            return null;
+        }
+
+        $entry = WorkflowRequestHistoryEntry::query()
+            ->with('actor')
+            ->where('workflow_request_id', $this->resubmission_of)
+            ->where('action', WorkflowRequestHistoryAction::REJECTED)
+            ->orderByDesc('occurred_at')
+            ->orderByDesc('id')
+            ->first();
+
+        if ($entry === null) {
+            return null;
+        }
+
+        return [
+            'reason' => $entry->comment,
+            'rejected_by' => $entry->actor !== null ? ['id' => $entry->actor->id, 'name' => $entry->actor->name] : null,
+            'rejected_at' => $entry->occurred_at?->toIso8601String(),
+        ];
+    }
+
+    /**
      * @return array<string, mixed>|null
      */
     private function buildSubjectSummary(): ?array
@@ -90,10 +142,12 @@ class WorkflowRequestResource extends JsonResource
             'attendance_month' => [
                 'year_month' => $subject->year_month,
                 'status' => $subject->status,
+                'is_rejection' => (bool) $subject->is_rejection,
             ],
             'expense_claim' => [
                 'title' => $subject->title,
                 'status' => $subject->status,
+                'is_rejection' => (bool) $subject->is_rejection,
                 'total_amount' => $subject->total_amount,
             ],
             'paid_leave_request', 'paid_leave_cancellation' => [

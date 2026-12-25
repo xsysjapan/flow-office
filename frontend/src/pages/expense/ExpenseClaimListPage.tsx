@@ -61,7 +61,7 @@ export function ExpenseClaimListPage() {
           </TableHeader>
           <TableBody>
             {claims.map((claim) => {
-              const { label, tone } = expenseClaimStatusLabel(claim.status)
+              const { label, tone } = expenseClaimStatusLabel(claim.status, claim.is_rejection)
               const isEditable = isExpenseClaimEditable(claim.status)
               const isDeletable = isExpenseClaimDeletable(claim.status)
               return (

@@ -85,6 +85,7 @@ class RecordAttendancePunchHandler implements CommandHandler
             idempotencyKey: $command->idempotencyKey,
             requestId: $command->requestId,
             integrationId: $inputSource->integrationId,
+            isTimeSpecified: $command->isTimeSpecified,
         );
 
         // まだ永続化されていない今回の打刻を含めた、有効な打刻の一覧を組み立てる

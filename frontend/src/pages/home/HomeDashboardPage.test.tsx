@@ -111,7 +111,7 @@ describe('HomeDashboardPage', () => {
     )
     vi.spyOn(workflowRequestsApi, 'fetchWorkflowRequestsToApprove').mockResolvedValue({
       ...paginated([{ id: 'a1' } as WorkflowRequest]),
-      meta: { ...paginated([]).meta, status_counts: { submitted: 1, approved: 0, returned: 0, cancelled: 0, all: 1 } },
+      meta: { ...paginated([]).meta, status_counts: { submitted: 1, approved: 0, returned: 0, cancelled: 0, rejected: 0, all: 1 } },
     })
     vi.spyOn(backOfficeTasksApi, 'fetchBackOfficeTasks').mockResolvedValue(
       searchResult([{ id: 't1', status: 'not_started' } as BackOfficeTask], 25),
@@ -144,7 +144,7 @@ describe('HomeDashboardPage', () => {
   it('shows the approvals-pending count from the total when the user has approval.execute', async () => {
     vi.spyOn(workflowRequestsApi, 'fetchWorkflowRequestsToApprove').mockResolvedValue({
       ...paginated([{ id: 'a1' } as WorkflowRequest]),
-      meta: { ...paginated([]).meta, total: 3, status_counts: { submitted: 3, approved: 0, returned: 0, cancelled: 0, all: 3 } },
+      meta: { ...paginated([]).meta, total: 3, status_counts: { submitted: 3, approved: 0, returned: 0, cancelled: 0, rejected: 0, all: 3 } },
     })
     renderPage()
 

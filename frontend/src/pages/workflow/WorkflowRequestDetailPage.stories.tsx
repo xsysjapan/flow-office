@@ -111,3 +111,29 @@ export const AsApplicant: Story = {
 export const Draft: Story = {
   render: withSeeded({ ...submittedRequest, status: 'draft', submitted_at: null }, applicant),
 }
+
+/** 却下された申請。申請者は「申請し直す」で新しい申請として出し直せる。 */
+export const RejectedAsApplicant: Story = {
+  render: withSeeded(
+    { ...submittedRequest, status: 'rejected', rejected_at: '2026-07-02T00:00:00+09:00', rejection_reason: '金額が規程を超えています' },
+    applicant,
+  ),
+}
+
+/** 新しい申請(再申請)。前の申請の却下理由と前の申請へのリンクを出す。 */
+export const ResubmittedAfterRejection: Story = {
+  render: withSeeded(
+    {
+      ...submittedRequest,
+      id: 'workflow-request-2',
+      resubmission_of: 'workflow-request-1',
+      is_resubmission_of_rejected: true,
+      resubmission_rejected: {
+        reason: '金額が規程を超えています',
+        rejected_by: { id: approver.id, name: approver.name },
+        rejected_at: '2026-07-02T00:00:00+09:00',
+      },
+    },
+    applicant,
+  ),
+}

@@ -13,6 +13,7 @@ import {
   type ChangeIntegrationScopesInput,
   disableIntegration,
   enableIntegration,
+  fetchGrantableScopes,
   fetchMyIntegrations,
   registerIntegration,
   reissueIntegrationToken,
@@ -46,6 +47,15 @@ export function useDeleteAdminIntegration() {
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['integrations'] })
     },
+  })
+}
+
+/** 付与できるスコープ(権限・Featureを満たすもの)。個人トークンの許可する操作の候補を絞るために使う。 */
+export function useGrantableScopes() {
+  return useQuery({
+    queryKey: ['integrations', 'grantable-scopes'],
+    queryFn: fetchGrantableScopes,
+    select: (response) => response.data,
   })
 }
 

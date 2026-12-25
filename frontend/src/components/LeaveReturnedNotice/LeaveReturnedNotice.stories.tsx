@@ -17,6 +17,9 @@ const meta = {
     workflowRequestId: {
       control: 'text',
     },
+    isRejection: {
+      control: 'boolean',
+    },
   },
 } satisfies Meta<typeof LeaveReturnedNotice>
 
@@ -29,4 +32,8 @@ export const WithRequestDetailLink: Story = {
 
 export const WithoutWorkflowRequest: Story = {
   args: { workflowRequestId: null },
+}
+
+export const Rejected: Story = {
+  args: { workflowRequestId: 'workflow-request-1', isRejection: true },
 }

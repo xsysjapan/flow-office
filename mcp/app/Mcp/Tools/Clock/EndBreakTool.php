@@ -3,45 +3,22 @@
 namespace App\Mcp\Tools\Clock;
 
 use App\Mcp\Support\BackendApiClient;
-use App\Mcp\Tools\FlowOfficeTool;
-use App\Models\McpUser;
-use Illuminate\Contracts\JsonSchema\JsonSchema;
-use Laravel\Mcp\Request;
+use App\Mcp\Support\PunchType;
 use Laravel\Mcp\Server\Tools\Annotations\IsDestructive;
 
 #[IsDestructive(false)]
-class EndBreakTool extends FlowOfficeTool
+class EndBreakTool extends ClockPunchBase
 {
     protected string $name = 'end_break';
 
-    protected string $description = '休憩終了の打刻を行う(UC-A003)。';
+    protected string $description = '休憩終了の打刻(UC-A003)。punched_at(オフセット必須)で時刻指定。タイムゾーンはget_my_profile。';
 
-    public function requiredScopes(): array
+    protected function punchType(): string
     {
-        return ['attendance:self:clock'];
+        return PunchType::BREAK_END;
     }
 
-    /**
-     * backendの機能(Feature)。このツールが呼ぶbackendルートの feature の和集合(全て必要)。
-     *
-     * @return string[]
-     */
-    public function requiredFeatures(): array
-    {
-        return ['attendance.clock'];
-    }
-
-    /**
-     * backendの権限(Permission)の先頭(カンマ前)。このツールが呼ぶbackendルートの permission の和集合(全て必要)。
-     *
-     * @return string[]
-     */
-    public function requiredPermissions(): array
-    {
-        return ['attendance.update'];
-    }
-
-    protected function run(Request $request, BackendApiClient $client, McpUser $user): mixed
+    protected function recordNow(BackendApiClient $client): mixed
     {
         return $client->post('/attendance/break/end');
     }

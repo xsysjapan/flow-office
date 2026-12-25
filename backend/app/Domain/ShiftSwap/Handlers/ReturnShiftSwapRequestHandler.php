@@ -33,7 +33,7 @@ class ReturnShiftSwapRequestHandler implements CommandHandler
         }
 
         ShiftSwapRequestAggregate::retrieve($request->id)
-            ->returnRequest($command->returnedByUserId, $command->comment)
+            ->returnRequest($command->returnedByUserId, $command->comment, $command->isRejection)
             ->persist();
 
         $request = $request->refresh();

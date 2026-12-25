@@ -279,8 +279,11 @@ class AttendancePunchTest extends TestCase
         // 同じ日に対して(矛盾のない)打刻が別途届いても、WEB画面の出退勤操作で既に
         // 退勤済みとして確定した日は上書きしない(WEB・端末のどちらの打刻経由でも
         // source='punch'に統一されているが、退勤済みの日を保護する規則は変わらない)。
+        // 指定時刻(21時・23時)が未来にならないよう、基準時刻を当日の23時30分に固定する(未来時刻の拒否は別テストで確かめる)。
+        Carbon::setTestNow(Carbon::parse("{$today}T23:30:00+09:00"));
         $this->recordPunch($employee, $today, 'clock_in', "{$today}T21:00:00+09:00")->assertSuccessful();
         $this->recordPunch($employee, $today, 'clock_out', "{$today}T23:00:00+09:00")->assertSuccessful();
+        Carbon::setTestNow();
 
         $webDay->refresh();
         $this->assertSame('punch', $webDay->source);

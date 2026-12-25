@@ -37,10 +37,11 @@ type RequestNewInitial = {
   approverUserId?: string
 }
 
-/** 「申請し直す」の元の申請から取り込んだ内容(元は差戻し・本人の申請だけ)。 */
+/** 「申請し直す」の元の申請から取り込んだ内容(元は差戻し・却下された本人の申請だけ。元の状態に応じて前回の理由を1つ持つ)。 */
 type Resubmission = {
   originId: string
-  returned: { comment: string | null; returnedByName: string | null; returnedAt: string | null }
+  returned?: { comment: string | null; returnedByName: string | null; returnedAt: string | null }
+  rejected?: { reason: string | null; rejectedByName: string | null; rejectedAt: string | null }
   attachments: Attachment[]
 }
 
@@ -82,7 +83,7 @@ export function WorkflowRequestNewPage() {
 }
 
 /** 元の申請の差戻しの理由(履歴の最後の差戻し)。 */
-function lastReturned(history: WorkflowRequestHistoryEntry[] | undefined, original: WorkflowRequest): Resubmission['returned'] {
+function lastReturned(history: WorkflowRequestHistoryEntry[] | undefined, original: WorkflowRequest): NonNullable<Resubmission['returned']> {
   const entry = [...(history ?? [])].reverse().find((item) => item.action === 'returned')
   return {
     comment: entry?.comment ?? null,
@@ -91,9 +92,18 @@ function lastReturned(history: WorkflowRequestHistoryEntry[] | undefined, origin
   }
 }
 
+/** 元の申請の却下の理由(却下した人は承認者。却下できるのは承認者だけ)。 */
+function lastRejected(original: WorkflowRequest): NonNullable<Resubmission['rejected']> {
+  return {
+    reason: original.rejection_reason ?? null,
+    rejectedByName: original.approver?.name ?? null,
+    rejectedAt: original.rejected_at ?? null,
+  }
+}
+
 /**
- * `resubmissionOf`クエリの元の申請(差戻し・本人)を取得し、内容・承認者・添付名・差戻しの理由を取り込む。
- * 元が差戻しでない・本人でない・取得できない場合は取り込まず、通常の新規申請画面を開く
+ * `resubmissionOf`クエリの元の申請(差戻し・却下・本人)を取得し、内容・承認者・添付名・前回の理由を取り込む。
+ * 元が差戻し・却下でない・本人でない・取得できない場合は取り込まず、通常の新規申請画面を開く
  * (このとき`resubmission_of`も送らない)。
  */
 function ResubmissionLoader({
@@ -110,7 +120,10 @@ function ResubmissionLoader({
   const data = original.data
   const type = requestTypes.find((item) => item.code === data?.request_type?.code)
   const usable =
-    data !== undefined && data.status === 'returned' && data.applicant?.id === user?.id && type !== undefined
+    data !== undefined &&
+    (data.status === 'returned' || data.status === 'rejected') &&
+    data.applicant?.id === user?.id &&
+    type !== undefined
   const history = useWorkflowRequestHistory(usable ? originId : '')
   const attachments = useAttachments('workflow_request', usable ? originId : '')
 
@@ -136,7 +149,13 @@ function ResubmissionLoader({
         formValues,
         approverUserId: data.approver?.id,
       }}
-      resubmission={{ originId, returned: lastReturned(history.data, data), attachments: attachments.data ?? [] }}
+      resubmission={{
+        originId,
+        ...(data.status === 'rejected'
+          ? { rejected: lastRejected(data) }
+          : { returned: lastReturned(history.data, data) }),
+        attachments: attachments.data ?? [],
+      }}
     />
   )
 }
@@ -206,7 +225,9 @@ function WorkflowRequestNewForm({
     <div className="flex flex-col gap-6">
       <BackLink />
 
-      {resubmission && <ResubmissionBanner originId={resubmission.originId} returned={resubmission.returned} />}
+      {resubmission && (
+        <ResubmissionBanner originId={resubmission.originId} returned={resubmission.returned} rejected={resubmission.rejected} />
+      )}
 
       <Card title="新規申請">
         <FormLayout>

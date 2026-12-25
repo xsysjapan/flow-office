@@ -12,7 +12,8 @@ class DeleteAttendancePunch implements Command
 {
     public function __construct(
         public readonly string $attendancePunchId,
-        public readonly string $reason,
+        // 任意(利用者が理由を言った場合のみ)。
+        public readonly ?string $reason,
         public readonly string $deletedByUserId,
     ) {}
 }

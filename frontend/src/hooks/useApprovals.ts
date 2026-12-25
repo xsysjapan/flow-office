@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { approveWorkflowRequest, returnWorkflowRequest } from '../api/workflowRequests'
+import { approveWorkflowRequest, rejectWorkflowRequest, returnWorkflowRequest } from '../api/workflowRequests'
 import type { WorkflowRequest } from '../api/types'
 
 /**
@@ -37,6 +37,15 @@ export function useReturnApprovalItem() {
   return useMutation({
     mutationFn: ({ request, comment }: { request: WorkflowRequest; comment: string }) =>
       returnWorkflowRequest(request.id, comment),
+    onSuccess: invalidate,
+  })
+}
+
+export function useRejectApprovalItem() {
+  const invalidate = useInvalidateApprovals()
+
+  return useMutation({
+    mutationFn: ({ request, reason }: { request: WorkflowRequest; reason: string }) => rejectWorkflowRequest(request.id, reason),
     onSuccess: invalidate,
   })
 }

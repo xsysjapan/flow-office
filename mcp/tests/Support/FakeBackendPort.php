@@ -36,6 +36,16 @@ final class FakeBackendPort implements BackendPort
         return $this->call('POST', $path, [], $body);
     }
 
+    public function put(string $path, array $body = []): mixed
+    {
+        return $this->call('PUT', $path, [], $body);
+    }
+
+    public function delete(string $path, array $body = []): mixed
+    {
+        return $this->call('DELETE', $path, [], $body);
+    }
+
     /** @return list<array{method: string, path: string, query: array<string, mixed>, body: array<string, mixed>}> */
     public function callsTo(string $method, string $path): array
     {

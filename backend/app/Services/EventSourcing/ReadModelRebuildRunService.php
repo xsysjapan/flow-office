@@ -24,7 +24,10 @@ class ReadModelRebuildRunService
     /** 申請種別のイベント化の移行(events:migrate-request-types)。本番の実行の記録の後に、この定数と移行の実装を削除する(docs/27 3.16)。 */
     public const MIGRATE_REQUEST_TYPES_COMMAND_NAME = 'events:migrate-request-types';
 
-    public const MAINTENANCE_COMMANDS = [self::COMMAND_NAME, self::MIGRATE_REQUEST_TYPES_COMMAND_NAME];
+    /** 打刻の時刻指定の区別の過去データ作り直し(attendance:backfill-punch-time-specified。変更セット 20261224-punch-time-specified)。 */
+    public const BACKFILL_PUNCH_TIME_SPECIFIED_COMMAND_NAME = 'attendance:backfill-punch-time-specified';
+
+    public const MAINTENANCE_COMMANDS = [self::COMMAND_NAME, self::MIGRATE_REQUEST_TYPES_COMMAND_NAME, self::BACKFILL_PUNCH_TIME_SPECIFIED_COMMAND_NAME];
 
     public const LOCK_NAME = 'read-model-rebuild-run';
 

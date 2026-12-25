@@ -36,7 +36,18 @@ docs/33-usecases-attendance-external-api.md)とは別概念・別テーブルで
 
 - `attendance:self:read` / `attendance:self:clock` / `attendance:self:draft` /
   `attendance:self:update` / `attendance:self:validate` / `attendance:self:submit`
-- `leave:self:read` / `leave:self:create`
+- `leave:self:read` / `leave:self:create`(表示名「自分の休暇(有給・特別休暇・代休・振替休日)を申請・取消する」。
+  有給・特別休暇・代休・振替休日の申請と取消(有給の取消を含む)に使う。申請後の確認には`leave:self:read`が要る。
+  変更セット `20261224-mcp-leave-requests` 決定5)
+- `attendance:self:punch_correct`(自分の打刻を訂正・削除する。表示名「自分の打刻を訂正・削除する」。更新系。
+  要権限`attendance.update`・要Feature`attendance.entry`(時刻指定の打刻の訂正を含むため)。
+  `PUT`・`DELETE /attendance-punches/{id}`に使う。変更セット `20261224-punch-time-specified` 決定9)
+- `approvals:self:read`(自分が承認者の申請を閲覧する。参照系。要権限`approval.execute`・要Feature`workflow.requests`。
+  承認待ち一覧`GET /workflow-requests/to-approve`と申請詳細`GET /workflow-requests/{id}`に使う)
+- `approvals:self:decide`(自分が承認者の申請を承認・差戻し・却下する。**更新系**。承認は取り消せない(原則13)。
+  要権限`approval.execute`・要Feature`workflow.requests`。承認・差戻し・却下`POST /workflow-requests/{id}/approve|return|reject`に使う。
+  未検証(DCR)のクライアントには許可できない(更新系の既存規則)。許可画面で「承認は取り消せません」と案内する。
+  変更セット `20261224-mcp-approvals` 決定2・4)
 - `schedule:self:read`
 - `report:self:import`
 - `notifications:self:read`(自分の通知を閲覧する。表示名「自分の通知を閲覧する」。参照系で、更新系ではない。
@@ -57,12 +68,35 @@ docs/33-usecases-attendance-external-api.md)とは別概念・別テーブルで
 実現する。docs/23-usecases-devices.md UC-D002の「重要な考慮事項」と同じ対応が必要)。
 
 - 他人の勤怠閲覧・登録・代理打刻
-- 勤怠承認、月次締め
+- 月次締め(月次勤怠の申請の承認は、承認者本人の個人連携から`approve_request`で承認できる。月次の確定の判定はbackend。下記「承認者本人の個人連携による承認」を参照)
 - 組織設定変更、端末管理、認証キーの管理者操作
 
-管理職であっても、個人トークンへ自動的に部下の閲覧権限を付与しない。管理者権限・承認者権限は
-別の組織連携(`owner_type=organization`)または明示的な委任として扱い、個人連携の権限を
-拡張しない。
+個人トークンの発行(UC-I001)と、許可する操作の拡大(UC-I002の変更)では、発行者本人の権限・Featureを満たさないスコープを含む要求を422にする(項目`scopes`。許可画面`mcp-link-codes`と同じ判定`McpLinkScopePolicy::accessViolations`を使う)。縮小は常に許可する。
+
+管理職であっても、個人トークンへ自動的に部下の閲覧権限を付与しない。管理者権限は別の組織連携
+(`owner_type=organization`)または明示的な委任として扱い、個人連携の権限を拡張しない。
+
+### 承認者本人の個人連携による承認(変更セット `20261224-mcp-approvals`)
+
+「承認者権限は個人連携に拡張しない」としていた方針を改定した。**承認者本人**が、連携ごとに
+`approvals:self:read`・`approvals:self:decide`を明示的に許可した場合に限り、その連携から承認待ちの確認・
+承認・差戻し・却下を行える(許可の範囲=明示的な委任)。
+
+- 承認者でない申請の閲覧・決裁、状態に反する操作(提出済み以外の承認など)、自己承認、対象別の規則は、
+  すべてbackendが判定する(連携の権限を理由に緩めない。原則11)。
+- 申請詳細(`GET /workflow-requests/{id}`)は、フルアクセス(Web)以外のトークンでは申請者・承認者・共有先のときだけ返す(他は403)。
+- 承認は取り消せない(原則13)。連携は`approve`を`ability:approvals:self:decide`で許可するが、AIが勝手に承認しないための
+  注意書きと注釈(MCP側の`IsDestructive`)はMCPが行う。
+- **MCPクライアントの認定の依頼**(`subject_type=mcp_client`。UC-I005)は、連携からは承認・差戻し・却下できない
+  (422。`このアプリの認定は、連携からは承認できません。画面から行ってください。`等)。判定は承認・差戻し・却下のHandlerで
+  操作経路(`OperationContext`)を見て行う。Webからは従来どおり承認できる。
+- 一括承認(`bulk-approve`)・承認の履歴(`history`)・代理承認・承認ルートの設定はMCPに出さない。
+
+### 休暇の直接申請が承認必須の会社で拒否されたとき(`approval_required`)
+
+有給・特別休暇・代休・振替休日の直接申請(`POST /{kind}/requests`)が、承認が必要な設定で拒否されるとき、
+422の応答に`error_code: "approval_required"`を付ける(`message`は従来どおり)。MCPは文言ではこのコードで判断し、
+承認者を指定して`/workflow`の入口で申請し直す(変更セット `20261224-mcp-leave-requests` 決定3)。
 
 ### 許可する操作の変更(UC-I002の変更。changesets/20261220-integration-scope-edit)
 
@@ -79,6 +113,16 @@ docs/33-usecases-attendance-external-api.md)とは別概念・別テーブルで
 - 判定順は 404(連携なし)→403(他人・管理者の拡大)→422(削除済み・無効化中・未知のスコープ・検査違反)。
 - 限定トークン(連携自身)からは呼べない。このルートには`ability:`を付けず、`EnsureFullAccessOrExplicitAbility`で403になる(連携自身が自分の権限を広げられない)。
 - 一覧(`GET /users/me/integrations`)の各連携に`scopes`と`allows_write_scopes`(その連携で更新系を拡大できるか。個人トークンは常にtrue)を返す。
+
+### 付与できるスコープだけを表示する(changesets/20261224-hide-ungrantable-scopes)
+
+個人トークンの画面(「連携を始める」の許可する操作、「許可する操作の変更」ダイアログ)は、発行者本人が付与できるスコープだけを表示する。権限・Featureを満たさないスコープは無効化せず表示しない(選べないものを並べない)。
+
+- API: `GET /users/me/integrations/grantable-scopes`(認証必須。通常ログインのトークンから呼ぶ。限定トークンからは403)。応答は `{"data": ["attendance:self:read", ...]}`(スコープキーの配列)。
+- 判定はbackendが行う。カタログの全スコープを`McpLinkScopePolicy::accessViolations`で1件ずつ判定し、違反が無いものだけを返す。発行(`POST /users/me/integrations`)と拡大の422と同じ判定なので、一覧に含まれるスコープは発行して422にならない。画面は権限・Featureの規則を持たない。
+- 付与済みのスコープは、一覧に無くても変更ダイアログで表示し、外せる(縮小は常に許可)。
+- 一覧の取得中・失敗時は、スコープを選べない状態にしてエラーを表示する(全スコープを表示しない)。
+- 既存の許可画面(`/mcp-link`)の表示は変えない。過去のデータへの影響は無い(表示だけの変更)。
 
 ## UC-I003: 連携を無効化・有効化・削除する
 
@@ -193,7 +237,7 @@ mcpは、この403(`integration_disabled`)では連携を失効させない(`doc
   - 依頼の判定(Handler): 既に認定済み・依頼者が`mcp_client.trust`を持つ・承認者が`mcp_client.trust`を持たない(422 `approver_user_id`)・
     同じクライアントの依頼者による下書き・承認待ちの依頼がある(重複)は拒否する
   - 承認されると、承認者を操作主体として認定する(冪等)。承認の時点で承認者が`mcp_client.trust`を失っていれば承認は失敗し、巻き戻る。
-    業務と連携した申請は却下できない(既存の業務ルール。docs/10)ため、承認者は差戻しを使う。差戻し・取下げでは認定されない
+    MCP認定の依頼は却下できない(docs/10 UC-W003-2)ため、承認者は差戻しを使う。差戻し・却下・取下げでは認定されない
   - 依頼中(下書き・承認待ち)の行は`mcp_trust_request_links`(Integration文脈の対応表。`workflow_requests`を読まない)で判定する
 
 API(`McpLinkController`・`McpClientTrustController`):
@@ -396,7 +440,7 @@ RFC 8707の`resource`の保存・照合(トークンへの埋め込みは行わ�
 
 ### MCPツール一覧(最低限)
 
-(下記は全32ツール。`tools/list`に出るのはうち10個(入口2+直接公開8)で、残りは遅延ロード。「ツールの遅延ロード」参照)
+(下記は全43ツール。`tools/list`に出るのはうち12個(入口2+直接公開10)で、残りは遅延ロード。「ツールの遅延ロード」参照)
 
 **読み取り系**
 
@@ -404,10 +448,11 @@ RFC 8707の`resource`の保存・照合(トークンへの埋め込みは行わ�
 `get_my_attendance_events` / `get_my_work_schedule` / `get_my_calendar` /
 `get_my_leave_requests` / `get_my_leave_balance` / `get_my_overview` / `get_my_monthly_summary` / `get_my_monthly_attendance_status`
 
+- `get_my_monthly_attendance_status`(`attendance:self:read`): 月次勤怠の状態(`status`)と`is_rejection`を返す。`is_rejection=true`は承認者が却下した場合(差戻しと同じく、直して新しい申請として出し直せる)。対象月が無ければ`not_submitted`。
 - `get_my_leave_balance`(`leave:self:read`): 自分の休暇の残数(有給・特別休暇(種別ごと)・代休)を、backendの`GET /leave/balance/mine`で取得する。有給は残日数の合計と付与ごとの残日数・有効期限、特別休暇は有効な種別ごとの合計と付与、代休は残日数・残分数の合計と付与を返す(代休の仮付与は`is_provisional=true`で示し、`provisional_remaining_days/minutes`が合計のうちの仮付与分。仮付与は月次勤怠を提出するまで使えない分)。合計はbackendで計算し、mcpでは計算しない。残数に算入するのは期限内(期限日当日は有効)の付与だけで、`GET /paid-leave/grants/mine`・`GET /special-leave/grants/mine`・`GET /compensatory-leave/grants/mine`と同じ条件。代休の残数は、未充当の消化(申請中の全量・承認済みで充当できなかった分)を差し引いた値(backendで計算。仮付与分は`provisional_remaining_*`で、仮付与の残数から未充当を差し引く)。backendの`compensatory`ブロックは未充当の合計を`compensatory.unallocated_days`・`compensatory.unallocated_minutes`(取消以外の消化の合計。申請中は全量)で返す(mcpは計算せず、そのまま示す)。残日数は`get_my_leave_requests`(申請一覧)では分からない。
   - 時間単位年休の扱い(`RequestPaidLeaveHandler`の調査結果、変更セット `20261221-my-overview-and-leave-coverage` §3.1(3)): 時間休は取得時間×60÷所定労働時間(日)を小数1桁に丸めて日数として付与から消化されるため、有給の残日数(日数)に含まれる。残数に時間(分)としては表示しない。
   - 休暇の機能(`paid_leave.requests`)を持たない会社では`GET /leave/balance/mine`を呼ばず、「この会社では休暇の残数を利用できません。」の案内を返す(呼ぶ前に案内を返すため。`/access/me`のfeaturesで判定)。
-- `get_my_leave_requests`(`leave:self:read`): 休暇申請の一覧を`kind`で選ぶ(省略は`paid`)。`paid`は`GET /paid-leave/requests/mine`、`special`は`GET /special-leave/requests/mine`、`compensatory`は`GET /compensatory-leave/requests/mine`、`shift_swap`は`GET /shift-swap/requests/mine`を呼ぶ。`paid`・`special`・`compensatory`は新しい順(対象日の降順)に20件ずつ返し、応答のmetaにページ情報が入る。各申請は`dates`・`requested_days`・`target_date`・`cancellation`を持つ。`shift_swap`は全件を新しい順で返し、各申請は`status`・`target_date`・`substitute_date`・`return_comment`などを持つ(`dates`・`requested_days`は無い)。不正な`kind`は検証エラーでbackendを呼ばない。
+- `get_my_leave_requests`(`leave:self:read`): 休暇申請の一覧を`kind`で選ぶ(省略は`paid`)。`paid`は`GET /paid-leave/requests/mine`、`special`は`GET /special-leave/requests/mine`、`compensatory`は`GET /compensatory-leave/requests/mine`、`shift_swap`は`GET /shift-swap/requests/mine`を呼ぶ。`paid`・`special`・`compensatory`は新しい順(対象日の降順)に20件ずつ返し、応答のmetaにページ情報が入る。各申請は`dates`・`requested_days`・`target_date`・`cancellation`を持つ。`status`が`returned`の申請は`is_rejection`(`true`は承認者の却下。差戻しと同じく出し直せる)を持ち、`cancellation`も同じ`is_rejection`を持つ。`shift_swap`は全件を新しい順で返し、各申請は`status`・`target_date`・`substitute_date`・`return_comment`などを持つ(`dates`・`requested_days`は無い)。不正な`kind`は検証エラーでbackendを呼ばない。
   - 機能の判定(`/access/me`のfeatures): `paid`・`special`・`compensatory`は`paid_leave.requests`、`shift_swap`は`workflow.requests`が要る。持たない会社では一覧を呼ばず、「この会社では○○を利用できません。」の案内を返す(エラーにせず、連携も失効させない)。
 - 自分の情報の総合API(`GET /me/overview`、段階3): 今日の勤務・今月の残業・休暇残数・通知・タスクを1回で返す(`ability:profile:self:read`。副作用なし)。`?include=profile,today,month,leave,notifications,tasks`で絞り込み(省略=許可のある全ブロック、未知の値は422)。許可の無いブロックはキーを省略し、`blocks_unavailable`にブロック名を入れる(理由は区別しない)。ブロックの許可は、トークンのscope(`attendance:self:read`・`leave:self:read`・`notifications:self:read`・`tasks:self:read`)と本人のFeature・Permissionで決まる(`McpLinkScopePolicy`と同じ判定)。`tasks.approvals_pending_count`は承認権限(`approval.execute`)を持つときだけ、`tasks.backoffice_tasks_count`はバックオフィスのFeatureと権限を持つときだけ出す。承認待ちは申請と勤怠の月次承認の合計で、同じ月は1回だけ数える。期限超過は数えない。日付は利用者のタイムゾーン基準。mcpのツール`get_my_overview`(遅延ロード)は、必要スコープを`profile:self:read`のみとし、`include`(配列またはカンマ区切り。許可値以外は検証エラー)をbackendへカンマ区切りで送る。応答は加工せずそのまま返す。許可の無いブロックはbackendが省くため連携は失効しない。ブロックごとの追加の許可は次の別表のとおり(backendが判定)。
 
@@ -434,6 +479,47 @@ backendの`GET /users/search`を`permission=approval.execute&matches_any_scope=1
 1つとして扱い、専用の計算ロジックは持たない)
 
 `clock_in` / `start_break` / `end_break` / `clock_out`
+
+- 時刻を省略すると従来どおり今の時刻で記録する(`/attendance/*`。`is_time_specified=false`)。
+- `punched_at`(ISO8601・**オフセット必須**。利用者のオフセットは`get_my_profile`のタイムゾーンから求める)を指定すると、
+  時刻指定の打刻として`POST /attendance-punches`で記録する(`is_time_specified=true`。`work_date`は省略時`punched_at`の日付)。
+  時刻指定には`attendance.entry`の機能が要る(無い会社は記録せず案内を返す)。未来時刻は拒否しない(backendへそのまま送る)。backendの422はメッセージをそのまま返す。
+  応答に「記録した。日次勤怠への反映は`get_my_attendance_day`で確認する(提出済みの月は反映されない)」を添える
+  (変更セット `20261224-punch-time-specified` 決定7)。
+
+**打刻の訂正・削除**(`attendance:self:punch_correct`スコープが必要。要権限`attendance.update`・要Feature`attendance.entry`)
+
+- `correct_attendance_punch`(遅延ロード・注釈なし): `PUT /attendance-punches/{id}`で訂正する(`punch_type`・`punched_at`(オフセット必須)・`reason`任意)。訂正後の行は時刻指定の打刻になる。
+- `delete_attendance_punch`(直接公開・`IsDestructive`): `DELETE /attendance-punches/{id}`で削除する(`reason`任意)。
+- `reason`は任意。指定したときだけbackendへ送り、無ければ本文に含めない。利用者が言った場合だけ利用者の言葉で入れ、AIが推測・作文して入れない(ツール説明に明記)。
+- `punch_id`は`get_my_attendance_events`の`id`で、`status=active`のものだけが対象(訂正済み・削除済みは422)。
+  提出済みの月・他人の打刻はbackendが拒否する。
+
+**休暇の申請・取消**(`leave:self:create`スコープが必要。変更セット `20261224-mcp-leave-requests`)
+
+- `request_leave`(遅延ロード・注釈なし): `kind`で種別を選ぶ(`paid`・`special`・`compensatory`・`shift_swap`)。項目は種別ごとに
+  決まり、表に反する入力はbackendを呼ばずに検証エラーにする(`dates`(paid・special)・`target_date`(compensatory・shift_swap)・
+  `leave_type`・`hours`(hourlyのみ)・`special_leave_type_id`(special)・`substitute_date`(shift_swap)・`approver_user_id`・`reason`)。
+  経路は、まず直接申請`POST /{kind}/requests`を呼び、承認が必要な会社で`error_code=approval_required`の422が返ったときだけ、
+  `approver_user_id`が指定されていれば`POST /{kind}/requests/workflow`で申請し直す。指定が無ければ、候補を
+  `list_approver_candidates`で探して再実行するよう案内を返す(文言には依存しない)。代休の`warnings`は結果に含める。
+  休暇の機能(`paid_leave.requests`。振替休日は`workflow.requests`)を持たない会社は呼ばず、案内を返す。
+- `cancel_leave_request`(遅延ロード・注釈なし): `POST /{kind}/requests/{id}/cancel`で取り消す。承認必須の会社で承認済みの休暇は
+  backendが直接取消を拒否し、そのメッセージを返す(取消申請のMCP化は対象外)。入力は`kind`・`request_id`のみ(取消ルートに理由の入力項目が無いため`reason`は受けない)。
+
+**承認系**(承認者本人の連携。変更セット `20261224-mcp-approvals`。要権限`approval.execute`・要Feature`workflow.requests`)
+
+- `list_pending_approvals`(遅延ロード・読み取り専用。`approvals:self:read`): `GET /workflow-requests/to-approve`。既定は承認待ち(`submitted`)、
+  `status`・`year_month`・`per_page`(既定20・最大100)・`page`で絞る。応答のページ情報・件数をそのまま返す。
+- `get_approval_request`(遅延ロード・読み取り専用。`approvals:self:read`): `GET /workflow-requests/{id}`。承認・差戻し・却下の前に状態を確認する。
+- `approve_request`(**直接公開・`IsDestructive`**。`approvals:self:decide`): `POST /workflow-requests/{id}/approve`。
+  「承認は取り消せません。内容を利用者に確認してから実行する」の注意書きを付ける。一括承認は出さない。
+- `return_request`(遅延ロード・注釈なし。`approvals:self:decide`): `POST /workflow-requests/{id}/return`(`comment`必須)。
+- `reject_request`(遅延ロード・注釈なし。`approvals:self:decide`): `POST /workflow-requests/{id}/reject`(`reason`必須)。
+  今回は認められない場合に使う。直して出し直してほしい場合は差戻し(`return_request`)。どちらも最終の結果で、再申請は新しい申請になる。
+  MCP認定の依頼(`mcp_client`)は却下できず、backendが422で拒否する(差戻しを使う)。
+- 承認者でない申請・2回目の承認・自己承認などはbackendが判定する。403は「承認者本人だけが承認・差戻し・却下できます」の案内に変換し、
+  422はbackendのメッセージをそのまま返す。
 
 **日次勤怠編集系**(`attendance:self:draft`/`attendance:self:update`スコープが必要)
 
@@ -475,10 +561,11 @@ MCP経由でファイルそのものを送れない構成の場合、Claudeが�
 `tools/list`に全ツールを載せるとAIのプロンプトを圧迫するため、`laravel/mcp`標準の`ToolSearch`
 (`search_tools`・`execute_tools`)で遅延ロードする。
 
-- `tools/list`に載るのは10個: `search_tools`・`execute_tools`、頻用の`get_my_attendance_day`・
+- `tools/list`に載るのは12個: `search_tools`・`execute_tools`、頻用の`get_my_attendance_day`・
   `get_my_attendance_month`・`clock_in`・`clock_out`、破壊的な更新ツールの`submit_monthly_attendance`・
-  `cancel_monthly_attendance_submission`・`delete_attendance_day_draft`・`apply_import_to_monthly_draft`
-- 残り(23個)は`search_tools`で検索し(完全な入力スキーマが返る)、`execute_tools`で実行する(1回の呼び出し最大3件)。
+  `cancel_monthly_attendance_submission`・`delete_attendance_day_draft`・`apply_import_to_monthly_draft`・
+  `delete_attendance_punch`・`approve_request`(承認は取り消せないため直接公開)
+- 残り(33個)は`search_tools`で検索し(完全な入力スキーマが返る)、`execute_tools`で実行する(1回の呼び出し最大3件)。
   遅延ロードのツールは`tools/call`で直接は呼べない
 - 破壊的な操作は、クライアントの確認ダイアログが効くよう直接公開する(`execute_tools`の注釈では個別ツールの
   注釈がクライアントから見えないため)

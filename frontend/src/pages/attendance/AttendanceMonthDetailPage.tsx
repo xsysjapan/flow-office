@@ -34,10 +34,13 @@ import { employmentYearMonths } from '../../utils/employmentPeriod'
 import {
   attendanceDayOffBadges,
   attendanceMonthStatusLabel,
+  businessReturnedWord,
   legalHolidayWarningLabel,
   type StatusMeta,
 } from '../../utils/statusLabels'
-import { RESUBMISSION_OF_PARAM } from '../../utils/resubmission'
+import { RESUBMISSION_OF_PARAM, rejectedOriginOf } from '../../utils/resubmission'
+import { ResubmissionBanner } from '../../components/ResubmissionBanner/ResubmissionBanner'
+import { useWorkflowRequest } from '../../hooks/useWorkflowRequests'
 import { datesInMonth, formatDate } from '../../utils/weekDates'
 
 /**
@@ -199,11 +202,15 @@ export function AttendanceMonthDetailPage() {
   const workflowEnabled = user?.effective_features === undefined || user.effective_features.includes('workflow.requests')
   const { data: requestTypes } = useRequestTypes(false, workflowEnabled)
   const revertType = requestTypes?.find((type) => type.code === 'attendance_confirmation_revert')
+  // 元の申請が却下されたときは、前回の却下理由を出す(再申請の案内)。月の理由は month.is_rejection で「却下理由」/「差戻し理由」を分ける。
+  const [searchParams] = useSearchParams()
+  const resubmissionOf = searchParams.get(RESUBMISSION_OF_PARAM) ?? ''
+  const rejectedOrigin = rejectedOriginOf(useWorkflowRequest(resubmissionOf).data)
 
   if (!yearMonth) return null
 
   const month = data?.month
-  const monthMeta = month ? attendanceMonthStatusLabel(month.status) : null
+  const monthMeta = month ? attendanceMonthStatusLabel(month.status, month.is_rejection) : null
   const currentYearMonth = formatDate(new Date()).slice(0, 7)
   // attendance_monthsの行は初回提出時に初めて作られるため、month === null(取得済みで
   // レコード無し)は「未提出」を意味する。month === undefined(取得中)はまだ判定できない
@@ -243,6 +250,7 @@ export function AttendanceMonthDetailPage() {
   return (
     <div className="flex flex-col gap-6">
       <BackLink />
+      {rejectedOrigin && <ResubmissionBanner originId={resubmissionOf} rejected={rejectedOrigin} />}
       <Card
         title={`${yearMonth.split('-')[0]}年${Number(yearMonth.split('-')[1])}月の勤怠`}
         actions={monthMeta && <Badge tone={monthMeta.tone}>{monthMeta.label}</Badge>}
@@ -273,7 +281,7 @@ export function AttendanceMonthDetailPage() {
 
         {month?.status === 'returned' && month.return_comment && (
           <div className="mb-3 rounded-md border border-warning/40 bg-warning/10 p-3 text-sm text-foreground">
-            差戻し理由: {month.return_comment}
+            {businessReturnedWord(month.is_rejection)}理由: {month.return_comment}
           </div>
         )}
 

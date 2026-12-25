@@ -7,12 +7,14 @@ use App\Domain\EventSourcing\Contracts\CommandHandler;
 use App\Domain\EventSourcing\Exceptions\DomainRuleException;
 use App\Domain\Integration\Aggregates\ApplicationIntegrationAggregate;
 use App\Domain\Integration\Commands\RegisterIntegration;
+use App\Domain\Integration\Services\McpLinkScopePolicy;
 use App\Models\ApplicationIntegration;
 use App\Models\IntegrationClientType;
 use App\Models\IntegrationOwnerType;
 use App\Models\IntegrationScopeType;
 use App\Models\User;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 
 /**
  * UC-I001: 個人API・MCP連携を登録する。実際の認証キーはSanctumの個人アクセストークンを
@@ -27,6 +29,8 @@ use Illuminate\Support\Str;
  */
 class RegisterIntegrationHandler implements CommandHandler
 {
+    public function __construct(private readonly McpLinkScopePolicy $scopePolicy) {}
+
     /**
      * @return array{integration: ApplicationIntegration, plainTextToken: string}
      */
@@ -52,6 +56,13 @@ class RegisterIntegrationHandler implements CommandHandler
         $scopes = array_values(array_unique([IntegrationScopeType::PROFILE_SELF_READ, ...$command->scopes]));
 
         $user = User::query()->findOrFail($command->ownerUserId);
+
+        // 発行者本人の権限・Featureを満たさないスコープは発行できない(許可画面と同じ判定。McpLinkScopePolicy)。
+        $accessViolations = $this->scopePolicy->accessViolations($user, $scopes);
+        if ($accessViolations !== []) {
+            throw ValidationException::withMessages(['scopes' => $accessViolations]);
+        }
+
         $newToken = $user->createToken($command->clientName, $scopes);
         $plainTextToken = $newToken->plainTextToken;
 

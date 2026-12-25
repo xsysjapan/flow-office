@@ -192,7 +192,7 @@ export function MonthlyReferenceView({
   const downloadExcel = useDownloadAttendanceExcel()
 
   const month = data?.month
-  const monthMeta = month ? attendanceMonthStatusLabel(month.status) : null
+  const monthMeta = month ? attendanceMonthStatusLabel(month.status, month.is_rejection) : null
   // CSV・Excelとも同じ状態のときだけ出力できる(backendはinclude_submitted=trueで提出済みも含める)。
   const canExportMonth = month ? ATTENDANCE_MONTH_EXPORTABLE_STATUSES.includes(month.status) : false
   const daysByDate = new Map((data?.days ?? []).map((day) => [day.work_date, day]))
@@ -446,6 +446,7 @@ function ReadOnlyPunchLogCard({ date, userId }: { date: string; userId: string }
                 <span className="text-muted-foreground">{isoToLocalDatetimeLiteral(punch.punched_at).replace('T', ' ')}</span>
                 <Badge tone={tone}>{label}</Badge>
                 <InputSourceBadge label={labelForPunchSource(punch.source)} />
+                {punch.is_time_specified === true && <Badge tone="neutral">時刻指定</Badge>}
               </li>
             )
           })}

@@ -23,15 +23,15 @@ final class LeaveCancellationRequestStatus
     /**
      * 休暇の申請のAPI応答の cancellation(取消の申請の最新)。取消の申請が無ければnull。
      *
-     * @return array{workflow_request_id: string, status: string|null}|null
+     * @return array{workflow_request_id: string, status: string|null, is_rejection: bool}|null
      */
-    public static function summary(?string $workflowRequestId, ?string $status): ?array
+    public static function summary(?string $workflowRequestId, ?string $status, bool $isRejection = false): ?array
     {
         if ($workflowRequestId === null) {
             return null;
         }
 
-        return ['workflow_request_id' => $workflowRequestId, 'status' => $status];
+        return ['workflow_request_id' => $workflowRequestId, 'status' => $status, 'is_rejection' => $isRejection];
     }
 
     /** @return list<string> 取消の申請の終わりのoutcomeとして使える値 */

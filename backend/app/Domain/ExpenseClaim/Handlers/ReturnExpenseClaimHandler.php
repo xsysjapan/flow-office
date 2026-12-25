@@ -32,7 +32,7 @@ class ReturnExpenseClaimHandler implements CommandHandler
         }
 
         ExpenseClaimAggregate::retrieve($claim->id)
-            ->returnClaim($command->returnedByUserId, $command->comment)
+            ->returnClaim($command->returnedByUserId, $command->comment, $command->isRejection)
             ->persist();
 
         return $claim->refresh();

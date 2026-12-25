@@ -252,30 +252,51 @@ Ctrl+Cで`docker compose`・ngrok・Caddyをまとめて終了する。
 
 ## ツール一覧と遅延ロード
 
-docs/25-usecases-integrations-mcp.md「MCPツール一覧」に対応する全32ツール(承認者候補の検索`list_approver_candidates`を含む)。`tools/list`には
-頻用の読み取り・打刻と破壊的操作の8ツール+標準の`search_tools`・`execute_tools`の計10個だけを出し
-(全ツールを出した場合の40%以下。絶対上限は5500バイト。`LazyLoadingTest`が実装から全ツール一覧を組み立てて比較する。フィクスチャは無い)、残りの24ツールは
+docs/25-usecases-integrations-mcp.md「MCPツール一覧」に対応する全43ツール(承認者候補の検索`list_approver_candidates`を含む)。`tools/list`には
+直接公開の業務ツール10個+標準の`search_tools`・`execute_tools`の計12個だけを出し
+(全ツールを出した場合の40%以下。絶対上限は5500バイト。現状は5280バイト。`LazyLoadingTest`が実装から全ツール一覧を組み立てて比較する。フィクスチャは無い)、残りの33ツールは
 `search_tools`で検索して`execute_tools`(1回3件まで)で実行する(laravel/mcpのToolSearch)。
 
-- 直接公開(8): `get_my_attendance_day`, `get_my_attendance_month`, `clock_in`, `clock_out`,
+- 直接公開(10): `get_my_attendance_day`, `get_my_attendance_month`, `clock_in`, `clock_out`,
   `submit_monthly_attendance`, `cancel_monthly_attendance_submission`,
-  `delete_attendance_day_draft`, `apply_import_to_monthly_draft`
-- 遅延ロード(26): 読み取り系(`get_my_profile`, `get_my_overview`, `get_my_attendance_events`, `get_my_work_schedule`,
+  `delete_attendance_day_draft`, `apply_import_to_monthly_draft`, `delete_attendance_punch`, `approve_request`
+- 遅延ロード(33): 読み取り系(`get_my_profile`, `get_my_overview`, `get_my_attendance_events`, `get_my_work_schedule`,
   `get_my_calendar`, `get_my_leave_requests`, `get_my_leave_balance`, `get_my_monthly_summary`, `get_my_monthly_attendance_status`)、承認者候補(`list_approver_candidates`)、
   休憩(`start_break`, `end_break`)、日次編集(`create_attendance_day_draft`, `update_attendance_day_draft`,
   `bulk_update_attendance_days`)、月次(`create_monthly_attendance_draft`, `list_my_monthly_attendance_drafts`,
   `get_monthly_attendance_draft`, `validate_monthly_attendance`, `list_attendance_draft_fields`,
   `confirm_attendance_draft_field`)、インポート(`create_attendance_import_session`,
   `upload_attendance_import_data`, `preview_attendance_import`, `compare_import_with_existing_attendance`,
-  `get_attendance_import_status`)
-- 破壊的操作(申請・取消・削除・下書き反映)は必ず直接公開し、遅延ロードにしない。
+  `get_attendance_import_status`)、打刻の訂正(`correct_attendance_punch`)、休暇(`request_leave`, `cancel_leave_request`)、
+  承認(`list_pending_approvals`, `get_approval_request`, `return_request`, `reject_request`)
+- 破壊的操作(提出・取消・削除・下書き反映・承認)は直接公開し、遅延ロードにしない(`IsDestructive`)。注釈を付けない
+  (`IsDestructive(false)`)更新ツール(休暇の申請・取消、打刻の訂正、差戻し・却下)は、ツール一覧の上限を守るため遅延ロードに置く。
 - 各ツールにアノテーション(`IsReadOnly`/`IsDestructive`等)を付ける。読み取りはbackendのGETのみ呼ぶ。
+
+**時刻指定の打刻と訂正・削除**(変更セット `20261224-punch-time-specified`): 打刻4ツールは任意の`punched_at`(ISO8601・オフセット必須)と
+`work_date`を受ける。`punched_at`を指定すると`POST /attendance-punches`(時刻指定)で記録し、`attendance.entry`が無い会社は案内を返す
+(宣言は`attendance.clock`のまま。`ToolRouteRequirementsTest`の`FEATURES_CHECKED_IN_RUN`で例外を記録)。`correct_attendance_punch`・
+`delete_attendance_punch`は`attendance:self:punch_correct`。訂正・削除の`reason`は任意(利用者が言った場合だけ利用者の言葉で入れ、
+AIが推測・作文しない。無ければ本文に含めない)。未来時刻はMCPでは拒否しない(backendへそのまま送る)。
+
+**休暇の申請・取消**(変更セット `20261224-mcp-leave-requests`): `request_leave`は`kind`(paid・special・compensatory・shift_swap)で項目を検証してから、
+直接申請`POST /{kind}/requests`を呼ぶ。backendが`error_code=approval_required`(承認必須の会社)で拒否したときだけ、`approver_user_id`が
+あれば`/{kind}/requests/workflow`で申請し直し、無ければ`list_approver_candidates`で探す案内を返す(文言には依存しない)。
+`requiredFeatures`は宣言せず、`kind`に応じて`/access/me`の機能(`paid_leave.requests`・`workflow.requests`)を呼ぶ前に確かめる。
+スコープは`leave:self:create`。
+
+**承認**(変更セット `20261224-mcp-approvals`): `list_pending_approvals`・`get_approval_request`(`approvals:self:read`、読み取り)と
+`approve_request`(直接公開・`IsDestructive`)・`return_request`・`reject_request`(`approvals:self:decide`)。全て`requiredPermissions=[approval.execute]`・
+`requiredFeatures=[workflow.requests]`。ただし`get_approval_request`は、backendの`GET /workflow-requests/{id}`が権限を要求しないが承認者だけに
+見せるために`approval.execute`を宣言する(`ToolRouteRequirementsTest`の`PERMISSIONS_DECLARED_BEYOND_ROUTES`で例外を記録)。
+backendの403は「承認者本人だけが承認・差戻し・却下できます」の案内に変換し、422はメッセージをそのまま返す。
 
 各ツールは、backend `/access/me` の`token_scopes`(連携トークンのability。許可範囲の正)を満たし、かつbackendの現在の
 Feature/Permissionで使える場合だけ一覧・検索に出て、実行できる。`token_scopes`が無い・`["*"]`・取得できない場合は
 一覧に出さず、実行は「一時的に確認できません」等のエラーになる(旧方式`granted_scopes`へのフォールバックは持たない)。
 許可範囲を縮小しても連携は失効しない(縮小したツールは一覧から消え、実行は拒否される)。backendの403(機能停止・権限不足)でも失効しない(上記の失効の条件を参照)。
-各ツールが呼ぶbackendルートの要件は、ツールの`requiredFeatures()`・`requiredPermissions()`で宣言し、`tests/Feature/Mcp/ToolRouteRequirementsTest`が契約フィクスチャ(`backend/tests/Contracts/mcp/tool_route_requirements.json`)と照合する。
+各ツールが呼ぶbackendルートの要件は、ツールの`requiredFeatures()`・`requiredPermissions()`で宣言し、`tests/Feature/Mcp/ToolRouteRequirementsTest`が契約フィクスチャ(`backend/tests/Contracts/mcp/tool_route_requirements.json`)と照合する
+(宣言とルートの要件の差は、上の2つの例外表だけで許す)。
 `ToolScopeCoverageTest`が、各ツールの`requiredScopes()`が呼び出すbackendエンドポイントの`ability:`を包含することを確かめる。
 AIクライアント側のツール一覧は再取得が必要な場合がある(`tools/list_changed`は送らない)。
 

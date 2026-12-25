@@ -2,6 +2,7 @@
 
 use App\Domain\EventSourcing\BulkOperationRejected;
 use App\Domain\EventSourcing\Exceptions\DomainRuleException;
+use App\Domain\Leave\Exceptions\LeaveApprovalRequiredException;
 use App\Http\Middleware\ApplyOperationContextFromAuth;
 use App\Http\Middleware\BlockDuringReadModelRebuild;
 use App\Http\Middleware\CheckAbilitiesOrFullSession;
@@ -82,6 +83,13 @@ return Application::configure(basePath: dirname(__DIR__))
         $exceptions->shouldRenderJsonWhen(fn (Request $request) => $isApiRequest($request));
 
         // CommandHandlerが検知した業務ルール違反はクライアント起因のエラーとして422で返す。
+        // 承認が必要な休暇の直接申請の拒否には error_code を付ける(MCPが文言に依存せず判断する)。DomainRuleExceptionより前に登録する(先に一致したものが使われる)。
+        $exceptions->render(function (LeaveApprovalRequiredException $e, Request $request) use ($isApiRequest) {
+            if ($isApiRequest($request)) {
+                return response()->json(['message' => $e->getMessage(), 'error_code' => LeaveApprovalRequiredException::ERROR_CODE], 422);
+            }
+        });
+
         $exceptions->render(function (DomainRuleException $e, Request $request) use ($isApiRequest) {
             if ($isApiRequest($request)) {
                 return response()->json(['message' => $e->getMessage()], 422);

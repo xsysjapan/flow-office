@@ -654,9 +654,16 @@ A勤・B勤・C勤・休のような繰り返し周期を1つの働き方の中�
   どの端末・認証キー・連携経由かの正確な参照は下記`device_id`/`authentication_key_id`/`integration_id`
   を使う。`source`は表示用の簡易ラベル。過去の行には旧い値(`ic_card`・`mobile`など)が残る)
 - note
+- is_time_specified (nullable boolean。打刻の時刻指定の区別(変更セット 20261224-punch-time-specified 決定1・2)。
+  `true`=利用者が時刻を指定して記録した打刻(`POST /attendance-punches`・訂正後の行・MCPの時刻指定)、
+  `false`=押した瞬間の時刻の打刻(`/attendance/clock-in`等の打刻ボタン・端末・system)。
+  `null`=旧データで判別できない(旧い自由記述の`source`の行)。`source=web`の過去の打刻は、`punchedAt`の秒以下が
+  全て0なら`true`、0でなければ`false`として運用コマンド`attendance:backfill-punch-time-specified`で
+  イベントを作り直して反映する。nullable にするのは、このNULLが「判別できない過去の行」を
+  表すため(推測で埋めない)。`is_offline`・`source`とは独立。画面は`true`の行だけに「時刻指定」を出す)
 - status (`active` / `corrected` / `deleted`。既定値 `active`。
   docs/07-usecases-attendance.md UC-A013/UC-A014)
-- correction_reason (訂正・削除の理由。`status` が `corrected` / `deleted` の行にのみ設定)
+- correction_reason (訂正・削除の理由。`status` が `corrected` / `deleted` の行にのみ設定。任意のため null のことがある)
 - corrected_by_user_id (訂正・削除を行った社員。nullable)
 - corrected_at (訂正・削除が行われた日時。nullable)
 - superseded_by_punch_id (訂正後の打刻ログのid。`status=corrected` の行にのみ設定。
@@ -1091,6 +1098,7 @@ SQLだけで推測変換しないため、日次実績とイベント履歴か�
 - approved_at
 - returned_at
 - return_comment(差戻し理由。`attendance_month.returned`で設定し、提出でnullに戻す)
+- is_rejection(boolean、既定false。差戻しが承認者の却下によるか。提出・確定取消で`false`に戻す)
 - revert_comment(未提出に戻した理由。`attendance.month_confirmation_reverted`で設定し、提出でnullに戻す。UC-A018)
 - closed_at
 - snapshot_json
@@ -1331,10 +1339,12 @@ Aggregateをreplayして行う(docs/changesets/20260906-paid-leave-domain-redesi
 - submitted_at / approved_at / returned_at / cancelled_at
 - cancellation_workflow_request_id (nullable。承認済みの休暇の取消の申請(ワークフロー)の最新のID。変更セット`20261128-leave-cancellation-request`)
 - cancellation_status (nullable。取消の申請の状態。申請中は`submitted`、終わりは`approved`(承認)・`returned`(差戻し)・`cancelled`(取下げ))
+- is_rejection (boolean、既定false。`status`=`returned`が承認者の却下によるか。変更セット`20261224-rejection-display-business`。印なしの旧イベントは差戻し)
+- cancellation_is_rejection (boolean、既定false。取消の申請の終わり(`returned`)が却下によるか)
 - created_at / updated_at
 
 特別休暇(`special_leave_requests`)・代休(`compensatory_leave_requests`)も、`cancellation_workflow_request_id`・`cancellation_status`を同じ意味で持つ
-(休暇3種の申請の表。値は`App\Domain\Leave\Support\LeaveCancellationRequestStatus`)。
+(休暇3種の申請の表。値は`App\Domain\Leave\Support\LeaveCancellationRequestStatus`)。特別休暇・代休も`is_rejection`・`cancellation_is_rejection`を同じ意味で持つ。
 
 汎用申請(workflow_requests)・バックオフィス処理(backoffice_tasks)と同様、独立した
 ステータス系列で管理する (docs/09-usecases-paid-leave.md UC-P003/UC-P004)。申請の状態の正は
@@ -1566,6 +1576,7 @@ UC-X010〜UC-X012: 通勤費・業務交通費・その他経費すべてを扱�
 (docs/06〜/30-usecases-expense.md)。
 
 - id (UUID)
+- is_rejection (boolean、既定false。`status`=`returned`が承認者の却下によるか。印なしは差戻し。変更セット`20261224-rejection-display-business`)
 - employee_id (→ users)
 - title (nullable)
 - period_from / period_to (明細の`usage_date`の最小値・最大値から算出する派生値)

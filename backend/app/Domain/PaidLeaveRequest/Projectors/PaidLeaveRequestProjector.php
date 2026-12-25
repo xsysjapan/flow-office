@@ -57,6 +57,7 @@ class PaidLeaveRequestProjector extends Projector
         $this->transition($event->aggregateRootUuid(), [
             'status' => PaidLeaveRequestStatus::SUBMITTED,
             'submitted_at' => $event->createdAt(),
+            'is_rejection' => false,
         ]);
     }
 
@@ -72,6 +73,7 @@ class PaidLeaveRequestProjector extends Projector
     {
         $this->transition($event->aggregateRootUuid(), [
             'status' => PaidLeaveRequestStatus::RETURNED,
+            'is_rejection' => $event->isRejection,
             'returned_at' => $event->createdAt(),
         ]);
     }
@@ -112,6 +114,7 @@ class PaidLeaveRequestProjector extends Projector
         PaidLeaveRequest::query()->whereKey($event->aggregateRootUuid())->update([
             'cancellation_workflow_request_id' => $event->workflowRequestId,
             'cancellation_status' => LeaveCancellationRequestStatus::SUBMITTED,
+            'cancellation_is_rejection' => false,
         ]);
     }
 
@@ -121,6 +124,7 @@ class PaidLeaveRequestProjector extends Projector
         PaidLeaveRequest::query()->whereKey($event->aggregateRootUuid())->update([
             'cancellation_workflow_request_id' => $event->workflowRequestId,
             'cancellation_status' => $event->outcome,
+            'cancellation_is_rejection' => $event->isRejection,
         ]);
     }
 

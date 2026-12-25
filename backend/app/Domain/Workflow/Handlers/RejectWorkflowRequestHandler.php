@@ -12,21 +12,32 @@ use App\Models\User;
 use App\Models\WorkflowRequest;
 use App\Models\WorkflowRequestStatus;
 use App\Support\FrontendUrl;
+use App\Support\OperationContext;
+use App\Support\OperationContextHolder;
 
 /**
  * @implements CommandHandler<RejectWorkflowRequest>
  */
 class RejectWorkflowRequestHandler implements CommandHandler
 {
+    /** MCPクライアントの認定の依頼の申請(`McpClientTrustPolicy::SUBJECT_TYPE`と同じ値)。 */
+    private const MCP_CLIENT_SUBJECT_TYPE = 'mcp_client';
+
+    public function __construct(private readonly OperationContextHolder $operationContext) {}
+
     public function handle(Command $command): WorkflowRequest
     {
         assert($command instanceof RejectWorkflowRequest);
 
         $workflowRequest = WorkflowRequest::query()->findOrFail($command->workflowRequestId);
 
-        // 業務側(subject_type)を持つ申請は、却下すると業務側が申請中のまま残り行き詰まるため却下できない(論点16)。
-        if ($workflowRequest->subject_type !== null) {
-            throw new DomainRuleException('業務と連携した申請は却下できません。差戻しを使ってください。');
+        // MCPクライアントの認定の依頼は却下できない(差戻しを使う)。連携からは、既存の案内を返す(画面からのみ)。
+        if ($workflowRequest->subject_type === self::MCP_CLIENT_SUBJECT_TYPE) {
+            if ($this->operationContext->current()->operationRoute === OperationContext::ROUTE_INTEGRATION) {
+                throw new DomainRuleException('このアプリの認定は、連携からは却下できません。画面から行ってください。');
+            }
+
+            throw new DomainRuleException('このアプリの認定の依頼は却下できません。差戻しを使ってください。');
         }
 
         if ($workflowRequest->status !== WorkflowRequestStatus::SUBMITTED) {

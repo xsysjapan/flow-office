@@ -146,6 +146,7 @@ const meta = {
   args: {
     onApprove: () => {},
     onReturn: () => {},
+    onReject: async () => {},
   },
 } satisfies Meta<typeof ApprovalDetailPanel>
 

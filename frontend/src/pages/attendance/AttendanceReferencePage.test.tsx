@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, waitFor } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, useLocation } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -10,6 +10,7 @@ import * as usersApi from '../../api/users'
 import type {
   AttendanceDay,
   AttendanceMonth,
+  AttendancePunch,
   AttendanceMonthlyCalculationTotals,
   AttendanceMonthStatus,
   Paginated,
@@ -241,6 +242,62 @@ describe('AttendanceReferencePage', () => {
     expect(await screen.findByText('退勤済み')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '編集' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '削除' })).not.toBeInTheDocument()
+  })
+
+  it('shows the 時刻指定 badge only on punches recorded with a specified time in the daily record', async () => {
+    const currentYearMonth = formatDate(new Date()).slice(0, 7)
+    const firstDateOfMonth = datesInMonth(currentYearMonth)[0]
+    const day: AttendanceDay = {
+      id: 'day-1',
+      user_id: targetUser.id,
+      work_date: firstDateOfMonth,
+      status: 'clocked_out',
+      actual_start_at: `${firstDateOfMonth}T09:00:00+09:00`,
+      actual_end_at: `${firstDateOfMonth}T18:00:00+09:00`,
+      work_type: null,
+      note: null,
+      is_locked: false,
+      breaks: [],
+      calculation: null,
+    }
+    const basePunch: AttendancePunch = {
+      id: 'punch-1',
+      user_id: targetUser.id,
+      work_date: firstDateOfMonth,
+      punch_type: 'clock_in',
+      punched_at: `${firstDateOfMonth}T09:00:00+09:00`,
+      source: 'web',
+      is_time_specified: false,
+      note: null,
+      status: 'active',
+      correction_reason: null,
+      corrected_by_user_id: null,
+      corrected_at: null,
+      superseded_by_punch_id: null,
+      created_at: null,
+    }
+    vi.spyOn(usersApi, 'searchUsers').mockResolvedValue(paginatedUsers)
+    vi.spyOn(attendanceApi, 'fetchMonth').mockResolvedValue({
+      days: [],
+      month: null,
+      flex_settlement_summary: null,
+      monthly_calculation_totals: zeroMonthlyCalculationTotals,
+    })
+    vi.spyOn(attendanceApi, 'fetchWeek').mockResolvedValue([day])
+    vi.spyOn(attendanceApi, 'fetchPunches').mockResolvedValue([
+      basePunch,
+      { ...basePunch, id: 'punch-2', punch_type: 'clock_out', punched_at: `${firstDateOfMonth}T18:00:00+09:00`, is_time_specified: true },
+      { ...basePunch, id: 'punch-3', punch_type: 'break_start', punched_at: `${firstDateOfMonth}T12:00:00+09:00`, is_time_specified: null },
+    ])
+
+    renderPage()
+    await selectTargetUser()
+    await screen.findByText('月次勤怠')
+    await userEvent.click(screen.getByRole('button', { name: '日次' }))
+
+    expect(await screen.findByText('時刻指定')).toBeInTheDocument()
+    expect(screen.getAllByText('時刻指定')).toHaveLength(1)
+    expect(within(screen.getByText('時刻指定').closest('li')!).getByText('退勤')).toBeInTheDocument()
   })
 
   it('lets an admin with attendance.month_reopen reopen a closed month', async () => {

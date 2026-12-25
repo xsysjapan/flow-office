@@ -41,9 +41,9 @@ class ShiftSwapRequestAggregate extends AggregateRoot
         return $this;
     }
 
-    public function returnRequest(string $returnedByUserId, string $comment): self
+    public function returnRequest(string $returnedByUserId, string $comment, bool $isRejection = false): self
     {
-        $this->recordThat(new ShiftSwapRequestReturned(returnedByUserId: $returnedByUserId, comment: $comment));
+        $this->recordThat(new ShiftSwapRequestReturned(returnedByUserId: $returnedByUserId, comment: $comment, isRejection: $isRejection));
 
         return $this;
     }

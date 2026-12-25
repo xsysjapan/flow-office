@@ -74,7 +74,8 @@ class DraftWorkflowRequestHandler implements CommandHandler
     }
 
     /**
-     * 「申請し直す」の元の検証: 同じ申請者・元が差戻し・同じ種類(汎用は申請種別コード、それ以外はsubject_type)。
+     * 「申請し直す」の元の検証: 同じ申請者・元が差戻しまたは却下・同じ種類(汎用は申請種別コード、それ以外はsubject_type)。
+     * 元の申請は残し、新しい申請IDで作る(差戻し・却下は最終の結果)。
      */
     private function assertResubmittable(DraftWorkflowRequest $command): void
     {
@@ -88,8 +89,8 @@ class DraftWorkflowRequestHandler implements CommandHandler
             throw new DomainRuleException('自分が作成した申請のみ申請し直せます。');
         }
 
-        if ($origin->status !== WorkflowRequestStatus::RETURNED) {
-            throw new DomainRuleException('差し戻された申請のみ申請し直せます。');
+        if (! in_array($origin->status, [WorkflowRequestStatus::RETURNED, WorkflowRequestStatus::REJECTED], true)) {
+            throw new DomainRuleException('差し戻された申請・却下された申請のみ申請し直せます。');
         }
 
         $sameKind = $command->subjectType !== null

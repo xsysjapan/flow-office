@@ -32,9 +32,11 @@ class PaidLeaveRequestResource extends JsonResource
             'submitted_at' => $this->submitted_at?->toIso8601String(),
             'approved_at' => $this->approved_at?->toIso8601String(),
             'returned_at' => $this->returned_at?->toIso8601String(),
+            // 却下による差戻しか(状態は returned のまま。画面・MCPは「却下」と表示する)。
+            'is_rejection' => (bool) $this->is_rejection,
             'cancelled_at' => $this->cancelled_at?->toIso8601String(),
             // 取消の申請(承認済みの休暇の取消の申請)の最新。無ければnull。status: submitted / approved / returned / cancelled。
-            'cancellation' => LeaveCancellationRequestStatus::summary($this->cancellation_workflow_request_id, $this->cancellation_status),
+            'cancellation' => LeaveCancellationRequestStatus::summary($this->cancellation_workflow_request_id, $this->cancellation_status, (bool) $this->cancellation_is_rejection),
         ];
     }
 }

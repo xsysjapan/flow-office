@@ -141,7 +141,7 @@ class WorkflowRequestRejectTest extends TestCase
         $this->bus()->dispatch(new RejectWorkflowRequest($id, $approver->id, '理由'));
     }
 
-    public function test_a_request_linked_to_a_business_subject_cannot_be_rejected(): void
+    public function test_a_request_linked_to_a_business_subject_can_be_rejected_and_the_business_is_returned(): void
     {
         $applicant = User::factory()->create();
         $approver = $this->createApprover();
@@ -163,14 +163,38 @@ class WorkflowRequestRejectTest extends TestCase
             approverUserId: $approver->id,
         ));
 
+        $rejected = $this->bus()->dispatch(new RejectWorkflowRequest($draft->id, $approver->id, '理由'));
+
+        $this->assertSame(WorkflowRequestStatus::REJECTED, $rejected->status);
+    }
+
+    public function test_an_mcp_client_certification_request_cannot_be_rejected_from_the_web_either(): void
+    {
+        $applicant = User::factory()->create();
+        $approver = $this->createApprover();
+
+        $draft = $this->bus()->dispatch(new DraftWorkflowRequest(
+            requestTypeCode: null,
+            applicantUserId: $applicant->id,
+            title: 'MCP認定の依頼',
+            formData: [],
+            approverUserId: $approver->id,
+            subjectType: 'mcp_client',
+            subjectId: (string) Str::uuid(),
+        ));
+        $this->bus()->dispatch(new SubmitWorkflowRequest(
+            workflowRequestId: $draft->id,
+            submittedByUserId: $applicant->id,
+            approverUserId: $approver->id,
+        ));
+
         try {
             $this->bus()->dispatch(new RejectWorkflowRequest($draft->id, $approver->id, '理由'));
-            $this->fail('業務側を持つ申請の却下は DomainRuleException になるべき');
+            $this->fail('MCP認定の依頼は却下できない');
         } catch (DomainRuleException $e) {
-            $this->assertSame('業務と連携した申請は却下できません。差戻しを使ってください。', $e->getMessage());
+            $this->assertSame('このアプリの認定の依頼は却下できません。差戻しを使ってください。', $e->getMessage());
         }
 
-        // 失敗時は状態が変わらない(提出済みのまま)。
         $this->assertSame(WorkflowRequestStatus::SUBMITTED, WorkflowRequest::query()->findOrFail($draft->id)->status);
     }
 

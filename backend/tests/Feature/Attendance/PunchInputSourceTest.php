@@ -2,8 +2,8 @@
 
 namespace Tests\Feature\Attendance;
 
-use App\Models\AuthenticationKeyType;
 use App\Models\AttendancePunch;
+use App\Models\AuthenticationKeyType;
 use App\Models\Device;
 use App\Models\DeviceOwnerType;
 use App\Models\IntegrationClientType;
@@ -159,14 +159,14 @@ class PunchInputSourceTest extends TestCase
         $this->assertNull($punch->integration_id);
     }
 
-    public function test_a_correction_inherits_the_source_and_integration_id_of_the_original_punch(): void
+    public function test_a_correction_takes_the_source_and_integration_id_of_the_correcting_operation(): void
     {
         $employee = User::factory()->create();
         $integration = $this->createIntegration($employee, IntegrationClientType::MCP_CLIENT);
         $this->asToken($integration['token'])->postJson('/api/attendance/clock-in')->assertSuccessful();
         $original = $this->punchOf($employee);
 
-        // 訂正は社員本人のWeb画面(セッション)から行う。訂正の文脈ではなく元の打刻の入力元を引き継ぐ。
+        // 訂正は社員本人のWeb画面(セッション)から行う。訂正後の行の入力元は訂正した操作(web)のものになり、元の打刻(連携)のものは引き継がない(変更セット 20261224-punch-time-specified 決定10)。
         $this->actingAs($employee)->putJson("/api/attendance-punches/{$original->id}", [
             'punch_type' => 'clock_in',
             'punched_at' => '2026-07-09T08:30:00+09:00',
@@ -175,8 +175,9 @@ class PunchInputSourceTest extends TestCase
 
         $corrected = $this->punchOf($employee);
         $this->assertNotSame($original->id, $corrected->id);
-        $this->assertSame('integration:mcp_client', $corrected->source);
-        $this->assertSame($integration['integration_id'], $corrected->integration_id);
+        $this->assertSame('web', $corrected->source);
+        $this->assertNull($corrected->integration_id);
+        $this->assertTrue((bool) $corrected->is_time_specified);
         $this->assertSame('corrected', $this->punchOf($employee, PunchStatus::CORRECTED)->status);
     }
 
@@ -202,7 +203,8 @@ class PunchInputSourceTest extends TestCase
 
         $corrected = $this->eventProperties('attendance_punch.corrected');
         $this->assertCount(1, $corrected);
-        $this->assertSame($integration['integration_id'], Arr::get($corrected[0], 'integrationId'));
-        $this->assertSame('integration:mcp_client', Arr::get($corrected[0], 'source'));
+        $this->assertNull(Arr::get($corrected[0], 'integrationId'));
+        $this->assertSame('web', Arr::get($corrected[0], 'source'));
+        $this->assertTrue(Arr::get($corrected[0], 'isTimeSpecified'));
     }
 }

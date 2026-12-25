@@ -7,7 +7,8 @@ import { ApiError } from '../../api/client'
 import * as paidLeaveApi from '../../api/paidLeave'
 import * as shiftApi from '../../api/employeeShiftAssignments'
 import * as usersApi from '../../api/users'
-import type { PaidLeaveGrant, PaidLeaveRequest, Paginated, User, EmployeeShiftAssignment } from '../../api/types'
+import * as workflowRequestsApi from '../../api/workflowRequests'
+import type { PaidLeaveGrant, PaidLeaveRequest, Paginated, User, EmployeeShiftAssignment, WorkflowRequest } from '../../api/types'
 import { AppSettingsContext } from '../../contexts/AppSettingsContext'
 import { pickDate } from '../../test-support/pickerInteractions'
 import { MyPaidLeavePage } from './MyPaidLeavePage'
@@ -44,6 +45,22 @@ const submittedRequest: PaidLeaveRequest = {
   returned_at: null,
   cancelled_at: null,
   workflow_request_id: null,
+}
+
+/** 「申請し直す」の元の申請。状態(差戻し・却下)で、再申請の画面の案内が変わる。 */
+const originWorkflowRequest: WorkflowRequest = {
+  id: 'wf-1',
+  title: '有給申請',
+  status: 'rejected',
+  form_data: {},
+  approver,
+  submitted_at: null,
+  approved_at: null,
+  returned_at: null,
+  cancelled_at: null,
+  rejected_at: '2026-08-02T00:00:00+09:00',
+  rejection_reason: '金額が規程を超えています',
+  created_at: null,
 }
 
 function LocationProbe() {
@@ -483,6 +500,16 @@ describe('MyPaidLeavePage', () => {
     expect(screen.getByText('差し戻されました。申請詳細の「申請し直す」で新しい申請を作れます。')).toBeInTheDocument()
   })
 
+  it('shows 却下 and the rejection notice for a rejected request, and 差戻し for a plain return', async () => {
+    vi.spyOn(paidLeaveApi, 'fetchMyPaidLeaveGrants').mockResolvedValue([])
+
+    renderPage([{ ...submittedRequest, status: 'returned', is_rejection: true, workflow_request_id: 'wf-1' }])
+
+    expect(await screen.findByText('却下')).toBeInTheDocument()
+    expect(screen.queryByText('差戻し')).not.toBeInTheDocument()
+    expect(screen.getByText('却下されました。申請詳細の「申請し直す」で新しい申請を作れます。')).toBeInTheDocument()
+  })
+
   it('opens prefilled from "申請し直す" and sends the origin workflow id with the new request', async () => {
     vi.spyOn(paidLeaveApi, 'fetchMyPaidLeaveGrants').mockResolvedValue([])
     vi.spyOn(paidLeaveApi, 'createPaidLeaveWorkflowRequest').mockResolvedValue(submittedRequest)
@@ -510,6 +537,35 @@ describe('MyPaidLeavePage', () => {
         resubmission_of: 'wf-1',
       }),
     )
+  })
+
+  it('says the origin was rejected and shows the previous rejection reason when resubmitting a rejected request', async () => {
+    vi.spyOn(paidLeaveApi, 'fetchMyPaidLeaveGrants').mockResolvedValue([])
+    vi.spyOn(workflowRequestsApi, 'fetchWorkflowRequest').mockResolvedValue(originWorkflowRequest)
+
+    renderPage([], true, '/paid-leave?resubmissionOf=wf-1&date=2026-08-10')
+
+    expect(await screen.findByText('却下された申請を元にしています')).toBeInTheDocument()
+    expect(screen.getByText('前回の却下理由')).toBeInTheDocument()
+    expect(screen.getByText('金額が規程を超えています')).toBeInTheDocument()
+    expect(screen.queryByText('差し戻された申請を元にしています')).not.toBeInTheDocument()
+  })
+
+  it('keeps the returned notice and hides the rejection reason when the origin was returned', async () => {
+    vi.spyOn(paidLeaveApi, 'fetchMyPaidLeaveGrants').mockResolvedValue([])
+    vi.spyOn(workflowRequestsApi, 'fetchWorkflowRequest').mockResolvedValue({
+      ...originWorkflowRequest,
+      status: 'returned',
+      returned_at: '2026-08-02T00:00:00+09:00',
+      rejected_at: null,
+      rejection_reason: null,
+    })
+
+    renderPage([], true, '/paid-leave?resubmissionOf=wf-1&date=2026-08-10')
+
+    expect(await screen.findByText('差し戻された申請を元にしています')).toBeInTheDocument()
+    expect(screen.queryByText('却下された申請を元にしています')).not.toBeInTheDocument()
+    expect(screen.queryByText('前回の却下理由')).not.toBeInTheDocument()
   })
 
   describe('差し戻された取消の申請の「申請し直す」(cancelRequest)', () => {

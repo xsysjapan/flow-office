@@ -252,6 +252,26 @@ describe('WorkflowRequestNewPage', () => {
       expect(await screen.findByText('承認者花子(hanako@example.com)')).toBeInTheDocument()
     })
 
+    it('fills the content and the previous rejection reason from a rejected origin, not the return reason', async () => {
+      const rejected: WorkflowRequest = {
+        ...returned,
+        status: 'rejected',
+        rejected_at: '2026-07-03T00:00:00+09:00',
+        rejection_reason: '金額が規程を超えています',
+      }
+      mockOrigin(rejected)
+
+      renderPage(['/requests/new?resubmissionOf=workflow-request-1'])
+
+      expect(await screen.findByText('却下された申請を元にしています')).toBeInTheDocument()
+      expect(screen.getByLabelText('タイトル')).toHaveValue('タクシー代')
+      expect(screen.getByLabelText('金額')).toHaveValue(1200)
+      expect(await screen.findByText('前回の却下理由')).toBeInTheDocument()
+      expect(screen.getByText('金額が規程を超えています')).toBeInTheDocument()
+      expect(screen.queryByText('前回の差戻しの理由')).not.toBeInTheDocument()
+      expect(screen.getByText('領収書.pdf')).toBeInTheDocument()
+    })
+
     it('sends resubmission_of when submitting', async () => {
       mockOrigin(returned)
       const created: WorkflowRequest = { ...returned, id: 'workflow-request-2', status: 'draft', resubmission_of: 'workflow-request-1' }

@@ -93,8 +93,9 @@ class AttendanceMonthAggregate extends AggregateRoot
         string $comment,
         string $periodStartDate,
         string $periodEndDate,
+        bool $isRejection = false,
     ): self {
-        $this->recordThat(new AttendanceMonthReturned(returnedByUserId: $returnedByUserId, comment: $comment));
+        $this->recordThat(new AttendanceMonthReturned(returnedByUserId: $returnedByUserId, comment: $comment, isRejection: $isRejection));
 
         // 差戻し時に提出時のロックを解除し、対象月の日次勤怠を再編集できるようにする。
         $this->recordThat(new AttendanceMonthUnlocked(

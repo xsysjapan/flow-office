@@ -18,6 +18,7 @@ use App\Http\Resources\ApplicationIntegrationResource;
 use App\Models\ApplicationIntegration;
 use App\Models\IntegrationClientType;
 use App\Models\IntegrationScopeType;
+use App\Queries\Integration\GrantableScopesQuery;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -111,6 +112,22 @@ class IntegrationController extends Controller
         $this->annotateCanGrantWrite($integrations, $policy);
 
         return ApplicationIntegrationResource::collection($integrations);
+    }
+
+    #[OA\Get(
+        path: '/users/me/integrations/grantable-scopes',
+        operationId: 'integrations.grantableScopes',
+        summary: '本人が個人トークンに付与できるスコープのキー一覧を取得する',
+        description: 'カタログの全スコープのうち、ログイン中の利用者のFeature・Permissionを満たすものだけを返す(`data`はスコープキーの配列)。発行・許可する操作の拡大で422になる判定(McpLinkScopePolicy::accessViolations)と同じ。連携を始める・許可する操作の変更の画面で、付与できないスコープを表示しないために使う(docs/changesets/20261224-hide-ungrantable-scopes)。',
+        tags: ['API・MCP連携'],
+        responses: [
+            new OA\Response(response: 200, description: 'Successful response'),
+            new OA\Response(response: 401, description: '未認証'),
+        ],
+    )]
+    public function grantableScopes(Request $request, GrantableScopesQuery $query): JsonResponse
+    {
+        return response()->json(['data' => $query->forUser($request->user())]);
     }
 
     /**

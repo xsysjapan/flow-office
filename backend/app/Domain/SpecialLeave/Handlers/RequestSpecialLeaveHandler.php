@@ -6,6 +6,7 @@ use App\Domain\Attendance\Services\ScheduledWorkingDayResolver;
 use App\Domain\EventSourcing\Contracts\Command;
 use App\Domain\EventSourcing\Contracts\CommandHandler;
 use App\Domain\EventSourcing\Exceptions\DomainRuleException;
+use App\Domain\Leave\Exceptions\LeaveApprovalRequiredException;
 use App\Domain\Leave\Support\LeaveApprovalRequirement;
 use App\Domain\Leave\Support\LeaveRequestDates;
 use App\Domain\SpecialLeave\Aggregates\SpecialLeaveRequestAggregate;
@@ -94,7 +95,7 @@ class RequestSpecialLeaveHandler implements CommandHandler
         $rejection = $this->approvalRequirement->directRequestRejection(LeaveApprovalRequirement::SPECIAL_LEAVE);
 
         if ($rejection !== null) {
-            throw new DomainRuleException($rejection);
+            throw new LeaveApprovalRequiredException($rejection);
         }
     }
 

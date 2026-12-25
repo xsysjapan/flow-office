@@ -21,6 +21,7 @@ class GetMyLeaveRequestsTool extends FlowOfficeTool
         'paid: 有給の申請。特別休暇(special)・代休(compensatory)も同じ形で、新しい順(対象日の降順)に20件ずつ返し、応答のmetaにページ情報が入る。'.
         'shift_swap: 振替休日の申請。全件を新しい順(対象日の降順)で返す。各申請は status(submitted / approved / returned / cancelled)、target_date、reason、submitted_at などを持つ。'.
         'paid・special・compensatory の各申請は、dates(申請した日の一覧。昇順。期間・複数日の申請は2日以上)、requested_days(日数)、target_date(dates の最初の日)、cancellation(承認済みの休暇の取消の申請の最新。無ければnull)を持つ。'.
+        'status が returned の申請では、is_rejection=true は承認者が却下した場合(差戻しと同じく、直して新しい申請として出し直せる)。'.
         'この会社で振替休日の申請が使えない場合は一覧を取らず、その旨の案内を返す。残日数は get_my_leave_balance。';
 
     /**

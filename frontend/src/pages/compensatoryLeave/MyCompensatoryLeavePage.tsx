@@ -7,7 +7,8 @@ import { Badge } from '../../components/Badge/Badge'
 import { Button } from '../../components/Button/Button'
 import { Card } from '../../components/Card/Card'
 import { ConfirmActionDialog } from '../../components/ConfirmActionDialog/ConfirmActionDialog'
-import { RESUBMISSION_OF_PARAM } from '../../utils/resubmission'
+import { RESUBMISSION_OF_PARAM, rejectedOriginOf } from '../../utils/resubmission'
+import { useWorkflowRequest } from '../../hooks/useWorkflowRequests'
 import { LeaveCancelAction } from '../../components/LeaveCancelAction/LeaveCancelAction'
 import { LeaveCancelFromResubmission } from '../../components/LeaveCancelFromResubmission/LeaveCancelFromResubmission'
 import { ResubmissionBanner } from '../../components/ResubmissionBanner/ResubmissionBanner'
@@ -103,6 +104,8 @@ function CompensatoryLeaveRequestForm() {
   const [hours, setHours] = useState(() => searchParams.get('hours') ?? '')
   const [approverUserId, setApproverUserId] = useState<string | undefined>(() => searchParams.get('approver') ?? undefined)
   const [reason, setReason] = useState(() => searchParams.get('reason') ?? '')
+  // 元の申請が却下されたときは、その前回の却下理由を出す(差戻しの表示は変えない)。
+  const resubmissionOrigin = useWorkflowRequest(searchParams.get(RESUBMISSION_OF_PARAM) ?? '')
   // 差し戻された申請の「申請し直す」から来たときの元のワークフローID(新しい申請に元への参照として渡す)。
   const [resubmissionOf, setResubmissionOf] = useState<string | undefined>(
     () => searchParams.get(RESUBMISSION_OF_PARAM) ?? undefined,
@@ -197,7 +200,9 @@ function CompensatoryLeaveRequestForm() {
 
   return (
     <div className="flex flex-col gap-4">
-      {resubmissionOf && <ResubmissionBanner originId={resubmissionOf} />}
+      {resubmissionOf && (
+        <ResubmissionBanner originId={resubmissionOf} rejected={rejectedOriginOf(resubmissionOrigin.data)} />
+      )}
       {rest != null && <ErrorMessage error={rest} />}
       {submitWarnings.length > 0 && (
         <Alert className={WARNING_ALERT_CLASS}>
@@ -372,7 +377,7 @@ function MyCompensatoryLeaveRequestList() {
     <>
       <ul className="divide-y divide-border">
         {requests.map((req) => {
-          const { label, tone } = paidLeaveRequestStatusLabel(req.status)
+          const { label, tone } = paidLeaveRequestStatusLabel(req.status, req.is_rejection)
           return (
             <li key={req.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
               {/* 狭い幅(390)では行全体を縦に回し、日付・種別・量は単語の途中で折り返さない(whitespace-nowrap)。 */}
@@ -383,7 +388,9 @@ function MyCompensatoryLeaveRequestList() {
                 <Badge tone={tone}>{label}</Badge>
               </div>
               <div className="flex flex-col items-end gap-2">
-                {req.status === 'returned' && <LeaveReturnedNotice workflowRequestId={req.workflow_request_id} />}
+                {req.status === 'returned' && (
+                  <LeaveReturnedNotice workflowRequestId={req.workflow_request_id} isRejection={req.is_rejection} />
+                )}
                 {/* 取消は元に戻せない操作(SKILL.md §2.12)のため、ConfirmActionDialogで結果を確認させる
                     (WorkflowRequestDetailPageの取消確認と同じ扱い)。差戻しは終わりの結果なので取消できない。 */}
                 {req.status === 'submitted' && (

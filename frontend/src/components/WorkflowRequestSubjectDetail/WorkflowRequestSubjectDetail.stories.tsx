@@ -96,6 +96,21 @@ export const ExpenseClaim: Story = {
   args: { request: expenseRequest },
 }
 
+export const PaidLeaveRejected: Story = {
+  args: {
+    request: {
+      ...baseRequest,
+      status: 'rejected',
+      subject: {
+        ...(baseRequest.subject as WorkflowRequestPaidLeaveRequestSubject),
+        status: 'returned',
+        is_rejection: true,
+        returned_at: '2026-08-02T00:00:00+09:00',
+      },
+    },
+  },
+}
+
 export const NoSubject: Story = {
   args: { request: { ...baseRequest, subject_type: null, subject: undefined } },
 }

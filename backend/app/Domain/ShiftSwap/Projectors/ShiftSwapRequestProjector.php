@@ -25,6 +25,7 @@ class ShiftSwapRequestProjector extends Projector
                 'substitute_date' => $event->substituteDate,
                 'approver_user_id' => $event->approverUserId,
                 'status' => ShiftSwapRequestStatus::SUBMITTED,
+                'is_rejection' => false,
                 'reason' => $event->reason,
                 'submitted_at' => $event->createdAt(),
             ],
@@ -43,6 +44,7 @@ class ShiftSwapRequestProjector extends Projector
     {
         ShiftSwapRequest::query()->whereKey($event->aggregateRootUuid())->update([
             'status' => ShiftSwapRequestStatus::RETURNED,
+            'is_rejection' => $event->isRejection,
             'return_comment' => $event->comment,
             'returned_at' => $event->createdAt(),
         ]);

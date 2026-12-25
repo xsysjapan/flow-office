@@ -16,5 +16,7 @@ class ReturnSpecialLeaveRequest implements Command
         public readonly string $comment,
         public readonly bool $viaReactor = false,
         public readonly ?string $initiatedByUserId = null,
+        /** 承認者が却下したことによる差戻しか(既定false=差戻し)。 */
+        public readonly bool $isRejection = false,
     ) {}
 }

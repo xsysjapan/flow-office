@@ -17,6 +17,8 @@ const linkRequest: McpLinkRequest = {
     { key: 'attendance:self:read', label: '自分の勤怠を閲覧する', required: false, write: false },
     { key: 'attendance:self:clock', label: '自分の打刻を行う', required: false, write: true },
     { key: 'attendance:self:update', label: '自分の日次勤怠を編集する', required: false, write: true },
+    { key: 'approvals:self:read', label: '自分が承認者の申請を閲覧する', required: false, write: false },
+    { key: 'approvals:self:decide', label: '自分が承認者の申請を承認・差戻し・却下する', required: false, write: true },
   ],
   cancel_url: 'https://claude.ai/callback?error=access_denied&nonce=abc',
   pending_trust_request: null,

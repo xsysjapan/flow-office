@@ -8,6 +8,7 @@ import {
 } from '../generated/historyEventTypes'
 import {
   assetHistoryEventTypeLabel,
+  workflowRequestHistoryActionLabel,
   attendanceDayDisplayLabel,
   attendanceDayOffBadges,
   attendanceDayStatusLabel,
@@ -20,6 +21,10 @@ import {
   specialLeaveEventDetail,
   specialLeaveEventTypeLabel,
   workflowRequestStatusLabel,
+  businessReturnedWord,
+  expenseClaimStatusLabel,
+  paidLeaveRequestStatusLabel,
+  shiftSwapRequestStatusLabel,
   workLocationTypeLabel,
   WORK_LOCATION_TYPE_OPTIONS,
   adminCommandRunStatusLabel,
@@ -513,5 +518,81 @@ describe('enum value labels (内部コードを画面に出さない)', () => {
   it('does not treat Object prototype keys as known permission resources', () => {
     expect(permissionResourceLabel('constructor')).toBe('その他')
     expect(permissionResourceLabel('toString')).toBe('その他')
+  })
+})
+
+describe('workflow request history action labels', () => {
+  it('shows every history action in Japanese, including the rejection', () => {
+    expect(workflowRequestHistoryActionLabel('drafted')).toBe('下書き作成')
+    expect(workflowRequestHistoryActionLabel('submitted')).toBe('提出')
+    expect(workflowRequestHistoryActionLabel('approved')).toBe('承認')
+    expect(workflowRequestHistoryActionLabel('returned')).toBe('差戻し')
+    expect(workflowRequestHistoryActionLabel('rejected')).toBe('却下')
+    expect(workflowRequestHistoryActionLabel('cancelled')).toBe('取消')
+  })
+})
+
+describe('却下による業務側の差戻しの表示 (is_rejection)', () => {
+  it('businessReturnedWord は却下のときだけ「却下」、それ以外は「差戻し」', () => {
+    expect(businessReturnedWord(true)).toBe('却下')
+    expect(businessReturnedWord(false)).toBe('差戻し')
+    expect(businessReturnedWord(undefined)).toBe('差戻し')
+    expect(businessReturnedWord(null)).toBe('差戻し')
+  })
+
+  it('状態バッジ: returned + 却下は「却下」(danger)、印なし・差戻しは従来どおり「差戻し」(warning)', () => {
+    expect(paidLeaveRequestStatusLabel('returned', true)).toEqual({ label: '却下', tone: 'danger' })
+    expect(paidLeaveRequestStatusLabel('returned', false)).toEqual({ label: '差戻し', tone: 'warning' })
+    expect(paidLeaveRequestStatusLabel('returned')).toEqual({ label: '差戻し', tone: 'warning' })
+    expect(shiftSwapRequestStatusLabel('returned', true)).toEqual({ label: '却下', tone: 'danger' })
+    expect(expenseClaimStatusLabel('returned', true)).toEqual({ label: '却下', tone: 'danger' })
+    expect(expenseClaimStatusLabel('returned', false)).toEqual({ label: '差戻し', tone: 'warning' })
+    expect(attendanceMonthStatusLabel('returned', true)).toEqual({ label: '却下', tone: 'danger' })
+    expect(attendanceMonthStatusLabel('returned')).toEqual({ label: '差戻し', tone: 'warning' })
+  })
+
+  it('返された状態以外は印があっても表示を変えない', () => {
+    expect(paidLeaveRequestStatusLabel('submitted', true)).toEqual({ label: '申請中', tone: 'info' })
+    expect(expenseClaimStatusLabel('in_review', true)).toEqual({ label: '申請中', tone: 'info' })
+    expect(attendanceMonthStatusLabel('approved', true)).toEqual({ label: '承認済み', tone: 'success' })
+  })
+
+  it('履歴の種別ラベル: 差戻しのイベントは印が true のとき「却下」', () => {
+    expect(paidLeaveEventTypeLabel('paid_leave_request.returned', true)).toEqual({ label: '却下', tone: 'danger' })
+    expect(paidLeaveEventTypeLabel('paid_leave_request.returned', false)).toEqual({ label: '差戻し', tone: 'warning' })
+    expect(paidLeaveEventTypeLabel('paid_leave_request.returned')).toEqual({ label: '差戻し', tone: 'warning' })
+    expect(specialLeaveEventTypeLabel('special_leave.request_returned', true)).toEqual({ label: '却下', tone: 'danger' })
+    expect(compensatoryLeaveEventTypeLabel('compensatory_leave_request.request_returned', true)).toEqual({
+      label: '却下',
+      tone: 'danger',
+    })
+    expect(paidLeaveEventTypeLabel('paid_leave_request.approved', true)).toEqual({ label: '承認', tone: 'success' })
+  })
+
+  it('履歴の詳細文: 却下のときは「却下されました」、印なし(旧イベント)は「差し戻されました」', () => {
+    expect(paidLeaveEventDetail(buildEvent('paid_leave_request.returned', { comment: '確認', is_rejection: true }))).toBe(
+      '有給申請が却下されました: 確認',
+    )
+    expect(paidLeaveEventDetail(buildEvent('paid_leave_request.returned', { comment: '確認' }))).toBe(
+      '有給申請が差し戻されました: 確認',
+    )
+    expect(specialLeaveEventDetail(buildEvent('special_leave.request_returned', { comment: '確認', is_rejection: true }))).toBe(
+      '特別休暇申請が却下されました: 確認',
+    )
+    expect(
+      compensatoryLeaveEventDetail(buildEvent('compensatory_leave_request.request_returned', { comment: '確認', is_rejection: true })),
+    ).toBe('代休申請が却下されました: 確認')
+    expect(compensatoryLeaveEventDetail(buildEvent('compensatory_leave_request.request_returned', { comment: '確認' }))).toBe(
+      '代休申請が差し戻されました: 確認',
+    )
+  })
+
+  it('取消の申請の終わり(returned)は、却下のとき「却下されました」', () => {
+    expect(
+      paidLeaveEventDetail(buildEvent('paid_leave_request.cancellation_ended', { outcome: 'returned', is_rejection: true })),
+    ).toBe('有給の取消の申請が却下されました(休暇はそのままです)')
+    expect(paidLeaveEventDetail(buildEvent('paid_leave_request.cancellation_ended', { outcome: 'returned' }))).toBe(
+      '有給の取消の申請が差し戻されました(休暇はそのままです)',
+    )
   })
 })

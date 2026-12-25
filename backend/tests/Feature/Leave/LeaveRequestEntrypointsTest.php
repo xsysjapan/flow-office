@@ -309,6 +309,8 @@ class LeaveRequestEntrypointsTest extends TestCase
 
         $response->assertStatus(422);
         $this->assertStringContainsString(self::KINDS[$kind]['label'].'は承認が必要です。申請から承認者を指定して申請してください。', $response->json('message'));
+        // MCPは文言ではなくerror_codeで承認者指定の再申請を判断する(変更セット 20261224-mcp-leave-requests 決定3)。
+        $response->assertJsonPath('error_code', 'approval_required');
         $this->assertSingleTopLevelCommand($bus, self::KINDS[$kind]['command']);
         $this->assertSame($before, $this->lastStoredEventId());
         $this->assertSame(0, $this->requestCount($kind));

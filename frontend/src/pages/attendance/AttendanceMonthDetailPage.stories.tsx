@@ -164,6 +164,13 @@ export const Approved: Story = {
   render: withSeeded({ days, month: { ...month, status: 'approved' } }),
 }
 
+export const RejectedByApprover: Story = {
+  render: withSeeded({
+    days,
+    month: { ...month, status: 'returned', is_rejection: true, return_comment: '打刻漏れの説明が不足しています' },
+  }),
+}
+
 export const WithCompensatoryLeaveWarning: Story = {
   render: withSeeded({
     days,

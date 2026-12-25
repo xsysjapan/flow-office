@@ -65,6 +65,7 @@ const punch: AttendancePunch = {
   punch_type: 'clock_in',
   punched_at: `${date}T09:00:00+09:00`,
   source: 'web',
+  is_time_specified: null,
   note: null,
   status: 'active',
   correction_reason: null,
@@ -141,6 +142,35 @@ export const PunchInputSources: Story = {
       { ...punch, id: 'punch-31', punch_type: 'break_start', punched_at: `${date}T12:00:00+09:00`, source: 'integration:mcp_client' },
       { ...punch, id: 'punch-32', punch_type: 'break_end', punched_at: `${date}T13:00:00+09:00`, source: 'device:nfc_reader' },
       { ...punch, id: 'punch-33', punch_type: 'clock_out', punched_at: `${date}T18:05:00+09:00`, source: 'integration:api_client' },
+    ],
+  ),
+}
+
+/** 時刻指定の打刻と押した時刻の打刻が混在する日。「時刻指定」バッジは時刻指定の行だけに出る。訂正済みの行と並ぶ表示も確かめる。 */
+export const PunchTimeSpecification: Story = {
+  render: withSeeded(
+    [recordedDay],
+    [
+      { ...punch, id: 'punch-40', punch_type: 'clock_in', punched_at: `${date}T09:00:00+09:00`, source: 'web', is_time_specified: false },
+      {
+        ...punch,
+        id: 'punch-41',
+        punch_type: 'break_start',
+        punched_at: `${date}T12:00:00+09:00`,
+        source: 'integration:mcp_client',
+        is_time_specified: true,
+      },
+      {
+        ...punch,
+        id: 'punch-42',
+        punch_type: 'break_end',
+        punched_at: `${date}T13:00:00+09:00`,
+        source: 'integration:mcp_client',
+        status: 'corrected',
+        is_time_specified: true,
+        correction_reason: '休憩終了の入力ミス',
+      },
+      { ...punch, id: 'punch-43', punch_type: 'clock_out', punched_at: `${date}T18:05:00+09:00`, source: 'web', is_time_specified: null },
     ],
   ),
 }

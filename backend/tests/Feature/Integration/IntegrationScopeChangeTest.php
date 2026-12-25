@@ -48,6 +48,13 @@ class IntegrationScopeChangeTest extends TestCase
     /** 連携の登録(Commandを直接発行。登録の経路は別のテストで確かめる)。 */
     private function register(User $owner, string $clientType, array $scopes, array $mcp = []): array
     {
+        // 登録時に発行者本人の権限を検査する(RegisterIntegrationHandler)ため、初期スコープに必要なPermissionを付与する。
+        foreach ([self::READ => 'attendance.read', self::CLOCK => 'attendance.update'] as $scope => $permission) {
+            if (in_array($scope, $scopes, true)) {
+                $this->grantSelfPermission($owner, $permission);
+            }
+        }
+
         $result = app(CommandBus::class)->dispatch(new RegisterIntegration(
             ownerUserId: $owner->id,
             clientType: $clientType,

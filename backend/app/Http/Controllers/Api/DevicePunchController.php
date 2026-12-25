@@ -83,6 +83,8 @@ class DevicePunchController extends Controller
             punchType: $data['punch_type'],
             punchedAt: $data['punched_at'],
             note: $data['note'] ?? null,
+            // 端末の打刻は押した瞬間の時刻(時刻指定ではない)。
+            isTimeSpecified: false,
             deviceId: $device->id,
             authenticationKeyId: $authenticationKeyId,
             actorUserId: $targetUserId,

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { Fragment, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { ApiError } from '../../api/client'
 import type { McpLinkRequestScope } from '../../api/types'
@@ -16,6 +16,7 @@ import { notify } from '../../lib/notify'
 import { useAuthorizeMcpLink, useCertifyMcpLink, useMcpLinkRequest, useRequestMcpLinkCertification } from '../../hooks/useIntegrations'
 import { fieldErrors } from '../../utils/fieldErrors'
 import { canRequestCertification } from './mcpLinkCertification'
+import { scopeNote } from './integrationScopes'
 
 /** 未検証クライアントでは更新系を選べない。必須は常にON・外せない。 */
 function isScopeSelectable(scope: McpLinkRequestScope, verified: boolean): boolean {
@@ -168,21 +169,25 @@ export function McpLinkPage() {
           {scopes.map((scope) => {
             const selectable = isScopeSelectable(scope, verified)
             const checked = scope.required || (selectable && chosen.includes(scope.key))
+            const note = scopeNote(scope.key)
             return (
-              <label key={scope.key} className="flex items-center gap-2 text-sm text-foreground">
-                <Checkbox
-                  checked={checked}
-                  disabled={!selectable}
-                  onCheckedChange={() => toggleScope(scope.key)}
-                />
-                <span>
-                  {scope.label}
-                  {scope.required && <span className="ml-2 text-xs text-muted-foreground">(必須・外せません)</span>}
-                  {!scope.required && !selectable && (
-                    <span className="ml-2 text-xs text-muted-foreground">(未検証のため選べません)</span>
-                  )}
-                </span>
-              </label>
+              <Fragment key={scope.key}>
+                <label className="flex items-center gap-2 text-sm text-foreground">
+                  <Checkbox
+                    checked={checked}
+                    disabled={!selectable}
+                    onCheckedChange={() => toggleScope(scope.key)}
+                  />
+                  <span>
+                    {scope.label}
+                    {scope.required && <span className="ml-2 text-xs text-muted-foreground">(必須・外せません)</span>}
+                    {!scope.required && !selectable && (
+                      <span className="ml-2 text-xs text-muted-foreground">(未検証のため選べません)</span>
+                    )}
+                  </span>
+                </label>
+                {note && <p className="ml-6 text-xs text-warning">{note}</p>}
+              </Fragment>
             )
           })}
         </div>

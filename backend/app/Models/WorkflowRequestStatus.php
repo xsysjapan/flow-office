@@ -18,8 +18,9 @@ final class WorkflowRequestStatus
     public const CANCELLED = 'cancelled';
 
     /**
-     * 却下(終端状態。編集・再提出不可)。spec 論点2-2。全申請種別で共通利用可能な
-     * 汎用機能だが、現時点では備品貸出申請(asset_loan)のみが却下ボタンをUIに露出する。
+     * 却下(最終状態。取消・同じIDでの提出は不可)。再申請は「申請し直す」で新しい申請を作る(前の申請IDは保持する)。
+     * 業務と連携した申請も却下できる。業務側は差戻しと同じ結果になる(新しい状態は作らない。
+     * changeset 20261224-rejection-final-state)。MCPクライアントの認定の依頼は却下できない。
      */
     public const REJECTED = 'rejected';
 

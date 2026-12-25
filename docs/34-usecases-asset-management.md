@@ -142,12 +142,14 @@ UC-L05と同じ確定パターンで、`POST /assets/bulk`を`operation=self_ret
 
 却下は`workflow_requests`本体が持つ全申請種別共通の汎用機能であり、備品ドメイン側は
 却下の概念を一切持たない([10章 UC-W003-2](./10-usecases-workflow.md#uc-w003-2-承認者が申請を却下する)参照)。
+却下は最終の結果で、貸出申請は`rejected`になる(差戻しとは別。備品は差戻しの扱いにしない)。
+却下からの「申請し直す」で新しい貸出申請を作れる(前の申請IDを保持。変更セット `20261224-rejection-final-state`)。
 
 1. 承認者が申請詳細画面(`WorkflowRequestDetailPage`)で却下理由を入力する
-   (却下ボタンは`request_type.code=asset_loan`の申請にのみ表示される)
+   (却下ボタンは提出済みの申請に表示する。承認待ち一覧の「却下」タブで却下した申請を確認できる)
 2. `POST /workflow-requests/{id}/reject`を呼ぶ
 3. `RejectWorkflowRequest`コマンド → `workflow_request.rejected`イベント
-   (`workflow_requests.rejected_at`/`rejection_reason`に反映、終端状態`REJECTED`)
+   (`workflow_requests.rejected_at`/`rejection_reason`に反映、最終の結果`REJECTED`)
 4. `AssetLoanRequestOnWorkflowRequestReactor`が`asset_loan_requests.status`を`rejected`に
    更新する
 
