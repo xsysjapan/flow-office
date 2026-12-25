@@ -3,6 +3,7 @@
 namespace App\Providers;
 
 use App\Http\Controllers\OAuth\AuthorizationController;
+use App\Http\Middleware\AddInvalidTokenChallenge;
 use App\Http\Responses\ConsentNotAvailableResponse;
 use App\Mcp\Support\BackendSession;
 use App\Models\McpClient;
@@ -14,6 +15,7 @@ use Illuminate\Contracts\Auth\StatefulGuard;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\URL;
 use Illuminate\Support\ServiceProvider;
+use Laravel\Mcp\Server\Middleware\AddWwwAuthenticateHeader;
 use Laravel\Passport\Contracts\AuthorizationViewResponse;
 use Laravel\Passport\Passport;
 
@@ -29,6 +31,10 @@ class AppServiceProvider extends ServiceProvider
         $this->app->bind(BackendPort::class, fn ($app) => $app->make(BackendSession::class)->client()
             ?? throw new \RuntimeException('flow-officeとの連携が見つからないため、backend APIを呼び出せません。'));
         $this->app->bind(DraftRepository::class, EloquentDraftRepository::class);
+
+        // MCPの401のWWW-Authenticateに error="invalid_token" を足す(トークンを送って拒否されたときだけ。App\Http\Middleware\AddInvalidTokenChallenge)。
+        // vendorのミドルウェアは全体・ルートの両方から呼ばれるため、コンテナの束縛で拡張版に差し替える(vendorは編集しない)。
+        $this->app->bind(AddWwwAuthenticateHeader::class, AddInvalidTokenChallenge::class);
 
         // Passport標準の同意画面は使わない(承認はbackendのフロントエンドの承認ページ)。
         $this->app->bind(AuthorizationViewResponse::class, ConsentNotAvailableResponse::class);

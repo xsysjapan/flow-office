@@ -145,7 +145,9 @@ class IntegrationDisabledTest extends TestCase
         $refreshed->assertOk();
         $this->assertNotNull($refreshed->json('access_token'));
         $this->assertNotRevoked((string) $client->getKey());
-        $this->assertSame(0, McpAuditLog::query()->where('tool_name', 'oauth/refresh')->count());
+        // 成功したリフレッシュは監査(oauth/refresh・result=success)に1行残る。失効・拒否の行は残らない。
+        $this->assertSame(1, McpAuditLog::query()->where('tool_name', 'oauth/refresh')->where('result', McpAuditLog::RESULT_SUCCESS)->count());
+        $this->assertSame(0, McpAuditLog::query()->where('tool_name', 'oauth/refresh')->where('result', McpAuditLog::RESULT_FAILED)->count());
     }
 
     public function test_a_403_on_a_tool_route_with_another_error_code_is_still_a_generic_tool_error_and_keeps_the_link(): void

@@ -739,16 +739,21 @@ Passport v13の標準定義(`2026_12_21_000005`)。
 | mcp_user_id | bigint unsigned | nullable、index(`mcp_user_id`・`created_at`の複合) | 利用者(`mcp_users.id`。FK制約なし) |
 | client_id | varchar(64) | nullable | 実行クライアントの識別子 |
 | tool_name | varchar(100) | | 実行したツール名(`execute_tools`経由でも実ツール名)。DCR拒否は`dcr_register`。失効の記録は契機に応じ`tools/list`・`search_tools`(一覧・検索の判定)・`oauth/refresh`(リフレッシュ時)・実ツール名。resource検査は`oauth/resource` |
-| result | varchar(20) | | 結果区分(`success`・`forbidden`・`invalid_input`・`backend_error`・`revoked`。resource検査は`match`・`mismatch`) |
+| result | varchar(20) | | 結果区分(`success`・`forbidden`・`invalid_input`・`backend_error`・`revoked`・`failed`(リフレッシュの失敗)。resource検査は`match`・`mismatch`) |
 | protocol_version | varchar(20) | nullable | MCPプロトコル版 |
 | client_name | varchar | nullable | クライアント名 |
 | redirect_host | varchar | nullable | リダイレクト先のホスト |
 | backend_status | smallint unsigned | nullable | 最初にbackendが返した失敗のHTTPステータス(失効の記録では拒否したステータス) |
 | backend_path | varchar(255) | nullable | backendの呼び先パス。クエリ文字列を除き、数字・UUIDのセグメントは`{id}`に置換する(年月はそのまま) |
-| detail | varchar(255) | nullable | resource検査(`oauth/resource`)で受信した`resource`の値(制御文字除去・255文字まで)。複数あれば最初の不一致値、無ければ最初の値。他の行では使わない |
+| detail | varchar(255) | nullable | resource検査(`oauth/resource`)で受信した`resource`の値(制御文字除去・255文字まで)。`oauth/refresh`では理由コード・HTTPステータス・`error`(例: `reason=backend_check_failed; http=400; error=invalid_grant`)。他の行では使わない |
 | created_at | timestamp | 既定で現在時刻 | 記録日時(`updated_at`は無い) |
 
 - 索引: `created_at`(`mcp_audit_logs_created_at_index`)、`(mcp_user_id, created_at)`(`mcp_audit_logs_user_created_index`)
+- リフレッシュの記録(`tool_name='oauth/refresh'`。変更セット `20261225-mcp-refresh-diagnostics`): `/oauth/token`の`grant_type=refresh_token`の結果を、成功・失敗とも1回につき1行残す(`App\Http\Middleware\AuditRefreshGrant`)。
+  成功は`result='success'`・`detail='http=200'`。失敗は`result='failed'`で、`detail`に理由コード(`invalid_client_not_found`・`invalid_client_auth_failed`・`client_id_missing`・`invalid_request`・`invalid_target`・`refresh_token_invalid`・`backend_link_missing`・`backend_check_failed`・`invalid_scope`)。`client_id`は分かる場合に残し、`mcp_user_id`は利用者が分かる場合(リフレッシュトークンから引けた場合)に残す。
+  `backend_status`・`backend_path`は、連携の確認(`backend_check_failed`)で失敗したときだけ入る。トークン・リフレッシュトークン・`client_secret`・リクエスト本文は残さない。記録の失敗はリフレッシュの応答を変えず、`report()`する。
+  理由コードの意味と次にすることは docs/27 の「MCP連携が401になったとき」②を参照。
+  `backend_check_failed`では、従来どおり同じ時刻に`result='revoked'`の行(`tool_name='oauth/refresh'`)も残る。
 
 ## 操作主体・操作経路の監査
 

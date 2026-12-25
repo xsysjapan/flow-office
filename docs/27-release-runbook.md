@@ -1011,22 +1011,34 @@ mcp/はbackend/とは別データベースを使う(独立したLaravelアプリ
 - 削除の記録が失敗すると、mcpには無いがbackendに連携・認定が残る(孤児)。一覧に「孤児」として出るので、削除で掃除する。
 - 認定の名前・接続先は認定時点の値で、名前を変えても追随しない。mcpの監査ログ(`mcp_audit_logs`)には操作者が残らない(backendの`stored_events`が正)。
 
-### MCP連携が401になったとき(失効の調査手順。変更セット `20261223-mcp-revocation-policy`)
+### MCP連携が401になったとき(失効の調査手順。変更セット `20261223-mcp-revocation-policy`・`20261225-mcp-refresh-diagnostics`)
 
 AIサービス(Claude・Muse等)のツール呼び出しやリフレッシュが`HTTP 401`になったら、次の順で確認する。
-ログが無い場合でも、下記のDBの記録だけで原因の候補を絞れる。
+ログが無い場合でも、下記のDBの記録だけで原因の候補を絞れる。リフレッシュの結果は`mcp_audit_logs`の`tool_name='oauth/refresh'`に残る(②)。
 
-**① 401の本文の意味を区別する**
-- 本文が`{"message":"Unauthenticated."}`: mcpのauth:apiが、Passportのトークンを拒否した(トークンの失効・期限切れ・クライアントの削除)。
-  失効の記録を残す経路ではなく、そのトークンが既に使えない状態。
-- 本文が`{"error":"invalid_token", ...}`(`WWW-Authenticate: Bearer ... resource_metadata=...`付き): そのリクエストの中で、
-  backendの拒否によりmcpがトークンを失効した(`EnsureTokenNotRevoked`)。このときだけ`mcp_audit_logs`に`result='revoked'`の行が残る。
+**① 401の`WWW-Authenticate`と本文の意味を区別する**
+
+- `WWW-Authenticate`に`error="invalid_token"`が無い401(`Bearer realm="mcp", resource_metadata="..."`だけ): AIサービスがトークンを送っていない。接続(認可)が完了していない、または設定の不備。
+- `error="invalid_token"`が付く401: トークンを送ったが拒否された。本文で区別する。
+  - 本文が`{"message":"Unauthenticated."}`: mcpのauth:apiが、Passportのアクセストークンを拒否した。**失効とは限らない**。アクセストークンは15分で切れ、期限切れでも同じ401になる。リフレッシュで古くなったトークン、失効、クライアントの削除でも同じ本文になる。この場合は`mcp_audit_logs`に`revoked`の行は残らない。
+  - 本文が`{"error":"invalid_token", ...}`: そのリクエストの中で、backendの拒否によりmcpがトークンを失効した(`EnsureTokenNotRevoked`)。このときだけ`mcp_audit_logs`に`result='revoked'`の行が残る。
+
+期限切れが疑われるときは、AIサービスがリフレッシュ(`/oauth/token`の`grant_type=refresh_token`)を呼んでいるかを先に見る。
+mcpのアクセスログで、401の前に`/oauth/token`の呼び出しが無ければ、リフレッシュしていない(AIサービス側の問題)。呼ばれていれば、結果を②の`oauth/refresh`の記録で見る。
 
 **② 確認するテーブルと SQL**(mcp と backend は別のDB。それぞれで実行する)
 
 mcp(`mcp_audit_logs`・`oauth_*`・`mcp_user_backend_tokens`・`oauth_clients`):
 
 ```sql
+-- リフレッシュの結果(新しい順)。result='success' は成功、'failed' は失敗(detail に理由コード・HTTPステータス・error)。
+-- 利用者で絞るときは AND mcp_user_id = ? を足す。理由コードの意味は下の表
+SELECT created_at, result, detail, backend_status
+FROM mcp_audit_logs
+WHERE tool_name = 'oauth/refresh'
+ORDER BY created_at DESC
+LIMIT 50;
+
 -- 失効の記録(新しい順)。backend_status・backend_path が拒否したbackend呼び出し。tool_name は契機
 -- (tools/list・search_tools は一覧の判定、oauth/refresh はリフレッシュ時の確認、それ以外は実ツール名)
 SELECT created_at, tool_name, backend_status, backend_path, mcp_user_id, client_id, request_id
@@ -1035,7 +1047,8 @@ WHERE result = 'revoked'
 ORDER BY created_at DESC
 LIMIT 50;
 
--- 該当利用者(mcp_users.id)のPassportトークン。revoked=1 かつ expires_at が過去なら失効・期限切れ
+-- 該当利用者(mcp_users.id)のPassportトークン。リフレッシュのたびに古い行が revoked=1 になるので、
+-- revoked=1 の行が複数あるのは正常。有効なのは revoked=0 かつ expires_at が未来の行
 SELECT id, client_id, revoked, expires_at, created_at
 FROM oauth_access_tokens
 WHERE user_id = ?
@@ -1053,7 +1066,7 @@ SELECT id, passport_client_id, integration_id, last_used_at, updated_at
 FROM mcp_user_backend_tokens
 WHERE mcp_user_id = ?;
 
--- クライアント(事前登録・DCR)。revoked=1 なら使えない
+-- クライアント(事前登録・DCR)。行が無ければ削除済み(ClientDeleter は行をハード削除する。revoked=1 の行は通常は出ない)
 SELECT id, name, revoked, dynamically_registered, created_at
 FROM oauth_clients
 WHERE id = ?;
@@ -1089,6 +1102,29 @@ FROM role_assignments
 WHERE subject_id = ?;
 ```
 
+**リフレッシュの理由コード**(`mcp_audit_logs.detail`。`reason=…; http=…; error=…`の形。成功は`http=200`)
+
+| reason | HTTP | error | 意味 | 次にすること |
+|---|---|---|---|---|
+| (成功) | 200 | - | リフレッシュ成功 | 成功しているなら、401の原因はアクセストークンの期限切れ・古さ・失効など(①) |
+| `invalid_client_not_found` | 401 | invalid_client | クライアントが無い(削除済み・無効化)。`oauth_clients`に行が無い | 再接続が必要。クライアントを登録し直してから、AIサービスで接続し直す |
+| `invalid_client_auth_failed` | 401 | invalid_client | クライアントは有効だが、秘密が合わない | AIサービスのクライアントID・秘密の設定を確認する(再接続は不要) |
+| `client_id_missing` | 400 | invalid_request | リクエストに`client_id`が無い | AIサービスの設定を確認する(再接続は不要) |
+| `invalid_request` | 400 | invalid_request | その他の形式の誤り(`refresh_token`が無い等) | AIサービスのリクエストを確認する(再接続は不要) |
+| `invalid_target` | 400 | invalid_target | `resource`(RFC 8707)が接続先と一致しない | 接続先のURLの設定を確認する(再接続は不要) |
+| `refresh_token_invalid` | 400 | invalid_grant | リフレッシュトークンが使用済み・失効・期限切れ・不正 | 競合なら成功した側で続けられる。失効後の再試行なら最初の失敗を見る(下のローテーション)。続かなければ再接続 |
+| `backend_link_missing` | 400 | invalid_grant | mcpに連携の行が無い(失効・削除済み) | 再接続(承認ページで承認し直す) |
+| `backend_check_failed` | 400 | invalid_grant | backendの`/access/me`が失効条件(401・403)を返した。`backend_status`・`backend_path`に入る。同じ時刻に`revoked`の行も残る | 再接続。原因が`/access/me`の403・`account_inactive`なら、backend側の状態(能力・アカウント)を直してから再接続させる(④) |
+| `invalid_scope` | 400 | invalid_scope | 要求したスコープが許可されていない | AIサービスのスコープの指定を確認する(再接続は不要) |
+| (その他) | 他 | error の値 | 想定外の応答。`reason`に`error`の値が入る(本文が無いときは`unknown`) | mcpのログを確認する |
+
+**リフレッシュトークンのローテーション**(正常な動作)
+
+- リフレッシュのたびに新しいアクセストークン・リフレッシュトークンが発行され、使った側は使えなくなる(`revoked=1`)。古い行が増えるのは正常。
+- 使用済みのリフレッシュトークンを再び使うと`refresh_token_invalid`(400・invalid_grant)になる。AIサービスが並列にリフレッシュした場合の競合も同じ。競合で失敗した側の結果は捨て、成功した側のトークンで続けられていれば問題ない。
+- 失効の後の再試行は、古いリフレッシュトークンのため`refresh_token_invalid`になる。最初の失敗(`backend_check_failed`・`backend_link_missing`など)を時刻順に見て原因を特定する。
+
+
 **③ `revoked`行の見方**
 
 | backend_status | backend_path | 意味 | 次に確認すること |
@@ -1116,6 +1152,9 @@ ORDER BY updated_at DESC;
 失効した連携は、利用者がAIサービスで再接続(承認ページで承認し直す)しない限り使えない。`mcp_user_backend_tokens`の行は失効時に削除されているため、
 再承認で新しい連携が作られる。原因が`/access/me`の403・`account_inactive`の場合は、backend側の状態(能力・アカウント)を直してから再接続させる。
 直さずに再接続すると、同じ判定で再び失効する。
+
+リフレッシュの理由コード(②)で判断する。再接続が必要なのは`invalid_client_not_found`・`backend_link_missing`・`backend_check_failed`、および失効後の`refresh_token_invalid`。
+`invalid_client_auth_failed`・`client_id_missing`・`invalid_request`・`invalid_target`・`invalid_scope`は、AIサービス側の設定(クライアントID・秘密・接続先・スコープ)を直せば再接続は不要。
 
 **⑤ デプロイの順序は backend を先にする**
 

@@ -3,6 +3,7 @@
 use App\Http\Controllers\Internal\OAuthClientController;
 use App\Http\Controllers\OAuth\ProtectedResourceMetadataController;
 use App\Http\Controllers\OAuth\RegisterClientController;
+use App\Http\Middleware\AuditRefreshGrant;
 use App\Http\Middleware\EnsureAdminSecret;
 use App\Http\Middleware\EnsureMcpEnabled;
 use App\Http\Middleware\EnsureTokenNotRevoked;
@@ -17,8 +18,9 @@ use Laravel\Passport\Http\Controllers\AccessTokenController;
 Route::middleware(EnsureMcpEnabled::class)->group(function () {
     // アクセストークン発行(認可コード交換・リフレッシュ)。標準の Passport のコントローラ。
     // resource(RFC 8707)の検査は、コントローラ・グラント(認可コードの消費・backend確認)より前に行う。
+    // AuditRefreshGrant は refresh_token の結果を監査へ残す(応答は変えない)。ValidateTokenResource の拒否も記録する。
     Route::post('/oauth/token', [AccessTokenController::class, 'issueToken'])
-        ->middleware(['throttle:60,1', ValidateTokenResource::class])
+        ->middleware(['throttle:60,1', AuditRefreshGrant::class, ValidateTokenResource::class])
         ->name('passport.token');
 
     // RFC 9728のPRM(/.well-known/oauth-protected-resource[/{path}])・RFC 8414の認可サーバーmetadata
