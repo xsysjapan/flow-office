@@ -37,9 +37,11 @@ class ReadModelRebuilder
 
     /**
      * @param  float|null  $startedAt  時間の上限の起点(`microtime(true)`)。外側の処理からの合計で上限を適用するときに渡す。既定は呼び出した時点
+     * @param  (callable(list<string>): void)|null  $inspect  全Projectorを再生した後、トランザクションを確定・ロールバックする前に、
+     *                                                     変わったテーブル名の一覧で1回だけ呼ばれる(戻る前の再生結果を診断に使う。試し実行でも呼ばれる)
      * @return array{dry_run: bool, tables: list<array{table: string, before: int, after: int, changed: bool}>, changed_tables: int}
      */
-    public function rebuild(bool $dryRun, ?float $startedAt = null): array
+    public function rebuild(bool $dryRun, ?float $startedAt = null, ?callable $inspect = null): array
     {
         $this->assertRequestTypesAreMigrated();
 
@@ -93,6 +95,10 @@ class ReadModelRebuilder
                 'tables' => $rows,
                 'changed_tables' => count(array_filter($rows, fn (array $row) => $row['changed'])),
             ];
+
+            if ($inspect !== null) {
+                $inspect(array_values(array_column(array_filter($rows, fn (array $row) => $row['changed']), 'table')));
+            }
 
             $this->assertWithinTimeLimit($startedAt, $limitSeconds);
 

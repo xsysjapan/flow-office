@@ -107,6 +107,28 @@ final class ReadModelFingerprinter
     }
 
     /**
+     * 正規化した行と、各行の行ID(1列の主キーの値、または自動採番の整数主キー。どちらも無ければ ids は null)。読み取りのみ。
+     * 行の並びは rows と ids で同じ。診断(ReadModelRowDiff)で、作り直しの前後の行を行ID単位で比べるために使う。
+     *
+     * @return array{ids: list<string>|null, rows: list<array<string, string>>}|null テーブルが無ければ null
+     */
+    public function identifiedRows(string $table): ?array
+    {
+        $data = $this->collect($table, [$table]);
+        if ($data === null) {
+            return null;
+        }
+        if ($data['key'] !== null) {
+            return ['ids' => array_map(fn (array $row) => (string) $row[$data['key']], $data['rows']), 'rows' => $data['rows']];
+        }
+        if ($this->autoIncrementPrimary($table) !== null) {
+            return ['ids' => $data['ids'], 'rows' => $data['rows']];
+        }
+
+        return ['ids' => null, 'rows' => $data['rows']];
+    }
+
+    /**
      * 正規化した行と、各行の自動採番の主キー(ids。行と同じ順。自動採番の主キーが無ければ空)。
      *
      * @param  list<string>  $stack  参照をたどっている表(循環の検出用)

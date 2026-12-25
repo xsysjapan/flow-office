@@ -129,6 +129,10 @@ class BackfillAttendancePunchTimeSpecifiedCommand extends Command
         if ($summary['status'] === 'mismatch') {
             $this->warn('ReadModelがイベントと食い違っています。--execute で作り直します(イベントは変更しません)。');
             $this->line('食い違いのある打刻: '.$summary['mismatch_count'].' 件');
+            if ($summary['dry_run']) {
+                $this->printNonPunchDiagnostics($summary);
+                $this->line('ReadModelの作り直しの差分(試し実行): 変更のあったテーブル '.$summary['changed_tables'].' 件');
+            }
 
             return;
         }
@@ -141,6 +145,7 @@ class BackfillAttendancePunchTimeSpecifiedCommand extends Command
         }
 
         if ($summary['dry_run']) {
+            $this->printNonPunchDiagnostics($summary);
             $this->info('試し実行(データは変更していません。--execute で書き換えて作り直します)');
             $this->line('ReadModelの作り直しの差分(試し実行): 変更のあったテーブル '.$summary['changed_tables'].' 件');
 
@@ -158,5 +163,23 @@ class BackfillAttendancePunchTimeSpecifiedCommand extends Command
             ['テーブル', '前', '後', '変更'],
             array_map(fn (array $row) => [$row['table'], $row['before'], $row['after'], $row['changed'] ? '変更あり' : ''], $summary['tables']),
         );
+    }
+
+    /**
+     * 打刻以外のテーブルが変わる場合の警告と、テーブルごとの診断(行ID・列名。値は出さない)。
+     *
+     * @param  array<string, mixed>  $summary
+     */
+    private function printNonPunchDiagnostics(array $summary): void
+    {
+        if ($summary['diagnostics'] === []) {
+            return;
+        }
+        foreach ($summary['warnings'] as $warning) {
+            $this->warn($warning);
+        }
+        foreach ($summary['diagnostics'] as $line) {
+            $this->line(' - '.$line);
+        }
     }
 }

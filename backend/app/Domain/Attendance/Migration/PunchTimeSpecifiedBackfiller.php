@@ -5,7 +5,9 @@ namespace App\Domain\Attendance\Migration;
 use App\Domain\EventSourcing\Correction\StoredEventCorrectionPlan;
 use App\Domain\EventSourcing\Correction\StoredEventCorrector;
 use App\Domain\EventSourcing\Correction\StoredEventRewrite;
+use App\Domain\EventSourcing\Rebuild\ReadModelFingerprinter;
 use App\Domain\EventSourcing\Rebuild\ReadModelRebuilder;
+use App\Domain\EventSourcing\Rebuild\ReadModelRowDiff;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use RuntimeException;
@@ -32,7 +34,7 @@ use Throwable;
  * 作り直すと現在時刻になる。時刻が変わるのは想定された変化)。
  *
  * 手順: 計画(読み取りのみ)→ 試し実行(何も書かない。書き換えが無く ReadModel だけが食い違う場合は、
- * 食い違いを表示するだけ。書き換えがある場合は ReadModel の作り直しの差分を dry-run で確かめる)→
+ * 食い違いを表示する。ReadModel の作り直しの差分を dry-run で確かめ、打刻以外が変わるなら行ごとの診断を出す)→
  * 本実行(書き換えがあるときだけバックアップ表を作ってから、stored_events を書き換え。補正ログに修正前の内容を残す)→
  * 1トランザクションで ReadModel を作り直し、検証(attendance_punches 以外のテーブルが変わらず、
  * 各行の is_time_specified がイベントの値どおりで、actor_user_id 以外の列は作り直し前と同じ)。検証が合わなければ例外にする。
@@ -46,6 +48,8 @@ final class PunchTimeSpecifiedBackfiller
 
     public const BACKUP_PREFIX = 'stored_events_backup_punch_time_';
 
+    public const NON_PUNCH_WARNING = '本実行すると、打刻以外のテーブルが変わるため止まります。';
+
     /** 作り直しで現在時刻になる列(作り直しの前後の比較から除く)。 */
     private const TIMESTAMP_COLUMNS = ['created_at', 'updated_at'];
 
@@ -56,7 +60,8 @@ final class PunchTimeSpecifiedBackfiller
 
     /**
      * @return array<string, mixed> 要約。status は blocked(問題あり。何も書いていない)・nothing(対象なし)・
-     *                              mismatch(書き換えは無いが ReadModel がイベントと食い違う。試し実行では何も書いていない)・done
+     *                              mismatch(書き換えは無いが ReadModel がイベントと食い違う。試し実行では何も書いていない)・done。
+     *                              warnings・diagnostics は試し実行で、打刻以外のテーブルが変わる場合に載る(本実行は例外メッセージに載せる)
      */
     public function migrate(bool $dryRun, float $startedAt): array
     {
@@ -82,16 +87,22 @@ final class PunchTimeSpecifiedBackfiller
             'tables' => [],
             'changed_tables' => 0,
             'mismatch_count' => count($mismatched),
+            'warnings' => [],
+            'diagnostics' => [],
         ];
-        if ($status === 'blocked' || $status === 'nothing' || ($status === 'mismatch' && $dryRun)) {
+        if ($status === 'blocked' || $status === 'nothing') {
             return $summary;
         }
 
         if ($dryRun) {
-            // 作り直しの差分だけを確かめる(何も残さない)。
-            $rebuild = $this->rebuilder->rebuild(true, $startedAt);
+            // 作り直しの差分だけを確かめる(何も残さない)。mismatch の試し実行もここで、打刻以外の診断を出す。
+            $rebuild = $this->rebuildWithDiagnostics(true, $startedAt);
             $summary['tables'] = $rebuild['tables'];
             $summary['changed_tables'] = $rebuild['changed_tables'];
+            $summary['diagnostics'] = $rebuild['diagnostics'];
+            if ($rebuild['diagnostics'] !== []) {
+                $summary['warnings'][] = self::NON_PUNCH_WARNING;
+            }
 
             return $summary;
         }
@@ -117,11 +128,11 @@ final class PunchTimeSpecifiedBackfiller
         try {
             DB::beginTransaction();
 
-            $rebuild = $this->rebuilder->rebuild(false, $startedAt);
+            $rebuild = $this->rebuildWithDiagnostics(false, $startedAt);
             $summary['tables'] = $rebuild['tables'];
             $summary['changed_tables'] = $rebuild['changed_tables'];
 
-            $this->verify($before, $beforeActors, $plan['expectations'], $plan['actors'], $rebuild['tables']);
+            $this->verify($before, $beforeActors, $plan['expectations'], $plan['actors'], $rebuild['tables'], $rebuild['diagnostics']);
 
             DB::commit();
         } catch (Throwable $e) {
@@ -296,6 +307,67 @@ final class PunchTimeSpecifiedBackfiller
     }
 
     /**
+     * 作り直しを行い、打刻以外で変わったテーブルの違いの診断を、作り直しの中(戻す・確定する前)で取る。
+     * 作り直しの前に、打刻以外の全テーブルの行の指紋を取っておく(前の行の値は保持しない)。
+     *
+     * @return array{tables: list<array{table: string, before: int, after: int, changed: bool}>, changed_tables: int, diagnostics: list<string>}
+     */
+    private function rebuildWithDiagnostics(bool $dryRun, float $startedAt): array
+    {
+        $beforeRows = $this->snapshotNonPunchTables();
+        $diagnostics = [];
+        $rebuild = $this->rebuilder->rebuild($dryRun, $startedAt, function (array $changedTables) use ($beforeRows, &$diagnostics): void {
+            $diagnostics = $this->diagnose($beforeRows, $changedTables);
+        });
+
+        return ['tables' => $rebuild['tables'], 'changed_tables' => $rebuild['changed_tables'], 'diagnostics' => $diagnostics];
+    }
+
+    /**
+     * 打刻以外の全テーブルの行の指紋(作り直しの前)。
+     *
+     * @return array<string, array{count: int, keyed: bool, rows: array<string, array{hash: string, columns: array<string, string>}>}>
+     */
+    private function snapshotNonPunchTables(): array
+    {
+        $fingerprinter = new ReadModelFingerprinter;
+        $snapshots = [];
+        foreach ($this->rebuilder->existingTables() as $table) {
+            if ($table === 'attendance_punches') {
+                continue;
+            }
+            $snapshots[$table] = ReadModelRowDiff::snapshot($fingerprinter, $table);
+            ReadModelRebuilder::heartbeat();
+        }
+
+        return $snapshots;
+    }
+
+    /**
+     * 変わったテーブルごとに、作り直しの前後の行の違いを1行ずつにする(作り直しの中の再生結果と比べる)。
+     *
+     * @param  array<string, array{count: int, keyed: bool, rows: array<string, array{hash: string, columns: array<string, string>}>}>  $beforeRows
+     * @param  list<string>  $changedTables
+     * @return list<string>
+     */
+    private function diagnose(array $beforeRows, array $changedTables): array
+    {
+        // 作り直しの前後で別のインスタンス(内容のキャッシュを前後で共有しない。ReadModelRebuilderと同じ)。
+        $fingerprinter = new ReadModelFingerprinter;
+        $lines = [];
+        foreach ($changedTables as $table) {
+            if ($table === 'attendance_punches') {
+                continue;
+            }
+            $before = $beforeRows[$table] ?? ['count' => 0, 'keyed' => false, 'rows' => []];
+            $lines[] = ReadModelRowDiff::describe(ReadModelRowDiff::diff($table, $before, ReadModelRowDiff::snapshot($fingerprinter, $table)));
+            ReadModelRebuilder::heartbeat();
+        }
+
+        return $lines;
+    }
+
+    /**
      * 打刻の行の内容(is_time_specified・actor_user_id・created_at・updated_at を除く)。作り直しの前後で比べる。
      *
      * @return list<string>
@@ -330,15 +402,17 @@ final class PunchTimeSpecifiedBackfiller
      * @param  array<string, bool|null>  $expectations  打刻の行ID => イベントから見た is_time_specified
      * @param  array<string, string>  $actors  訂正後の行ID => 想定する actor_user_id(訂正した利用者)
      * @param  list<array{table: string, before: int, after: int, changed: bool}>  $tables
+     * @param  list<string>  $diagnostics  打刻以外のテーブルごとの違い(作り直しの中で取った診断)
      */
-    private function verify(array $before, array $beforeActors, array $expectations, array $actors, array $tables): void
+    private function verify(array $before, array $beforeActors, array $expectations, array $actors, array $tables, array $diagnostics): void
     {
         $changed = array_values(array_map(
             fn (array $row) => $row['table'],
             array_filter($tables, fn (array $row) => $row['changed']),
         ));
         if (array_diff($changed, ['attendance_punches']) !== []) {
-            throw new RuntimeException('作り直しで打刻以外のReadModelが変わりました('.implode(', ', $changed).')。ReadModelを戻せないため、作り直しを止めて原因を確認してください。');
+            $suffix = $diagnostics === [] ? '' : ' 診断: '.implode(' / ', $diagnostics);
+            throw new RuntimeException('作り直しで打刻以外のReadModelが変わりました('.implode(', ', $changed).')。ReadModelを戻せないため、作り直しを止めて原因を確認してください。'.$suffix);
         }
 
         if ($this->punchSnapshot() !== $before) {
