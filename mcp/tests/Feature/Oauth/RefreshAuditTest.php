@@ -5,6 +5,7 @@ namespace Tests\Feature\Oauth;
 use App\Models\McpAuditLog;
 use App\Models\McpUserBackendToken;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Laravel\Passport\Passport;
 use Tests\Concerns\DrivesOAuthFlow;
@@ -135,21 +136,112 @@ class RefreshAuditTest extends TestCase
         $this->assertSame('reason=backend_check_failed; http=400; error=invalid_grant', $row->detail);
     }
 
-    public function test_reusing_a_refresh_token_is_recorded_as_refresh_token_invalid(): void
+    public function test_reusing_a_rotated_refresh_token_is_recorded_as_reuse_detected_with_the_revoked_row_count(): void
     {
         $client = $this->createClient();
         $tokens = $this->obtainTokens($client, self::SCOPES);
         $this->fakeAccess();
 
-        $this->refresh(['refresh_token' => $tokens['refresh_token'], 'client_id' => (string) $client->getKey()])->assertOk();
+        $refreshed = $this->refresh(['refresh_token' => $tokens['refresh_token'], 'client_id' => (string) $client->getKey()])->assertOk();
         $this->refresh(['refresh_token' => $tokens['refresh_token'], 'client_id' => (string) $client->getKey()])
             ->assertStatus(400)
             ->assertJsonPath('error', 'invalid_grant');
 
+        // 再利用の検知は系列の失効を伴うので result='revoked'。失効した行数は後継のリフレッシュ行とそのアクセストークン行の2つ。
         $this->assertCount(2, McpAuditLog::query()->where('tool_name', 'oauth/refresh')->get());
         $row = $this->lastRefreshRow();
+        $this->assertSame(McpAuditLog::RESULT_REVOKED, $row->result);
+        $this->assertSame((string) $client->getKey(), $row->client_id);
+        $this->assertSame($this->userIdOf($client), (int) $row->mcp_user_id);
+        $this->assertSame('reason=refresh_token_reuse_detected; http=400; error=invalid_grant; revoked_rows=2', $row->detail);
+
+        // 値は残らない。
+        $dump = json_encode($row->toArray());
+        $this->assertNotFalse($dump);
+        foreach ([$tokens['refresh_token'], $refreshed->json('refresh_token'), $refreshed->json('access_token')] as $secret) {
+            $this->assertStringNotContainsString((string) $secret, $dump);
+        }
+    }
+
+    public function test_an_expired_refresh_token_is_recorded_as_refresh_token_expired(): void
+    {
+        $client = $this->createClient();
+        // 有効期限が過去のリフレッシュトークンを発行する(league の期限判定は time() で、Carbon の travel は効かない)。
+        $past = new \DateInterval('P1D');
+        $past->invert = 1;
+        Passport::refreshTokensExpireIn($past);
+        $this->app->forgetInstance(\League\OAuth2\Server\AuthorizationServer::class);
+        $tokens = $this->obtainTokens($client, self::SCOPES);
+        Passport::refreshTokensExpireIn(\Carbon\CarbonInterval::days(30));
+        $this->app->forgetInstance(\League\OAuth2\Server\AuthorizationServer::class);
+
+        $this->refresh(['refresh_token' => $tokens['refresh_token'], 'client_id' => (string) $client->getKey()])
+            ->assertStatus(400)
+            ->assertJsonPath('error', 'invalid_grant');
+
+        $row = $this->onlyRefreshRow();
+        $this->assertSame(McpAuditLog::RESULT_FAILED, $row->result);
+        $this->assertSame($this->userIdOf($client), (int) $row->mcp_user_id);
+        $this->assertSame('reason=refresh_token_expired; http=400; error=invalid_grant', $row->detail);
+    }
+
+    public function test_a_refresh_token_of_another_client_is_recorded_as_client_mismatch(): void
+    {
+        $clientA = $this->createClient(['https://audit-a.example/cb'], 'Audit A');
+        $clientB = $this->createClient(['https://audit-b.example/cb'], 'Audit B');
+        $tokens = $this->obtainTokens($clientA, self::SCOPES);
+
+        $this->refresh(['refresh_token' => $tokens['refresh_token'], 'client_id' => (string) $clientB->getKey()])
+            ->assertStatus(400)
+            ->assertJsonPath('error', 'invalid_grant');
+
+        $row = $this->onlyRefreshRow();
+        $this->assertSame(McpAuditLog::RESULT_FAILED, $row->result);
+        $this->assertSame((string) $clientB->getKey(), $row->client_id);
+        $this->assertSame('reason=refresh_token_client_mismatch; http=400; error=invalid_grant', $row->detail);
+    }
+
+    public function test_a_malformed_refresh_token_is_recorded_as_refresh_token_malformed(): void
+    {
+        $client = $this->createClient();
+        $this->obtainTokens($client, self::SCOPES);
+
+        $this->refresh(['refresh_token' => 'not-an-encrypted-refresh-token', 'client_id' => (string) $client->getKey()])
+            ->assertStatus(400)
+            ->assertJsonPath('error', 'invalid_grant');
+
+        $row = $this->onlyRefreshRow();
+        $this->assertSame(McpAuditLog::RESULT_FAILED, $row->result);
+        $this->assertSame('reason=refresh_token_malformed; http=400; error=invalid_grant', $row->detail);
+    }
+
+    public function test_a_refresh_token_without_a_row_is_recorded_as_refresh_token_invalid(): void
+    {
+        $client = $this->createClient();
+        $tokens = $this->obtainTokens($client, self::SCOPES);
+        DB::table('oauth_refresh_tokens')->delete();
+
+        $this->refresh(['refresh_token' => $tokens['refresh_token'], 'client_id' => (string) $client->getKey()])
+            ->assertStatus(400)
+            ->assertJsonPath('error', 'invalid_grant');
+
+        $row = $this->onlyRefreshRow();
         $this->assertSame(McpAuditLog::RESULT_FAILED, $row->result);
         $this->assertSame('reason=refresh_token_invalid; http=400; error=invalid_grant', $row->detail);
+    }
+
+    public function test_a_resend_of_a_token_revoked_by_the_backend_is_recorded_as_refresh_token_revoked(): void
+    {
+        $client = $this->createClient();
+        $tokens = $this->obtainTokens($client, self::SCOPES);
+        $this->fakeBackend(['*/access/me' => Http::response(['message' => 'Unauthenticated.'], 401)]);
+        $this->refresh(['refresh_token' => $tokens['refresh_token'], 'client_id' => (string) $client->getKey()])->assertStatus(400);
+
+        $this->refresh(['refresh_token' => $tokens['refresh_token'], 'client_id' => (string) $client->getKey()])->assertStatus(400);
+
+        $row = $this->lastRefreshRow();
+        $this->assertSame(McpAuditLog::RESULT_FAILED, $row->result);
+        $this->assertSame('reason=refresh_token_revoked; http=400; error=invalid_grant', $row->detail);
     }
 
     public function test_refresh_with_an_unknown_scope_is_recorded_as_invalid_scope(): void

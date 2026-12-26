@@ -96,6 +96,13 @@ class BackfillAttendancePunchTimeSpecifiedCommand extends Command
             $counts['corrected_true'], $counts['recorded_true'], $counts['recorded_false'], $counts['recorded_untouched'], $counts['already_set'],
         ));
         $this->line(sprintf('web の記録で秒0の件数: %d 件(秒ありの件数: %d 件)', $counts['web_zero_seconds'], $counts['web_nonzero_seconds']));
+        $this->line('重複して記録された打刻のイベント(取り除く): '.count($summary['duplicates']).' 件');
+        if ($summary['duplicates'] !== []) {
+            $this->table(
+                ['stored_event.id(記録)', '打刻ID', '訂正のイベント(stored_event.id)'],
+                array_map(fn (array $row) => [$row['stored_event_id'], $row['punch_id'], $row['corrected_event_id']], $summary['duplicates']),
+            );
+        }
 
         if ($summary['by_source'] !== []) {
             $rows = [];
@@ -131,6 +138,7 @@ class BackfillAttendancePunchTimeSpecifiedCommand extends Command
             $this->line('食い違いのある打刻: '.$summary['mismatch_count'].' 件');
             if ($summary['dry_run']) {
                 $this->printNonPunchDiagnostics($summary);
+                $this->printActorMismatches($summary);
                 $this->line('ReadModelの作り直しの差分(試し実行): 変更のあったテーブル '.$summary['changed_tables'].' 件');
             }
 
@@ -146,6 +154,7 @@ class BackfillAttendancePunchTimeSpecifiedCommand extends Command
 
         if ($summary['dry_run']) {
             $this->printNonPunchDiagnostics($summary);
+            $this->printActorMismatches($summary);
             $this->info('試し実行(データは変更していません。--execute で書き換えて作り直します)');
             $this->line('ReadModelの作り直しの差分(試し実行): 変更のあったテーブル '.$summary['changed_tables'].' 件');
 
@@ -180,6 +189,23 @@ class BackfillAttendancePunchTimeSpecifiedCommand extends Command
         }
         foreach ($summary['diagnostics'] as $line) {
             $this->line(' - '.$line);
+        }
+    }
+
+    /**
+     * 作り直しの結果、操作した利用者(actor_user_id)が想定と違う打刻の警告(試し実行)。
+     *
+     * @param  array<string, mixed>  $summary
+     */
+    private function printActorMismatches(array $summary): void
+    {
+        if ($summary['actor_mismatches'] === []) {
+            return;
+        }
+        $this->warn(PunchTimeSpecifiedBackfiller::ACTOR_WARNING);
+        foreach ($summary['actor_mismatches'] as $row) {
+            $actual = $row['row_exists'] ? ($row['actual'] ?? '空') : '行なし';
+            $this->line(" - 打刻 {$row['punch_id']}: actor_user_id の期待 {$row['expected']}、実際 {$actual}");
         }
     }
 }

@@ -890,6 +890,15 @@ WHERE m.status = 'submitted'
 - 本番の実行はユーザーの明示的な許可を得てから。実行の記録は管理画面の `admin_command_runs` に残る。
 - 検査で止まったとき: 出力の診断(変わったテーブル・行ID・違った列の名前。値は出ない)を確認する。`stored_events` は書き換え済み
   (バックアップ表あり)のままで、再実行すると書き換えは行わず、作り直しと検証だけが行われる。
+- 重複して記録された打刻のイベントの取り除き(変更セット `20261226-punch-duplicate-recorded-event`): 訂正(`attendance_punch.corrected`)が
+  作る打刻に、同じ利用者・打刻種別・打刻日時の記録(版1・その打刻のイベントがこの1件だけ)が後から付いている場合は、その記録を
+  `stored_events` から取り除く(バックアップ表と補正ログ `stored_event_corrections` に残る。訂正と元の記録は残す)。条件の一部だけ
+  合うものは取り除かず、イベントidと打刻IDを示して止める。取り除くのはこの補正だけ。
+- 試し実行の出力: 「重複して記録された打刻のイベント(取り除く): N件」と、対象のイベントidと打刻ID・訂正のイベントid。
+  0件のときも出る。試し実行は補正後の構成を仮定して作り直してからロールバックするため、データは変わらない。
+  「本実行すると、操作した利用者が想定と違う打刻があるため止まります。」が出たら、打刻ID・期待値(訂正した利用者)・実際の値を確認する。
+  本実行は、作り直し後に行が無ければ「打刻 {id} が作り直し後に見つかりません」、行はあるが利用者が違えば
+  「…actor_user_id が想定と違います(期待: …、実際: …)」で止まる(作り直しは戻る)。
 
 ## 4. frontend/ のデプロイ手順
 
@@ -1112,7 +1121,12 @@ WHERE subject_id = ?;
 | `client_id_missing` | 400 | invalid_request | リクエストに`client_id`が無い | AIサービスの設定を確認する(再接続は不要) |
 | `invalid_request` | 400 | invalid_request | その他の形式の誤り(`refresh_token`が無い等) | AIサービスのリクエストを確認する(再接続は不要) |
 | `invalid_target` | 400 | invalid_target | `resource`(RFC 8707)が接続先と一致しない | 接続先のURLの設定を確認する(再接続は不要) |
-| `refresh_token_invalid` | 400 | invalid_grant | リフレッシュトークンが使用済み・失効・期限切れ・不正 | 競合なら成功した側で続けられる。失効後の再試行なら最初の失敗を見る(下のローテーション)。続かなければ再接続 |
+| `refresh_token_reuse_detected` | 400 | invalid_grant | 使用済みのリフレッシュトークン(更新で入れ替えた旧トークン)を再送した(再利用の検知)。同じ系列の全てのリフレッシュトークンと、紐づくアクセストークンを失効した。監査は`result='revoked'`・`detail`に`revoked_rows=N`(失効した行数) | 再接続(利用者がAIサービスで承認し直す)。猶予は設けない(直後の再送・並行更新の後続も同じ)。繰り返すなら、AIサービスがリフレッシュ後に古いトークンを使っていないかを確認する(下のローテーション) |
+| `refresh_token_expired` | 400 | invalid_grant | リフレッシュトークンの有効期限切れ | 再接続 |
+| `refresh_token_revoked` | 400 | invalid_grant | 失効済み(backendの失効・再利用の検知による系列の失効・クライアントの削除など。`revoked_reason`で区別できる) | 再接続。直前に`refresh_token_reuse_detected`・`backend_check_failed`があれば、その原因を先に見る |
+| `refresh_token_client_mismatch` | 400 | invalid_grant | 別のクライアントのリフレッシュトークンで更新した | AIサービスが`client_id`を取り違えていないか確認する(再接続は不要) |
+| `refresh_token_malformed` | 400 | invalid_grant | リフレッシュトークンを復号できない・形式が不正(AIサービス側で値が壊れている等) | AIサービスの保存・送信を確認し、続かなければ再接続 |
+| `refresh_token_invalid` | 400 | invalid_grant | 上のどれにも当たらない(リフレッシュトークンの行が無い等。判別できない) | 最初の失敗(`backend_check_failed`・`backend_link_missing`など)を時刻順に見る。続かなければ再接続 |
 | `backend_link_missing` | 400 | invalid_grant | mcpに連携の行が無い(失効・削除済み) | 再接続(承認ページで承認し直す) |
 | `backend_check_failed` | 400 | invalid_grant | backendの`/access/me`が失効条件(401・403)を返した。`backend_status`・`backend_path`に入る。同じ時刻に`revoked`の行も残る | 再接続。原因が`/access/me`の403・`account_inactive`なら、backend側の状態(能力・アカウント)を直してから再接続させる(④) |
 | `invalid_scope` | 400 | invalid_scope | 要求したスコープが許可されていない | AIサービスのスコープの指定を確認する(再接続は不要) |
@@ -1121,8 +1135,11 @@ WHERE subject_id = ?;
 **リフレッシュトークンのローテーション**(正常な動作)
 
 - リフレッシュのたびに新しいアクセストークン・リフレッシュトークンが発行され、使った側は使えなくなる(`revoked=1`)。古い行が増えるのは正常。
-- 使用済みのリフレッシュトークンを再び使うと`refresh_token_invalid`(400・invalid_grant)になる。AIサービスが並列にリフレッシュした場合の競合も同じ。競合で失敗した側の結果は捨て、成功した側のトークンで続けられていれば問題ない。
-- 失効の後の再試行は、古いリフレッシュトークンのため`refresh_token_invalid`になる。最初の失敗(`backend_check_failed`・`backend_link_missing`など)を時刻順に見て原因を特定する。
+- 使用済みのリフレッシュトークンを再び使うと`refresh_token_reuse_detected`(400・invalid_grant)になり、**同じ系列(その接続)の全てのリフレッシュトークンとアクセストークンが失効する**。猶予期間は設けない(変更セット `20261226-refresh-token-reuse-detection`)。
+  - AIサービスが並列にリフレッシュした場合、後続は再利用として扱われ、先行で発行された新しいトークンも失効する。成功した側の結果を続けて使うことはできないので、利用者の再接続が必要になる。
+  - 更新の数秒後に古いトークンを再送するクライアント(Muse等)は、再送のたびに系列が失効する。Museの担当者に実装の改善を確認するまで、再接続が増える可能性がある。
+- 失効の後の再試行は、失効済みのトークンのため`refresh_token_revoked`(失効の理由は`revoked_reason`)になる。最初の失敗(`refresh_token_reuse_detected`・`backend_check_failed`・`backend_link_missing`など)を時刻順に見て原因を特定する。
+- 失効済みのリフレッシュトークンの行は、再利用の検知のため削除しない。`php artisan passport:purge`(失効・期限切れの行を削除する)はスケジュールしない。手動で実行すると、再利用の検知の対象を失うので実行しない。
 
 
 **③ `revoked`行の見方**
@@ -1153,8 +1170,8 @@ ORDER BY updated_at DESC;
 再承認で新しい連携が作られる。原因が`/access/me`の403・`account_inactive`の場合は、backend側の状態(能力・アカウント)を直してから再接続させる。
 直さずに再接続すると、同じ判定で再び失効する。
 
-リフレッシュの理由コード(②)で判断する。再接続が必要なのは`invalid_client_not_found`・`backend_link_missing`・`backend_check_failed`、および失効後の`refresh_token_invalid`。
-`invalid_client_auth_failed`・`client_id_missing`・`invalid_request`・`invalid_target`・`invalid_scope`は、AIサービス側の設定(クライアントID・秘密・接続先・スコープ)を直せば再接続は不要。
+リフレッシュの理由コード(②)で判断する。再接続が必要なのは`invalid_client_not_found`・`backend_link_missing`・`backend_check_failed`・`refresh_token_reuse_detected`・`refresh_token_expired`・`refresh_token_revoked`、および`refresh_token_invalid`(判別できない不正)・`refresh_token_malformed`が続く場合。
+`invalid_client_auth_failed`・`client_id_missing`・`invalid_request`・`invalid_target`・`invalid_scope`・`refresh_token_client_mismatch`は、AIサービス側の設定(クライアントID・秘密・接続先・スコープ)を直せば再接続は不要。
 
 **⑤ デプロイの順序は backend を先にする**
 

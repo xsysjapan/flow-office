@@ -33,7 +33,9 @@ class TokenRevoker
             ->pluck('id');
 
         Passport::token()->newQuery()->whereIn('id', $tokenIds)->update(['revoked' => true]);
-        Passport::refreshToken()->newQuery()->whereIn('access_token_id', $tokenIds)->update(['revoked' => true]);
+        // 使用済み(rotated)の行はそのまま残す。未失効の行だけを revoked_other にする(系列の失効はしない)。
+        Passport::refreshToken()->newQuery()->whereIn('access_token_id', $tokenIds)->where('revoked', false)
+            ->update(['revoked' => true, 'revoked_reason' => 'revoked_other']);
 
         McpUserBackendToken::query()
             ->where('mcp_user_id', $mcpUserId)
