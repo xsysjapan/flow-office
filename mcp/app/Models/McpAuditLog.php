@@ -26,6 +26,12 @@ class McpAuditLog extends Model
 
     public const RESULT_REVOKED = 'revoked';
 
+    /** リフレッシュ(oauth/refresh)の失敗。成功は RESULT_SUCCESS。 */
+    public const RESULT_FAILED = 'failed';
+
+    /** リフレッシュ(/oauth/token の grant_type=refresh_token)の結果。理由コードは detail に残す。 */
+    public const TOOL_OAUTH_REFRESH = 'oauth/refresh';
+
     /** 管理APIのOAuthクライアント操作(成功時のみ。detail はクライアント名)。 */
     public const TOOL_OAUTH_CLIENT_REGISTERED = 'oauth/client_registered';
 
@@ -109,6 +115,36 @@ class McpAuditLog extends Model
                 'tool_name' => $toolName,
                 'result' => self::RESULT_SUCCESS,
                 'detail' => mb_substr($clientName, 0, 255),
+            ]);
+        } catch (Throwable $e) {
+            report($e);
+        }
+    }
+
+    /**
+     * リフレッシュの結果の記録(tool_name='oauth/refresh')。成功・失敗とも1行。
+     * detail は理由コード・HTTPステータス・OAuthのエラー種別(呼び出し元で組み立てる)。トークン・秘密・リクエスト本文は渡さない。
+     * backend_status・backend_path は、連携の確認(BackendLinkChecker)で失敗したときだけ入る。
+     * 監査の失敗でリフレッシュ(応答)を変えないよう、例外は握りつぶす。
+     */
+    public static function recordRefresh(
+        bool $success,
+        ?int $mcpUserId,
+        ?string $clientId,
+        string $detail,
+        ?int $backendStatus = null,
+        ?string $backendPath = null,
+    ): void {
+        try {
+            self::query()->create([
+                'request_id' => (string) Str::uuid(),
+                'mcp_user_id' => $mcpUserId,
+                'client_id' => $clientId === null ? null : mb_substr($clientId, 0, 64),
+                'tool_name' => self::TOOL_OAUTH_REFRESH,
+                'result' => $success ? self::RESULT_SUCCESS : self::RESULT_FAILED,
+                'backend_status' => $backendStatus,
+                'backend_path' => self::normalizeBackendPath($backendPath),
+                'detail' => mb_substr($detail, 0, 255),
             ]);
         } catch (Throwable $e) {
             report($e);

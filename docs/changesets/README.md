@@ -160,3 +160,5 @@
 | [20261224-rejection-final-state](./20261224-rejection-final-state/spec.md) | 差戻し・却下を最終状態にし、再申請は常に新しい申請にする | 完了 |
 | [20261224-ui-writing-guidelines](./20261224-ui-writing-guidelines/spec.md) | システムで使われる文書(画面文言・メッセージ・通知)のガイドライン | ユーザー確認待ち |
 | [20261224-rejection-display-business](./20261224-rejection-display-business/spec.md) | 業務側の画面でも、却下を「却下」と表示する | 完了 |
+| [20261225-backfill-verify-diagnostics](./20261225-backfill-verify-diagnostics/spec.md) | 打刻の時刻指定の移行: 検査で止まったときの診断出力(不具合修正) | 実装中 |
+| [20261225-mcp-refresh-diagnostics](./20261225-mcp-refresh-diagnostics/spec.md) | MCPの401の調査を可能にする(リフレッシュ失敗の記録・401応答の標準化・手順書) | 完了 |

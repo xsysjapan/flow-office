@@ -205,30 +205,76 @@ class BackfillAttendancePunchTimeSpecifiedCommandTest extends TestCase
         $this->assertContains(self::COMMAND, ReadModelRebuildRunService::MAINTENANCE_COMMANDS);
     }
 
-    public function test_a_column_change_during_the_rebuild_stops_the_command_and_the_rebuild_is_rolled_back(): void
+    /**
+     * 打刻以外のReadModel(連携)を、イベントと食い違う値にする(作り直しで、イベントどおりの値に戻る)。
+     *
+     * @return string 連携の行ID
+     */
+    private function driftIntegrationStatus(): string
+    {
+        $id = (string) DB::table('application_integrations')->value('id');
+        DB::table('application_integrations')->where('id', $id)->update(['status' => 'drift-secret-value']);
+
+        return $id;
+    }
+
+    public function test_a_change_to_another_table_during_the_rebuild_stops_the_command_and_names_the_row_and_column(): void
     {
         $this->buildLegacyWorld();
+        $integrationId = $this->driftIntegrationStatus();
         $before = $this->fingerprint()['punches'];
-        // 作り直しの後に打刻の他の列(note)を変える、想定外の書き込みを再現する。
-        $this->app->instance(ReadModelRebuilder::class, new class extends ReadModelRebuilder
-        {
-            public function rebuild(bool $dryRun, ?float $startedAt = null): array
-            {
-                $result = parent::rebuild($dryRun, $startedAt);
-                DB::table('attendance_punches')->update(['note' => '作り直し中の想定外の変更']);
-
-                return $result;
-            }
-        });
 
         [$code, $output] = $this->runCommand(true);
 
         $this->assertSame(1, $code);
         $this->assertStringContainsString('書き込めませんでした', $output);
         $this->assertStringContainsString('作り直しは戻しています', $output);
-        // 作り直し(is_time_specified・actor_user_id の書き込みと想定外の変更)は戻り、打刻は実行前のまま。
+        // 診断: 変わったテーブル・行ID・違った列の名前が出る。値(drift-secret-value)は出ない。
+        $this->assertStringContainsString("診断: application_integrations: 内容が違う行 1件(id: {$integrationId})、違った列: status", $output);
+        $this->assertStringNotContainsString('drift-secret-value', $output);
+        // 実行の記録にも残る。
+        $run = AdminCommandRun::query()->where('command_name', self::COMMAND)->orderByDesc('id')->first();
+        $this->assertStringContainsString("application_integrations: 内容が違う行 1件(id: {$integrationId})、違った列: status", (string) $run->error_message);
+        $this->assertStringNotContainsString('drift-secret-value', (string) $run->error_message);
+        // 作り直し(is_time_specified・actor_user_id の書き込み)は戻り、打刻は実行前のまま。連携はずれたままで戻っている。
         $this->assertSame($before, $this->fingerprint()['punches']);
         $this->assertSame([null], array_values(array_unique(array_values($this->flags()))));
+        $this->assertSame('drift-secret-value', DB::table('application_integrations')->where('id', $integrationId)->value('status'));
+    }
+
+    public function test_a_dry_run_warns_and_names_the_row_and_column_of_another_table_that_would_change(): void
+    {
+        $this->buildLegacyWorld();
+        $integrationId = $this->driftIntegrationStatus();
+        $before = $this->fingerprint();
+
+        [$code, $output] = $this->runCommand(false);
+
+        $this->assertSame(0, $code, $output);
+        $this->assertStringContainsString('本実行すると、打刻以外のテーブルが変わるため止まります。', $output);
+        $this->assertStringContainsString("application_integrations: 内容が違う行 1件(id: {$integrationId})、違った列: status", $output);
+        $this->assertStringNotContainsString('drift-secret-value', $output);
+        // 試し実行は何も残さない。
+        $this->assertSame($before, $this->fingerprint());
+        $this->assertSame([], $this->backupTables());
+        $this->assertSame('drift-secret-value', DB::table('application_integrations')->where('id', $integrationId)->value('status'));
+    }
+
+    public function test_a_dry_run_of_a_mismatch_also_names_the_other_table_that_would_change(): void
+    {
+        $this->buildRewrittenButUnverifiedWorld();
+        $integrationId = $this->driftIntegrationStatus();
+        $before = $this->fingerprint();
+
+        [$code, $output] = $this->runCommand(false);
+
+        $this->assertSame(0, $code, $output);
+        $this->assertStringContainsString('ReadModelがイベントと食い違っています。--execute で作り直します', $output);
+        $this->assertStringContainsString('本実行すると、打刻以外のテーブルが変わるため止まります。', $output);
+        $this->assertStringContainsString("application_integrations: 内容が違う行 1件(id: {$integrationId})、違った列: status", $output);
+        $this->assertStringNotContainsString('drift-secret-value', $output);
+        $this->assertSame($before, $this->fingerprint());
+        $this->assertCount(1, $this->backupTables());
     }
 
     public function test_the_command_does_not_start_while_a_rebuild_is_running(): void
@@ -265,6 +311,8 @@ class BackfillAttendancePunchTimeSpecifiedCommandTest extends TestCase
         // web の記録: 0秒は A(元の行)と G の2件、秒ありは E と F の2件。
         $this->assertStringContainsString('web の記録で秒0の件数: 2 件(秒ありの件数: 2 件)', $output);
         $this->assertStringContainsString('入力元(source)', $output);
+        // 打刻以外のテーブルは変わらないので、警告と診断は出ない。
+        $this->assertStringNotContainsString('本実行すると', $output);
         $this->assertSame($before, $this->fingerprint());
         $this->assertSame([], $this->backupTables());
     }
