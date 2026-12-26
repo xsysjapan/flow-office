@@ -162,3 +162,4 @@
 | [20261224-rejection-display-business](./20261224-rejection-display-business/spec.md) | 業務側の画面でも、却下を「却下」と表示する | 完了 |
 | [20261225-backfill-verify-diagnostics](./20261225-backfill-verify-diagnostics/spec.md) | 打刻の時刻指定の移行: 検査で止まったときの診断出力(不具合修正) | 実装中 |
 | [20261225-mcp-refresh-diagnostics](./20261225-mcp-refresh-diagnostics/spec.md) | MCPの401の調査を可能にする(リフレッシュ失敗の記録・401応答の標準化・手順書) | 完了 |
+| [20261226-integration-revoked-token-id](./20261226-integration-revoked-token-id/spec.md) | 連携の失効後、再生でもトークンIDを空にする(打刻移行が止まった不具合の修正) | 実装中 |
