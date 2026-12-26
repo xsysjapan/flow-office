@@ -125,6 +125,7 @@ class McpAuditLog extends Model
      * リフレッシュの結果の記録(tool_name='oauth/refresh')。成功・失敗とも1行。
      * detail は理由コード・HTTPステータス・OAuthのエラー種別(呼び出し元で組み立てる)。トークン・秘密・リクエスト本文は渡さない。
      * backend_status・backend_path は、連携の確認(BackendLinkChecker)で失敗したときだけ入る。
+     * $resultOverride は、失敗のうち系列の失効を伴うもの(再利用の検知=revoked)に使う。
      * 監査の失敗でリフレッシュ(応答)を変えないよう、例外は握りつぶす。
      */
     public static function recordRefresh(
@@ -134,6 +135,7 @@ class McpAuditLog extends Model
         string $detail,
         ?int $backendStatus = null,
         ?string $backendPath = null,
+        ?string $resultOverride = null,
     ): void {
         try {
             self::query()->create([
@@ -141,7 +143,7 @@ class McpAuditLog extends Model
                 'mcp_user_id' => $mcpUserId,
                 'client_id' => $clientId === null ? null : mb_substr($clientId, 0, 64),
                 'tool_name' => self::TOOL_OAUTH_REFRESH,
-                'result' => $success ? self::RESULT_SUCCESS : self::RESULT_FAILED,
+                'result' => $resultOverride ?? ($success ? self::RESULT_SUCCESS : self::RESULT_FAILED),
                 'backend_status' => $backendStatus,
                 'backend_path' => self::normalizeBackendPath($backendPath),
                 'detail' => mb_substr($detail, 0, 255),

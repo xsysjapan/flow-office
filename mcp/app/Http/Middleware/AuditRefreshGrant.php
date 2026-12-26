@@ -12,7 +12,9 @@ use Throwable;
 /**
  * /oauth/token の grant_type=refresh_token の結果を監査ログ(mcp_audit_logs・tool_name='oauth/refresh')に残す。
  * 成功(200)は result=success、失敗は result=failed と理由コード・HTTPステータス・OAuthのエラー種別を detail に残す。
- * 理由の区別(連携の行なし・backendの確認で失敗)は BackendCheckedRefreshTokenGrant が属性に残したものを使う。
+ * 理由の区別(再利用・期限切れ・失効・別クライアント・形式不正・連携の行なし・backendの確認で失敗)は
+ * BackendCheckedRefreshTokenGrant が属性に残したものを使う。再利用の検知は result='revoked' で記録し、
+ * 失効した行数を revoked_rows として detail に残す。
  *
  * 応答(ステータス・本文)は変えない。記録の失敗はリフレッシュを失敗させず report() する。
  * トークン・リフレッシュトークン・client_secret・リクエスト本文は記録しない(client_id と利用者IDだけ)。
@@ -21,6 +23,9 @@ use Throwable;
 class AuditRefreshGrant
 {
     public const ATTRIBUTE = 'mcp_refresh_outcome';
+
+    /** 使用済みのリフレッシュトークンの再利用(系列を失効した)。 */
+    public const REASON_REUSE_DETECTED = 'refresh_token_reuse_detected';
 
     /** グラントが拒否の理由を残す(同じリクエスト内。複数回の呼び出しは後のものでマージする)。 */
     public static function remember(array $outcome): void
@@ -66,7 +71,11 @@ class AuditRefreshGrant
             'reason='.$reason,
             'http='.$response->getStatusCode(),
             $error === null ? null : 'error='.$error,
+            isset($outcome['revoked_rows']) ? 'revoked_rows='.(int) $outcome['revoked_rows'] : null,
         ]);
+
+        // 再利用の検知は、系列を失効した記録(result='revoked')として残す。
+        $isReuse = $reason === self::REASON_REUSE_DETECTED;
 
         McpAuditLog::recordRefresh(
             false,
@@ -75,6 +84,7 @@ class AuditRefreshGrant
             implode('; ', $detail),
             isset($outcome['status']) ? (int) $outcome['status'] : null,
             $outcome['path'] ?? null,
+            $isReuse ? McpAuditLog::RESULT_REVOKED : null,
         );
     }
 

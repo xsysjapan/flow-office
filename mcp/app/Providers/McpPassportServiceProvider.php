@@ -4,9 +4,9 @@ namespace App\Providers;
 
 use App\OAuth\Grants\BackendCheckedRefreshTokenGrant;
 use App\OAuth\Grants\S256OnlyAuthCodeGrant;
+use App\OAuth\Repositories\FamilyRefreshTokenRepository;
 use DateInterval;
 use Laravel\Passport\Bridge\AuthCodeRepository;
-use Laravel\Passport\Bridge\RefreshTokenRepository;
 use Laravel\Passport\Passport;
 use Laravel\Passport\PassportServiceProvider;
 use League\OAuth2\Server\AuthorizationServer;
@@ -44,7 +44,7 @@ class McpPassportServiceProvider extends PassportServiceProvider
     {
         return new S256OnlyAuthCodeGrant(
             $this->app->make(AuthCodeRepository::class),
-            $this->app->make(RefreshTokenRepository::class),
+            $this->app->make(FamilyRefreshTokenRepository::class),
             new DateInterval('PT10M'),
         );
     }
@@ -52,7 +52,7 @@ class McpPassportServiceProvider extends PassportServiceProvider
     protected function makeRefreshTokenGrant(): RefreshTokenGrant
     {
         return tap(new BackendCheckedRefreshTokenGrant(
-            $this->app->make(RefreshTokenRepository::class)
+            $this->app->make(FamilyRefreshTokenRepository::class)
         ), function (RefreshTokenGrant $grant): void {
             $grant->setRefreshTokenTTL(Passport::refreshTokensExpireIn());
         });

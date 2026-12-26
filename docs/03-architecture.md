@@ -488,3 +488,59 @@ Event Sourcing を適用するかどうかは、データの構造、変更頻�
 採用する設計: Attendance ドメイン=AttendanceClosingDayChanged / Leave ドメイン=HalfDayLeaveEnabled / Approval ドメイン=ApprovalRequirementChanged
 
 画面上に「システム設定」というメニューが存在すること自体は問題ない。内部的にはそれぞれの業務ドメインに対する Command を実行する画面として実装する。
+
+## 3.12 イベント・監査ログに秘密を入れない
+
+変更セット `20261226-event-secret-guard`。
+
+### 方針
+
+パスワード(ハッシュを含む)・トークンの値・秘密鍵・APIキー・確認コード等の秘密を、イベント・コマンドの永続化
+(`stored_events`)・監査ログ・ログ・例外メッセージに入れない。必要な場合は次のいずれかにする。
+
+- トークンの**ID**(例: `personalAccessTokenId`)を入れる。
+- 「設定済み」の印(真偽値。例: `hasPassword`)だけを入れる。
+
+秘密の置き場は既存の流儀に従う。
+
+- 暗号化して保存する値: モデルの `encrypted` キャスト(例: `ExternalIntegrationConnection` の `access_token`・`client_secret`)。
+- 専用のテーブルに置き、業務のイベントには載せない。
+- 照合だけが必要な値: 鍵付きハッシュ(HMAC-SHA256、`AuthenticationKeyHasher`)。平文は保存しない。
+
+### 許可リスト(例外)
+
+秘密を示す名前の項目でも、次の2種は作り直し・照合・照会に必要なためイベントに残す。どちらも平文の認証情報ではなく、
+権限を与えない値である。許可は「イベントに入れてよい」だけを意味し、監査画面では常に `[MASKED]` にする(後述)。
+
+| イベント | 項目 | 理由 |
+|---|---|---|
+| `AuthenticationKeyIssued` | `keyHash` | 鍵付きハッシュ(HMAC-SHA256)。打刻時の照合と、キーの作り直し(投影の再構築)に必要。 |
+| `DeviceAdminSessionStarted` | `registeredKeyHash` | 端末管理者のブートストラップで同時に登録する認証キーの鍵付きハッシュ。`keyHash` と同じ理由。 |
+| `AssetRegistered` | `qrToken` | 備品のQR識別子。認証ではなく備品の照会に使い、作り直しに必要。 |
+| `AssetQrCodeReissued` | `qrToken` | 再発行後の備品のQR識別子。`AssetRegistered.qrToken` と同じ理由。 |
+
+許可リストの正は `backend/app/Domain/EventSourcing/SensitiveKeyPolicy.php` の `ALLOWED_SENSITIVE_FIELDS`
+(イベントの短縮名 → 項目名 → 理由)。
+
+**例外を足す手順**: (1) `ALLOWED_SENSITIVE_FIELDS` へ理由つきで追加する。(2) この節の表へ追記する。
+(3) 追加したイベントの項目が検査で通ることを確かめる。例外は変更セットで理由を示す。
+
+### 判定(SensitiveKeyPolicy)
+
+項目名(camelCase・snake_case・kebab-case)を単語に分けて判定する。
+- 除外: 末尾の単語が `id`・`ids`・`count`・`counts`(IDや件数)、先頭の単語が `is`・`has`(真偽値)。
+- 秘密を示す語: `password`・`secret`・`token`(`tokens` を含む)・`credential`・`otp`・`passcode`、`apiKey`・`privateKey`・`keyHash`
+  (`api`+`key`・`private`+`key`・`key`+`hash` の連続)。`qrToken` は `token` に含まれる。
+
+### 機械的な検査
+
+`tests/Unit/Architecture/EventPayloadSecretGuardTest.php` が `app/Domain/**/Events/` の全イベントのコンストラクタ項目名を
+リフレクションで走査し、秘密を示す名前で許可リストに無いものがあれば失敗する(失敗メッセージにクラス名・項目名・この節と
+許可リストの場所を示す)。許可リストの項目が実在し秘密を示す名前であることも確かめる。検査そのものが効くことは、
+秘密を示す名前を持つテスト用のイベントで確かめる。判定規則の単体テストは `tests/Unit/EventSourcing/SensitiveKeyPolicyTest.php`。
+
+### 監査画面のマスク
+
+監査ログAPI(`GET /api/admin/audit-log` と CSV 出力)は、`payload` のうち秘密を示す名前の項目(入れ子・配列の中も再帰)を
+`[MASKED]` に置き換えて返す(値が null の項目も対象)。ID・通常の項目・イベント種別・日時・操作経路は変わらない。
+保存済みのイベント・他のAPI・ReadModel・認証キーの照合・備品QRの照会・作り直しは変えない(表示の変換のみ)。

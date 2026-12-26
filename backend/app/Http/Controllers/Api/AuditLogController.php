@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Domain\EventSourcing\SensitiveKeyPolicy;
 use App\Http\Resources\AuditLogEventResource;
 use App\Support\OperationContext;
 use Illuminate\Database\Eloquent\Builder;
@@ -178,8 +179,28 @@ class AuditLogController extends Controller
                 'event_type' => $event->event_class,
                 'operation_route' => $event->meta_data['operation_route'] ?? null,
                 'integration_client_type' => $event->meta_data['integration_client_type'] ?? null,
-                'payload' => $event->event_properties,
+                'payload' => $this->maskSensitive($event->event_properties),
                 'occurred_at' => Carbon::parse($event->created_at),
             ]);
+    }
+
+    /**
+     * 秘密を示す名前の項目(入れ子・配列の中も再帰)を [MASKED] にする。値が null の項目も対象にする。
+     * 許可リストの項目(keyHash・registeredKeyHash・qrToken)も監査画面では見せない。保存済みのイベントは変えない。
+     */
+    private function maskSensitive(mixed $value): mixed
+    {
+        if (! is_array($value)) {
+            return $value;
+        }
+
+        $masked = [];
+        foreach ($value as $key => $item) {
+            $masked[$key] = is_string($key) && SensitiveKeyPolicy::isSensitive($key)
+                ? SensitiveKeyPolicy::MASK
+                : $this->maskSensitive($item);
+        }
+
+        return $masked;
     }
 }

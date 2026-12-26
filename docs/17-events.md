@@ -6,6 +6,9 @@
 `stored_events.event_type` に記録するイベント種別の一覧。新しいイベントを追加する際は
 [add-domain-event スキル](../.claude/skills/add-domain-event/SKILL.md) を参照する。
 
+イベントには秘密(パスワード・トークンの値・秘密鍵・APIキー・確認コード等)を入れない。例外は許可リストに理由つきで
+載せたものだけ(認証キーの`keyHash`・備品の`qrToken`など)。詳細は [docs/03-architecture.md](./03-architecture.md) 3.12。
+
 ## User
 
 - `user.logged_in`
@@ -183,6 +186,8 @@
   20261224-punch-time-specified。過去の`recorded`は運用コマンド`attendance:backfill-punch-time-specified`で
   `device:*`・`system`・`integration*`を`false`に作り直す。`source=web`は`punchedAt`の秒以下が全て0なら`true`、
   0でなければ`false`に作り直す)を追加。
+  旧移行で、訂正の打刻に同じ内容の記録が重複して付いたもの(変更セット20261226-punch-duplicate-recorded-event)は、
+  同じ運用コマンドで`stored_events`から取り除く(記録イベントを削除するのはこの補正だけ。通常の経路では削除しない)。
   payloadに`deviceId`/`authenticationKeyId`/`actorUserId`/
   `integrationId`/`isOffline`/`idempotencyKey`/`requestId`を追加。docs/23〜docs/25の端末・
   認証キー・アプリ連携経由の打刻に対応するための追記であり、イベント種別自体は増やさない。

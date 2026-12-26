@@ -58,6 +58,9 @@ database/        migrations(タイムスタンプ順、素朴なLaravel構成) /
   永続化と同じ処理内で呼ばれる。再生にはSpatie標準の`event-sourcing:replay`を使用する。
 - CommandHandlerは検証の上で必ず1つ以上のイベントを`stored_events`に追記する。イベントを
   書かない状態変更は作らない。
+- イベント・コマンド・監査ログ・ログ・例外に秘密(パスワード・トークンの値・秘密鍵・APIキー等)を入れない。
+  方針と例外の手順は`docs/03-architecture.md` 3.12、判定と許可リストは`App\Domain\EventSourcing\SensitiveKeyPolicy`、
+  機械的な検査は`tests/Unit/Architecture/EventPayloadSecretGuardTest.php`。
 
 ### spatie/laravel-event-sourcing への移行(完了)
 
