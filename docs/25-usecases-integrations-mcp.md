@@ -716,9 +716,10 @@ Passport v13の標準定義(`2026_12_21_000004`)。`client_id`はFK制約を付�
 | expires_at | datetime | nullable | 有効期限(既定15分) |
 | created_at・updated_at | timestamp | | |
 
-### oauth_refresh_tokens(リフレッシュトークン。Passport標準)
+### oauth_refresh_tokens(リフレッシュトークン。Passport標準+系列の列)
 
-Passport v13の標準定義(`2026_12_21_000005`)。
+Passport v13の標準定義(`2026_12_21_000005`)に、リフレッシュトークンの系列・再利用検知の列を`2026_12_26_000001`で足した
+(変更セット `20261226-refresh-token-reuse-detection`。既存の行はバックフィルしない)。
 
 | カラム | 型 | 制約 | 用途 |
 |---|---|---|---|
@@ -726,6 +727,13 @@ Passport v13の標準定義(`2026_12_21_000005`)。
 | access_token_id | char(80) | index | 対応するアクセストークン(`oauth_access_tokens.id`) |
 | revoked | boolean | | 失効フラグ |
 | expires_at | datetime | nullable | 有効期限(既定30日) |
+| family_id | char(80) | nullable、index | 系列のID。認可コード交換で発行した最初のトークンのIDを持ち、更新の後継は親の系列を引き継ぐ。再利用の検知は同じ系列を全て失効する |
+| parent_id | char(80) | nullable | 更新で入れ替えた親のID |
+| used_at | timestamp | nullable | 更新で入れ替えられた(使用済みの)日時。使用済みのトークンの再送=再利用 |
+| revoked_reason | varchar(40) | nullable | 失効の理由。`rotated`(更新で入れ替えた)・`reuse_detected`(再利用の検知で系列を失効)・`revoked_other`(backendの失効・クライアントの削除など) |
+
+- 失効済みの行は削除しない(再利用の検知のため)。`passport:purge`はスケジュールしない。
+- 系列のない既存の行(列が空)は、最初の更新で自分のIDを系列にする。失効済みで系列のない既存の行は、入れ替えかどうか判別できないため、再利用の検知の対象外(拒否するだけ)。
 
 ### mcp_audit_logs(MCPツール呼び出しの技術的な監査ログ。モデル`McpAuditLog`)
 
@@ -750,7 +758,9 @@ Passport v13の標準定義(`2026_12_21_000005`)。
 
 - 索引: `created_at`(`mcp_audit_logs_created_at_index`)、`(mcp_user_id, created_at)`(`mcp_audit_logs_user_created_index`)
 - リフレッシュの記録(`tool_name='oauth/refresh'`。変更セット `20261225-mcp-refresh-diagnostics`): `/oauth/token`の`grant_type=refresh_token`の結果を、成功・失敗とも1回につき1行残す(`App\Http\Middleware\AuditRefreshGrant`)。
-  成功は`result='success'`・`detail='http=200'`。失敗は`result='failed'`で、`detail`に理由コード(`invalid_client_not_found`・`invalid_client_auth_failed`・`client_id_missing`・`invalid_request`・`invalid_target`・`refresh_token_invalid`・`backend_link_missing`・`backend_check_failed`・`invalid_scope`)。`client_id`は分かる場合に残し、`mcp_user_id`は利用者が分かる場合(リフレッシュトークンから引けた場合)に残す。
+  成功は`result='success'`・`detail='http=200'`。失敗は`result='failed'`で、`detail`に理由コード(`invalid_client_not_found`・`invalid_client_auth_failed`・`client_id_missing`・`invalid_request`・`invalid_target`・`invalid_scope`・`backend_link_missing`・`backend_check_failed`・`refresh_token_reuse_detected`・`refresh_token_expired`・`refresh_token_revoked`・`refresh_token_client_mismatch`・`refresh_token_malformed`・`refresh_token_invalid`)。
+  `refresh_token_invalid`は、上のどれにも当たらない判別できない不正(行が無い等)。`client_id`は分かる場合に残し、`mcp_user_id`は利用者が分かる場合(リフレッシュトークンから引けた場合)に残す。
+  再利用の検知(`refresh_token_reuse_detected`)は、系列の失効を伴うので`result='revoked'`で残す。`detail`は`reason=refresh_token_reuse_detected; http=400; error=invalid_grant; revoked_rows=N`(`N`は失効したリフレッシュトークンの行とアクセストークンの行の合計)。猶予は設けない。
   `backend_status`・`backend_path`は、連携の確認(`backend_check_failed`)で失敗したときだけ入る。トークン・リフレッシュトークン・`client_secret`・リクエスト本文は残さない。記録の失敗はリフレッシュの応答を変えず、`report()`する。
   理由コードの意味と次にすることは docs/27 の「MCP連携が401になったとき」②を参照。
   `backend_check_failed`では、従来どおり同じ時刻に`result='revoked'`の行(`tool_name='oauth/refresh'`)も残る。

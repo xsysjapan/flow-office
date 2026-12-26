@@ -23,9 +23,11 @@ class ClientDeleter
     {
         DB::transaction(function () use ($clientId): void {
             // リフレッシュトークンは client_id を持たないため、そのクライアントのアクセストークン経由で絞る
+            // 使用済み(rotated)の行はそのまま残す。未失効の行だけを revoked_other にする(系列の失効はしない)。
             Passport::refreshToken()->newQuery()
                 ->whereIn('access_token_id', Passport::token()->newQuery()->select('id')->where('client_id', $clientId))
-                ->update(['revoked' => true]);
+                ->where('revoked', false)
+                ->update(['revoked' => true, 'revoked_reason' => 'revoked_other']);
             Passport::token()->newQuery()->where('client_id', $clientId)->update(['revoked' => true]);
             Passport::authCode()->newQuery()->where('client_id', $clientId)->update(['revoked' => true]);
 

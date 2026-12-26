@@ -4,29 +4,168 @@ namespace App\OAuth\Grants;
 
 use App\Http\Middleware\AuditRefreshGrant;
 use App\Mcp\Support\BackendLinkChecker;
+use DateInterval;
+use Exception;
+use Illuminate\Support\Facades\DB;
+use Laravel\Passport\Passport;
+use League\OAuth2\Server\Entities\ClientEntityInterface;
 use League\OAuth2\Server\Exception\OAuthServerException;
 use League\OAuth2\Server\Grant\RefreshTokenGrant;
+use League\OAuth2\Server\RequestAccessTokenEvent;
+use League\OAuth2\Server\RequestEvent;
+use League\OAuth2\Server\RequestRefreshTokenEvent;
+use League\OAuth2\Server\ResponseTypes\ResponseTypeInterface;
 use Psr\Http\Message\ServerRequestInterface;
 
 /**
- * リフレッシュ時に、そのユーザー・クライアントのbackend連携が今も有効かを確かめる拡張点。
- * backendが失効条件(401、または403+account_inactive、または/access/meの403。BackendSession::needsRevocation)を
- * 返したら、Passportのトークン(access・refresh)を失効し
- * invalid_grantで拒否する。5xx・タイムアウトでは拒否しない(次のツール呼び出し時に再確認される)。
+ * リフレッシュトークンの更新。次の3点を拡張する(docs/changesets/20261226-refresh-token-reuse-detection)。
  *
- * 拒否の理由(連携の行なし/backendの確認で失敗)は、監査(AuditRefreshGrant)が理由コードとして記録できるよう
- * このリクエストの属性に残す。応答(エラーの種類・本文)は変えない。
+ * 1. バックエンド連携の確認: そのユーザー・クライアントの連携が今も有効かを確かめる(BackendLinkChecker)。
+ *    backendが失効条件(401、または403+account_inactive、または/access/meの403)を返したら、Passportのトークンを
+ *    失効(TokenRevoker)して invalid_grant で拒否する。5xx・タイムアウトでは拒否しない。
+ * 2. 系列(family)とローテーション: 更新で旧トークンを使用済み(used_at・revoked_reason='rotated')にし、
+ *    同じ系列の後継(family_id を引き継ぎ、parent_id=親)を発行する。
+ * 3. 再利用検知(猶予なし): 使用済みのトークンが再び提示されたら、同じ系列の全てのリフレッシュトークンと
+ *    そのアクセストークンを失効し(revoked_reason='reuse_detected')、invalid_grant で拒否する。
+ *
+ * 更新の順序:
+ * - 検証(復号・クライアント・期限)と状態の判定(使用済み・失効・存在しない)はロックを取らずに行う。
+ *   使用済みなら系列を失効する(このときは失効をコミットしてから拒否する)。
+ * - バックエンドの確認(HTTP)はロックを保持せずに行う。
+ * - 新旧の発行・失効は1つのDBトランザクションで、対象の行を lockForUpdate で排他しながら行う。
+ *   ロックを待った後続は、先行のコミット後の状態(使用済み)を見て再利用として扱う。
+ * - 拒否のための例外は、トランザクションの外で投げる(失効のコミットをロールバックさせない)。
+ *   トランザクション内の失敗は例外のまま全体をロールバックし、旧トークンは失効しない。
+ *
+ * 拒否の理由(監査の理由コード)は AuditRefreshGrant::remember で残す。応答(エラーの種類)は従来どおり。
  */
 class BackendCheckedRefreshTokenGrant extends RefreshTokenGrant
 {
+    private const STATE_ACTIVE = 'active';
+
+    private const STATE_MISSING = 'missing';
+
+    private const STATE_REVOKED = 'revoked';
+
+    private const STATE_REUSED = 'reused';
+
+    public function respondToAccessTokenRequest(ServerRequestInterface $request, ResponseTypeInterface $responseType, DateInterval $accessTokenTTL): ResponseTypeInterface
+    {
+        $client = $this->validateClient($request);
+        $oldRefreshToken = $this->validateOldRefreshToken($request, $client->getIdentifier());
+
+        $scopes = $this->validateScopes(
+            $this->getRequestParameter(
+                'scope',
+                $request,
+                implode(self::SCOPE_DELIMITER_STRING, $oldRefreshToken['scopes'])
+            )
+        );
+
+        // 元のスコープを超える更新は拒否する(従来どおり)。
+        foreach ($scopes as $scope) {
+            if (in_array($scope->getIdentifier(), $oldRefreshToken['scopes'], true) === false) {
+                throw OAuthServerException::invalidScope($scope->getIdentifier());
+            }
+        }
+
+        $userId = $oldRefreshToken['user_id'];
+        if (is_int($userId)) {
+            $userId = (string) $userId;
+        }
+
+        $scopes = $this->scopeRepository->finalizeScopes($scopes, $this->getIdentifier(), $client, $userId);
+
+        $result = $this->rotate($oldRefreshToken, $client, $userId, $scopes, $accessTokenTTL);
+
+        if ($result['state'] === self::STATE_REUSED) {
+            AuditRefreshGrant::remember(['reason' => 'refresh_token_reuse_detected', 'revoked_rows' => $result['revoked_rows']]);
+
+            throw OAuthServerException::invalidRefreshToken('The refresh token has already been used.');
+        }
+
+        if ($result['state'] !== self::STATE_ACTIVE) {
+            AuditRefreshGrant::remember(['reason' => $this->reasonOf($result['state'])]);
+
+            throw OAuthServerException::invalidRefreshToken('The refresh token is no longer valid.');
+        }
+
+        $accessToken = $result['access_token'];
+        $this->getEmitter()->emit(new RequestAccessTokenEvent(RequestEvent::ACCESS_TOKEN_ISSUED, $request, $accessToken));
+        $responseType->setAccessToken($accessToken);
+
+        $refreshToken = $result['refresh_token'];
+        if ($refreshToken !== null) {
+            $this->getEmitter()->emit(new RequestRefreshTokenEvent(RequestEvent::REFRESH_TOKEN_ISSUED, $request, $refreshToken));
+            $responseType->setRefreshToken($refreshToken);
+        }
+
+        return $responseType;
+    }
+
+    /**
+     * 検証(復号・クライアント・期限・状態)とバックエンドの連携の確認。ロックは取らない。
+     * 使用済みのトークンは系列を失効してから拒否する(失効はコミットされる)。
+     *
+     * @throws OAuthServerException
+     *
+     * @return array<string, mixed>
+     */
     protected function validateOldRefreshToken(ServerRequestInterface $request, string $clientId): array
     {
-        $payload = parent::validateOldRefreshToken($request, $clientId);
+        $encryptedRefreshToken = $this->getRequestParameter('refresh_token', $request)
+            ?? throw OAuthServerException::invalidRequest('refresh_token');
 
-        $userId = $payload['user_id'] ?? null;
+        try {
+            $refreshToken = $this->decrypt($encryptedRefreshToken);
+        } catch (Exception $e) {
+            AuditRefreshGrant::remember(['reason' => 'refresh_token_malformed']);
+
+            throw OAuthServerException::invalidRefreshToken('Cannot decrypt the refresh token', $e);
+        }
+
+        $data = json_decode($refreshToken, true);
+        if (! is_array($data) || ! isset($data['refresh_token_id'], $data['access_token_id'], $data['client_id'], $data['expire_time'], $data['scopes'])) {
+            AuditRefreshGrant::remember(['reason' => 'refresh_token_malformed']);
+
+            throw OAuthServerException::invalidRefreshToken('The refresh token is malformed.');
+        }
+
+        if ($data['client_id'] !== $clientId) {
+            $this->getEmitter()->emit(new RequestEvent(RequestEvent::REFRESH_TOKEN_CLIENT_FAILED, $request));
+            AuditRefreshGrant::remember(['reason' => 'refresh_token_client_mismatch']);
+
+            throw OAuthServerException::invalidRefreshToken('Token is not linked to client');
+        }
+
+        $userId = $data['user_id'] ?? null;
         if ($userId !== null) {
             AuditRefreshGrant::remember(['user_id' => (int) $userId]);
+        }
 
+        if ($data['expire_time'] < time()) {
+            AuditRefreshGrant::remember(['reason' => 'refresh_token_expired']);
+
+            throw OAuthServerException::invalidRefreshToken('Token has expired');
+        }
+
+        $state = $this->stateOf(Passport::refreshToken()->newQuery()->whereKey($data['refresh_token_id'])->first());
+
+        if ($state === self::STATE_REUSED) {
+            $revokedRows = $this->revokeFamilyOf((string) $data['refresh_token_id']);
+            AuditRefreshGrant::remember(['reason' => 'refresh_token_reuse_detected', 'revoked_rows' => $revokedRows]);
+
+            throw OAuthServerException::invalidRefreshToken('The refresh token has already been used.');
+        }
+
+        if ($state !== self::STATE_ACTIVE) {
+            AuditRefreshGrant::remember(['reason' => $this->reasonOf($state)]);
+
+            throw OAuthServerException::invalidRefreshToken('The refresh token is no longer valid.');
+        }
+
+        // バックエンドの確認はロックを保持せずに行う。確定時のロック内で状態を再検査する。
+        if ($userId !== null) {
             $check = app(BackendLinkChecker::class)->check((int) $userId, $clientId);
             if (! $check['valid']) {
                 AuditRefreshGrant::remember(['reason' => $check['reason'], 'status' => $check['status'], 'path' => $check['path']]);
@@ -35,6 +174,128 @@ class BackendCheckedRefreshTokenGrant extends RefreshTokenGrant
             }
         }
 
-        return $payload;
+        return $data;
+    }
+
+    /**
+     * 更新を1つのトランザクションで確定する。対象の行を排他ロックし、状態を再検査してから
+     * 旧トークンの使用済み化・新しいアクセストークン・後継のリフレッシュトークンを行う。
+     * 再利用(ロックを待った後続を含む)は、系列の失効をコミットしたうえで結果を返す(例外は投げない)。
+     *
+     * @param  array<string, mixed>  $oldRefreshToken
+     * @param  array<int, \League\OAuth2\Server\Entities\ScopeEntityInterface>  $scopes
+     *
+     * @return array{state: string, revoked_rows?: int, access_token?: \League\OAuth2\Server\Entities\AccessTokenEntityInterface, refresh_token?: ?\League\OAuth2\Server\Entities\RefreshTokenEntityInterface}
+     */
+    private function rotate(array $oldRefreshToken, ClientEntityInterface $client, ?string $userId, array $scopes, DateInterval $accessTokenTTL): array
+    {
+        return DB::transaction(function () use ($oldRefreshToken, $client, $userId, $scopes, $accessTokenTTL): array {
+            $row = Passport::refreshToken()->newQuery()
+                ->whereKey($oldRefreshToken['refresh_token_id'])
+                ->lockForUpdate()
+                ->first();
+
+            $state = $this->stateOf($row);
+
+            if ($state === self::STATE_REUSED) {
+                return ['state' => $state, 'revoked_rows' => $this->revokeFamily($row->family_id ?? $row->id)];
+            }
+
+            if ($state !== self::STATE_ACTIVE) {
+                return ['state' => $state];
+            }
+
+            // 系列のない既存の行は、初めての更新で自分のIDを系列にする(決定7)。
+            $familyId = $row->family_id ?? $row->id;
+
+            $this->accessTokenRepository->revokeAccessToken($row->access_token_id);
+            Passport::refreshToken()->newQuery()->whereKey($row->id)->update([
+                'family_id' => $familyId,
+                'revoked' => true,
+                'used_at' => now(),
+                'revoked_reason' => 'rotated',
+            ]);
+
+            $accessToken = $this->issueAccessToken($accessTokenTTL, $client, $userId, $scopes);
+            $refreshToken = $this->issueRefreshToken($accessToken);
+
+            if ($refreshToken !== null) {
+                Passport::refreshToken()->newQuery()->whereKey($refreshToken->getIdentifier())->update([
+                    'family_id' => $familyId,
+                    'parent_id' => $row->id,
+                ]);
+            }
+
+            return ['state' => self::STATE_ACTIVE, 'access_token' => $accessToken, 'refresh_token' => $refreshToken];
+        });
+    }
+
+    /**
+     * 行の状態。使用済み(used_at あり)を失効より先に判定する(ローテーションで失効した行は再利用とみなす)。
+     * アクセストークンが無い行は、リフレッシュできないので失効扱いにする(League の isRefreshTokenRevoked と同じ)。
+     */
+    private function stateOf(?object $row): string
+    {
+        if ($row === null) {
+            return self::STATE_MISSING;
+        }
+
+        if ($row->used_at !== null) {
+            return self::STATE_REUSED;
+        }
+
+        if ($row->revoked || ! Passport::token()->newQuery()->whereKey($row->access_token_id)->exists()) {
+            return self::STATE_REVOKED;
+        }
+
+        return self::STATE_ACTIVE;
+    }
+
+    private function reasonOf(string $state): string
+    {
+        return match ($state) {
+            self::STATE_REUSED => 'refresh_token_reuse_detected',
+            self::STATE_REVOKED => 'refresh_token_revoked',
+            default => 'refresh_token_invalid',
+        };
+    }
+
+    /** 使用済みのトークンの系列を、ロックを取ってから失効する(トランザクションの中で呼ぶ・コミットする)。 */
+    private function revokeFamilyOf(string $refreshTokenId): int
+    {
+        return DB::transaction(function () use ($refreshTokenId): int {
+            $row = Passport::refreshToken()->newQuery()->whereKey($refreshTokenId)->lockForUpdate()->first();
+
+            return $row === null ? 0 : $this->revokeFamily($row->family_id ?? $row->id);
+        });
+    }
+
+    /**
+     * 系列の未失効のリフレッシュトークンと、そのアクセストークンを失効する(revoked_reason='reuse_detected')。
+     * 使用済み(rotated)の行はそのまま残す。戻り値は失効した行数(リフレッシュ・アクセストークンの合計)。
+     */
+    private function revokeFamily(string $familyId): int
+    {
+        $rows = Passport::refreshToken()->newQuery()
+            ->where('family_id', $familyId)
+            ->where('revoked', false)
+            ->orderBy('id')
+            ->lockForUpdate()
+            ->get(['id', 'access_token_id']);
+
+        if ($rows->isEmpty()) {
+            return 0;
+        }
+
+        $refreshRows = Passport::refreshToken()->newQuery()
+            ->whereIn('id', $rows->pluck('id'))
+            ->update(['revoked' => true, 'revoked_reason' => 'reuse_detected']);
+
+        $accessRows = Passport::token()->newQuery()
+            ->whereIn('id', $rows->pluck('access_token_id'))
+            ->where('revoked', false)
+            ->update(['revoked' => true]);
+
+        return $refreshRows + $accessRows;
     }
 }
