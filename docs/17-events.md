@@ -183,6 +183,8 @@
   20261224-punch-time-specified。過去の`recorded`は運用コマンド`attendance:backfill-punch-time-specified`で
   `device:*`・`system`・`integration*`を`false`に作り直す。`source=web`は`punchedAt`の秒以下が全て0なら`true`、
   0でなければ`false`に作り直す)を追加。
+  旧移行で、訂正の打刻に同じ内容の記録が重複して付いたもの(変更セット20261226-punch-duplicate-recorded-event)は、
+  同じ運用コマンドで`stored_events`から取り除く(記録イベントを削除するのはこの補正だけ。通常の経路では削除しない)。
   payloadに`deviceId`/`authenticationKeyId`/`actorUserId`/
   `integrationId`/`isOffline`/`idempotencyKey`/`requestId`を追加。docs/23〜docs/25の端末・
   認証キー・アプリ連携経由の打刻に対応するための追記であり、イベント種別自体は増やさない。
