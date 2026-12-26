@@ -164,3 +164,4 @@
 | [20261225-mcp-refresh-diagnostics](./20261225-mcp-refresh-diagnostics/spec.md) | MCPの401の調査を可能にする(リフレッシュ失敗の記録・401応答の標準化・手順書) | 完了 |
 | [20261226-integration-revoked-token-id](./20261226-integration-revoked-token-id/spec.md) | 連携の失効後、再生でもトークンIDを空にする(打刻移行が止まった不具合の修正) | 完了 |
 | [20261226-event-secret-guard](./20261226-event-secret-guard/spec.md) | イベントに秘密を入れない仕組み(方針の明文化・機械的な検査・監査画面のマスク) | ユーザー確認待ち |
+| [20261226-punch-duplicate-recorded-event](./20261226-punch-duplicate-recorded-event/spec.md) | 旧システム移行で重複した打刻の記録イベントを取り除く(打刻移行に組み込み) | ユーザー確認待ち |
