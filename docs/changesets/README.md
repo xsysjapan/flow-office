@@ -166,3 +166,4 @@
 | [20261226-event-secret-guard](./20261226-event-secret-guard/spec.md) | イベントに秘密を入れない仕組み(方針の明文化・機械的な検査・監査画面のマスク) | 完了 |
 | [20261226-punch-duplicate-recorded-event](./20261226-punch-duplicate-recorded-event/spec.md) | 旧システム移行で重複した打刻の記録イベントを取り除く(打刻移行に組み込み) | 完了(本番の実行はデプロイ後、許可を得て) |
 | [20261226-refresh-token-reuse-detection](./20261226-refresh-token-reuse-detection/spec.md) | リフレッシュトークンの再利用検知と、ローテーションの原子化(猶予なし) | 完了 |
+| [20261226-mcp-refresh-trace](./20261226-mcp-refresh-trace/spec.md) | リフレッシュ要求の詳細な記録(Museの再送の原因をDBだけで切り分ける) | ユーザー確認待ち |
