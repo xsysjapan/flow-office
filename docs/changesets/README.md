@@ -165,3 +165,4 @@
 | [20261226-integration-revoked-token-id](./20261226-integration-revoked-token-id/spec.md) | 連携の失効後、再生でもトークンIDを空にする(打刻移行が止まった不具合の修正) | 完了 |
 | [20261226-event-secret-guard](./20261226-event-secret-guard/spec.md) | イベントに秘密を入れない仕組み(方針の明文化・機械的な検査・監査画面のマスク) | ユーザー確認待ち |
 | [20261226-punch-duplicate-recorded-event](./20261226-punch-duplicate-recorded-event/spec.md) | 旧システム移行で重複した打刻の記録イベントを取り除く(打刻移行に組み込み) | ユーザー確認待ち |
+| [20261226-refresh-token-reuse-detection](./20261226-refresh-token-reuse-detection/spec.md) | リフレッシュトークンの再利用検知と、ローテーションの原子化(猶予なし) | ユーザー確認待ち |
