@@ -6,6 +6,9 @@
 `stored_events.event_type` に記録するイベント種別の一覧。新しいイベントを追加する際は
 [add-domain-event スキル](../.claude/skills/add-domain-event/SKILL.md) を参照する。
 
+イベントには秘密(パスワード・トークンの値・秘密鍵・APIキー・確認コード等)を入れない。例外は許可リストに理由つきで
+載せたものだけ(認証キーの`keyHash`・備品の`qrToken`など)。詳細は [docs/03-architecture.md](./03-architecture.md) 3.12。
+
 ## User
 
 - `user.logged_in`
