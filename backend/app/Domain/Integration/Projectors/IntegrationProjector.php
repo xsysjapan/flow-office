@@ -66,11 +66,19 @@ class IntegrationProjector extends Projector
             ->update(['personal_access_token_id' => $event->personalAccessTokenId]);
     }
 
+    /**
+     * 失効。失効時にトークンは削除されるため、`personal_access_token_id`もNULLにする(ライブでは外部キーの
+     * nullOnDeleteでNULLになるが、そのイベントは残らないので、作り直しでもこのイベントから再現する)。
+     */
     public function onApplicationIntegrationRevoked(ApplicationIntegrationRevoked $event): void
     {
         ApplicationIntegration::query()
             ->whereKey($event->aggregateRootUuid())
-            ->update(['status' => 'revoked', 'revoked_reason' => $event->reason]);
+            ->update([
+                'status' => 'revoked',
+                'revoked_reason' => $event->reason,
+                'personal_access_token_id' => null,
+            ]);
     }
 
     /**
