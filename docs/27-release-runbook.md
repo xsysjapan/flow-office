@@ -1241,6 +1241,88 @@ ORDER BY next_attempt_at;
 `last_status`が404なら、backendが`/integrations/mcp-link/revoke`を未デプロイ。429なら`mcp-link-revoke`のレート制限、5xxはbackendのログを確認する。
 `last_status`がnullならタイムアウト・接続失敗(ネットワーク)。
 
+**⑪ リフレッシュ要求の詳細な記録(一時的な調査用テーブル。変更セット `20261227-refresh-attempt-log`)**
+
+`oauth_refresh_attempts`(mcp のDBのみ・画面なし・外部キーなし)は、`/oauth/token` の `grant_type=refresh_token` の要求1回につき1行を残す。
+`mcp_audit_logs`(②)の`oauth/refresh`の行と`request_id`で突き合わせられる。処理時間・受信と完了の時刻・トークンの世代・接続元を見るためのもので、
+**自動削除はしない**。調査が終わったら手で削除する(下の「後片付け」)。トークン・リフレッシュトークン・`client_secret`・リクエスト本文は残さない。
+
+| 列 | 型 | 意味 |
+|---|---|---|
+| request_id | char(36) | `mcp_audit_logs.request_id` と同じ値(突き合わせ用。索引あり) |
+| received_at | datetime(3) | 受信時刻(`/oauth/token` のミドルウェアの先頭。索引あり) |
+| finished_at | datetime(3) | 応答を作った時刻 |
+| duration_ms | int | 処理全体の所要(ミリ秒) |
+| backend_check_ms | int・null可 | backend の連携確認(`/access/me`)の所要。確認を呼ばなかった場合はnull |
+| outcome | varchar(16) | `success`・`failed`・`revoked`(再利用の検知で系列を失効)。`mcp_audit_logs.result`と同じ |
+| reason | varchar(64)・null可 | 理由コード(`mcp_audit_logs.detail`と同じ。成功はnull) |
+| http_status | smallint | 応答のHTTPステータス |
+| client_id | varchar(64)・null可 | OAuthクライアントのID(分かる場合) |
+| mcp_user_id | bigint・null可 | 利用者(リフレッシュトークンから引けた場合) |
+| family_id | char(80)・null可 | 提示されたトークンの系列のID(リフレッシュトークンのIDそのもの。`oauth_refresh_tokens.family_id`と同じ) |
+| generation | smallint・null可 | 系列の初代からの世代(初代=0。系列のない旧行はnull) |
+| token_ref | char(16)・null可 | 提示されたリフレッシュトークンのIDのSHA-256の先頭16桁(一方向の短い印。同じトークンの要求を突き合わせる。索引あり) |
+| new_token_ref | char(16)・null可 | 成功時に発行した後継の印(次の要求の`token_ref`と一致する) |
+| presented_state | varchar(16)・null可 | 提示された行の状態。`active`・`rotated`(使用済み)・`revoked`・`expired`(期限切れ。行は見ていない)・`unknown`(行が無い) |
+| seconds_since_used | decimal(12,3)・null可 | `rotated`のとき、その行が入れ替えられてから経った秒。`used_at`は秒精度のため、小数部は目安 |
+| inflight_same_token | smallint・null可 | 受信時に、同じ`token_ref`の処理中の要求の数(自分を除く。60秒のキャッシュで数える。取れなければnull) |
+| remote_ip | varchar(45)・null可 | 接続元のアドレス(`REMOTE_ADDR`) |
+| forwarded_for | varchar(255)・null可 | `X-Forwarded-For` の先頭1つ |
+| user_agent | varchar(255)・null可 | `User-Agent`(255字まで) |
+| http_protocol | varchar(16)・null可 | `HTTP/1.1` 等 |
+| connection_header | varchar(64)・null可 | `Connection` ヘッダ |
+| content_length | bigint・null可 | `Content-Length` ヘッダ |
+
+**判別のしかた**(同じ`token_ref`の2行を`received_at`順に並べる)。`gap_ms`は「前の完了」から「後の受信」までの差(負なら並行)。
+
+```sql
+-- mcp DB。同じ token_ref の要求の組を受信順に並べ、前の完了と後の受信の差(gap_ms)を出す(MySQL)
+SELECT a.token_ref,
+       a.received_at AS first_received_at, a.finished_at AS first_finished_at,
+       a.duration_ms AS first_duration_ms, a.outcome AS first_outcome,
+       a.remote_ip AS first_remote_ip, a.user_agent AS first_user_agent,
+       b.received_at AS next_received_at, b.outcome AS next_outcome, b.reason AS next_reason,
+       b.seconds_since_used, b.inflight_same_token AS next_inflight,
+       b.remote_ip AS next_remote_ip, b.user_agent AS next_user_agent,
+       TIMESTAMPDIFF(MICROSECOND, a.finished_at, b.received_at) / 1000 AS gap_ms
+FROM oauth_refresh_attempts AS a
+JOIN oauth_refresh_attempts AS b
+  ON b.token_ref = a.token_ref
+ AND b.received_at > a.received_at
+WHERE a.token_ref = ?            -- 調べたい token_ref(下の一覧で選ぶ)
+ORDER BY a.received_at, b.received_at;
+
+-- 同じ token_ref が2回以上提示された組の一覧(新しい順)
+SELECT token_ref, COUNT(*) AS n, MIN(received_at) AS first_at, MAX(received_at) AS last_at
+FROM oauth_refresh_attempts
+WHERE token_ref IS NOT NULL
+GROUP BY token_ref
+HAVING COUNT(*) > 1
+ORDER BY last_at DESC
+LIMIT 50;
+```
+
+- **応答のタイムアウトからの再試行**: 初回の`duration_ms`が大きい(相手の待ち時間を超える)。再送の`received_at`が初回の`finished_at`の直前か、それ以降。再送の`seconds_since_used`が初回の`duration_ms`に近い。
+- **並行する更新**: 同じ`token_ref`の2要求の`received_at`がほぼ同時(後の受信が前の完了より前=`gap_ms`が負)。`inflight_same_token`が1以上。
+- **古い保存の再送**: 初回の完了後に十分な間をおいての再送(`seconds_since_used`が数十秒以上)。`user_agent`・`remote_ip`が初回と違えば、別の端末・ワーカーの可能性。
+
+```sql
+-- 同時の要求が取れた行(並行の候補)
+SELECT received_at, finished_at, duration_ms, token_ref, outcome, reason, inflight_same_token, remote_ip
+FROM oauth_refresh_attempts
+WHERE inflight_same_token >= 1
+ORDER BY received_at DESC;
+```
+
+**後片付け**: 調査が終わったら、テーブルを削除する(自動削除は実装していない)。`mcp:prune-audit-logs` の対象ではない。
+
+```sql
+-- mcp DB。調査後に実行する
+DROP TABLE oauth_refresh_attempts;
+```
+
+マイグレーションの記録も消すなら、`php artisan migrate:rollback --path=database/migrations/2026_12_27_000001_create_oauth_refresh_attempts_table.php`(テーブルを作り直さない限り実行は不要)。
+
 ## 6. cron設定
 
 3アプリとも常駐ワーカーを前提にしない。各アプリのcrontabに**1行だけ**登録する

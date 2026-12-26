@@ -764,6 +764,7 @@ Passport v13の標準定義(`2026_12_21_000005`)に、リフレッシュトー�
   `backend_status`・`backend_path`は、連携の確認(`backend_check_failed`)で失敗したときだけ入る。トークン・リフレッシュトークン・`client_secret`・リクエスト本文は残さない。記録の失敗はリフレッシュの応答を変えず、`report()`する。
   理由コードの意味と次にすることは docs/27 の「MCP連携が401になったとき」②を参照。
   `backend_check_failed`では、従来どおり同じ時刻に`result='revoked'`の行(`tool_name='oauth/refresh'`)も残る。
+  リフレッシュ1回につき1行の詳細な記録は`oauth_refresh_attempts`(調査用・一時的。`request_id`で`mcp_audit_logs`と突き合わせる。自動削除なし・画面なし)。列と判別のSQLは docs/27 の「MCP連携が401になったとき」⑪。
 
 ## 操作主体・操作経路の監査
 

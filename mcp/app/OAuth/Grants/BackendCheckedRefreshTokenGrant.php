@@ -4,8 +4,10 @@ namespace App\OAuth\Grants;
 
 use App\Http\Middleware\AuditRefreshGrant;
 use App\Mcp\Support\BackendLinkChecker;
+use Carbon\Carbon;
 use DateInterval;
 use Exception;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Laravel\Passport\Passport;
 use League\OAuth2\Server\Entities\ClientEntityInterface;
@@ -16,6 +18,7 @@ use League\OAuth2\Server\RequestEvent;
 use League\OAuth2\Server\RequestRefreshTokenEvent;
 use League\OAuth2\Server\ResponseTypes\ResponseTypeInterface;
 use Psr\Http\Message\ServerRequestInterface;
+use Throwable;
 
 /**
  * リフレッシュトークンの更新。次の3点を拡張する(docs/changesets/20261226-refresh-token-reuse-detection)。
@@ -49,7 +52,24 @@ class BackendCheckedRefreshTokenGrant extends RefreshTokenGrant
 
     private const STATE_REUSED = 'reused';
 
+    /** 同じトークンの処理中の要求を数えるキーの接頭辞(キャッシュ・TTL 60秒)。 */
+    private const INFLIGHT_PREFIX = 'refresh-inflight:';
+
+    private const INFLIGHT_TTL_SECONDS = 60;
+
+    /** 処理中の要求として数えたキャッシュのキー(finally で減らす)。 */
+    private ?string $inflightKey = null;
+
     public function respondToAccessTokenRequest(ServerRequestInterface $request, ResponseTypeInterface $responseType, DateInterval $accessTokenTTL): ResponseTypeInterface
+    {
+        try {
+            return $this->respond($request, $responseType, $accessTokenTTL);
+        } finally {
+            $this->leaveInflight();
+        }
+    }
+
+    private function respond(ServerRequestInterface $request, ResponseTypeInterface $responseType, DateInterval $accessTokenTTL): ResponseTypeInterface
     {
         $client = $this->validateClient($request);
         $oldRefreshToken = $this->validateOldRefreshToken($request, $client->getIdentifier());
@@ -96,6 +116,7 @@ class BackendCheckedRefreshTokenGrant extends RefreshTokenGrant
 
         $refreshToken = $result['refresh_token'];
         if ($refreshToken !== null) {
+            AuditRefreshGrant::remember(['new_token_ref' => $this->tokenRefOf($refreshToken->getIdentifier())]);
             $this->getEmitter()->emit(new RequestRefreshTokenEvent(RequestEvent::REFRESH_TOKEN_ISSUED, $request, $refreshToken));
             $responseType->setRefreshToken($refreshToken);
         }
@@ -143,13 +164,19 @@ class BackendCheckedRefreshTokenGrant extends RefreshTokenGrant
             AuditRefreshGrant::remember(['user_id' => (int) $userId]);
         }
 
+        // 同じトークンの処理中の要求を数える(受信時の件数を監査に残す。減らすのは respondToAccessTokenRequest の finally)。
+        $tokenRef = $this->tokenRefOf((string) $data['refresh_token_id']);
+        AuditRefreshGrant::remember(['token_ref' => $tokenRef, 'inflight_same_token' => $this->enterInflight($tokenRef)]);
+
         if ($data['expire_time'] < time()) {
-            AuditRefreshGrant::remember(['reason' => 'refresh_token_expired']);
+            AuditRefreshGrant::remember(['reason' => 'refresh_token_expired', 'presented_state' => 'expired']);
 
             throw OAuthServerException::invalidRefreshToken('Token has expired');
         }
 
-        $state = $this->stateOf(Passport::refreshToken()->newQuery()->whereKey($data['refresh_token_id'])->first());
+        $row = Passport::refreshToken()->newQuery()->whereKey($data['refresh_token_id'])->first();
+        $state = $this->stateOf($row);
+        $this->rememberRow($state, $row);
 
         if ($state === self::STATE_REUSED) {
             $revokedRows = $this->revokeFamilyOf((string) $data['refresh_token_id']);
@@ -166,7 +193,9 @@ class BackendCheckedRefreshTokenGrant extends RefreshTokenGrant
 
         // バックエンドの確認はロックを保持せずに行う。確定時のロック内で状態を再検査する。
         if ($userId !== null) {
+            $checkStartedAt = microtime(true);
             $check = app(BackendLinkChecker::class)->check((int) $userId, $clientId);
+            AuditRefreshGrant::remember(['backend_check_ms' => (int) round((microtime(true) - $checkStartedAt) * 1000)]);
             if (! $check['valid']) {
                 AuditRefreshGrant::remember(['reason' => $check['reason'], 'status' => $check['status'], 'path' => $check['path']]);
 
@@ -198,6 +227,8 @@ class BackendCheckedRefreshTokenGrant extends RefreshTokenGrant
             $state = $this->stateOf($row);
 
             if ($state === self::STATE_REUSED) {
+                $this->rememberRow($state, $row);
+
                 return ['state' => $state, 'revoked_rows' => $this->revokeFamily($row->family_id ?? $row->id)];
             }
 
@@ -228,6 +259,112 @@ class BackendCheckedRefreshTokenGrant extends RefreshTokenGrant
 
             return ['state' => self::STATE_ACTIVE, 'access_token' => $accessToken, 'refresh_token' => $refreshToken];
         });
+    }
+
+    /**
+     * リフレッシュトークンIDの一方向の短い印(sha256の先頭16桁)。値そのものは監査に残さない。
+     */
+    private function tokenRefOf(string $refreshTokenId): string
+    {
+        return substr(hash('sha256', $refreshTokenId), 0, 16);
+    }
+
+    /**
+     * 提示された行の状態を監査の presented_state に写し、系列・世代・使用からの秒数を残す(調査用の詳細記録)。
+     * 行が無い(missing)ときは unknown。
+     */
+    private function rememberRow(string $state, ?object $row): void
+    {
+        $presented = match ($state) {
+            self::STATE_ACTIVE => 'active',
+            self::STATE_REUSED => 'rotated',
+            self::STATE_REVOKED => 'revoked',
+            default => 'unknown',
+        };
+
+        $attributes = ['presented_state' => $presented];
+
+        if ($row !== null) {
+            $attributes['family_id'] = $row->family_id;
+            $attributes['generation'] = $this->generationOf($row);
+
+            if ($presented === 'rotated' && $row->used_at !== null) {
+                $usedAt = Carbon::parse($row->used_at);
+                $attributes['seconds_since_used'] = round((now()->getTimestampMs() - $usedAt->getTimestampMs()) / 1000, 3);
+            }
+        }
+
+        AuditRefreshGrant::remember($attributes);
+    }
+
+    /**
+     * 行の世代: 系列の初代からの親の数(初代=0)。系列のない旧行は null。
+     * 系列の行を1回の問い合わせで取り、親をたどる。
+     */
+    private function generationOf(object $row): ?int
+    {
+        if ($row->family_id === null) {
+            return null;
+        }
+
+        $parents = Passport::refreshToken()->newQuery()
+            ->where('family_id', $row->family_id)
+            ->pluck('parent_id', 'id');
+
+        $generation = 0;
+        $id = $row->id;
+        $seen = [];
+        while (! isset($seen[$id]) && ($parents[$id] ?? null) !== null) {
+            $seen[$id] = true;
+            $generation++;
+            $id = $parents[$id];
+        }
+
+        return $generation;
+    }
+
+    /**
+     * 同じトークンの処理中の要求を数える(受信時の件数を返す。自分は数えない)。
+     * キャッシュが使えないときは null(要求は止めない)。
+     */
+    private function enterInflight(string $tokenRef): ?int
+    {
+        try {
+            $key = self::INFLIGHT_PREFIX.$tokenRef;
+            Cache::add($key, 0, self::INFLIGHT_TTL_SECONDS);
+            $count = Cache::increment($key);
+
+            if (! is_int($count)) {
+                return null;
+            }
+
+            $this->inflightKey = $key;
+
+            return $count - 1;
+        } catch (Throwable $e) {
+            report($e);
+
+            return null;
+        }
+    }
+
+    private function leaveInflight(): void
+    {
+        if ($this->inflightKey === null) {
+            return;
+        }
+
+        $key = $this->inflightKey;
+        $this->inflightKey = null;
+
+        try {
+            $count = Cache::decrement($key);
+            if (! is_int($count) || $count <= 0) {
+                Cache::forget($key);
+            }
+        } catch (Throwable $e) {
+            report($e);
+        }
     }
 
     /**
