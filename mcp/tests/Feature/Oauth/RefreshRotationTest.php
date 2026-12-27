@@ -3,6 +3,7 @@
 namespace Tests\Feature\Oauth;
 
 use App\Mcp\Support\BackendLinkChecker;
+use App\Mcp\Support\TokenRevoker;
 use App\Models\McpAuditLog;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
@@ -144,7 +145,7 @@ class RefreshRotationTest extends TestCase
         $this->assertNull($successor->revoked_reason);
     }
 
-    public function test_confidential_client_refresh_succeeds_with_client_authentication(): void
+    public function test_confidential_client_refresh_succeeds_with_client_authentication_and_keeps_the_same_refresh_token(): void
     {
         $tokens = $this->obtainConfidentialTokens();
         $this->fakeAccess();
@@ -154,10 +155,252 @@ class RefreshRotationTest extends TestCase
         $refreshed = $this->refresh($tokens['refresh_token'], $clientId, ['client_secret' => $tokens['secret']]);
 
         $refreshed->assertOk();
-        $this->assertNotNull($refreshed->json('refresh_token'));
-        $this->assertTrue((bool) $this->rowOf($first->id)->revoked);
-        $this->assertSame('rotated', $this->rowOf($first->id)->revoked_reason);
-        $this->assertSame($first->id, $this->successorOf($first->id)->family_id);
+        $this->assertSame($tokens['refresh_token'], $refreshed->json('refresh_token'), '入れ替えないので受け取った値と同じ');
+        $this->assertNotSame($tokens['access_token'], $refreshed->json('access_token'));
+        // 行は使用済みにならない。後継も作らない。旧アクセストークンは失効する。
+        $row = $this->rowOf($first->id);
+        $this->assertFalse((bool) $row->revoked);
+        $this->assertNull($row->used_at);
+        $this->assertNull($row->revoked_reason);
+        $this->assertCount(1, $this->refreshRowsOf($clientId));
+        // 旧アクセストークンは失効させない(有効期限まで有効。並行・連続の更新で先の応答のトークンを失効させないため)。
+        $this->assertFalse((bool) Passport::token()->newQuery()->whereKey($first->access_token_id)->value('revoked'));
+    }
+
+    /** 応答のアクセストークン(JWT)の jti(アクセストークンのID)。 */
+    private function accessTokenIdOf(string $jwt): string
+    {
+        $payload = json_decode((string) base64_decode(strtr(explode('.', $jwt)[1], '-_', '+/')), true);
+
+        return (string) $payload['jti'];
+    }
+
+    public function test_confidential_client_can_refresh_three_times_with_the_same_refresh_token_and_every_access_token_stays_valid_until_expiry(): void
+    {
+        $tokens = $this->obtainConfidentialTokens();
+        $this->fakeAccess();
+        $clientId = (string) $tokens['client']->getKey();
+        $first = $this->firstRowOf($clientId);
+        $expiresAt = $first->expires_at;
+
+        $accessTokens = [$tokens['access_token']];
+        for ($i = 0; $i < 3; $i++) {
+            $refreshed = $this->refresh($tokens['refresh_token'], $clientId, ['client_secret' => $tokens['secret']])->assertOk();
+            $this->assertSame($tokens['refresh_token'], $refreshed->json('refresh_token'));
+            $accessTokens[] = $refreshed->json('access_token');
+        }
+
+        // 発行したアクセストークンは全て別物。以前のものも有効期限まで有効のまま(失効させない)。
+        $this->assertCount(4, array_unique($accessTokens));
+        $ids = array_map(fn (string $jwt) => $this->accessTokenIdOf($jwt), $accessTokens);
+        $latest = array_pop($ids);
+        foreach ($ids as $oldId) {
+            $this->assertFalse((bool) Passport::token()->newQuery()->whereKey($oldId)->value('revoked'), '以前のアクセストークンも期限まで有効');
+        }
+        $this->assertFalse((bool) Passport::token()->newQuery()->whereKey($latest)->value('revoked'));
+        $this->assertSame(4, Passport::token()->newQuery()->where('client_id', $clientId)->where('revoked', false)->count());
+
+        // 行は最新のアクセストークンを指す。有効期限は延びない。
+        $row = $this->rowOf($first->id);
+        $this->assertSame($latest, $row->access_token_id);
+        $this->assertFalse((bool) $row->revoked);
+        $this->assertNull($row->used_at);
+        $this->assertEquals($expiresAt, $row->expires_at);
+        $this->assertCount(1, $this->refreshRowsOf($clientId));
+    }
+
+    public function test_confidential_client_refresh_with_basic_auth_and_a_wrong_secret_is_invalid_client_and_the_right_one_succeeds(): void
+    {
+        $tokens = $this->obtainConfidentialTokens();
+        $this->fakeAccess();
+        $clientId = (string) $tokens['client']->getKey();
+        $first = $this->firstRowOf($clientId);
+        $body = ['grant_type' => 'refresh_token', 'refresh_token' => $tokens['refresh_token']];
+
+        $this->withHeaders(['Authorization' => 'Basic '.base64_encode($clientId.':wrong-'.$tokens['secret'])])
+            ->postJson('/oauth/token', $body)
+            ->assertStatus(401)
+            ->assertJsonPath('error', 'invalid_client');
+        $this->assertNull($this->rowOf($first->id)->used_at);
+
+        $this->withHeaders(['Authorization' => 'Basic '.base64_encode($clientId.':'.$tokens['secret'])])
+            ->postJson('/oauth/token', $body)
+            ->assertOk()
+            ->assertJsonPath('refresh_token', $tokens['refresh_token']);
+    }
+
+    public function test_confidential_client_refresh_is_refused_when_the_backend_link_is_gone_and_nothing_changes(): void
+    {
+        $tokens = $this->obtainConfidentialTokens();
+        $this->fakeBackend(['*/access/me' => Http::response(['message' => 'Unauthenticated.'], 401)]);
+        $clientId = (string) $tokens['client']->getKey();
+        $first = $this->firstRowOf($clientId);
+        $accessId = $first->access_token_id;
+
+        $this->refresh($tokens['refresh_token'], $clientId, ['client_secret' => $tokens['secret']])
+            ->assertStatus(400)
+            ->assertJsonPath('error', 'invalid_grant');
+
+        // 連携の失効で拒否されても、入れ替えはしていない(旧アクセストークンもそのまま。行は失効の理由だけ残る)。
+        $row = $this->rowOf($first->id);
+        $this->assertSame($accessId, $row->access_token_id);
+        $this->assertNull($row->used_at);
+        $this->assertSame(0, Passport::refreshToken()->newQuery()->where('revoked_reason', 'reuse_detected')->count());
+    }
+
+    public function test_confidential_client_refresh_with_an_expanded_scope_is_refused_and_nothing_changes(): void
+    {
+        $tokens = $this->obtainConfidentialTokens();
+        $this->fakeAccess();
+        $clientId = (string) $tokens['client']->getKey();
+        $first = $this->firstRowOf($clientId);
+
+        $this->refresh($tokens['refresh_token'], $clientId, ['client_secret' => $tokens['secret'], 'scope' => 'attendance:self:read attendance:self:clock profile:self:read'])
+            ->assertStatus(400)
+            ->assertJsonPath('error', 'invalid_scope');
+
+        $row = $this->rowOf($first->id);
+        $this->assertFalse((bool) $row->revoked);
+        $this->assertSame($first->access_token_id, $row->access_token_id);
+        $this->refresh($tokens['refresh_token'], $clientId, ['client_secret' => $tokens['secret']])->assertOk();
+    }
+
+    public function test_confidential_client_refresh_token_past_its_expiry_is_refused_and_not_extended(): void
+    {
+        // 有効期限が過去のリフレッシュトークンを発行する(TTL は発行時の AuthorizationServer に入る)。
+        $past = new \DateInterval('P1D');
+        $past->invert = 1;
+        Passport::refreshTokensExpireIn($past);
+        $this->app->forgetInstance(\League\OAuth2\Server\AuthorizationServer::class);
+        $tokens = $this->obtainConfidentialTokens();
+        Passport::refreshTokensExpireIn(\Carbon\CarbonInterval::days(30));
+        $this->app->forgetInstance(\League\OAuth2\Server\AuthorizationServer::class);
+
+        $this->fakeAccess();
+        $clientId = (string) $tokens['client']->getKey();
+        $first = $this->firstRowOf($clientId);
+
+        $this->refresh($tokens['refresh_token'], $clientId, ['client_secret' => $tokens['secret']])
+            ->assertStatus(400)
+            ->assertJsonPath('error', 'invalid_grant');
+
+        $row = $this->rowOf($first->id);
+        $this->assertFalse((bool) $row->revoked);
+        $this->assertNull($row->used_at);
+        $this->assertEquals($first->expires_at, $row->expires_at);
+    }
+
+    public function test_confidential_client_concurrent_refreshes_with_the_same_token_both_succeed(): void
+    {
+        $tokens = $this->obtainConfidentialTokens();
+        $this->fakeAccess();
+        $clientId = (string) $tokens['client']->getKey();
+        $first = $this->firstRowOf($clientId);
+        $secret = ['client_secret' => $tokens['secret']];
+
+        // 後続のリクエストが検証を終えてバックエンド確認をしている間に、先行のリクエストが同じトークンで更新する場面。
+        $inner = false;
+        $innerResponse = null;
+        $checker = Mockery::mock(BackendLinkChecker::class);
+        $checker->shouldReceive('check')->andReturnUsing(function () use (&$inner, &$innerResponse, $tokens, $clientId, $secret) {
+            if (! $inner) {
+                $inner = true;
+                $innerResponse = $this->refresh($tokens['refresh_token'], $clientId, $secret);
+            }
+
+            return ['valid' => true, 'reason' => 'ok', 'status' => null, 'path' => null];
+        });
+        $this->app->instance(BackendLinkChecker::class, $checker);
+
+        $outer = $this->refresh($tokens['refresh_token'], $clientId, $secret);
+
+        // どちらも成功する(再利用にならない)。行は使用済みにならず、後継も作らない。
+        $innerResponse->assertOk();
+        $outer->assertOk();
+        $this->assertSame($tokens['refresh_token'], $innerResponse->json('refresh_token'));
+        $this->assertSame($tokens['refresh_token'], $outer->json('refresh_token'));
+        $row = $this->rowOf($first->id);
+        $this->assertFalse((bool) $row->revoked);
+        $this->assertNull($row->used_at);
+        $this->assertCount(1, $this->refreshRowsOf($clientId));
+        // 先行の応答のアクセストークンは、後続の更新の後も有効(後続が失効させない)。行は後続の最新を指す。
+        $this->assertFalse((bool) Passport::token()->newQuery()->whereKey($this->accessTokenIdOf($innerResponse->json('access_token')))->value('revoked'));
+        $this->assertFalse((bool) Passport::token()->newQuery()->whereKey($this->accessTokenIdOf($outer->json('access_token')))->value('revoked'));
+        $this->assertSame($this->accessTokenIdOf($outer->json('access_token')), $row->access_token_id);
+    }
+
+    public function test_revoking_a_confidential_connection_revokes_every_access_token_that_is_still_valid(): void
+    {
+        $tokens = $this->obtainConfidentialTokens();
+        $this->fakeAccess();
+        $clientId = (string) $tokens['client']->getKey();
+        $refreshed = [
+            $this->refresh($tokens['refresh_token'], $clientId, ['client_secret' => $tokens['secret']])->assertOk(),
+            $this->refresh($tokens['refresh_token'], $clientId, ['client_secret' => $tokens['secret']])->assertOk(),
+        ];
+        // 入れ替えないので、以前のものも含めて3つのアクセストークンが有効のまま。
+        $this->assertSame(3, Passport::token()->newQuery()->where('client_id', $clientId)->where('revoked', false)->count());
+        $userId = (int) Passport::token()->newQuery()->where('client_id', $clientId)->value('user_id');
+
+        app(TokenRevoker::class)->revoke($userId, $clientId);
+
+        // 連携の失効で、このユーザー×クライアントの全アクセストークンと、未失効のリフレッシュトークンが失効する。
+        $this->assertSame(0, Passport::token()->newQuery()->where('client_id', $clientId)->where('revoked', false)->count());
+        foreach ([$tokens['access_token'], $refreshed[0]->json('access_token'), $refreshed[1]->json('access_token')] as $jwt) {
+            $this->assertTrue((bool) Passport::token()->newQuery()->whereKey($this->accessTokenIdOf($jwt))->value('revoked'));
+        }
+        $this->assertSame(0, $this->refreshRowsOf($clientId)->where('revoked', false)->count());
+        $this->refresh($tokens['refresh_token'], $clientId, ['client_secret' => $tokens['secret']])->assertStatus(400)->assertJsonPath('error', 'invalid_grant');
+        $this->mcpCall($refreshed[1]->json('access_token'), ['jsonrpc' => '2.0', 'id' => 1, 'method' => 'tools/list'])->assertStatus(401);
+    }
+
+    public function test_confidential_client_presenting_a_rotated_legacy_row_is_refused_without_revoking_the_family(): void
+    {
+        $tokens = $this->obtainConfidentialTokens();
+        $this->fakeAccess();
+        $clientId = (string) $tokens['client']->getKey();
+        $first = $this->firstRowOf($clientId);
+
+        // 入れ替えを止める前に作られた行を再現する: 入れ替え済み(rotated)の旧行と、その後継(生きている)。
+        $row = $this->rowOf($first->id);
+        $successor = $row->replicate();
+        $successor->id = (string) \Illuminate\Support\Str::uuid();
+        $successor->family_id = $first->id;
+        $successor->parent_id = $first->id;
+        $successor->save();
+        $row->forceFill(['revoked' => true, 'used_at' => now(), 'revoked_reason' => 'rotated'])->save();
+
+        $this->refresh($tokens['refresh_token'], $clientId, ['client_secret' => $tokens['secret']])
+            ->assertStatus(400)
+            ->assertJsonPath('error', 'invalid_grant');
+
+        // 系列は失効しない(後継は生きたまま。再利用の検知の理由は残らない)。
+        $this->assertFalse((bool) $this->rowOf($successor->id)->revoked);
+        $this->assertSame(0, Passport::refreshToken()->newQuery()->where('revoked_reason', 'reuse_detected')->count());
+        $this->assertSame('refresh_token_revoked', \App\Models\OauthRefreshAttempt::query()->orderByDesc('id')->value('reason'));
+    }
+
+    public function test_confidential_refresh_attempts_are_logged_as_active_with_no_new_token_ref_and_the_same_token_ref(): void
+    {
+        $tokens = $this->obtainConfidentialTokens();
+        $this->fakeAccess();
+        $clientId = (string) $tokens['client']->getKey();
+        $first = $this->firstRowOf($clientId);
+
+        for ($i = 0; $i < 3; $i++) {
+            $this->refresh($tokens['refresh_token'], $clientId, ['client_secret' => $tokens['secret']])->assertOk();
+        }
+
+        $attempts = \App\Models\OauthRefreshAttempt::query()->orderBy('id')->get();
+        $this->assertCount(3, $attempts);
+        $this->assertSame(1, $attempts->pluck('token_ref')->unique()->count(), '同じリフレッシュトークンの印が続く');
+        foreach ($attempts as $attempt) {
+            $this->assertSame(McpAuditLog::RESULT_SUCCESS, $attempt->outcome);
+            $this->assertSame('active', $attempt->presented_state);
+            $this->assertNull($attempt->new_token_ref);
+            $this->assertSame($first->id, $attempt->family_id);
+            $this->assertSame(0, $attempt->generation);
+        }
     }
 
     public function test_confidential_client_refresh_without_or_with_a_wrong_secret_is_refused_and_the_token_is_untouched(): void

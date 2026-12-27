@@ -1020,6 +1020,22 @@ mcp/はbackend/とは別データベースを使う(独立したLaravelアプリ
 - 削除の記録が失敗すると、mcpには無いがbackendに連携・認定が残る(孤児)。一覧に「孤児」として出るので、削除で掃除する。
 - 認定の名前・接続先は認定時点の値で、名前を変えても追随しない。mcpの監査ログ(`mcp_audit_logs`)には操作者が残らない(backendの`stored_events`が正)。
 
+### Museを機密クライアントとして接続する(変更セット `20261227-confidential-client-refresh`)のリリース手順
+
+前提: Museの接続設定に、`client_id` と `client_secret` を入力する欄があること。この欄の有無は未確認。無い場合は、この手順は使えず、Museの対応が必要になる。
+
+1. 管理画面「OAuthアプリ」で機密のクライアントを作成する(種別=機密。redirect URIはMuseのコールバック `https://agent.meta.ai/api/hatch/oauth/callback`)。
+   `client_secret` は作成時の1回だけ表示されるので、控える。
+2. Museの接続設定に `client_id` と `client_secret` を入力する。
+3. 旧Museの(公開)クライアントの連携を失効させ、Museで接続し直す。
+4. 切り分け: 接続後の更新が続くことを確認する。機密クライアントの更新は入れ替えないので、`oauth_refresh_attempts` の `presented_state` が `active`(`new_token_ref` は NULL・`token_ref` は同じ値が続く)になる。
+   ```sql
+   SELECT received_at, client_id, outcome, presented_state, new_token_ref, token_ref
+   FROM oauth_refresh_attempts ORDER BY id DESC LIMIT 20;
+   ```
+   `presented_state` が `rotated` のまま出るなら、旧(公開)クライアントのトークンがまだ使われている。
+5. シークレットの再発行(ローテーション)は管理画面で行う。漏れの疑いがあるときは、連携の失効と、シークレットの再発行を行う。
+
 ### MCP連携が401になったとき(失効の調査手順。変更セット `20261223-mcp-revocation-policy`・`20261225-mcp-refresh-diagnostics`)
 
 AIサービス(Claude・Muse等)のツール呼び出しやリフレッシュが`HTTP 401`になったら、次の順で確認する。
@@ -1135,9 +1151,10 @@ WHERE subject_id = ?;
 **リフレッシュトークンのローテーション**(正常な動作)
 
 - リフレッシュのたびに新しいアクセストークン・リフレッシュトークンが発行され、使った側は使えなくなる(`revoked=1`)。古い行が増えるのは正常。
+  (公開クライアントの場合。機密クライアントはリフレッシュトークンを入れ替えないため、行は増えず、アクセストークンだけが新しくなる。変更セット `20261227-confidential-client-refresh`)
 - 使用済みのリフレッシュトークンを再び使うと`refresh_token_reuse_detected`(400・invalid_grant)になり、**同じ系列(その接続)の全てのリフレッシュトークンとアクセストークンが失効する**。猶予期間は設けない(変更セット `20261226-refresh-token-reuse-detection`)。
   - AIサービスが並列にリフレッシュした場合、後続は再利用として扱われ、先行で発行された新しいトークンも失効する。成功した側の結果を続けて使うことはできないので、利用者の再接続が必要になる。
-  - 更新の数秒後に古いトークンを再送するクライアント(Muse等)は、再送のたびに系列が失効する。Museの担当者に実装の改善を確認するまで、再接続が増える可能性がある。
+  - 更新の数秒後に古いトークンを再送するクライアント(Muse等)は、公開クライアントとして接続していると、再送のたびに系列が失効する。Museを機密クライアントとして接続すると、入れ替えないため再送は成功する(「Museを機密クライアントとして接続する」の手順)。
 - 失効の後の再試行は、失効済みのトークンのため`refresh_token_revoked`(失効の理由は`revoked_reason`)になる。最初の失敗(`refresh_token_reuse_detected`・`backend_check_failed`・`backend_link_missing`など)を時刻順に見て原因を特定する。
 - 失効済みのリフレッシュトークンの行は、再利用の検知のため削除しない。`php artisan passport:purge`(失効・期限切れの行を削除する)はスケジュールしない。手動で実行すると、再利用の検知の対象を失うので実行しない。
 

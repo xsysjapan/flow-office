@@ -4,9 +4,12 @@ namespace App\OAuth\Grants;
 
 use App\Http\Middleware\AuditRefreshGrant;
 use App\Mcp\Support\BackendLinkChecker;
+use App\OAuth\ResponseTypes\PresentedRefreshTokenBearerResponse;
 use Carbon\Carbon;
 use DateInterval;
+use DateTimeImmutable;
 use Exception;
+use LogicException;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Laravel\Passport\Passport;
@@ -39,6 +42,16 @@ use Throwable;
  *   ロックを待った後続は、先行のコミット後の状態(使用済み)を見て再利用として扱う。
  * - 拒否のための例外は、トランザクションの外で投げる(失効のコミットをロールバックさせない)。
  *   トランザクション内の失敗は例外のまま全体をロールバックし、旧トークンは失効しない。
+ *
+ * 機密クライアント(isConfidential。client_secret を持つ)は、リフレッシュトークンを入れ替えない
+ * (docs/changesets/20261227-confidential-client-refresh)。更新は次のとおり:
+ * - 行を排他ロックして新しいアクセストークンを発行し、行の access_token_id を新しいものへ更新する。
+ *   旧アクセストークンは失効させず、有効期限まで有効のまま(並行・連続の更新で先の応答のトークンを失効させないため)。
+ *   行の使用・失効・有効期限は変えず、応答の refresh_token は受け取った文字列をそのまま返す(後継は作らない)。
+ *   連携の失効・クライアントの削除は、user+client の全アクセストークンを失効するので取りこぼさない。
+ * - 入れ替え前の旧行(使用済み)を再送しても、系列は失効しない(拒否のみ)。
+ * 公開クライアントは従来どおり(入れ替え・系列・再利用検知)。
+ * 理由: RFC 9700 §4.14.2 は、公開クライアントに入れ替えか送信者の制約を求める。機密クライアントは、クライアント認証が保護にあたる。
  *
  * 拒否の理由(監査の理由コード)は AuditRefreshGrant::remember で残す。応答(エラーの種類)は従来どおり。
  */
@@ -73,6 +86,11 @@ class BackendCheckedRefreshTokenGrant extends RefreshTokenGrant
 
     private function respond(ServerRequestInterface $request, ResponseTypeInterface $responseType, DateInterval $accessTokenTTL): ResponseTypeInterface
     {
+        // 機密クライアントの更新は、受け取った文字列を応答に載せる(PresentedRefreshTokenBearerResponse。McpPassportServiceProvider で設定)。
+        if (! $responseType instanceof PresentedRefreshTokenBearerResponse) {
+            throw new LogicException('The response type must be PresentedRefreshTokenBearerResponse.');
+        }
+
         $client = $this->validateClient($request);
         $oldRefreshToken = $this->validateOldRefreshToken($request, $client->getIdentifier());
 
@@ -98,7 +116,10 @@ class BackendCheckedRefreshTokenGrant extends RefreshTokenGrant
 
         $scopes = $this->scopeRepository->finalizeScopes($scopes, $this->getIdentifier(), $client, $userId);
 
-        $result = $this->rotate($oldRefreshToken, $client, $userId, $scopes, $accessTokenTTL);
+        $confidential = $client->isConfidential();
+        $result = $confidential
+            ? $this->refreshWithoutRotation($oldRefreshToken, $client, $userId, $scopes, $accessTokenTTL)
+            : $this->rotate($oldRefreshToken, $client, $userId, $scopes, $accessTokenTTL);
 
         if ($result['state'] === self::STATE_REUSED) {
             AuditRefreshGrant::remember(['reason' => 'refresh_token_reuse_detected', 'revoked_rows' => $result['revoked_rows']]);
@@ -117,6 +138,15 @@ class BackendCheckedRefreshTokenGrant extends RefreshTokenGrant
         $responseType->setAccessToken($accessToken);
 
         $refreshToken = $result['refresh_token'];
+        if ($confidential) {
+            // 入れ替えないので、新しいリフレッシュトークンは発行しない(発行イベント・new_token_ref は無い)。
+            // 応答の refresh_token は受け取った文字列と同じ値にする。
+            $responseType->setRefreshToken($refreshToken);
+            $responseType->setPresentedRefreshToken((string) $this->getRequestParameter('refresh_token', $request));
+
+            return $responseType;
+        }
+
         if ($refreshToken !== null) {
             AuditRefreshGrant::remember(['new_token_ref' => $this->tokenRefOf($refreshToken->getIdentifier())]);
             $this->getEmitter()->emit(new RequestRefreshTokenEvent(RequestEvent::REFRESH_TOKEN_ISSUED, $request, $refreshToken));
@@ -180,6 +210,13 @@ class BackendCheckedRefreshTokenGrant extends RefreshTokenGrant
         $state = $this->stateOf($row);
         $this->rememberRow($state, $row);
 
+        if ($state === self::STATE_REUSED && $this->isConfidentialClient($clientId)) {
+            // 機密クライアントは入れ替えないので、使用済みの行は入れ替えを止める前のもの。系列は失効せず拒否のみ(決定8)。
+            AuditRefreshGrant::remember(['reason' => 'refresh_token_revoked']);
+
+            throw OAuthServerException::invalidRefreshToken('The refresh token is no longer valid.');
+        }
+
         if ($state === self::STATE_REUSED) {
             $revokedRows = $this->revokeFamilyOf((string) $data['refresh_token_id']);
             AuditRefreshGrant::remember(['reason' => 'refresh_token_reuse_detected', 'revoked_rows' => $revokedRows]);
@@ -206,6 +243,54 @@ class BackendCheckedRefreshTokenGrant extends RefreshTokenGrant
         }
 
         return $data;
+    }
+
+    /**
+     * 機密クライアントの更新(リフレッシュトークンを入れ替えない。決定1)。
+     * 対象の行を排他ロックし、状態を再検査してから、新しいアクセストークンを発行し、行の access_token_id を新しいものへ更新する。
+     * 旧アクセストークンは失効させない(有効期限まで有効)。行の使用・失効・有効期限は変えない。
+     * 同時の要求は、ロックを待った後続も有効なままの行を見て、どちらも成功する。
+     * 使用済みの行(入れ替え前の旧行)は再利用として扱わず、拒否のみ(決定8: 状態を revoked として返す)。
+     *
+     * @param  array<string, mixed>  $oldRefreshToken
+     * @param  array<int, \League\OAuth2\Server\Entities\ScopeEntityInterface>  $scopes
+     *
+     * @return array{state: string, access_token?: \League\OAuth2\Server\Entities\AccessTokenEntityInterface, refresh_token?: \League\OAuth2\Server\Entities\RefreshTokenEntityInterface}
+     */
+    private function refreshWithoutRotation(array $oldRefreshToken, ClientEntityInterface $client, ?string $userId, array $scopes, DateInterval $accessTokenTTL): array
+    {
+        return DB::transaction(function () use ($oldRefreshToken, $client, $userId, $scopes, $accessTokenTTL): array {
+            $row = Passport::refreshToken()->newQuery()
+                ->whereKey($oldRefreshToken['refresh_token_id'])
+                ->lockForUpdate()
+                ->first();
+
+            $state = $this->stateOf($row);
+
+            if ($state !== self::STATE_ACTIVE) {
+                return ['state' => $state === self::STATE_REUSED ? self::STATE_REVOKED : $state];
+            }
+
+            // 旧アクセストークンは失効させない(有効期限まで有効のまま)。並行・連続の更新で先の応答のトークンを失効させると、
+            // 利用者側が401になり再更新の連鎖になるため。連携の失効・クライアントの削除は user+client の全アクセストークンを失効する。
+            $accessToken = $this->issueAccessToken($accessTokenTTL, $client, $userId, $scopes);
+            Passport::refreshToken()->newQuery()->whereKey($row->id)->update(['access_token_id' => $accessToken->getIdentifier()]);
+
+            // 応答の型だけに使う entity(同じID・同じ有効期限)。永続化はしない。
+            $refreshToken = $this->refreshTokenRepository->getNewRefreshToken()
+                ?? throw new LogicException('The refresh token repository did not create an entity.');
+            $refreshToken->setIdentifier((string) $row->id);
+            $refreshToken->setExpiryDateTime(DateTimeImmutable::createFromInterface($row->expires_at));
+            $refreshToken->setAccessToken($accessToken);
+
+            return ['state' => self::STATE_ACTIVE, 'access_token' => $accessToken, 'refresh_token' => $refreshToken];
+        });
+    }
+
+    /** クライアントが機密か(client_secret を持つ)。validateClient の後に呼ぶ。 */
+    private function isConfidentialClient(string $clientId): bool
+    {
+        return $this->clientRepository->getClientEntity($clientId)?->isConfidential() === true;
     }
 
     /**

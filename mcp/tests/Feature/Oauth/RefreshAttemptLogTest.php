@@ -243,7 +243,8 @@ class RefreshAttemptLogTest extends TestCase
         $this->fakeAccess();
 
         $refreshed = $this->refresh(['refresh_token' => $tokens['refresh_token'], 'client_id' => (string) $client->getKey(), 'client_secret' => $clientSecret])->assertOk();
-        $this->refresh(['refresh_token' => $tokens['refresh_token'], 'client_id' => (string) $client->getKey(), 'client_secret' => $clientSecret])->assertStatus(400);
+        // 機密クライアントは入れ替えないので、同じリフレッシュトークンの2回目も成功する。
+        $this->refresh(['refresh_token' => $tokens['refresh_token'], 'client_id' => (string) $client->getKey(), 'client_secret' => $clientSecret])->assertOk();
         $this->refresh(['refresh_token' => 'garbage-refresh-token-attempt', 'client_id' => '999999'])->assertStatus(401);
 
         $dump = json_encode(OauthRefreshAttempt::query()->get()->toArray(), JSON_UNESCAPED_UNICODE);
