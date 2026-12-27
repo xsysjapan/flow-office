@@ -33,7 +33,7 @@ class McpLinkController extends Controller
         tags: ['API・MCP連携'],
         parameters: [new OA\Parameter(name: 'request', in: 'query', required: true, description: 'mcp/が発行した署名付きrequest(JWT)', schema: new OA\Schema(type: 'string'))],
         responses: [
-            new OA\Response(response: 200, description: 'クライアント名・検証済みか(mcpの検証済み OR 組織の認定)・組織の認定済みか・認定できるか(権限と未認定)・redirect先ホスト・許可項目・キャンセルURL'),
+            new OA\Response(response: 200, description: 'クライアント名・検証済みか(mcpの検証済み OR 組織の認定 OR 接続先の認定)・組織の認定済みか・認定できるか(権限と未認定)・redirect先ホスト・redirect_uris(登録済みのリダイレクトURI)・is_destination_trusted(全てのURIが認定済みの接続先に一致するか)・許可項目・キャンセルURL'),
             new OA\Response(response: 422, description: '署名・期限が不正'),
         ],
     )]
@@ -59,6 +59,8 @@ class McpLinkController extends Controller
             'can_certify' => ! $certifiedByOrg && $access->hasGlobalPermission($request->user(), McpClientTrustPolicy::PERMISSION),
             'pending_trust_request' => $this->pendingTrustRequest($claims['client_id'], $request->user()->id),
             'redirect_host' => $claims['redirect_host'],
+            'redirect_uris' => $claims['redirect_uris'],
+            'is_destination_trusted' => $trustPolicy->isDestinationTrusted($claims['redirect_uris']),
             'scopes' => $scopePolicy->describe($claims['scopes']),
             'cancel_url' => McpLinkRequestVerifier::appendQuery(
                 $claims['callback'],
@@ -138,6 +140,7 @@ class McpLinkController extends Controller
             clientName: $claims['client_name'],
             redirectHost: $claims['redirect_host'],
             trustedByUserId: $request->user()->id,
+            redirectUris: $claims['redirect_uris'],
         ));
 
         return response()->json(['data' => ['client_id' => $clientId, 'certified' => true]]);
@@ -183,6 +186,7 @@ class McpLinkController extends Controller
             requesterUserId: $request->user()->id,
             approverUserId: $data['approver_user_id'],
             purpose: $data['purpose'],
+            redirectUris: $claims['redirect_uris'],
         ));
 
         // 依頼の申請は同じ連鎖の中で作られる(Reactor)。依頼中の行(本人・同じクライアント)から申請のIDを引く。

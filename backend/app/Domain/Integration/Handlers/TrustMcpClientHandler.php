@@ -33,7 +33,7 @@ class TrustMcpClientHandler implements CommandHandler
         }
 
         McpClientTrustAggregate::retrieve($command->clientId)
-            ->trust($command->clientName, $command->redirectHost, $actor->id, (string) $actor->name)
+            ->trust($command->clientName, $command->redirectHost, $actor->id, (string) $actor->name, $command->redirectUris)
             ->persist();
 
         return $command->clientId;

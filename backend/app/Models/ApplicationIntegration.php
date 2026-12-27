@@ -21,7 +21,7 @@ use Laravel\Sanctum\PersonalAccessToken;
 #[Fillable([
     'id', 'owner_type', 'owner_user_id', 'client_type', 'client_name', 'purpose',
     'personal_access_token_id', 'status', 'last_used_at', 'expires_at', 'registered_by_user_id',
-    'client_id', 'is_client_verified', 'claim_scopes',
+    'client_id', 'is_client_verified', 'claim_scopes', 'redirect_uris',
 ])]
 class ApplicationIntegration extends Model
 {
@@ -38,6 +38,7 @@ class ApplicationIntegration extends Model
             'expires_at' => 'datetime',
             'is_client_verified' => 'boolean',
             'claim_scopes' => 'array',
+            'redirect_uris' => 'array',
         ];
     }
 

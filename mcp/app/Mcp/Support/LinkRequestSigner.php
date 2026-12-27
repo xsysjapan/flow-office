@@ -32,6 +32,7 @@ class LinkRequestSigner
             'client_name' => (string) $client->name,
             'verified' => $client->verified(),
             'redirect_host' => $intent->redirectHost(),
+            'redirect_uris' => array_values(array_map('strval', (array) $client->redirect_uris)),
             'scopes' => $scopes,
             'nonce' => $nonce,
             'callback' => $callbackUrl,

@@ -12,7 +12,7 @@ namespace App\Domain\EventSourcing;
  *
  * 判定規則(項目名を単語に分ける。camelCase・snake_case・kebab-case の境目で区切り、小文字にする):
  * 1. 除外(秘密を示さない): 末尾の単語が id / ids / count / counts のもの(IDや件数。例: personalAccessTokenId・tokenCount)、
- *    先頭の単語が is / has のもの(真偽値。例: hasPassword)。
+ *    末尾の単語が policy のもの(設定の種別。例: refreshTokenPolicy)、先頭の単語が is / has のもの(真偽値。例: hasPassword)。
  * 2. 秘密を示す語: 単語として password / passwords / secret / secrets / token / tokens / credential / credentials /
  *    otp / passcode / passcodes / apikey / privatekey / keyhash が含まれる。
  *    単語の連続として api+key・private+key・key+hash が含まれる(apiKey・api_key・privateKey・keyHash)。
@@ -25,8 +25,11 @@ final class SensitiveKeyPolicy
     /** 監査画面で秘密を示す項目の値を置き換える文字列。 */
     public const MASK = '[MASKED]';
 
-    /** 末尾の単語がこれらなら、ID・件数として秘密を示さない。 */
-    private const EXCLUDED_SUFFIXES = ['id', 'ids', 'count', 'counts'];
+    /**
+     * 末尾の単語がこれらなら、秘密を示さない。id/ids/count/counts は ID・件数。
+     * policy は設定(更新の扱い・強度の規則などの種別)で、値そのものではない(例: refreshTokenPolicy = rotate・reuse)。
+     */
+    private const EXCLUDED_SUFFIXES = ['id', 'ids', 'count', 'counts', 'policy'];
 
     /** 先頭の単語がこれらなら、真偽値として秘密を示さない。 */
     private const EXCLUDED_PREFIXES = ['is', 'has'];

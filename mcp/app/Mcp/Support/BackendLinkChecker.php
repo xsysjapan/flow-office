@@ -20,8 +20,10 @@ class BackendLinkChecker
     public function __construct(private readonly TokenRevoker $revoker) {}
 
     /**
-     * @return array{valid: bool, reason: string, status: ?int, path: ?string}
-     *                                                                       reason は ok・backend_link_missing(連携の行なし)・backend_check_failed(backendの確認で失効条件)
+     * @return array{valid: bool, reason: string, status: ?int, path: ?string, refresh_token_policy: ?string}
+     *                                                                       reason は ok・backend_link_missing(連携の行なし)・backend_check_failed(backendの確認で失効条件)。
+     *                                                                       refresh_token_policy は /access/me の応答の値を写す('reuse'|'rotate'|null)。
+     *                                                                       'reuse' 以外(不明な文字列を含む)は rotate(安全側)。項目が無い・確認できないときは null。
      */
     public function check(int $mcpUserId, string $passportClientId): array
     {
@@ -31,22 +33,38 @@ class BackendLinkChecker
             ->first();
 
         if ($link === null) {
-            return ['valid' => false, 'reason' => 'backend_link_missing', 'status' => null, 'path' => null];
+            return ['valid' => false, 'reason' => 'backend_link_missing', 'status' => null, 'path' => null, 'refresh_token_policy' => null];
         }
 
         try {
-            (new BackendApiClient($link->getPlainToken(), null, true))->get('/access/me');
+            $me = (new BackendApiClient($link->getPlainToken(), null, true))->get('/access/me');
         } catch (BackendApiException $e) {
             if (BackendSession::needsRevocation($e->status, '/access/me', $e->body)) {
                 $this->revoker->revoke($mcpUserId, $passportClientId);
                 McpAuditLog::recordRevocation($mcpUserId, $passportClientId, 'oauth/refresh', (string) Str::uuid(), $e->status, '/access/me');
 
-                return ['valid' => false, 'reason' => 'backend_check_failed', 'status' => $e->status, 'path' => '/access/me'];
+                return ['valid' => false, 'reason' => 'backend_check_failed', 'status' => $e->status, 'path' => '/access/me', 'refresh_token_policy' => null];
             }
+
+            return ['valid' => true, 'reason' => 'ok', 'status' => null, 'path' => null, 'refresh_token_policy' => null];
         } catch (Throwable) {
             // 接続失敗・タイムアウト等は失効させない。
+            return ['valid' => true, 'reason' => 'ok', 'status' => null, 'path' => null, 'refresh_token_policy' => null];
         }
 
-        return ['valid' => true, 'reason' => 'ok', 'status' => null, 'path' => null];
+        return ['valid' => true, 'reason' => 'ok', 'status' => null, 'path' => null, 'refresh_token_policy' => $this->policyOf($me)];
+    }
+
+    /**
+     * /access/me の refresh_token_policy を正規化する。'reuse' だけを reuse とし、それ以外の値は rotate(安全側)。
+     * 項目が無い・null・応答が配列でない場合は null(確認できない)。
+     */
+    private function policyOf(mixed $me): ?string
+    {
+        if (! is_array($me) || ! array_key_exists('refresh_token_policy', $me) || $me['refresh_token_policy'] === null) {
+            return null;
+        }
+
+        return $me['refresh_token_policy'] === 'reuse' ? 'reuse' : 'rotate';
     }
 }

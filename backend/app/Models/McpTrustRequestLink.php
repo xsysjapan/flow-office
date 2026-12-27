@@ -11,7 +11,7 @@ use Illuminate\Database\Eloquent\Model;
  * 派生データで、McpTrustRequestLinkProjector だけが書き込む。主キーはワークフローのUUID。
  * 依頼中(下書き・承認待ち)の判定は`open()`を使う。
  */
-#[Fillable(['workflow_request_id', 'client_id', 'client_name', 'redirect_host', 'requester_user_id', 'approver_user_id', 'purpose', 'status'])]
+#[Fillable(['workflow_request_id', 'client_id', 'client_name', 'redirect_host', 'redirect_uris', 'requester_user_id', 'approver_user_id', 'purpose', 'status'])]
 class McpTrustRequestLink extends Model
 {
     public const STATUS_DRAFT = 'draft';
@@ -35,6 +35,13 @@ class McpTrustRequestLink extends Model
     protected $keyType = 'string';
 
     public $timestamps = false;
+
+    protected function casts(): array
+    {
+        return [
+            'redirect_uris' => 'array',
+        ];
+    }
 
     /**
      * 依頼中(下書き・承認待ち)の依頼だけに絞る。

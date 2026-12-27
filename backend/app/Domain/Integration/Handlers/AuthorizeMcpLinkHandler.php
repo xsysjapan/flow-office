@@ -72,6 +72,7 @@ class AuthorizeMcpLinkHandler implements CommandHandler
             clientId: $claims['client_id'],
             isClientVerified: $claims['verified'],
             claimScopes: $claims['scopes'],
+            redirectUris: $claims['redirect_uris'],
         ));
 
         $code = Str::random(64);

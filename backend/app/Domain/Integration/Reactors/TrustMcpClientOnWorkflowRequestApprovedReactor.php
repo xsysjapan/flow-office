@@ -46,6 +46,7 @@ class TrustMcpClientOnWorkflowRequestApprovedReactor extends Reactor
             trustedByUserId: $approver->id,
             viaReactor: true,
             initiatedByUserId: $approver->id,
+            redirectUris: $link->redirect_uris,
         ));
     }
 }

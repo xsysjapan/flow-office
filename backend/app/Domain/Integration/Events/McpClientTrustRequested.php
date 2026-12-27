@@ -18,5 +18,11 @@ class McpClientTrustRequested extends ShouldBeStored
         public readonly string $requesterUserId,
         public readonly string $approverUserId,
         public readonly string $purpose,
+        /**
+         * 依頼時点のリダイレクトURI(署名のredirect_uris)。承認の時点で接続先を認定するために持つ。null=旧イベント。
+         *
+         * @var array<int, string>|null
+         */
+        public readonly ?array $redirectUris = null,
     ) {}
 }

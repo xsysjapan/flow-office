@@ -113,7 +113,10 @@ class McpClientTrustAggregate extends AggregateRoot
         return $this;
     }
 
-    public function trust(string $clientName, string $redirectHost, string $trustedByUserId, string $trustedByUserName): self
+    /**
+     * @param  array<int, string>|null  $redirectUris  認定するクライアントのredirect URI(接続先の認定の元。nullは記録なし)
+     */
+    public function trust(string $clientName, string $redirectHost, string $trustedByUserId, string $trustedByUserName, ?array $redirectUris = null): self
     {
         if ($this->deleted) {
             throw new DomainRuleException('このアプリは削除されているため、認定できません。');
@@ -129,12 +132,16 @@ class McpClientTrustAggregate extends AggregateRoot
             redirectHost: $redirectHost,
             trustedByUserId: $trustedByUserId,
             trustedByUserName: $trustedByUserName,
+            redirectUris: $redirectUris,
         ));
 
         return $this;
     }
 
-    public function requestTrust(string $clientName, string $redirectHost, string $requesterUserId, string $approverUserId, string $purpose): self
+    /**
+     * @param  array<int, string>|null  $redirectUris
+     */
+    public function requestTrust(string $clientName, string $redirectHost, string $requesterUserId, string $approverUserId, string $purpose, ?array $redirectUris = null): self
     {
         if ($this->trusted) {
             throw new DomainRuleException('このアプリは既に認定されています。');
@@ -147,6 +154,7 @@ class McpClientTrustAggregate extends AggregateRoot
             requesterUserId: $requesterUserId,
             approverUserId: $approverUserId,
             purpose: $purpose,
+            redirectUris: $redirectUris,
         ));
 
         return $this;

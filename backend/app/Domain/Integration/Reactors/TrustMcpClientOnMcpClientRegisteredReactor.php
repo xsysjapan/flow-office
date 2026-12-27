@@ -32,6 +32,7 @@ class TrustMcpClientOnMcpClientRegisteredReactor extends Reactor
             trustedByUserId: $event->registeredByUserId,
             viaReactor: true,
             initiatedByUserId: $event->registeredByUserId,
+            redirectUris: $event->redirectUris,
         ));
     }
 }

@@ -50,7 +50,9 @@ use Throwable;
  *   行の使用・失効・有効期限は変えず、応答の refresh_token は受け取った文字列をそのまま返す(後継は作らない)。
  *   連携の失効・クライアントの削除は、user+client の全アクセストークンを失効するので取りこぼさない。
  * - 入れ替え前の旧行(使用済み)を再送しても、系列は失効しない(拒否のみ)。
- * 公開クライアントは従来どおり(入れ替え・系列・再利用検知)。
+ * 公開クライアントは従来どおり(入れ替え・系列・再利用検知)。ただし接続先が認定され `reuse`(backendの /access/me の
+ * refresh_token_policy。docs/changesets/20261227-trusted-destination)の公開クライアントは、機密と同じく入れ替えない
+ * (クライアント認証はなし。再利用検知もしない)。入れ替え済みの初代の行を提示された場合は、従来どおり公開の再利用検知(系列の失効)。
  * 理由: RFC 9700 §4.14.2 は、公開クライアントに入れ替えか送信者の制約を求める。機密クライアントは、クライアント認証が保護にあたる。
  *
  * 拒否の理由(監査の理由コード)は AuditRefreshGrant::remember で残す。応答(エラーの種類)は従来どおり。
@@ -116,8 +118,9 @@ class BackendCheckedRefreshTokenGrant extends RefreshTokenGrant
 
         $scopes = $this->scopeRepository->finalizeScopes($scopes, $this->getIdentifier(), $client, $userId);
 
-        $confidential = $client->isConfidential();
-        $result = $confidential
+        // 機密クライアント、または接続先が reuse(backendの /access/me の refresh_token_policy)のときは入れ替えない。
+        $withoutRotation = $client->isConfidential() || $oldRefreshToken['refresh_token_policy'] === 'reuse';
+        $result = $withoutRotation
             ? $this->refreshWithoutRotation($oldRefreshToken, $client, $userId, $scopes, $accessTokenTTL)
             : $this->rotate($oldRefreshToken, $client, $userId, $scopes, $accessTokenTTL);
 
@@ -138,7 +141,7 @@ class BackendCheckedRefreshTokenGrant extends RefreshTokenGrant
         $responseType->setAccessToken($accessToken);
 
         $refreshToken = $result['refresh_token'];
-        if ($confidential) {
+        if ($withoutRotation) {
             // 入れ替えないので、新しいリフレッシュトークンは発行しない(発行イベント・new_token_ref は無い)。
             // 応答の refresh_token は受け取った文字列と同じ値にする。
             $responseType->setRefreshToken($refreshToken);
@@ -196,6 +199,9 @@ class BackendCheckedRefreshTokenGrant extends RefreshTokenGrant
             AuditRefreshGrant::remember(['user_id' => (int) $userId]);
         }
 
+        // 入れ替えの判定に使う接続先の扱い(backendの確認の結果。確認しなければ null=入れ替える)。
+        $data['refresh_token_policy'] = null;
+
         // 同じトークンの処理中の要求を数える(受信時の件数を監査に残す。減らすのは respondToAccessTokenRequest の finally)。
         $tokenRef = $this->tokenRefOf((string) $data['refresh_token_id']);
         AuditRefreshGrant::remember(['token_ref' => $tokenRef, 'inflight_same_token' => $this->enterInflight($tokenRef)]);
@@ -240,6 +246,8 @@ class BackendCheckedRefreshTokenGrant extends RefreshTokenGrant
 
                 throw OAuthServerException::invalidRefreshToken('The backend integration is no longer active.');
             }
+
+            $data['refresh_token_policy'] = $check['refresh_token_policy'];
         }
 
         return $data;

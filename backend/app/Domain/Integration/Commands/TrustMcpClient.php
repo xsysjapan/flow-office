@@ -20,5 +20,7 @@ class TrustMcpClient implements Command
         public readonly string $trustedByUserId,
         public readonly bool $viaReactor = false,
         public readonly ?string $initiatedByUserId = null,
+        /** 認定するクライアントのredirect URI(署名のredirect_uris)。接続先の認定の元。nullは記録なし(旧い依頼・旧い連携)。 @var array<int, string>|null */
+        public readonly ?array $redirectUris = null,
     ) {}
 }

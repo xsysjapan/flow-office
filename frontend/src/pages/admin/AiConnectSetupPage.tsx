@@ -19,6 +19,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '.
 import { useCertifiedMcpClients, useUncertifyMcpClient } from '../../hooks/useMcpClients'
 import { notify } from '../../lib/notify'
 import { getMcpEndpointUrl } from '../../lib/mcpEndpoint'
+import { CertifiedMcpDestinationsSection } from './CertifiedMcpDestinationsSection'
 import { GUIDE_NOTICE, getAdminGuide, type GuideStep, type ServiceKey } from '../integrations/aiConnectGuides'
 
 const DESCRIPTION = 'Claude・ChatGPTは管理者が組織にコネクターを登録します。登録に使う接続用URLと手順を確認できます。Museは社員が各自で登録するため、組織への登録は不要です。'
@@ -66,10 +67,13 @@ function CertifiedMcpClientsSection() {
   }
 
   return (
-    <Card title="認定アプリ">
+    <Card title="個別に認定したアプリ(従来)">
       <div className="flex flex-col gap-4">
         <p className="text-sm text-muted-foreground">
           組織として利用を認めたアプリです。認定されたアプリは、社員が許可画面で更新操作も選べます。
+        </p>
+        <p className="text-sm text-muted-foreground">
+          新しい認定は、接続先ごとに行います。ここには、以前にアプリごとに認定したものが表示されます。
         </p>
         {isLoading && <LoadingState />}
         {error && <ErrorMessage error={error} fallback="認定アプリの一覧を取得できませんでした。" />}
@@ -204,6 +208,7 @@ export function AiConnectSetupPage() {
         </DialogContent>
       </Dialog>
 
+      {canTrust && <CertifiedMcpDestinationsSection />}
       {canTrust && <CertifiedMcpClientsSection />}
 
       <p className="text-xs text-muted-foreground">

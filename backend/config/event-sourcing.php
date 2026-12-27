@@ -155,6 +155,9 @@ use App\Domain\Integration\Events\ApplicationIntegrationTokenReissued;
 use App\Domain\Integration\Events\McpClientDeleted;
 use App\Domain\Integration\Events\McpClientRegistered;
 use App\Domain\Integration\Events\McpClientTrusted;
+use App\Domain\Integration\Events\McpDestinationRefreshPolicyChanged;
+use App\Domain\Integration\Events\McpDestinationTrusted;
+use App\Domain\Integration\Events\McpDestinationUntrusted;
 use App\Domain\Integration\Events\McpClientTrustRequested;
 use App\Domain\Integration\Events\McpClientUntrusted;
 use App\Domain\Integration\Events\McpClientUpdated;
@@ -505,6 +508,9 @@ return [
         'application_integration.enabled' => ApplicationIntegrationEnabled::class,
 
         'mcp_client.trusted' => McpClientTrusted::class,
+        'mcp_destination.trusted' => McpDestinationTrusted::class,
+        'mcp_destination.untrusted' => McpDestinationUntrusted::class,
+        'mcp_destination.refresh_policy_changed' => McpDestinationRefreshPolicyChanged::class,
         'mcp_client.trust_requested' => McpClientTrustRequested::class,
         'mcp_client.untrusted' => McpClientUntrusted::class,
         'mcp_client.registered' => McpClientRegistered::class,

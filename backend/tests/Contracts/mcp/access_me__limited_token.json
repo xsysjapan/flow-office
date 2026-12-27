@@ -107,6 +107,7 @@
                 "attendance.read",
                 "attendance.update"
             ],
+            "refresh_token_policy": null,
             "token_scopes": [
                 "profile:self:read"
             ]

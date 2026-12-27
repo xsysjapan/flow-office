@@ -12,6 +12,8 @@ const linkRequest: McpLinkRequest = {
   certified_by_org: false,
   can_certify: false,
   redirect_host: 'claude.ai',
+  redirect_uris: ['https://claude.ai/api/mcp/auth_callback'],
+  is_destination_trusted: false,
   scopes: [
     { key: 'profile:self:read', label: '自分のプロフィールを閲覧する', required: true, write: false },
     { key: 'attendance:self:read', label: '自分の勤怠を閲覧する', required: false, write: false },
@@ -75,4 +77,18 @@ export const Certifiable: Story = {
 /** 組織が認定済み。「認定済み」バッジで、更新系スコープも選べる。 */
 export const Certified: Story = {
   render: withSeeded({ ...linkRequest, client_name: 'Muse', verified: true, certified_by_org: true, redirect_host: 'muse.example.com' }),
+}
+
+/** 接続先(リダイレクトURI)が組織で認定済み。「認定済みの接続先です」を出し、認定の依頼・操作は出さない。 */
+export const DestinationTrusted: Story = {
+  render: withSeeded({
+    ...linkRequest,
+    client_name: 'Muse',
+    verified: true,
+    certified_by_org: false,
+    can_certify: true,
+    redirect_host: 'agent.meta.ai',
+    redirect_uris: ['https://agent.meta.ai/api/hatch/oauth/callback'],
+    is_destination_trusted: true,
+  }),
 }

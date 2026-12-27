@@ -1521,3 +1521,41 @@ cron設置後、`schedule:run`が実際に1分毎に発火しているか、DB�
 - mcp/にCIワークフローが存在しない(`.github/workflows/`にbackend用・frontend用のみ)。
   `phpunit.xml`の設定不備(存在しない`tests/Unit`参照)によりFeatureテストが一度も
   実行されていなかった問題は2026-07-19に修正済みだが、CI組み込みは別途対応が必要。
+
+## 10. 接続先の認定(変更セット 20261227-trusted-destination)のデプロイ後の手順
+
+backend の migration は3本(`mcp_trusted_destinations`の新設、`application_integrations.redirect_uris`・`mcp_trust_request_links.redirect_uris`の追加。いずれも`nullable`)。
+既存の行・既存の認定は変わらない(URIの記録が無い旧い連携は`rotate`のまま)。mcp/ のデプロイ(署名の`redirect_uris`・入れ替えなしの更新)と合わせて行う。
+
+1. 管理画面「AI連携の設定」→「接続先を認定する」で、Museの接続先を認定する: URL `https://agent.meta.ai/api/hatch/oauth/callback`・名前 `Muse`・「更新用の鍵を入れ替えない」にチェック。
+2. Museを再接続する(新しい連携ができ、接続先が記録される)。認定の依頼は不要。
+3. 確認SQL(`oauth_refresh_attempts`で、同じ`token_ref`の更新が続くこと):
+
+```sql
+SELECT created_at, token_ref, presented_state, new_token_ref
+FROM oauth_refresh_attempts
+ORDER BY id DESC
+LIMIT 10;
+-- 期待: 同じ token_ref で presented_state=active・new_token_ref=NULL の行が続く(入れ替えなし)
+```
+
+4. 接続先の確認SQL(認定中の接続先と更新の扱い):
+
+```sql
+SELECT destination_id, redirect_uri, label, refresh_token_policy, trusted_by_user_name, trusted_at
+FROM mcp_trusted_destinations
+ORDER BY trusted_at;
+```
+
+5. 連携の記録の確認SQL(接続先が記録されたか。旧い連携は NULL のまま):
+
+```sql
+SELECT id, client_name, client_id, redirect_uris, created_at
+FROM application_integrations
+WHERE client_type = 'mcp_client'
+ORDER BY created_at DESC
+LIMIT 10;
+```
+
+**戻し方**: 管理画面の「更新の扱いを変える」で「入れ替える」に戻す(次の更新から入れ替わる)。または「認定を解除」(既定の入れ替えに戻る。既存の連携は止まらない)。
+migration の戻し(down)は、列と表を削除するため、認定の記録が失われる(イベントからは作り直せる)。

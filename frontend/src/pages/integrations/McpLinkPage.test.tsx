@@ -18,6 +18,8 @@ const baseRequest: McpLinkRequest = {
   certified_by_org: false,
   can_certify: false,
   redirect_host: 'claude.ai',
+  redirect_uris: ['https://claude.ai/api/mcp/auth_callback'],
+  is_destination_trusted: false,
   scopes: [
     { key: 'profile:self:read', label: '自分のプロフィールを閲覧する', required: true, write: false },
     { key: 'attendance:self:read', label: '自分の勤怠を閲覧する', required: false, write: false },
@@ -65,10 +67,11 @@ describe('McpLinkPage', () => {
     mockRequest()
     renderPage()
 
-    expect(await screen.findByText('「Claude」があなたのflow-officeに接続しようとしています。')).toBeInTheDocument()
-    expect(screen.getByText('接続元: claude.ai')).toBeInTheDocument()
+    expect(await screen.findByText('この接続先が、あなたのflow-officeに接続しようとしています。')).toBeInTheDocument()
+    expect(screen.getByText('https://claude.ai/api/mcp/auth_callback')).toBeInTheDocument()
+    expect(screen.getByText('Claude')).toBeInTheDocument()
     expect(screen.getByText('検証済み')).toBeInTheDocument()
-    expect(screen.getByText(/名称は接続先が自己申告したものです/)).toBeInTheDocument()
+    expect(screen.getByText(/名乗っている名前は接続先が自己申告したものです/)).toBeInTheDocument()
     expect(screen.getByText('他の社員の勤怠・承認・設定には一切アクセスできません。')).toBeInTheDocument()
     expect(screen.queryByText('attendance:self:read')).not.toBeInTheDocument()
   })
@@ -166,6 +169,27 @@ describe('McpLinkPage', () => {
       screen.getByText('未検証のアプリは参照のみ使えます。管理者が認定すると、打刻・下書き作成などの更新操作も使えます。'),
     ).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '組織でこのアプリの利用を認める' })).not.toBeInTheDocument()
+  })
+
+  it('shows every redirect URI of the client as the primary display', async () => {
+    mockRequest({
+      redirect_uris: ['https://a.example.com/cb', 'https://b.example.com/cb'],
+    })
+    renderPage()
+
+    expect(await screen.findByText('https://a.example.com/cb')).toBeInTheDocument()
+    expect(screen.getByText('https://b.example.com/cb')).toBeInTheDocument()
+  })
+
+  it('shows 認定済みの接続先です and no certify or request actions when the destination is trusted', async () => {
+    mockRequest({ verified: true, certified_by_org: false, can_certify: true, is_destination_trusted: true })
+    renderPage()
+
+    expect(await screen.findByText('認定済みの接続先です。')).toBeInTheDocument()
+    expect(screen.getByText('認定済み')).toBeInTheDocument()
+    expect(screen.queryByText(/未検証のアプリは参照のみ使えます/)).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '組織でこのアプリの利用を認める' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'このアプリの利用を管理者に依頼する' })).not.toBeInTheDocument()
   })
 
   it('shows the 認定済み badge when the organization has certified the client', async () => {

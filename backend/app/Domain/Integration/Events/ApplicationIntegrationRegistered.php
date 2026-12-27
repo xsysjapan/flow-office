@@ -33,5 +33,11 @@ class ApplicationIntegrationRegistered extends ShouldBeStored
          * @var array<int, string>|null
          */
         public readonly ?array $claimScopes = null,
+        /**
+         * MCP連携の署名のリダイレクトURI(redirect_uris)。個人トークン・旧イベントはnull(接続先の記録なし)。
+         *
+         * @var array<int, string>|null
+         */
+        public readonly ?array $redirectUris = null,
     ) {}
 }

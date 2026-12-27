@@ -17,5 +17,11 @@ class McpClientTrusted extends ShouldBeStored
         public readonly string $redirectHost,
         public readonly string $trustedByUserId,
         public readonly string $trustedByUserName,
+        /**
+         * 認定したクライアントのリダイレクトURI(署名のredirect_uris)。null=旧イベント(記録なし。接続先を作らない)。
+         *
+         * @var array<int, string>|null
+         */
+        public readonly ?array $redirectUris = null,
     ) {}
 }

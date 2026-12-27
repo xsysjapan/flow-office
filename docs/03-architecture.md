@@ -528,7 +528,7 @@ Event Sourcing を適用するかどうかは、データの構造、変更頻�
 ### 判定(SensitiveKeyPolicy)
 
 項目名(camelCase・snake_case・kebab-case)を単語に分けて判定する。
-- 除外: 末尾の単語が `id`・`ids`・`count`・`counts`(IDや件数)、先頭の単語が `is`・`has`(真偽値)。
+- 除外: 末尾の単語が `id`・`ids`・`count`・`counts`(IDや件数)、末尾の単語が `policy`(設定の種別。例: `refreshTokenPolicy` は `rotate`・`reuse` の設定で、トークンの値ではない)、先頭の単語が `is`・`has`(真偽値)。
 - 秘密を示す語: `password`・`secret`・`token`(`tokens` を含む)・`credential`・`otp`・`passcode`、`apiKey`・`privateKey`・`keyHash`
   (`api`+`key`・`private`+`key`・`key`+`hash` の連続)。`qrToken` は `token` に含まれる。
 

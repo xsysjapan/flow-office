@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { MemoryRouter } from 'react-router-dom'
 import { fn } from 'storybook/test'
-import type { CertifiedMcpClient, User } from '../../api/types'
+import type { CertifiedMcpClient, McpDestination, User } from '../../api/types'
 import { AuthContext, type AuthContextValue } from '../../auth/AuthContext'
 import { AiConnectSetupPage } from './AiConnectSetupPage'
 
@@ -43,10 +43,32 @@ const certifiedClients: CertifiedMcpClient[] = [
   },
 ]
 
-/** 認定アプリ一覧のキャッシュを仕込んだ状態で、認証・ルーティングとともに描画する。実APIは呼ばない。 */
-function withState(auth: AuthContextValue, certified: CertifiedMcpClient[]) {
+const destinations: McpDestination[] = [
+  {
+    destination_id: 'dest-muse',
+    redirect_uri: 'https://agent.meta.ai/api/hatch/oauth/callback',
+    label: 'Muse',
+    refresh_token_policy: 'reuse',
+    trusted_by_user_id: 'user-1',
+    trusted_by_user_name: '山田 太郎',
+    trusted_at: '2026-12-27T09:30:00+09:00',
+  },
+  {
+    destination_id: 'dest-claude',
+    redirect_uri: 'https://claude.ai/api/mcp/auth_callback',
+    label: 'Claude',
+    refresh_token_policy: 'rotate',
+    trusted_by_user_id: 'user-1',
+    trusted_by_user_name: '山田 太郎',
+    trusted_at: '2026-12-20T09:30:00+09:00',
+  },
+]
+
+/** 認定アプリ・認定した接続先の一覧のキャッシュを仕込んだ状態で、認証・ルーティングとともに描画する。実APIは呼ばない。 */
+function withState(auth: AuthContextValue, certified: CertifiedMcpClient[], destinationList: McpDestination[] = []) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } })
   queryClient.setQueryData(['mcp-clients', 'certified'], { data: certified })
+  queryClient.setQueryData(['mcp-destinations'], { data: destinationList })
 
   return function Decorator() {
     return (
@@ -76,6 +98,11 @@ export const Default: Story = {
 
 export const WithCertifiedApps: Story = {
   render: withState(mockAuthValue, certifiedClients),
+}
+
+/** 認定した接続先(入れ替えなしと入れ替える)と、従来の個別認定アプリが並ぶ。 */
+export const WithCertifiedDestinations: Story = {
+  render: withState(mockAuthValue, certifiedClients, destinations),
 }
 
 /** system_settings.read のみ: 接続用URL・登録手順は見えるが、認定アプリのセクションは出ない。 */
