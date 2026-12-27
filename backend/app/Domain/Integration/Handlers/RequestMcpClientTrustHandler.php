@@ -52,6 +52,7 @@ class RequestMcpClientTrustHandler implements CommandHandler
                 requesterUserId: $requester->id,
                 approverUserId: $approver->id,
                 purpose: $command->purpose,
+                redirectUris: $command->redirectUris,
             )
             ->persist();
 

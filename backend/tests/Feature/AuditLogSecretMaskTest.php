@@ -150,6 +150,37 @@ class AuditLogSecretMaskTest extends TestCase
     /**
      * 管理者として監査ログAPIを呼ぶ(AuditLogOperationRouteTest と同じ方法)。
      */
+    public function test_a_policy_setting_is_shown_while_secret_values_stay_masked(): void
+    {
+        EloquentStoredEvent::query()->create([
+            'event_class' => 'mcp_destination.trusted',
+            'aggregate_uuid' => (string) Str::uuid(),
+            'aggregate_version' => 1,
+            'event_version' => 1,
+            'meta_data' => [],
+            'created_at' => now(),
+            'event_properties' => [
+                'redirectUri' => 'https://agent.meta.ai/api/hatch/oauth/callback',
+                'refreshTokenPolicy' => 'reuse',
+                'keyHash' => 'HASH-FOR-POLICY-CASE',
+                'qrToken' => 'QR-FOR-POLICY-CASE',
+                'personalAccessToken' => 'PAT-FOR-POLICY-CASE',
+                'personalAccessTokenId' => 'token-id-policy',
+            ],
+        ]);
+
+        $response = $this->auditLog('/api/admin/audit-log', ['event_type' => 'mcp_destination.trusted']);
+        $response->assertOk();
+
+        $payload = $response->json('data.0.payload');
+        $this->assertSame('reuse', $payload['refreshTokenPolicy'], '更新の扱いの設定は見える');
+        $this->assertSame('[MASKED]', $payload['keyHash']);
+        $this->assertSame('[MASKED]', $payload['qrToken']);
+        $this->assertSame('[MASKED]', $payload['personalAccessToken']);
+        $this->assertSame('token-id-policy', $payload['personalAccessTokenId']);
+        $this->assertStringNotContainsString('PAT-FOR-POLICY-CASE', (string) $response->getContent());
+    }
+
     private function auditLog(string $path, array $query = [])
     {
         $this->app['auth']->forgetGuards();

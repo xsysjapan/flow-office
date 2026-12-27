@@ -26,5 +26,7 @@ class RegisterIntegration implements Command
         public readonly ?bool $isClientVerified = null,
         /** @var array<int, string>|null */
         public readonly ?array $claimScopes = null,
+        /** MCP連携の署名のredirect_uris(接続先の記録)。個人トークンはnull。 @var array<int, string>|null */
+        public readonly ?array $redirectUris = null,
     ) {}
 }

@@ -77,10 +77,15 @@ export function McpLinkPage() {
     certified_by_org: certifiedByOrg,
     can_certify: canCertify,
     redirect_host: redirectHost,
+    redirect_uris: redirectUris,
+    is_destination_trusted: isDestinationTrusted,
     scopes,
     cancel_url: cancelUrl,
     pending_trust_request: pendingTrustRequest,
   } = data.data
+  // 接続先のURLを主に表示する。URLが無い場合だけホスト名で代える。
+  const destinationUrls = redirectUris.length > 0 ? redirectUris : [redirectHost]
+  const badge = verificationBadge(verified, certifiedByOrg || isDestinationTrusted)
   const selectableKeys = selectableScopeKeys(scopes, verified)
   const allSelected = selectableKeys.length > 0 && selectableKeys.every((key) => chosen.includes(key))
   const effective = effectiveScopeKeys(scopes, verified, chosen)
@@ -111,19 +116,26 @@ export function McpLinkPage() {
 
   return (
     <Card title="AI連携の許可">
-      <p className="mb-2 text-sm text-foreground">
-        「{clientName}」があなたのflow-officeに接続しようとしています。
+      <p className="mb-2 text-sm text-foreground">この接続先が、あなたのflow-officeに接続しようとしています。</p>
+      <div className="mb-2 flex flex-wrap items-start gap-2">
+        <div className="flex min-w-0 flex-1 flex-col gap-1">
+          <span className="text-xs text-muted-foreground">接続先</span>
+          {destinationUrls.map((url) => (
+            <span key={url} className="break-all font-mono text-sm text-foreground">
+              {url}
+            </span>
+          ))}
+        </div>
+        <Badge tone={badge.tone}>{badge.label}</Badge>
+      </div>
+      <p className="mb-2 text-sm text-muted-foreground">
+        名乗っている名前: <span className="text-foreground">{clientName}</span>
       </p>
-      <p className="mb-2 flex items-center gap-2 text-sm text-foreground">
-        <span>接続元: {redirectHost}</span>
-        <Badge tone={verificationBadge(verified, certifiedByOrg).tone}>
-          {verificationBadge(verified, certifiedByOrg).label}
-        </Badge>
-      </p>
+      {isDestinationTrusted && <p className="mb-2 text-sm text-foreground">認定済みの接続先です。</p>}
       <p className="mb-2 text-xs text-muted-foreground">
-        名称は接続先が自己申告したものです。心当たりがなければ「キャンセル」してください。
+        名乗っている名前は接続先が自己申告したものです。接続先のURLに心当たりがなければ「キャンセル」してください。
       </p>
-      {!verified && (
+      {!verified && !isDestinationTrusted && (
         <div className="mb-4 flex flex-col gap-3 rounded-md border border-warning/40 bg-warning/10 p-3">
           <p className="text-sm text-foreground">
             未検証のアプリは参照のみ使えます。管理者が認定すると、打刻・下書き作成などの更新操作も使えます。

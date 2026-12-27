@@ -15,7 +15,7 @@ use Throwable;
 class McpLinkRequestVerifier
 {
     /**
-     * @return array{client_id: string, client_name: string, verified: bool, redirect_host: string, scopes: array<int, string>, nonce: string, callback: string, exp: int}
+     * @return array{client_id: string, client_name: string, verified: bool, redirect_host: string, redirect_uris: array<int, string>, scopes: array<int, string>, nonce: string, callback: string, exp: int}
      *
      * @throws DomainRuleException
      */
@@ -55,12 +55,18 @@ class McpLinkRequestVerifier
         if (! isset($claims['exp']) || ! is_int($claims['exp'])) {
             throw new DomainRuleException('許可の要求が不正です。');
         }
+        // クライアントの登録済みのリダイレクトURI(接続先)。項目が無ければ空配列(接続先の判定に使えない)。
+        $redirectUris = $claims['redirect_uris'] ?? [];
+        if (! is_array($redirectUris) || array_filter($redirectUris, fn ($uri) => ! is_string($uri)) !== []) {
+            throw new DomainRuleException('許可の要求が不正です。');
+        }
 
         return [
             'client_id' => $claims['client_id'],
             'client_name' => $claims['client_name'],
             'verified' => $claims['verified'],
             'redirect_host' => $claims['redirect_host'],
+            'redirect_uris' => array_values($redirectUris),
             'scopes' => array_values($scopes),
             'nonce' => $claims['nonce'],
             'callback' => $claims['callback'],

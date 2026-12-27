@@ -220,7 +220,8 @@ mcpは、この403(`integration_disabled`)では連携を失効させない(`doc
 管理者は、組織として利用を認めたクライアントを「認定」できる。認定したクライアントは、以後の許可で更新系のスコープも
 選べる(docs/changesets/20261220-trusted-mcp-clients)。画面の言葉は「認定アプリ」で、「信頼」とは呼ばない。
 
-- 有効な検証済み = mcpが`verified=true`と署名したクレーム OR backendで認定されている(`mcp_trusted_clients`に載っている)。
+- 有効な検証済み = mcpが`verified=true`と署名したクレーム OR backendで認定されている(`mcp_trusted_clients`に載っている)
+  OR 署名された`redirect_uris`が空でなく、その**全てのURIが**認定済みの接続先(`mcp_trusted_destinations`)に**完全一致**する(changeset 20261227-trusted-destination 決定5)。
   判定は`McpClientTrustPolicy::isVerified`の1か所だけで行い、許可画面の表示(`show`)と許可(`AuthorizeMcpLinkHandler`)が使う
 - 認定の単位はMCPクライアントの`client_id`(UUID)。redirect URI・名前が変わっても別クライアントとして扱う。DCRの再登録で
   新しい`client_id`になるため、認定のし直しが要る
@@ -240,7 +241,42 @@ mcpは、この403(`integration_disabled`)では連携を失効させない(`doc
     MCP認定の依頼は却下できない(docs/10 UC-W003-2)ため、承認者は差戻しを使う。差戻し・却下・取下げでは認定されない
   - 依頼中(下書き・承認待ち)の行は`mcp_trust_request_links`(Integration文脈の対応表。`workflow_requests`を読まない)で判定する
 
-API(`McpLinkController`・`McpClientTrustController`):
+### 接続先単位の認定とリフレッシュトークンの扱い(changeset 20261227-trusted-destination)
+
+DCRで接続のたびに新しい`client_id`ができるクライアント(例: Muse)は、クライアント単位の認定では接続のたびに認定し直しが要る。
+そのため、認定を**接続先(リダイレクトURI)**の単位でも行えるようにする。
+
+- 接続先のキーは、URLの**完全一致**(スキーム・ホストは小文字化、パス・ポート・末尾のスラッシュはそのまま。クエリ・フラグメント・ワイルドカードは不可)。
+  ホストだけ・パスが違う・末尾のスラッシュが違うURLは別の接続先。規則は`McpDestinationUri`(`OAuthRedirectUriRule`を流用)。
+- 管理画面「AI連携の設定」の「認定した接続先」で、URL・名前(メモ)・「更新用の鍵を入れ替えない」を指定して認定する(`POST /admin/mcp-destinations`)。
+  クライアントを認定すると(許可画面・依頼の承認・管理者の登録)、そのクライアントの各リダイレクトURIも接続先として認定される(同期Reactor `TrustMcpDestinationsOnMcpClientTrusted`。更新の扱いは`rotate`)。
+  旧い認定(URIの記録が無いイベント)は接続先を作らない。
+- 接続先の認定は、その接続先から接続する**全てのアプリ**に適用される(名前は自己申告。認可コードは登録したURLにしか届かないため、トークンは得られない)。
+  許可画面は、接続先が認定済みなら「認定済みの接続先です」と表示し、認定の依頼・認定の操作を出さない。
+- 既存の認定(`client_id`単位)は従来どおり有効。「個別に認定したアプリ(従来)」として残す。
+- 許可する操作の拡大(UC-I007)も同じ接続先の判定を使う(`IntegrationScopeChangePolicy::clientMayGrantWrite`。連携の`redirect_uris`が全て認定済みの接続先に一致すれば、更新系を後から足せる。接続先の解除後は拒否)。接続先の記録が無い旧い連携は従来どおり。
+- 認定の権限は既存の`mcp_client.trust`(全社)。API: `GET`・`POST /admin/mcp-destinations`・`PATCH`・`DELETE /admin/mcp-destinations/{destinationId}`
+  (一覧 `{data:[{destination_id, redirect_uri, label, refresh_token_policy, trusted_by_user_id, trusted_by_user_name, trusted_at}]}`。
+  認定は新規201・認定済み200。更新の扱いの変更は、未認定なら422。解除は未認定でも204)。
+- 許可画面の応答(`GET /users/me/integrations/mcp-link-requests`)に`redirect_uris`(string[])と`is_destination_trusted`(bool。接続先の判定が真か)を含む。
+
+**リフレッシュトークンの扱い(例外)**: 公開クライアント(DCR・`none`)は、更新のたびにリフレッシュトークンを入れ替えるのが規格(RFC 9700 §4.14.2・OAuth 2.1 §4.3.1)。
+認定した接続先の設定で「**更新用の鍵を入れ替えない**」(`reuse`)にすると、そのURIから接続する連携は、入れ替えなしの更新になる。
+これは規格から外れる例外であり、ユーザーが承知した上で設定する。
+- 対象: 連携の署名のリダイレクトURIが**全て**`reuse`の接続先に完全一致するときだけ。一つでも`rotate`・未認定があれば入れ替える(`RefreshTokenPolicyResolver`)。
+- 導出は毎回。`/access/me`の`refresh_token_policy`(`rotate`・`reuse`・MCP連携でなければ・URIの記録が無ければ`null`)を、mcpが更新のたびに確認する。
+  設定の変更・解除は、次の更新から効く(連携の行には保存しない)。
+- `reuse`の更新でも、バックエンドの確認(連携の有効・権限)・スコープの上限・期限切れ・失効の拒否は変わらない。
+  入れ替えなしの更新は、新しいアクセストークンを発行し、同じリフレッシュトークンを返す。旧アクセストークンは期限まで有効、有効期限は延ばさない、再利用の検知は行わない。
+- リスク: リフレッシュトークンが漏れると、30日間(発行時から)、検知されずに使われうる。管理者は、アプリが新しい更新用の鍵を保存しない場合にだけ使う。
+- 戻し方: 管理画面の「更新の扱いを変える」で「入れ替える」に戻す(次の更新から入れ替わる)。接続先の解除でも既定(入れ替え)に戻る。既存の連携は止まらない。
+
+**Museの設定例**(本番。デプロイ後の手順は docs/27 の節):
+1. 管理画面「AI連携の設定」→「接続先を認定する」: URL `https://agent.meta.ai/api/hatch/oauth/callback`・名前 `Muse`・「更新用の鍵を入れ替えない」にチェック。
+2. Museを再接続する(新しい連携ができ、接続先が記録される)。認定の依頼は不要。
+3. `oauth_refresh_attempts`で、同じ`token_ref`の更新が`presented_state=active`・`new_token_ref=null`で続くことを確認する。
+
+API(`McpLinkController`・`McpClientTrustController`・`McpDestinationController`):
 - `POST /users/me/integrations/mcp-link-requests/certify`(本文`{request: <JWT>}`): 署名付きrequestを検証し、その`client_id`だけを認定する。
   nonceは消費しない。権限なし403・JWT不正/期限切れ/callback不許可422
 - `GET /users/me/integrations/mcp-link-requests`の応答に`verified`(最終判定)・`certified_by_org`・`can_certify`・`pending_trust_request`(本人・同じクライアントの依頼中の申請`{workflow_request_id}`またはnull)を含む
@@ -248,10 +284,11 @@ API(`McpLinkController`・`McpClientTrustController`):
   `client_id`はJWTのクレームだけを使う。判定に失敗すると422(重複・認定済み・依頼者が管理権限を持つ・承認者に権限が無い)
 - `GET /admin/mcp-clients/certified`・`POST /admin/mcp-clients/{clientId}/uncertify`(解除。未認定でも204)
 
-関連イベント: `mcp_client.trust_requested`(clientId・clientName・redirectHost・requesterUserId・approverUserId・purpose。依頼の記録。申請はワークフローのイベント)、
-`mcp_client.trusted`(clientId・clientName・redirectHost・trustedByUserId・trustedByUserName)、
-`mcp_client.untrusted`(clientId・clientName・redirectHost・untrustedByUserId・untrustedByUserName)
-関連テーブル: `mcp_trusted_clients`(認定中のクライアントの一覧。正は上記イベント)、`mcp_trust_request_links`(依頼の申請と状態の対応表。正は`workflow_request.*`のイベント)
+関連イベント: `mcp_client.trust_requested`(clientId・clientName・redirectHost・requesterUserId・approverUserId・purpose・redirectUris。依頼の記録。申請はワークフローのイベント)、
+`mcp_client.trusted`(clientId・clientName・redirectHost・trustedByUserId・trustedByUserName・redirectUris)、
+`mcp_client.untrusted`(clientId・clientName・redirectHost・untrustedByUserId・untrustedByUserName)、
+`mcp_destination.trusted`・`mcp_destination.untrusted`・`mcp_destination.refresh_policy_changed`(接続先の認定。docs/17)
+関連テーブル: `mcp_trusted_clients`(認定中のクライアントの一覧。正は上記イベント)、`mcp_trusted_destinations`(認定した接続先の一覧。正は`mcp_destination.*`イベント)、`mcp_trust_request_links`(依頼の申請と状態の対応表。正は`workflow_request.*`のイベント)
 関連権限: `mcp_client.trust`(全社。管理者ロールに付与。既存環境は`access-control:grant-mcp-client-trust-permission`で付与する)
 
 ## UC-I007: 連携の許可する操作を変更する(画面「API・MCP連携」)
@@ -395,6 +432,8 @@ MCPサーバー(mcp/)はClaudeそのものを信用せず、mcp/自身が発行�
   入れ替え前に作られた行(使用済み)を機密クライアントが再送したときは、系列を失効せず拒否のみ(`refresh_token_revoked`)にする。
   理由: RFC 9700 §4.14.2 は、公開クライアントの要件として、リフレッシュトークンの入れ替えか送信者の制約を求める。機密クライアントは、クライアント認証がその保護にあたる。
   リスク: 機密クライアントのリフレッシュトークンが漏れた場合、30日間は検知できずに使われうる(ただし更新には `client_secret` が必要)。シークレットの再発行は管理画面で行う。
+- 接続先の認定による例外(変更セット `20261227-trusted-destination`): 上の入れ替えは、認定した接続先の`reuse`(更新用の鍵を入れ替えない)で外れる。
+  判定と戻し方は docs/25 の UC-I005「接続先単位の認定とリフレッシュトークンの扱い」。`reuse`は規格から外れる例外であり、既定は入れ替え。
 - DCR(RFC 7591)の置き換え(§3.2.1: サーバーは要求されたメタデータを別の値に置き換えて返してよい。クライアントは応答の値に従う):
   要求の `token_endpoint_auth_method` が `none` 以外(`client_secret_basic`・`client_secret_post`・`private_key_jwt` 等)でも拒否せず、公開クライアントとして登録する。
   応答の `token_endpoint_auth_method` は `none`。`grant_types` に未対応の値があっても登録し、応答は `authorization_code`・`refresh_token`。

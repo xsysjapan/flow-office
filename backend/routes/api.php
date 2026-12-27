@@ -38,6 +38,7 @@ use App\Http\Controllers\Api\HolidayCalendarSourceController;
 use App\Http\Controllers\Api\IntegrationController;
 use App\Http\Controllers\Api\McpLinkController;
 use App\Http\Controllers\Api\McpClientTrustController;
+use App\Http\Controllers\Api\McpDestinationController;
 use App\Http\Controllers\Api\OAuthClientController;
 use App\Http\Controllers\Api\McpLinkExchangeController;
 use App\Http\Controllers\Api\McpLinkRevokeController;
@@ -598,6 +599,11 @@ Route::middleware(['auth:sanctum', 'account.active', 'integration.enabled', 'fea
         // UC-I005: 認定アプリ(組織が認定したMCPクライアント)の一覧と解除。権限は全社(global)の mcp_client.trust。
         Route::get('/mcp-clients/certified', [McpClientTrustController::class, 'index'])->middleware('permission:mcp_client.trust,global');
         Route::post('/mcp-clients/{clientId}/uncertify', [McpClientTrustController::class, 'uncertify'])->middleware('permission:mcp_client.trust,global');
+        // 認定した接続先(リダイレクトURI)の一覧・認定・更新の扱いの変更・解除。権限は全社(global)の mcp_client.trust(docs/changesets/20261227-trusted-destination 決定E)。
+        Route::get('/mcp-destinations', [McpDestinationController::class, 'index'])->middleware('permission:mcp_client.trust,global');
+        Route::post('/mcp-destinations', [McpDestinationController::class, 'store'])->middleware('permission:mcp_client.trust,global');
+        Route::patch('/mcp-destinations/{destinationId}', [McpDestinationController::class, 'update'])->middleware('permission:mcp_client.trust,global');
+        Route::delete('/mcp-destinations/{destinationId}', [McpDestinationController::class, 'destroy'])->middleware('permission:mcp_client.trust,global');
         Route::get('/system-settings', [SystemSettingController::class, 'show'])->middleware('permission:system_settings.read');
         Route::put('/system-settings', [SystemSettingController::class, 'update'])->middleware('permission:system_settings.update');
 

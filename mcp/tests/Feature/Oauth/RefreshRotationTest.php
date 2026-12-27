@@ -308,7 +308,7 @@ class RefreshRotationTest extends TestCase
                 $innerResponse = $this->refresh($tokens['refresh_token'], $clientId, $secret);
             }
 
-            return ['valid' => true, 'reason' => 'ok', 'status' => null, 'path' => null];
+            return ['valid' => true, 'reason' => 'ok', 'status' => null, 'path' => null, 'refresh_token_policy' => null];
         });
         $this->app->instance(BackendLinkChecker::class, $checker);
 
@@ -557,7 +557,7 @@ class RefreshRotationTest extends TestCase
                 $innerResponse = $this->refresh($tokens['refresh_token'], $clientId);
             }
 
-            return ['valid' => true, 'reason' => 'ok', 'status' => null, 'path' => null];
+            return ['valid' => true, 'reason' => 'ok', 'status' => null, 'path' => null, 'refresh_token_policy' => null];
         });
         $this->app->instance(BackendLinkChecker::class, $checker);
 

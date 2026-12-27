@@ -45,6 +45,9 @@ class ApplicationIntegrationAggregate extends AggregateRoot
     /** MCP連携がクライアントの要求した範囲。旧イベント・個人トークンはnull。 */
     private ?array $claimScopes = null;
 
+    /** MCP連携の署名のredirect_uris(接続先の記録)。旧イベント・個人トークンはnull。 */
+    private ?array $redirectUris = null;
+
     public function status(): string
     {
         return $this->status;
@@ -92,6 +95,14 @@ class ApplicationIntegrationAggregate extends AggregateRoot
     }
 
     /**
+     * @return array<int, string>|null
+     */
+    public function redirectUris(): ?array
+    {
+        return $this->redirectUris;
+    }
+
+    /**
      * @param  array<int, string>  $scopes
      * @param  array<int, string>|null  $claimScopes
      */
@@ -108,6 +119,7 @@ class ApplicationIntegrationAggregate extends AggregateRoot
         ?string $clientId = null,
         ?bool $isClientVerified = null,
         ?array $claimScopes = null,
+        ?array $redirectUris = null,
     ): self {
         $this->recordThat(new ApplicationIntegrationRegistered(
             ownerType: $ownerType,
@@ -122,6 +134,7 @@ class ApplicationIntegrationAggregate extends AggregateRoot
             clientId: $clientId,
             isClientVerified: $isClientVerified,
             claimScopes: $claimScopes,
+            redirectUris: $redirectUris,
         ));
 
         return $this;
@@ -225,6 +238,7 @@ class ApplicationIntegrationAggregate extends AggregateRoot
         $this->clientId = $event->clientId;
         $this->isClientVerified = $event->isClientVerified;
         $this->claimScopes = $event->claimScopes;
+        $this->redirectUris = $event->redirectUris;
     }
 
     protected function applyApplicationIntegrationScopesChanged(ApplicationIntegrationScopesChanged $event): void

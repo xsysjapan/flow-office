@@ -274,6 +274,7 @@
     このイベントが1回だけ記録される(新しいイベントは作らない。ワンタイムコードは`mcp_link_codes`。docs/16)
   - `clientId`・`isClientVerified`・`claimScopes`(nullable。MCP連携の署名のclient_id・verified・要求範囲。個人トークン・旧イベントはnull。
     docs/changesets/20261220-integration-scope-edit 決定8)
+  - `redirectUris`(nullable。MCP連携の署名のリダイレクトURI(接続先の記録)。個人トークン・旧イベントはnull。changeset 20261227-trusted-destination 決定9)
 - `application_integration.scopes_changed` (連携の許可する操作(スコープ)の変更。`previousScopes`・`scopes`(変更後の全体)・
   `changedByUserId`(本人または管理者)・`operationRoute`(nullable)。差分が無ければ記録しない。トークンの`abilities`を同じトランザクションで更新する。
   docs/25 UC-I002・UC-I007)
@@ -299,9 +300,11 @@
 - `mcp_client.trust_requested` (一般社員が管理者(承認者)に認定を依頼した。UC-I005の依頼。申請(`subject_type=mcp_client`)の作成と提出は、ワークフロー側のReactorがこのイベントから行う)
   - `clientId`・`clientName`・`redirectHost`(署名付きrequestの検証済みのクレーム)
   - `requesterUserId`(依頼者)・`approverUserId`(承認者)・`purpose`(利用目的)
+  - `redirectUris`(nullable。依頼時点の署名のリダイレクトURI。承認の時点で接続先を認定する元。旧い依頼はnull。changeset 20261227-trusted-destination 決定7)
 - `mcp_client.trusted` (組織がMCPクライアントを認定した。権限`mcp_client.trust`の本人が、許可画面の認定API経由で行う。依頼の承認(`workflow_request.approved`)からも発行される。その場合の操作主体は承認者)
   - `clientId`・`clientName`・`redirectHost`(署名付きrequestの検証済みのクレーム。名前は自己申告)
   - `trustedByUserId`・`trustedByUserName`(認定した管理者)
+  - `redirectUris`(nullable。認定したクライアントのリダイレクトURI。接続先の認定の元。null=旧イベント(記録なし)で、接続先は作らない。changeset 20261227-trusted-destination 決定7)
 - `mcp_client.untrusted` (認定を解除した。管理画面「認定アプリ」から)
   - `clientId`・`clientName`・`redirectHost`(認定時の値を引き継ぐ)
   - `untrustedByUserId`・`untrustedByUserName`(解除した管理者。認定時の`trustedBy*`とは別の操作主体)
@@ -314,6 +317,20 @@
 - `mcp_client.deleted` (OAuthアプリを削除した。mcp側のトークン・クライアントは削除済み。同じ連鎖で、そのclient_idの有効・無効化中の
   連携を`client_deleted`で削除し、認定を解除する(`mcp_client.untrusted`)。削除の2回目は記録しない)
   - `clientId`・`clientName`(分かっている最後の名前。不明なら空文字)・`deletedByUserId`
+
+
+### 接続先の認定(UC-I005。changeset 20261227-trusted-destination)
+
+集約は接続先のキー(`McpDestinationUri::destinationId`。正規化したURLから決まるUUIDv5)単位(`McpDestinationTrustAggregate`)。
+認定済みへの認定・未認定への解除は記録しない(冪等)。認定済みへの認定は設定を上書きしない。
+- `mcp_destination.trusted` (接続先(リダイレクトURI)を組織として認定した。管理API `POST /admin/mcp-destinations`、または
+  クライアントの認定(`mcp_client.trusted`)の連鎖で発行する(同期Reactor `TrustMcpDestinationsOnMcpClientTrusted`。更新の扱いは`rotate`・ラベルはクライアント名))
+  - `destinationId`・`redirectUri`(正規化済み)・`label`・`refreshTokenPolicy`(`rotate`・`reuse`)
+  - `trustedByUserId`・`trustedByUserName`(認定した管理者。連鎖の場合はクライアントを認定した者)
+- `mcp_destination.untrusted` (接続先の認定を解除した。`DELETE /admin/mcp-destinations/{destinationId}`。解除しても既存の連携は止まらない)
+  - `destinationId`・`redirectUri`・`label`(認定時の値を引き継ぐ)・`untrustedByUserId`・`untrustedByUserName`
+- `mcp_destination.refresh_policy_changed` (認定済みの接続先の更新の扱いを変えた。`PATCH /admin/mcp-destinations/{destinationId}`。同じ値なら記録しない)
+  - `destinationId`・`redirectUri`・`label`・`previousRefreshTokenPolicy`・`refreshTokenPolicy`・`changedByUserId`・`changedByUserName`
 
 ## AttendanceImport / MonthlyAttendanceDraft (docs/26-usecases-monthly-import.md)
 

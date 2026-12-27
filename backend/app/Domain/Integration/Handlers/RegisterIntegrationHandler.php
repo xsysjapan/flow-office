@@ -82,6 +82,7 @@ class RegisterIntegrationHandler implements CommandHandler
                 clientId: $command->clientId,
                 isClientVerified: $command->isClientVerified,
                 claimScopes: $command->claimScopes,
+                redirectUris: $command->redirectUris,
             )
             ->persist();
 

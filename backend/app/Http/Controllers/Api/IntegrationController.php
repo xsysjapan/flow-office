@@ -156,6 +156,7 @@ class IntegrationController extends Controller
 
     /**
      * 各連携に`allows_write_scopes`(その連携で更新系の許可する操作を拡大できるか)を付ける。組織認定のclient_idは1回のクエリで引く。
+     * 接続先(リダイレクトURI)の認定は連携ごとに判定する(`McpClientTrustPolicy`)。
      *
      * @param  Collection<int, ApplicationIntegration>  $integrations
      */
@@ -169,6 +170,7 @@ class IntegrationController extends Controller
                 $integration->is_client_verified,
                 $integration->client_id,
                 in_array($integration->client_id, $certified, true),
+                $integration->redirect_uris,
             ));
         }
     }

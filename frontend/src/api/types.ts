@@ -1822,6 +1822,24 @@ export interface McpLinkRequest {
   cancel_url: string;
   /** 本人がこのアプリの利用を管理者に依頼中のアプリ利用の依頼(承認待ち)。無ければnull。 */
   pending_trust_request: { workflow_request_id: string } | null;
+  /** このアプリが登録したリダイレクトURI(完全なURL)。複数なら全て。 */
+  redirect_uris: string[];
+  /** この接続先(リダイレクトURI)が組織で認定されているか(全てのURIが認定済みの接続先に一致)。 */
+  is_destination_trusted: boolean;
+}
+
+/** 接続先の更新の扱い。rotate=入れ替える(既定)、reuse=入れ替えない(更新用の鍵を入れ替えない)。 */
+export type McpDestinationRefreshTokenPolicy = 'rotate' | 'reuse';
+
+/** 管理画面「AI連携の設定」の認定した接続先(`GET /admin/mcp-destinations`)の1件。 */
+export interface McpDestination {
+  destination_id: string;
+  redirect_uri: string;
+  label: string;
+  refresh_token_policy: McpDestinationRefreshTokenPolicy;
+  trusted_by_user_id: string;
+  trusted_by_user_name: string;
+  trusted_at: string;
 }
 
 /** 管理画面「AI連携の設定」の認定アプリ一覧(`GET /admin/mcp-clients/certified`)の1件。 */

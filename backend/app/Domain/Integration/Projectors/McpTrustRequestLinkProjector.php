@@ -34,6 +34,7 @@ class McpTrustRequestLinkProjector extends Projector
                 'requester_user_id' => $event->applicantUserId,
                 'approver_user_id' => $event->approverUserId,
                 'purpose' => (string) ($event->formData['purpose'] ?? ''),
+                'redirect_uris' => $event->formData['redirect_uris'] ?? null,
                 'status' => McpTrustRequestLink::STATUS_DRAFT,
             ],
         );

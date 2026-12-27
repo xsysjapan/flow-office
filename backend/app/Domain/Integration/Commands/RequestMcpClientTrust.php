@@ -18,5 +18,7 @@ class RequestMcpClientTrust implements Command
         public readonly string $requesterUserId,
         public readonly string $approverUserId,
         public readonly string $purpose,
+        /** 依頼時点のredirect URI(署名のredirect_uris)。承認の時点で接続先を認定するために依頼に持つ。 @var array<int, string>|null */
+        public readonly ?array $redirectUris = null,
     ) {}
 }

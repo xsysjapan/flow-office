@@ -31,6 +31,8 @@ class DraftAndSubmitWorkflowRequestOnMcpClientTrustRequestedReactor extends Reac
                 'client_name' => $event->clientName,
                 'redirect_host' => $event->redirectHost,
                 'purpose' => $event->purpose,
+                // 承認の時点で接続先を認定するため、依頼時点のリダイレクトURIを持つ(接続先の記録。旧い依頼はnull)。
+                'redirect_uris' => $event->redirectUris,
             ],
             approverUserId: $event->approverUserId,
             subjectType: McpClientTrustPolicy::SUBJECT_TYPE,

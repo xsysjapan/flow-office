@@ -327,7 +327,10 @@ use App\Domain\Integration\Commands\RequestMcpClientTrust;
 use App\Domain\Integration\Commands\ReissueIntegrationToken;
 use App\Domain\Integration\Commands\RevokeIntegration;
 use App\Domain\Integration\Commands\RevokeIntegrationOnMcpNotice;
+use App\Domain\Integration\Commands\ChangeMcpDestinationRefreshPolicy;
 use App\Domain\Integration\Commands\TrustMcpClient;
+use App\Domain\Integration\Commands\TrustMcpDestination;
+use App\Domain\Integration\Commands\UntrustMcpDestination;
 use App\Domain\Integration\Commands\UntrustMcpClient;
 use App\Domain\Integration\Commands\UpdateMcpClient;
 use App\Domain\Integration\Handlers\AuthorizeMcpLinkHandler;
@@ -341,7 +344,10 @@ use App\Domain\Integration\Handlers\RequestMcpClientTrustHandler;
 use App\Domain\Integration\Handlers\ReissueIntegrationTokenHandler;
 use App\Domain\Integration\Handlers\RevokeIntegrationHandler;
 use App\Domain\Integration\Handlers\RevokeIntegrationOnMcpNoticeHandler;
+use App\Domain\Integration\Handlers\ChangeMcpDestinationRefreshPolicyHandler;
 use App\Domain\Integration\Handlers\TrustMcpClientHandler;
+use App\Domain\Integration\Handlers\TrustMcpDestinationHandler;
+use App\Domain\Integration\Handlers\UntrustMcpDestinationHandler;
 use App\Domain\Integration\Handlers\UntrustMcpClientHandler;
 use App\Domain\Integration\Handlers\UpdateMcpClientHandler;
 use App\Domain\Notification\Commands\ConfirmNotification;
@@ -640,6 +646,9 @@ return [
         ChangeIntegrationScopes::class => ChangeIntegrationScopesHandler::class,
         ReissueIntegrationToken::class => ReissueIntegrationTokenHandler::class,
         TrustMcpClient::class => TrustMcpClientHandler::class,
+        TrustMcpDestination::class => TrustMcpDestinationHandler::class,
+        UntrustMcpDestination::class => UntrustMcpDestinationHandler::class,
+        ChangeMcpDestinationRefreshPolicy::class => ChangeMcpDestinationRefreshPolicyHandler::class,
         RequestMcpClientTrust::class => RequestMcpClientTrustHandler::class,
         UntrustMcpClient::class => UntrustMcpClientHandler::class,
         RegisterMcpClient::class => RegisterMcpClientHandler::class,

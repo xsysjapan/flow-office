@@ -19,7 +19,10 @@ use Illuminate\Auth\Access\AuthorizationException;
  */
 class IntegrationScopeChangePolicy
 {
-    public function __construct(private readonly McpLinkScopePolicy $scopePolicy) {}
+    public function __construct(
+        private readonly McpLinkScopePolicy $scopePolicy,
+        private readonly McpClientTrustPolicy $trustPolicy,
+    ) {}
 
     /**
      * 本人以外(管理者)の拡大を拒否する。拡大を含むなら、混在の変更も全体を拒否する。
@@ -83,7 +86,7 @@ class IntegrationScopeChangePolicy
             $writes = array_values(array_filter($added, fn (string $scope) => McpLinkScopePolicy::isWrite($scope)));
             $clientId = $integration->clientId();
             $certified = $clientId !== null && $this->certifiedClientIds([$clientId]) !== [];
-            if ($writes !== [] && ! $this->clientMayGrantWrite($integration->clientType(), $integration->isClientVerified(), $clientId, $certified)) {
+            if ($writes !== [] && ! $this->clientMayGrantWrite($integration->clientType(), $integration->isClientVerified(), $clientId, $certified, $integration->redirectUris())) {
                 $errors[] = '未検証のクライアントには更新系のスコープを許可できません: '.implode(', ', $writes);
             }
         }
@@ -100,15 +103,21 @@ class IntegrationScopeChangePolicy
 
     /**
      * 更新系のスコープを拡大できるクライアントか。個人トークンは常に可。mcp_clientは、mcpが検証済みと署名した
-     * (`isClientVerified`)か、組織が認定している(`certified`。編集時点の判定)場合に可。
+     * (`isClientVerified`)か、組織が認定している(`certified`。編集時点の判定)か、連携のリダイレクトURIが
+     * 認定済みの接続先に全て一致する(`McpClientTrustPolicy::isDestinationTrusted`。許可の時点の判定と同じ式)場合に可。
+     * `redirectUris`がnull・空の連携(旧い連携)は接続先では判定しない。
+     *
+     * @param  array<int, string>|null  $redirectUris
      */
-    public function clientMayGrantWrite(string $clientType, ?bool $isClientVerified, ?string $clientId, bool $certified): bool
+    public function clientMayGrantWrite(string $clientType, ?bool $isClientVerified, ?string $clientId, bool $certified, ?array $redirectUris = null): bool
     {
         if ($clientType !== IntegrationClientType::MCP_CLIENT) {
             return true;
         }
 
-        return $isClientVerified === true || ($clientId !== null && $certified);
+        return $isClientVerified === true
+            || ($clientId !== null && $certified)
+            || $this->trustPolicy->isDestinationTrusted($redirectUris ?? []);
     }
 
     /**

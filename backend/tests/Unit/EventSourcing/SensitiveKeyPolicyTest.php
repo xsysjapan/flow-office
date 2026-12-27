@@ -59,6 +59,10 @@ class SensitiveKeyPolicyTest extends TestCase
             'userId' => ['userId'],
             'correctedPunchId' => ['correctedPunchId'],
             'isTimeSpecified' => ['isTimeSpecified'],
+            // 設定の種別(値は rotate・reuse 等。トークンの値ではない)。末尾の単語 policy で秘密を示さない。
+            'refreshTokenPolicy (setting)' => ['refreshTokenPolicy'],
+            'refresh_token_policy (setting)' => ['refresh_token_policy'],
+            'passwordPolicy (setting)' => ['passwordPolicy'],
         ];
     }
 
