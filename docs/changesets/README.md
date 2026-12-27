@@ -167,7 +167,7 @@
 | [20261227-refresh-attempt-log](./20261227-refresh-attempt-log/spec.md) | リフレッシュ要求の詳細な記録(Museの再送の原因調査用。DBのみ・画面なし) | 完了 |
 | [20261227-confidential-client-refresh](./20261227-confidential-client-refresh/spec.md) | 機密クライアントのリフレッシュトークンは入れ替えない(Museを機密クライアントとして扱う) | 完了 |
 | [20261227-oauth-client-auth-method](./20261227-oauth-client-auth-method/spec.md) | OAuthクライアントの認証方式の明示・DCRの要求の記録と置き換え | 完了 |
-| [20261227-client-refresh-policy](./20261227-client-refresh-policy/spec.md) | クライアントごとのリフレッシュトークンの扱い(Museの切断対策。完全一致の許可リストのDCRクライアントだけ入れ替えない) | ユーザー確認待ち |
+| [20261227-client-refresh-policy](./20261227-client-refresh-policy/spec.md) | クライアントごとのリフレッシュトークンの扱い(新しいトークンを使わないクライアントへの汎用的な対応) | ユーザー確認待ち |
 | [20261226-punch-duplicate-recorded-event](./20261226-punch-duplicate-recorded-event/spec.md) | 旧システム移行で重複した打刻の記録イベントを取り除く(打刻移行に組み込み) | 完了(本番の実行はデプロイ後、許可を得て) |
 | [20261226-refresh-token-reuse-detection](./20261226-refresh-token-reuse-detection/spec.md) | リフレッシュトークンの再利用検知と、ローテーションの原子化(猶予なし) | 完了 |
 | [20261226-mcp-refresh-trace](./20261226-mcp-refresh-trace/spec.md) | リフレッシュ要求の詳細な記録(Museの再送の原因をDBだけで切り分ける) | 実装中 |
