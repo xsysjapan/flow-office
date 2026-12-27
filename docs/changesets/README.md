@@ -158,11 +158,13 @@
 | [20261224-hide-ungrantable-scopes](./20261224-hide-ungrantable-scopes/spec.md) | 権限のないスコープを個人トークンの画面に表示しない | 完了 |
 | [20261224-integration-scope-note-text](./20261224-integration-scope-note-text/spec.md) | 個人トークンの許可する操作の固定文を、承認の連携に合わせて直す | 完了 |
 | [20261224-rejection-final-state](./20261224-rejection-final-state/spec.md) | 差戻し・却下を最終状態にし、再申請は常に新しい申請にする | 完了 |
-| [20261224-ui-writing-guidelines](./20261224-ui-writing-guidelines/spec.md) | システムで使われる文書(画面文言・メッセージ・通知)のガイドライン | ユーザー確認待ち |
+| [20261224-ui-writing-guidelines](./20261224-ui-writing-guidelines/spec.md) | システムで使われる文書(画面文言・メッセージ・通知)のガイドライン | 実装中 |
 | [20261224-rejection-display-business](./20261224-rejection-display-business/spec.md) | 業務側の画面でも、却下を「却下」と表示する | 完了 |
 | [20261225-backfill-verify-diagnostics](./20261225-backfill-verify-diagnostics/spec.md) | 打刻の時刻指定の移行: 検査で止まったときの診断出力(不具合修正) | 実装中 |
 | [20261225-mcp-refresh-diagnostics](./20261225-mcp-refresh-diagnostics/spec.md) | MCPの401の調査を可能にする(リフレッシュ失敗の記録・401応答の標準化・手順書) | 完了 |
 | [20261226-integration-revoked-token-id](./20261226-integration-revoked-token-id/spec.md) | 連携の失効後、再生でもトークンIDを空にする(打刻移行が止まった不具合の修正) | 完了 |
 | [20261226-event-secret-guard](./20261226-event-secret-guard/spec.md) | イベントに秘密を入れない仕組み(方針の明文化・機械的な検査・監査画面のマスク) | 完了 |
+| [20261227-refresh-attempt-log](./20261227-refresh-attempt-log/spec.md) | リフレッシュ要求の詳細な記録(Museの再送の原因調査用。DBのみ・画面なし) | 完了 |
 | [20261226-punch-duplicate-recorded-event](./20261226-punch-duplicate-recorded-event/spec.md) | 旧システム移行で重複した打刻の記録イベントを取り除く(打刻移行に組み込み) | 完了(本番の実行はデプロイ後、許可を得て) |
 | [20261226-refresh-token-reuse-detection](./20261226-refresh-token-reuse-detection/spec.md) | リフレッシュトークンの再利用検知と、ローテーションの原子化(猶予なし) | 完了 |
+| [20261226-mcp-refresh-trace](./20261226-mcp-refresh-trace/spec.md) | リフレッシュ要求の詳細な記録(Museの再送の原因をDBだけで切り分ける) | 実装中 |

@@ -136,10 +136,11 @@ class McpAuditLog extends Model
         ?int $backendStatus = null,
         ?string $backendPath = null,
         ?string $resultOverride = null,
+        ?string $requestId = null,
     ): void {
         try {
             self::query()->create([
-                'request_id' => (string) Str::uuid(),
+                'request_id' => $requestId ?? (string) Str::uuid(),
                 'mcp_user_id' => $mcpUserId,
                 'client_id' => $clientId === null ? null : mb_substr($clientId, 0, 64),
                 'tool_name' => self::TOOL_OAUTH_REFRESH,
