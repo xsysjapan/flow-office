@@ -112,7 +112,7 @@ export function OAuthClientAdminPage() {
                     <ClientIdCell clientId={client.client_id} />
                   </TableCell>
                   <TableCell className="w-24 whitespace-normal">
-                    <div>{clientTypeLabel(client.is_confidential)}</div>
+                    <div>{clientTypeLabel(client.token_endpoint_auth_method)}</div>
                     <div className="text-xs text-muted-foreground">{registrationTypeLabel(client.registration_type)}</div>
                   </TableCell>
                   <TableCell className="w-24 whitespace-normal">

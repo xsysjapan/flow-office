@@ -1837,6 +1837,9 @@ export interface CertifiedMcpClient {
 /** 管理者向けOAuthアプリ(OAuth2クライアント)の登録方法。`unknown`は管理側に残っていて(孤児)登録情報が無いもの。 */
 export type OAuthClientRegistrationType = 'pre_registered' | 'dynamic' | 'unknown';
 
+/** OAuthアプリのトークンエンドポイントの認証方式(mcpの値をそのまま返す)。none=公開、client_secret_basic・client_secret_post=機密。 */
+export type OAuthClientTokenEndpointAuthMethod = 'none' | 'client_secret_basic' | 'client_secret_post';
+
 /** 管理者向けOAuthアプリの一覧の1件(`GET /admin/oauth-clients`)。 */
 export interface OAuthClient {
   client_id: string;
@@ -1844,6 +1847,8 @@ export interface OAuthClient {
   redirect_uris: string[];
   /** true=機密クライアント(シークレットあり)、false=公開クライアント(PKCE)。 */
   is_confidential: boolean;
+  /** トークンエンドポイントの認証方式。MCP側に無い孤児は null。 */
+  token_endpoint_auth_method: OAuthClientTokenEndpointAuthMethod | null;
   registration_type: OAuthClientRegistrationType;
   is_certified: boolean;
   /** このアプリで連携中(有効・無効)の連携数。 */

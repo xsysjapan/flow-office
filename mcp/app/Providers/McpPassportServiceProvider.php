@@ -5,6 +5,7 @@ namespace App\Providers;
 use App\OAuth\Grants\BackendCheckedRefreshTokenGrant;
 use App\OAuth\Grants\S256OnlyAuthCodeGrant;
 use App\OAuth\Repositories\FamilyRefreshTokenRepository;
+use App\OAuth\ResponseTypes\PresentedRefreshTokenBearerResponse;
 use DateInterval;
 use Laravel\Passport\Bridge\AuthCodeRepository;
 use Laravel\Passport\Passport;
@@ -32,7 +33,7 @@ class McpPassportServiceProvider extends PassportServiceProvider
     protected function registerAuthorizationServer(): void
     {
         $this->app->singleton(AuthorizationServer::class, fn () => tap(
-            $this->makeAuthorizationServer(),
+            $this->makeAuthorizationServer(new PresentedRefreshTokenBearerResponse),
             function (AuthorizationServer $server): void {
                 $server->enableGrantType($this->makeAuthCodeGrant(), Passport::tokensExpireIn());
                 $server->enableGrantType($this->makeRefreshTokenGrant(), Passport::tokensExpireIn());

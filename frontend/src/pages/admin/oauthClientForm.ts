@@ -1,5 +1,5 @@
 import { ApiError } from '../../api/client'
-import type { OAuthClient, OAuthClientRegistrationType } from '../../api/types'
+import type { OAuthClient, OAuthClientRegistrationType, OAuthClientTokenEndpointAuthMethod } from '../../api/types'
 
 export const NAME_MAX_LENGTH = 255
 export const REDIRECT_URI_MAX_COUNT = 10
@@ -28,8 +28,15 @@ export function hasSameNameClient(name: string, clients: OAuthClient[]): boolean
   return trimmed !== '' && clients.some((client) => client.name === trimmed)
 }
 
-export function clientTypeLabel(isConfidential: boolean): string {
-  return isConfidential ? '機密' : '公開'
+const CLIENT_TYPE_LABELS: Record<OAuthClientTokenEndpointAuthMethod, string> = {
+  none: '公開(認証なし)',
+  client_secret_basic: '機密(Basic)',
+  client_secret_post: '機密(Post)',
+}
+
+/** 一覧の「種別」の表示。孤児(MCPに無い)は認証方式が分からないので「不明」。 */
+export function clientTypeLabel(method: OAuthClientTokenEndpointAuthMethod | null): string {
+  return method === null ? '不明' : CLIENT_TYPE_LABELS[method]
 }
 
 const REGISTRATION_TYPE_LABELS: Record<OAuthClientRegistrationType, string> = {

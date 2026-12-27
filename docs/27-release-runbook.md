@@ -1020,6 +1020,22 @@ mcp/はbackend/とは別データベースを使う(独立したLaravelアプリ
 - 削除の記録が失敗すると、mcpには無いがbackendに連携・認定が残る(孤児)。一覧に「孤児」として出るので、削除で掃除する。
 - 認定の名前・接続先は認定時点の値で、名前を変えても追随しない。mcpの監査ログ(`mcp_audit_logs`)には操作者が残らない(backendの`stored_events`が正)。
 
+### Museを機密クライアントとして接続する(変更セット `20261227-confidential-client-refresh`)のリリース手順
+
+前提: Museの接続設定に、`client_id` と `client_secret` を入力する欄があること。この欄の有無は未確認。無い場合は、この手順は使えず、Museの対応が必要になる。
+
+1. 管理画面「OAuthアプリ」で機密のクライアントを作成する(種別=機密。redirect URIはMuseのコールバック `https://agent.meta.ai/api/hatch/oauth/callback`)。
+   `client_secret` は作成時の1回だけ表示されるので、控える。
+2. Museの接続設定に `client_id` と `client_secret` を入力する。
+3. 旧Museの(公開)クライアントの連携を失効させ、Museで接続し直す。
+4. 切り分け: 接続後の更新が続くことを確認する。機密クライアントの更新は入れ替えないので、`oauth_refresh_attempts` の `presented_state` が `active`(`new_token_ref` は NULL・`token_ref` は同じ値が続く)になる。
+   ```sql
+   SELECT received_at, client_id, outcome, presented_state, new_token_ref, token_ref
+   FROM oauth_refresh_attempts ORDER BY id DESC LIMIT 20;
+   ```
+   `presented_state` が `rotated` のまま出るなら、旧(公開)クライアントのトークンがまだ使われている。
+5. シークレットの再発行(ローテーション)は管理画面で行う。漏れの疑いがあるときは、連携の失効と、シークレットの再発行を行う。
+
 ### MCP連携が401になったとき(失効の調査手順。変更セット `20261223-mcp-revocation-policy`・`20261225-mcp-refresh-diagnostics`)
 
 AIサービス(Claude・Muse等)のツール呼び出しやリフレッシュが`HTTP 401`になったら、次の順で確認する。
@@ -1135,9 +1151,10 @@ WHERE subject_id = ?;
 **リフレッシュトークンのローテーション**(正常な動作)
 
 - リフレッシュのたびに新しいアクセストークン・リフレッシュトークンが発行され、使った側は使えなくなる(`revoked=1`)。古い行が増えるのは正常。
+  (公開クライアントの場合。機密クライアントはリフレッシュトークンを入れ替えないため、行は増えず、アクセストークンだけが新しくなる。変更セット `20261227-confidential-client-refresh`)
 - 使用済みのリフレッシュトークンを再び使うと`refresh_token_reuse_detected`(400・invalid_grant)になり、**同じ系列(その接続)の全てのリフレッシュトークンとアクセストークンが失効する**。猶予期間は設けない(変更セット `20261226-refresh-token-reuse-detection`)。
   - AIサービスが並列にリフレッシュした場合、後続は再利用として扱われ、先行で発行された新しいトークンも失効する。成功した側の結果を続けて使うことはできないので、利用者の再接続が必要になる。
-  - 更新の数秒後に古いトークンを再送するクライアント(Muse等)は、再送のたびに系列が失効する。Museの担当者に実装の改善を確認するまで、再接続が増える可能性がある。
+  - 更新の数秒後に古いトークンを再送するクライアント(Muse等)は、公開クライアントとして接続していると、再送のたびに系列が失効する。Museを機密クライアントとして接続すると、入れ替えないため再送は成功する(「Museを機密クライアントとして接続する」の手順)。
 - 失効の後の再試行は、失効済みのトークンのため`refresh_token_revoked`(失効の理由は`revoked_reason`)になる。最初の失敗(`refresh_token_reuse_detected`・`backend_check_failed`・`backend_link_missing`など)を時刻順に見て原因を特定する。
 - 失効済みのリフレッシュトークンの行は、再利用の検知のため削除しない。`php artisan passport:purge`(失効・期限切れの行を削除する)はスケジュールしない。手動で実行すると、再利用の検知の対象を失うので実行しない。
 
@@ -1322,6 +1339,32 @@ DROP TABLE oauth_refresh_attempts;
 ```
 
 マイグレーションの記録も消すなら、`php artisan migrate:rollback --path=database/migrations/2026_12_27_000001_create_oauth_refresh_attempts_table.php`(テーブルを作り直さない限り実行は不要)。
+
+### DCRの登録要求の確認(Museなどの登録要求。変更セット `20261227-oauth-client-auth-method`)
+
+DCR(`POST /oauth/register`)の成功(201)と拒否(400)は、`mcp_audit_logs` に `tool_name='dcr_register'` で1件ずつ残る(mcp のDBのみ)。
+接続先が要求した `token_endpoint_auth_method`(認証方式)と `grant_types` は `detail` に残る。Museがどの認証方式を要求しているかは、この記録で分かる。
+
+- `detail` の形式: `requested_auth=<要求値|なし>; granted_auth=none; requested_grants=<カンマ区切り|なし>; granted_grants=authorization_code,refresh_token`
+- `requested_*` は要求された値(英字・数字・`_,:.-` 以外の文字は捨てる。`requested_auth` は40文字、`requested_grants` は80文字まで)。
+  `granted_*` は応答で付与した値(DCRは公開クライアントだけを作るため、`granted_auth` は常に `none`)。拒否のときの `granted_*` は付与する予定の値で、クライアントは作られていない。
+- シークレット・リクエスト本文・redirect URIの全体は残さない。`client_name`・`redirect_host`・成功のときの `client_id` は、既存の列に入る。
+- 要求が `client_secret_basic`・`client_secret_post`・`private_key_jwt` でも登録は通る(RFC 7591 §3.2.1。応答は `none`)。要求と応答が違うのは正常。
+
+```sql
+-- 直近のDCRの登録要求(新しい順)。Museの要求は redirect_host で絞る(Museのコールバックは agent.meta.ai)
+SELECT created_at, result, client_id, client_name, redirect_host, detail
+FROM mcp_audit_logs
+WHERE tool_name = 'dcr_register'
+ORDER BY created_at DESC
+LIMIT 50;
+
+-- 登録されたクライアントの認証方式(secret の値は見ない。機密かどうかは has_secret で分かる)
+SELECT id, name, token_endpoint_auth_method, (secret IS NOT NULL AND secret <> '') AS has_secret, dynamically_registered, created_at
+FROM oauth_clients
+ORDER BY created_at DESC
+LIMIT 50;
+```
 
 ## 6. cron設定
 

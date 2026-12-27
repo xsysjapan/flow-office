@@ -378,6 +378,30 @@ MCPサーバー(mcp/)はClaudeそのものを信用せず、mcp/自身が発行�
   (`mcp_user_backend_tokens.granted_scopes`。ユーザー×クライアントごと)と、backendのFeature・Permission
   (`/access/me`)で制御する。各ツールは一覧(`shouldRegister`)と実行時の両方で確認する
 - 認可コード+PKCEは`S256`のみ(`plain`・省略は拒否)。アクセストークン15分、リフレッシュトークン30日(設定可)
+- クライアントの種別と認証方式(`oauth_clients.token_endpoint_auth_method`。変更セット `20261227-oauth-client-auth-method`):
+
+  | 種別 | 作り方 | token_endpoint_auth_method | トークンエンドポイントでの認証 |
+  |---|---|---|---|
+  | 公開(検証済み) | 管理画面・CLI(`is_confidential=false`) | `none` | PKCEのみ。`client_secret`・`Authorization: Basic` を付けると `invalid_client` |
+  | 機密(検証済み) | 管理画面(`is_confidential=true`。シークレットは作成時の1回だけ表示) | `client_secret_basic` | `Authorization: Basic` と本文の `client_secret` のどちらでも認証できる。誤り・無しは拒否 |
+  | 公開(未検証・DCR) | `POST /oauth/register` | `none` | 公開と同じ。DCRは機密のクライアントを作らない |
+
+  認証方式は種別から決まる派生情報で、登録の項目には出さない(作成時に `McpClient` の creating フックが決める)。
+  既存のクライアントは、マイグレーション(`2026_12_27_000002`)で `secret` の有無から設定する(公開=`none`、機密=`client_secret_basic`)。
+- リフレッシュの入れ替え(変更セット `20261227-confidential-client-refresh`): 公開クライアント(`secret` を持たない)は、更新のたびにリフレッシュトークンを入れ替え、使用済みの再送を再利用として系列を失効する(`oauth_refresh_tokens` の節)。
+  機密クライアント(`secret` を持つ)は入れ替えない。更新で新しいアクセストークンを発行し、同じリフレッシュトークンを引き続き使う(応答の `refresh_token` は受け取った値と同じ)。
+  有効期限は延ばさず(発行時から30日)。以前のアクセストークンは失効させず、有効期限(通常60分)まで有効のまま(並行・連続の更新で先の応答のトークンを失効させると、利用者側が401になり再更新の連鎖になるため)。
+  連携の失効(`TokenRevoker`)・クライアントの削除は、user+client の全アクセストークンを失効するので、取りこぼさない。同時の更新は行を排他ロックして直列にし、どちらも成功する。
+  入れ替え前に作られた行(使用済み)を機密クライアントが再送したときは、系列を失効せず拒否のみ(`refresh_token_revoked`)にする。
+  理由: RFC 9700 §4.14.2 は、公開クライアントの要件として、リフレッシュトークンの入れ替えか送信者の制約を求める。機密クライアントは、クライアント認証がその保護にあたる。
+  リスク: 機密クライアントのリフレッシュトークンが漏れた場合、30日間は検知できずに使われうる(ただし更新には `client_secret` が必要)。シークレットの再発行は管理画面で行う。
+- DCR(RFC 7591)の置き換え(§3.2.1: サーバーは要求されたメタデータを別の値に置き換えて返してよい。クライアントは応答の値に従う):
+  要求の `token_endpoint_auth_method` が `none` 以外(`client_secret_basic`・`client_secret_post`・`private_key_jwt` 等)でも拒否せず、公開クライアントとして登録する。
+  応答の `token_endpoint_auth_method` は `none`。`grant_types` に未対応の値があっても登録し、応答は `authorization_code`・`refresh_token`。
+  redirect URIの許可リスト外などの既存の拒否は変えない。機密を要求されても公開で接続させるのは、要求が分からない段階で接続できなくなるのを避けるため。
+  DCRの成功・拒否は `mcp_audit_logs`(`tool_name='dcr_register'`)に、要求と付与の認証方式・グラントを残す(確認の手順は docs/27)。
+- メタデータ(`/.well-known/oauth-authorization-server`): `token_endpoint_auth_methods_supported` = `none`・`client_secret_basic`・`client_secret_post`。
+  `grant_types_supported` = `authorization_code`・`refresh_token`。`code_challenge_methods_supported` = `S256`。`registration_endpoint` はDCR有効時のみ広告する。
 - クライアント登録は管理画面「OAuthアプリ」(UC-I009)が正。CLI(`php artisan mcp:register-client`)は補助で、同じredirect URIの検証を使う。DCRは`MCP_DCR_ENABLED`で有効にした場合のみで、
   `mcp.redirect_domains`は前方一致(末尾`/`付与)で許可するオリジンに限定する(`laravel/mcp`の既定の`*`は全開放のため禁止)。
   許可オリジンの既定値(`MCP_REDIRECT_DOMAINS`が**未設定**のとき): `https://claude.ai`・`https://claude.com`・`https://chatgpt.com`・`https://agent.meta.ai`
@@ -686,6 +710,7 @@ DCR登録は「未検証」として承認画面に表示する。
 | grant_types | text | | 許可するグラント種別 |
 | revoked | boolean | | 失効フラグ |
 | dynamically_registered | boolean | default false | DCRで登録されたか(true=未検証) |
+| token_endpoint_auth_method | varchar(32) | default none | トークンエンドポイントの認証方式(`none`・`client_secret_basic`・`client_secret_post`。上の「クライアントの種別と認証方式」)。`2026_12_27_000002` |
 | created_at・updated_at | timestamp | nullable | |
 
 ### oauth_auth_codes(認可コード。Passport標準)
@@ -746,7 +771,7 @@ Passport v13の標準定義(`2026_12_21_000005`)に、リフレッシュトー�
 | request_id | varchar(64) | nullable | リクエストID |
 | mcp_user_id | bigint unsigned | nullable、index(`mcp_user_id`・`created_at`の複合) | 利用者(`mcp_users.id`。FK制約なし) |
 | client_id | varchar(64) | nullable | 実行クライアントの識別子 |
-| tool_name | varchar(100) | | 実行したツール名(`execute_tools`経由でも実ツール名)。DCR拒否は`dcr_register`。失効の記録は契機に応じ`tools/list`・`search_tools`(一覧・検索の判定)・`oauth/refresh`(リフレッシュ時)・実ツール名。resource検査は`oauth/resource` |
+| tool_name | varchar(100) | | 実行したツール名(`execute_tools`経由でも実ツール名)。DCRの登録(成功・拒否)は`dcr_register`(`detail`に要求と付与の認証方式・グラント。docs/27)。失効の記録は契機に応じ`tools/list`・`search_tools`(一覧・検索の判定)・`oauth/refresh`(リフレッシュ時)・実ツール名。resource検査は`oauth/resource` |
 | result | varchar(20) | | 結果区分(`success`・`forbidden`・`invalid_input`・`backend_error`・`revoked`・`failed`(リフレッシュの失敗)。resource検査は`match`・`mismatch`) |
 | protocol_version | varchar(20) | nullable | MCPプロトコル版 |
 | client_name | varchar | nullable | クライアント名 |

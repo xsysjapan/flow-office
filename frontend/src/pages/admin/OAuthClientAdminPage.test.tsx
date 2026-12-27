@@ -27,6 +27,7 @@ const clients: OAuthClient[] = [
     name: 'Claude Desktop',
     redirect_uris: ['https://claude.ai/api/mcp/auth_callback'],
     is_confidential: false,
+    token_endpoint_auth_method: 'none',
     registration_type: 'pre_registered',
     is_certified: true,
     integration_count: 2,
@@ -38,6 +39,7 @@ const clients: OAuthClient[] = [
     name: '自動登録アプリ',
     redirect_uris: ['http://localhost:3000/callback'],
     is_confidential: false,
+    token_endpoint_auth_method: 'none',
     registration_type: 'dynamic',
     is_certified: false,
     integration_count: 0,
@@ -49,6 +51,7 @@ const clients: OAuthClient[] = [
     name: '消えたアプリ',
     redirect_uris: [],
     is_confidential: false,
+    token_endpoint_auth_method: null,
     registration_type: 'unknown',
     is_certified: true,
     integration_count: 1,
@@ -90,6 +93,7 @@ function createdResult(overrides: Partial<OAuthClientCreated> = {}): OAuthClient
     name: 'テストアプリ',
     redirect_uris: ['https://example.com/callback'],
     is_confidential: false,
+    token_endpoint_auth_method: 'none',
     registration_type: 'pre_registered',
     is_certified: false,
     integration_count: 0,
@@ -112,7 +116,7 @@ describe('OAuthClientAdminPage', () => {
 
     expect(await screen.findByText('Claude Desktop')).toBeInTheDocument()
     const row = rowOf('Claude Desktop')
-    expect(within(row).getByText('公開')).toBeInTheDocument()
+    expect(within(row).getByText('公開(認証なし)')).toBeInTheDocument()
     expect(within(row).getByText('事前登録')).toBeInTheDocument()
     expect(within(row).getByText('認定済み')).toBeInTheDocument()
     expect(within(row).getByText('2')).toBeInTheDocument()
@@ -133,7 +137,8 @@ describe('OAuthClientAdminPage', () => {
     await user.keyboard('{Escape}')
 
     expect(within(rowOf('消えたアプリ')).getByText('MCPに存在しません')).toBeInTheDocument()
-    expect(within(rowOf('消えたアプリ')).getByText('不明')).toBeInTheDocument()
+    // 種別(認証方式が不明)と登録方法(不明)の2か所に「不明」が出る。
+    expect(within(rowOf('消えたアプリ')).getAllByText('不明')).toHaveLength(2)
     await user.click(within(rowOf('消えたアプリ')).getByRole('button', { name: '消えたアプリの操作' }))
     expect(await screen.findByRole('menuitem', { name: '削除する' })).toBeInTheDocument()
     expect(screen.queryByRole('menuitem', { name: '編集' })).not.toBeInTheDocument()
@@ -211,7 +216,12 @@ describe('OAuthClientAdminPage', () => {
   it('shows the client secret once for a confidential client and discards it on close without caching it', async () => {
     spyList()
     vi.spyOn(oauthClientsApi, 'createOAuthClient').mockResolvedValue(
-      createdResult({ client_id: 'conf-id', is_confidential: true, client_secret: 'secret-value-once' }),
+      createdResult({
+        client_id: 'conf-id',
+        is_confidential: true,
+        token_endpoint_auth_method: 'client_secret_basic',
+        client_secret: 'secret-value-once',
+      }),
     )
     const user = userEvent.setup()
     const queryClient = renderPage()
