@@ -10,6 +10,7 @@ use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Testing\TestResponse;
+use Laravel\Passport\ClientRepository;
 use Laravel\Passport\Passport;
 use Tests\Concerns\DrivesOAuthFlow;
 use Tests\TestCase;
@@ -227,12 +228,22 @@ class RefreshAttemptLogTest extends TestCase
 
     public function test_no_column_contains_a_token_a_secret_or_the_request_body(): void
     {
-        $client = $this->createClient();
-        $tokens = $this->obtainTokens($client, self::SCOPES, 'attempt-secret@example.com', 'backend-plain-token-attempt-secret');
+        // 機密クライアントで client_secret を送る(公開クライアントに client_secret を送ると invalid_client になるため。
+        // docs/changesets/20261227-oauth-client-auth-method 決定事項3)。
+        $created = app(ClientRepository::class)->createAuthorizationCodeGrantClient('Confidential attempt', ['https://confidential-attempt.example/cb'], confidential: true, enableDeviceFlow: false);
+        $clientSecret = (string) $created->plainSecret;
+        $client = $created->refresh();
+
+        $this->fakeExchange(email: 'attempt-secret@example.com', scopes: ['profile:self:read', ...self::SCOPES], token: 'backend-plain-token-attempt-secret', integrationId: 'integ-attempt');
+        $this->linkedTokenScopes = array_values(array_unique(['profile:self:read', ...self::SCOPES]));
+        $pkce = $this->pkce();
+        $params = $this->redirectParams($this->authorizeThroughApprovalPage($this->authorizeQuery($client, $pkce['challenge'])));
+        $issued = $this->exchangeCode($client, $params['code'], $pkce['verifier'], ['client_secret' => $clientSecret])->assertOk();
+        $tokens = ['access_token' => $issued->json('access_token'), 'refresh_token' => $issued->json('refresh_token')];
         $this->fakeAccess();
 
-        $refreshed = $this->refresh(['refresh_token' => $tokens['refresh_token'], 'client_id' => (string) $client->getKey(), 'client_secret' => 'client-secret-attempt-value'])->assertOk();
-        $this->refresh(['refresh_token' => $tokens['refresh_token'], 'client_id' => (string) $client->getKey()])->assertStatus(400);
+        $refreshed = $this->refresh(['refresh_token' => $tokens['refresh_token'], 'client_id' => (string) $client->getKey(), 'client_secret' => $clientSecret])->assertOk();
+        $this->refresh(['refresh_token' => $tokens['refresh_token'], 'client_id' => (string) $client->getKey(), 'client_secret' => $clientSecret])->assertStatus(400);
         $this->refresh(['refresh_token' => 'garbage-refresh-token-attempt', 'client_id' => '999999'])->assertStatus(401);
 
         $dump = json_encode(OauthRefreshAttempt::query()->get()->toArray(), JSON_UNESCAPED_UNICODE);

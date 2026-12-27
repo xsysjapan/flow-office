@@ -123,6 +123,7 @@ class OAuthClientAdminTest extends TestCase
             'name' => 'Claude',
             'redirect_uris' => [self::CLAUDE_URI],
             'is_confidential' => false,
+            'token_endpoint_auth_method' => 'none',
             'registration_type' => 'pre_registered',
             'created_at' => '2026-12-24T10:00:00+00:00',
         ], $overrides);
@@ -243,14 +244,15 @@ class OAuthClientAdminTest extends TestCase
     {
         $admin = $this->admin();
         $this->fakeMcp([
-            'POST /mcp/internal/clients' => Http::response($this->mcpClient(['is_confidential' => true, 'client_secret' => self::CLIENT_SECRET]), 201),
-            'GET /mcp/internal/clients' => Http::response(['data' => [$this->mcpClient(['is_confidential' => true])]]),
+            'POST /mcp/internal/clients' => Http::response($this->mcpClient(['is_confidential' => true, 'token_endpoint_auth_method' => 'client_secret_basic', 'client_secret' => self::CLIENT_SECRET]), 201),
+            'GET /mcp/internal/clients' => Http::response(['data' => [$this->mcpClient(['is_confidential' => true, 'token_endpoint_auth_method' => 'client_secret_basic'])]]),
         ]);
 
         $this->actingAs($admin)->postJson('/api/admin/oauth-clients', $this->registerBody(['is_confidential' => true]))
             ->assertCreated()
             ->assertJsonPath('client_secret', self::CLIENT_SECRET)
-            ->assertJsonPath('is_confidential', true);
+            ->assertJsonPath('is_confidential', true)
+            ->assertJsonPath('token_endpoint_auth_method', 'client_secret_basic');
 
         $payload = $this->payloadOf('mcp_client.registered');
         $this->assertTrue($payload['isConfidential']);
@@ -591,7 +593,7 @@ class OAuthClientAdminTest extends TestCase
         $this->mcpIntegration($owner, self::ORPHAN_ID, 'Old app');
 
         $this->fakeMcp(['GET /mcp/internal/clients' => Http::response(['data' => [
-            $this->mcpClient(['client_id' => self::CLIENT_ID, 'name' => 'Zeta']),
+            $this->mcpClient(['client_id' => self::CLIENT_ID, 'name' => 'Zeta', 'is_confidential' => true, 'token_endpoint_auth_method' => 'client_secret_basic']),
             $this->mcpClient(['client_id' => self::DYNAMIC_ID, 'name' => 'Alpha', 'registration_type' => 'dynamic', 'redirect_uris' => ['https://dyn.example/cb']]),
         ]])]);
 
@@ -617,8 +619,14 @@ class OAuthClientAdminTest extends TestCase
         $this->assertSame('unknown', $orphan['registration_type']);
         $this->assertSame([], $orphan['redirect_uris']);
         $this->assertSame(1, $orphan['integration_count']);
+        // mcpに無い孤児は認証方式が分からないのでnull(推測で埋めない)。
+        $this->assertNull($orphan['token_endpoint_auth_method']);
+
+        $this->assertSame('none', $alpha['token_endpoint_auth_method']);
 
         $zeta = $data[2];
+        // mcpの認証方式をそのまま通す(一覧で機密(Basic)かどうかが分かる)。
+        $this->assertSame('client_secret_basic', $zeta['token_endpoint_auth_method']);
         $this->assertTrue($zeta['is_certified']);
         // 有効2・無効化中1。削除済みは数えない。
         $this->assertSame(3, $zeta['integration_count']);

@@ -29,6 +29,7 @@ class ClientRegistrar
     /**
      * 検証済みのクライアントを作る(DCRではないので「検証済み」)。機密のときは作成直後のインスタンスの
      * plainSecret に平文シークレットが入る(呼び出し元がこの1回だけ返す。DBはハッシュ)。
+     * 認証方式は McpClient の creating フックで決まる(機密=client_secret_basic・公開=none)。
      *
      * @param  array<int, mixed>  $redirectUris
      *

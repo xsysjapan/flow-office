@@ -165,7 +165,8 @@ backendの管理画面(`/admin/oauth-clients`)から、OAuth2クライアント(
 - エラーは全て `{message, error_code}`。422の`validation_failed`は`errors`(項目名 => メッセージ。`redirect_uris.0`等)を加える。
   `error_code`: `unauthorized`(401)・`admin_api_disabled`(404)・`client_not_found`(404。PATCHの存在しないid)・
   `client_not_editable`(422。DCR由来をPATCH)・`validation_failed`(422)・`temporarily_unavailable`(503)。
-- クライアント1件の形: `{client_id, name, redirect_uris: [...], is_confidential: bool, registration_type: "pre_registered"|"dynamic", created_at}`。
+- クライアント1件の形: `{client_id, name, redirect_uris: [...], is_confidential: bool, token_endpoint_auth_method: "none"|"client_secret_basic", registration_type: "pre_registered"|"dynamic", created_at}`。
+  `token_endpoint_auth_method`は種別から決まる(公開=`none`、機密=`client_secret_basic`。DCRは常に`none`)。
   `registration_type=dynamic`(DCR由来)は削除のみ可能(編集不可)。
 - `client_secret`は**POSTの成功応答だけ**に出る(機密のみ文字列。公開は`null`)。DBにはハッシュだけを保存する。再表示・再発行はしない。
 - 登録したクライアントは「検証済み」(DCRではない)。`is_confidential=true`は機密クライアント(`/oauth/token`で`client_secret`とPKCEの`code_verifier`の両方が必要)。

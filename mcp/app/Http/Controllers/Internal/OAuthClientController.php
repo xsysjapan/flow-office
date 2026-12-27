@@ -116,6 +116,7 @@ class OAuthClientController extends Controller
             'name' => $client->name,
             'redirect_uris' => array_values($client->redirect_uris),
             'is_confidential' => $client->confidential(),
+            'token_endpoint_auth_method' => $client->token_endpoint_auth_method,
             'registration_type' => $client->dynamically_registered ? 'dynamic' : 'pre_registered',
             'created_at' => $client->created_at?->toIso8601String(),
         ];

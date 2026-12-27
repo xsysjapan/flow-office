@@ -22,6 +22,8 @@ use Psr\Http\Message\ServerRequestInterface;
  */
 class S256OnlyAuthCodeGrant extends AuthCodeGrant
 {
+    use RejectsClientSecretForPublicClient;
+
     public function validateAuthorizationRequest(ServerRequestInterface $request): AuthorizationRequestInterface
     {
         $authRequest = parent::validateAuthorizationRequest($request);

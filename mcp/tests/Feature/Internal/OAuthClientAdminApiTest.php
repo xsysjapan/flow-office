@@ -98,7 +98,7 @@ class OAuthClientAdminApiTest extends TestCase
         $this->assertCount(4, $ids);
 
         $item = $response->json('data.0');
-        $this->assertSame(['client_id', 'name', 'redirect_uris', 'is_confidential', 'registration_type', 'created_at'], array_keys($item));
+        $this->assertSame(['client_id', 'name', 'redirect_uris', 'is_confidential', 'token_endpoint_auth_method', 'registration_type', 'created_at'], array_keys($item));
         $this->assertFalse($item['is_confidential']);
         $this->assertSame('pre_registered', $item['registration_type']);
         $this->assertArrayNotHasKey('client_secret', $item);

@@ -1323,6 +1323,32 @@ DROP TABLE oauth_refresh_attempts;
 
 マイグレーションの記録も消すなら、`php artisan migrate:rollback --path=database/migrations/2026_12_27_000001_create_oauth_refresh_attempts_table.php`(テーブルを作り直さない限り実行は不要)。
 
+### DCRの登録要求の確認(Museなどの登録要求。変更セット `20261227-oauth-client-auth-method`)
+
+DCR(`POST /oauth/register`)の成功(201)と拒否(400)は、`mcp_audit_logs` に `tool_name='dcr_register'` で1件ずつ残る(mcp のDBのみ)。
+接続先が要求した `token_endpoint_auth_method`(認証方式)と `grant_types` は `detail` に残る。Museがどの認証方式を要求しているかは、この記録で分かる。
+
+- `detail` の形式: `requested_auth=<要求値|なし>; granted_auth=none; requested_grants=<カンマ区切り|なし>; granted_grants=authorization_code,refresh_token`
+- `requested_*` は要求された値(英字・数字・`_,:.-` 以外の文字は捨てる。`requested_auth` は40文字、`requested_grants` は80文字まで)。
+  `granted_*` は応答で付与した値(DCRは公開クライアントだけを作るため、`granted_auth` は常に `none`)。拒否のときの `granted_*` は付与する予定の値で、クライアントは作られていない。
+- シークレット・リクエスト本文・redirect URIの全体は残さない。`client_name`・`redirect_host`・成功のときの `client_id` は、既存の列に入る。
+- 要求が `client_secret_basic`・`client_secret_post`・`private_key_jwt` でも登録は通る(RFC 7591 §3.2.1。応答は `none`)。要求と応答が違うのは正常。
+
+```sql
+-- 直近のDCRの登録要求(新しい順)。Museの要求は redirect_host で絞る(Museのコールバックは agent.meta.ai)
+SELECT created_at, result, client_id, client_name, redirect_host, detail
+FROM mcp_audit_logs
+WHERE tool_name = 'dcr_register'
+ORDER BY created_at DESC
+LIMIT 50;
+
+-- 登録されたクライアントの認証方式(secret の値は見ない。機密かどうかは has_secret で分かる)
+SELECT id, name, token_endpoint_auth_method, (secret IS NOT NULL AND secret <> '') AS has_secret, dynamically_registered, created_at
+FROM oauth_clients
+ORDER BY created_at DESC
+LIMIT 50;
+```
+
 ## 6. cron設定
 
 3アプリとも常駐ワーカーを前提にしない。各アプリのcrontabに**1行だけ**登録する

@@ -30,7 +30,7 @@ class OAuthClientController extends Controller
         description: 'mcpのクライアント一覧に、認定状態(is_certified)と連携数(integration_count。有効・無効化中の連携)を付けて返す。mcpに無く、backendに連携・認定だけが残るアプリは is_orphan=true で返す(削除で掃除できる)。ページングなし・名前昇順。mcpに接続できなければ422。',
         tags: ['OAuthアプリ'],
         responses: [
-            new OA\Response(response: 200, description: 'data: クライアントの配列(client_id・name・redirect_uris・is_confidential・registration_type・is_certified・integration_count・created_at・is_orphan)'),
+            new OA\Response(response: 200, description: 'data: クライアントの配列(client_id・name・redirect_uris・is_confidential・token_endpoint_auth_method・registration_type・is_certified・integration_count・created_at・is_orphan)。token_endpoint_auth_methodはmcpの認証方式(none・client_secret_basic・client_secret_post)で、mcpに無い孤児はnull'),
             new OA\Response(response: 403, description: '権限 mcp_client.manage が無い'),
             new OA\Response(response: 422, description: 'MCPが未設定・接続できない'),
         ],

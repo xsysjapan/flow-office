@@ -44,6 +44,8 @@ use Throwable;
  */
 class BackendCheckedRefreshTokenGrant extends RefreshTokenGrant
 {
+    use RejectsClientSecretForPublicClient;
+
     private const STATE_ACTIVE = 'active';
 
     private const STATE_MISSING = 'missing';

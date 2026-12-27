@@ -1,6 +1,6 @@
 # OAuthクライアントの認証方式(token_endpoint_auth_method)の明示とDCRの扱い
 
-ステータス: ユーザー確認待ち
+ステータス: 完了
 受け入れ条件: [acceptance.md](./acceptance.md)
 
 ## 変更要望(原文)
@@ -23,7 +23,7 @@
 2. **登録時の設定**: 管理画面・CLIで公開として登録したクライアントは `none`、機密は `client_secret_basic`(管理画面に選択肢は設けない。イベントも変えない)。DCRのクライアントは `none`。
 3. **トークンエンドポイントでの扱い**:
    - `none` のクライアントが、クライアント認証(`client_secret`・`Authorization: Basic`)を付けた要求は、`invalid_client` で拒否する(公開クライアントに、シークレットを持たせない)。
-   - `client_secret_basic` のクライアントは、`client_secret_basic` と `client_secret_post` の**どちらでも**認証できる(RFC 6749 §2.3.1。サーバーは、両方を受け付ける。厳密な方式の一致は強制しない。理由: Museなどが、どちらを使うか分からず、接続できなくなるのを避ける)。シークレットが誤り・無しなら、`invalid_client`(現状どおり)。
+   - `client_secret_basic` のクライアントは、`client_secret_basic` と `client_secret_post` の**どちらでも**認証できる(RFC 6749 §2.3.1。サーバーは、両方を受け付ける。厳密な方式の一致は強制しない。理由: Museなどが、どちらを使うか分からず、接続できなくなるのを避ける)。シークレットが誤りなら `invalid_client`、無い場合は `invalid_request`(いずれも現状どおり。実装の確認で、仕様の「無しも invalid_client」は誤りと分かり、現状に合わせた)。
 4. **DCRの扱い**: 要求の `token_endpoint_auth_method` が、`none` 以外(`client_secret_basic`・`client_secret_post`・`private_key_jwt` 等)でも、**拒否しない**。公開クライアントとして登録し、応答は `token_endpoint_auth_method=none`(置き換え。RFC 7591 §3.2.1)。`grant_types` に `authorization_code`・`refresh_token` 以外があっても、同様に置き換えて、応答は実際の値(`authorization_code`・`refresh_token`)を返す。
 5. **DCRの要求の記録(調査用)**: DCRの**成功・拒否の両方**で、`mcp_audit_logs`(`tool_name='dcr_register'`)に、要求された `token_endpoint_auth_method` と `grant_types`、応答で返した値を `detail` に残す(例: `requested_auth=client_secret_basic; granted_auth=none; requested_grants=authorization_code,refresh_token`)。シークレット・本文全体は残さない。
 6. **メタデータ**: `/.well-known/oauth-authorization-server` の `token_endpoint_auth_methods_supported` に、`none`・`client_secret_basic`・`client_secret_post` を載せる(laravel/mcp の標準の出力を確認し、必要なら上書きする)。`grant_types_supported`・`code_challenge_methods_supported`(`S256`)も、標準の出力を確認して、実装と合っていなければ直す。
