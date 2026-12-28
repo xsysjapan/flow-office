@@ -845,19 +845,18 @@ UC-D006の管理者モード(社員証NFCの現地登録)専用のスコープ�
 - status (`active` / `disabled` / `revoked`。`disabled`は無効化中(トークンは残す。有効化で`active`に戻る)、`revoked`は削除済み(画面の「削除」=内部の失効。一覧に返さない)。changeset 20261224-integration-disable-enable-delete)
 - revoked_reason (nullable。削除の理由。`application_integration.revoked`の`reason`からProjectorが書く。旧イベント由来はnull)。
   値は`IntegrationRevocationReason`の許可値(`user`・`admin`・`account_inactive`・`mcp_token_revoked`・`replaced`・`unlinked`・
-  `revoke_all`・`client_deleted`)。`client_deleted`は管理者がOAuthアプリを削除したとき(`mcp_client.deleted`のReactorが付ける。変更セット 20261224-admin-oauth-client-management)
+  `revoke_all`・`client_deleted`)。`client_deleted`は管理者がOAuthアプリを削除したとき(`oauth_client.deleted`のReactorが付ける。変更セット 20261224-admin-oauth-client-management)
 - last_used_at (nullable)
 - expires_at (nullable)
 - registered_by_user_id
 - client_id (nullable。MCP連携の署名のclient_id。個人トークン・旧連携はnull)
-- is_client_verified (nullable boolean。MCP連携の登録時にmcpが署名した`verified`。旧連携・個人トークンはnull)
 - claim_scopes (nullable json。MCP連携がクライアントの要求した範囲。許可する操作の拡大の上限。旧連携・個人トークンはnull)
-- redirect_uris (nullable json。MCP連携の署名のリダイレクトURI(接続先の記録)。旧連携・個人トークンはnull。
-  リフレッシュトークンの扱い(`rotate`・`reuse`)は、この値と`mcp_trusted_destinations`から毎回導出する(連携には保存しない。changeset 20261227-trusted-destination 決定10)。
-  `[]`は「URIの記録はあるが空」で、導出では`null`(接続先なし)と同じ扱い)
 - created_at / updated_at
 
-`client_id`・`is_client_verified`・`claim_scopes`・`redirect_uris`は`application_integration.registered`の同名の項目からProjectorが書く(docs/17)。
+`client_id`・`claim_scopes`は`application_integration.registered`の同名の項目からProjectorが書く(docs/17)。
+以前あった`is_client_verified`・`redirect_uris`の列は廃止した(マイグレーション`2026_12_28_000030`。changeset 20261227-oauth-client-trust)。
+信頼はOAuth2クライアントの状態(下の`oauth_client_states`)が持ち、連携の行からは判定しない。値はイベントにだけ残る
+(`application_integration.registered`の`preRegistered`・`redirectUris`。OAuth2クライアントの初回の記録で自動信頼ルールを評価する入力)。
 
 個人連携(`owner_type=personal`)では、原則として連携を登録した本人の情報だけを操作可能とする
 (docs/25-usecases-integrations-mcp.md「個人連携の権限」参照)。管理職であっても個人トークンへ
@@ -877,52 +876,58 @@ UC-D006の管理者モード(社員証NFCの現地登録)専用のスコープ�
 `application_integration.registered`で作られ、`application_integration.scopes_changed`で置き換えられる(IntegrationProjectorは削除して作り直す)。
 トークンの`abilities`は同じ変更の中で更新する(トークン文字列は変えない)。`integration_scopes`とトークンの`abilities`は、補正・作り直しで乖離しうる(運用で揃えるコマンドは対象外。docs/25 UC-I007)。
 
-### mcp_trust_request_links (MCPクライアントの認定の依頼と申請の対応表。Projection)
+### oauth_client_states (OAuth2クライアントの状態。Projection)
 
-MCPクライアントの認定の依頼(UC-I005の依頼。docs/25、docs/changesets/20261220-trusted-mcp-clients 段階B)の対応表。
-主キーは依頼の申請(`workflow_requests`)のUUID。正は`workflow_request.drafted`(`subject_type=mcp_client`のもの)と、提出・承認・差戻し・取消のイベント
-(`McpTrustRequestLinkProjector`が書く。作り直しで同じ行が再生成される)。Integration文脈は`workflow_requests`を読まず、この表で依頼中の判定をする。
-外部キーは置かない。インデックス `mcp_trust_req_links_client_req_status_idx`(client_id・requester_user_id・status)。
+OAuth2クライアント(`client_id`を持つ登録情報)の信頼・ブロック・リフレッシュトークンの更新方式(UC-I005。docs/25、changeset 20261227-oauth-client-trust)。
+正は`oauth_client.*`イベント(`OAuthClientProjector`が書く。作り直しで同じ行が再生成される)。マイグレーション`2026_12_28_000010`。
+`client_id`だけをキーにし、mcp側の`oauth_clients`とは結合しない。外部キーは置かない(作り直しで全表を空にして再生するため)。
+OAuth2クライアントが初めて記録されたとき(`oauth_client.recorded`・`oauth_client.registered`)に作られる。DCRのクライアントは、最初の許可(MCP連携の登録)の同じトランザクションで記録される。
 
-- workflow_request_id (主キー)
-- client_id / client_name / redirect_host (依頼の時点の値。申請フォームの値)
-- requester_user_id (依頼者)・approver_user_id (承認者。提出の時点の値。nullable)
-- purpose (利用目的)
-- redirect_uris (nullable json。依頼時点の署名のリダイレクトURI。承認の時点で、そのクライアントの接続先を認定する元。旧い依頼はnull。
-  `workflow_request.drafted`の`formData.redirect_uris`からProjectorが書く。changeset 20261227-trusted-destination 決定7)
-- status (`draft`・`pending`・`approved`・`rejected`・`returned`・`withdrawn`・`cancelled`。依頼中は`draft`と`pending`)
+- client_id (主キー。mcpが発番した`client_id`)
+- client_name (記録時・管理者の変更時の名前。自己申告のことがある)
+- redirect_uris (json。リダイレクトURL)
+- trusted (boolean。信頼済みか。既定false)
+- trust_basis (`rule`・`pre_registered`・`admin_registered`・`manual`・`migrated`・`none`。信頼の根拠。既定`none`)
+- rule_snapshots (json。記録のときに評価した自動信頼ルールのURL・名前の写し。ルールを削除しても「信頼の根拠: 自動信頼ルール「Muse」」を出せる)
+- blocked (boolean。ブロック中か。信頼とは別の軸。既定false)
+- refresh_token_policy (`rotate`(既定。更新のたびに新しいリフレッシュトークンを発行する。画面では「毎回更新」)・`reuse`(固定。画面では「固定」。規格から外れる例外。docs/25))
+- is_confidential (nullable boolean。機密クライアントか。管理者の登録で記録。DCR・不明はnull)
+- recorded_at (記録の発生日時)
+- trusted_changed_by_user_id・trusted_changed_by_user_name・trusted_changed_at (最後に信頼・信頼解除した人と日時。nullable)
+- blocked_changed_by_user_id・blocked_changed_by_user_name・blocked_changed_at (最後にブロック・解除した管理者と日時。nullable)
 
-### mcp_trusted_clients (組織が認定しているMCPクライアント。Projection)
+削除(`oauth_client.deleted`)で行も消える。画面・許可・API・MCPの呼び出しの判定は、この表を`client_id`(主キー)で引く(`ApplicationClientTrustPolicy::stateOf`)。
 
-MCPクライアントの組織としての認定(UC-I005。docs/25、docs/changesets/20261220-trusted-mcp-clients)の一覧。
-正は`mcp_client.trusted`/`mcp_client.untrusted`イベント(`McpClientTrustProjector`が書く。作り直しで同じ行が再生成される)。
-mcp側の`oauth_clients`とは結合せず、`client_id`だけをキーにする(名前・接続先ホストはイベントが持つ)。
-認定の名前・接続先は認定時点の値で、OAuthアプリの名前を後から変えても追随しない(`mcp_client.updated`で変わらない)。
-OAuthアプリを削除(`mcp_client.deleted`)したときは、この行も解除(`mcp_client.untrusted`)で消える。
+### oauth_auto_trust_rules (自動信頼ルール。Projection)
 
-- client_id (主キー。MCPクライアントのid。redirect URI・名前が変わっても同じキーで扱わない=別クライアント扱い)
-- client_name (認定時の名前。自己申告)
-- redirect_host (認定時の接続先ホスト)
-- trusted_by_user_id (認定した管理者)
-- trusted_by_user_name
-- trusted_at (認定の発生日時。イベントの発生日時)
+リダイレクトURL(完全一致)ごとの、新しく記録されるOAuth2クライアントの初期設定(UC-I005。changeset 20261227-oauth-client-trust)。
+正は`oauth_auto_trust_rule.registered`・`oauth_auto_trust_rule.initial_state_changed`・`oauth_auto_trust_rule.deleted`イベント(`OAuthAutoTrustRuleProjector`が書く)。マイグレーション`2026_12_28_000020`。
+主キーは正規化したURLから決まるUUIDv5(1URL=1ルール)。URLは完全一致(パスまで。末尾のスラッシュも別物)で判定する。
 
-外部キーは張らない(作り直しで全表を空にして再生するため)。認定は環境(backend)ごとに必要。
+- rule_id (主キー。UUIDv5。string 36)
+- redirect_url (text。正規化済みのURL。一意性は主キーで保証する。MySQLの索引の長さの上限(2048字)を超えるため一意索引は付けない)
+- label (管理用の名前(メモ)。自動作成のときは、そのクライアントが名乗った名前(自己申告))
+- initial_trusted (boolean。初期の信頼。既定false)
+- initial_refresh_token_policy (`rotate`(既定)・`reuse`)
+- source (`admin`(管理者の登録)・`auto`(新しいURLの自動作成。未信頼・毎回更新)・`migrated`(移行))
+- created_by_user_id・created_by_user_name (登録した管理者。`auto`はnull)
+- first_client_id (string nullable。自動作成のきっかけのOAuth2クライアントのID。`registered`の`firstClientId`。管理者の登録はnull。マイグレーション`2026_12_28_000050`)
+- created_at
+- initial_state_changed_by_user_id・initial_state_changed_by_user_name・initial_state_changed_at (初期設定を最後に変えた管理者と日時。nullable)
 
-### mcp_trusted_destinations (組織が認定している接続先(リダイレクトURI)。Projection)
+外部キーは張らない。ルールは、OAuth2クライアントが**初めて記録されるときだけ**評価され、結果は`oauth_client_states`に残る。ルールの登録・変更・削除は、すでに記録されたクライアントに影響しない。
+一覧の「クライアント数」は、`oauth_client_states.redirect_uris`を正規化して数える(表の列ではない)。
 
-接続先の認定(UC-I005。docs/25、docs/changesets/20261227-trusted-destination)の一覧。
-正は`mcp_destination.trusted`・`mcp_destination.untrusted`・`mcp_destination.refresh_policy_changed`イベント(`McpDestinationTrustProjector`が書く。作り直しで同じ行が再生成される)。
-主キーは接続先のキー(`destination_id`。正規化したURLから決まるUUIDv5。名前空間は定数)。URLの完全一致(パスまで。末尾のスラッシュも別物)で判定する。
+### 廃止したテーブル(changeset 20261227-oauth-client-trust)
 
-- destination_id (主キー。UUIDv5。同じURLは同じキーで、再認定は行を増やさない)
-- redirect_uri (text。正規化済みのURL。一意性は主キーで保証する。MySQLの索引の長さの上限(2048字)を超えるため一意索引は付けない)
-- label (管理用の名前(メモ)。クライアントの認定の連鎖では、クライアント名)
-- refresh_token_policy (`rotate`(既定。更新のたびに入れ替える)・`reuse`(入れ替えない。規格から外れる例外。docs/25))
-- trusted_by_user_id・trusted_by_user_name (認定した管理者)
-- trusted_at (認定の発生日時。イベントの発生日時)
+信頼を`oauth_client_states`(OAuth2クライアントの状態)・`oauth_auto_trust_rules`(自動信頼ルール)に一本化したため、次のテーブルを廃止する。
+旧テーブルの削除は、過去のイベント履歴を新しい構成へ移行(docs/27)した後の別のマイグレーションで行う。移行の完了までは行が残るが、アプリは読み書きしない。
 
-外部キーは張らない。認定の解除は行を消し、更新の扱いの変更は`refresh_token_policy`だけを変える。
+| 廃止するテーブル | 旧: 内容 | 置き換わり先 |
+|---|---|---|
+| `mcp_trusted_clients` | `client_id`単位の認定の一覧(`mcp_client.trusted`・`untrusted`) | `oauth_client_states.trusted` |
+| `mcp_trusted_destinations` | 認定した接続先(リダイレクトURI)とリフレッシュトークンの更新方式(`mcp_destination.*`) | `oauth_auto_trust_rules`(初期の信頼・初期のリフレッシュトークンの更新方式) |
+| `mcp_trust_request_links` | 認定の依頼と申請の対応表(依頼のワークフロー) | なし(信頼の依頼を廃止) |
 
 ### mcp_link_codes (MCP連携のワンタイムコード。認証手続きの保持領域)
 
@@ -1829,7 +1834,7 @@ ReadModelの作り直し(`read-models:rebuild`)の実行の記録。運用の記
 | 正データ (書き込み対象) | `users`, `workflow_requests`, `backoffice_tasks`, `employee_calendar_entries`, `employee_rotation_assignments`, `calendar_bulk_operations`, `calendar_bulk_operation_targets`, `attendance_days`, `attendance_breaks`, `attendance_leave_segments`, `legal_holiday_designations`, `paid_leave_grants`, `attachments`, `authentication_keys`, `application_integrations`, `integration_scopes`, `monthly_attendance_drafts`, `attendance_import_sessions`, `attendance_import_items`, `field_provenances`, `expense_claims`, `expense_items` | Command経由でのみ更新。 |
 | 参考ログ (正ではない) | `attendance_punches` | 矛盾があっても記録される生ログ。矛盾なく組み立てられた場合のみ正データ (`attendance_days`) に反映される。 |
 | 観測値(直接書く。イベントを経ない) | `device_heartbeats` | 端末の疎通確認の状態(`POST /devices/heartbeat` が直接書く)。業務の事実ではなく、Projector も書かないため、作り直しの対象外(`ReadModelTableLister` に入らない)。 |
-| Projection (再生成可能) | `mcp_trusted_clients`(組織が認定しているMCPクライアント。イベントが正), `mcp_trusted_destinations`(組織が認定している接続先。イベントが正), `mcp_trust_request_links`(認定の依頼の対応表。ワークフローのイベントが正), `devices`(owner_type を問わない)・`paid_leave_usages`・`authentication_key_device_rules`(イベントが正。表はProjectorが書くReadModel。`authentication_key_device_rules`は書き手が無く読み取りのみ), `attendance_daily_calculations`, `attendance_months`, `notifications`, `paid_leave_requests`(休暇申請文脈のProjector)、`attendance_day_leaves`・`leave_request_workflow_links`・出勤率ビュー・代休の付与ビュー(下記「休暇まわりの新設テーブル」) | `stored_events` + 正データから再計算できる派生データ。`projections:rebuild`で再生成できる。 |
+| Projection (再生成可能) | `oauth_client_states`(OAuth2クライアントの信頼・ブロック・リフレッシュトークンの更新方式。`oauth_client.*`イベントが正), `oauth_auto_trust_rules`(自動信頼ルール。`oauth_auto_trust_rule.*`イベントが正), `devices`(owner_type を問わない)・`paid_leave_usages`・`authentication_key_device_rules`(イベントが正。表はProjectorが書くReadModel。`authentication_key_device_rules`は書き手が無く読み取りのみ), `attendance_daily_calculations`, `attendance_months`, `notifications`, `paid_leave_requests`(休暇申請文脈のProjector)、`attendance_day_leaves`・`leave_request_workflow_links`・出勤率ビュー・代休の付与ビュー(下記「休暇まわりの新設テーブル」) | `stored_events` + 正データから再計算できる派生データ。`projections:rebuild`で再生成できる。 |
 
 #### マスタの規約上の分類(CQRS・Event Sourcing 適用規約。docs/03 3.11)
 

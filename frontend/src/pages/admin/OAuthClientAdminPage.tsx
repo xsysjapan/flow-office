@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Copy } from 'lucide-react'
 import { Badge } from '../../components/Badge/Badge'
 import { Button } from '../../components/Button/Button'
 import { Card } from '../../components/Card/Card'
@@ -10,6 +10,11 @@ import { ErrorMessage } from '../../components/ErrorMessage/ErrorMessage'
 import { FormField } from '../../components/FormField/FormField'
 import { LoadingState } from '../../components/LoadingState/LoadingState'
 import { PageHeader } from '../../components/PageHeader/PageHeader'
+import {
+  RefreshPolicyDialog,
+  TrustOAuthClientDialog,
+  UntrustOAuthClientDialog,
+} from '../../components/OAuthClientTrustDialogs/OAuthClientTrustDialogs'
 import { Checkbox } from '../../components/ui/checkbox'
 import {
   Dialog,
@@ -28,16 +33,30 @@ import {
 import { Input } from '../../components/ui/input'
 import { RadioGroup, RadioGroupItem } from '../../components/ui/radio-group'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../components/ui/table'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '../../components/ui/tabs'
 import { Textarea } from '../../components/ui/textarea'
+import { useAuth } from '../../auth/useAuth'
 import {
+  useBlockOAuthClient,
   useCreateOAuthClient,
   useDeleteOAuthClient,
   useOAuthClients,
+  useUnblockOAuthClient,
   useUpdateOAuthClient,
 } from '../../hooks/useOAuthClients'
 import type { OAuthClient } from '../../api/types'
 import { notify } from '../../lib/notify'
 import { fieldErrors } from '../../utils/fieldErrors'
+import {
+  BLOCK_CONFIRM_DESCRIPTION,
+  BLOCK_LIMIT_NOTE,
+  isReusePolicy,
+  refreshPolicyLabel,
+  trustBasisLine,
+  trustLabel,
+  unconnectedRuleMatchLabel,
+} from '../../utils/oauthClientState'
+import { OAuthAutoTrustRulesSection } from './OAuthAutoTrustRulesSection'
 import {
   NAME_MAX_LENGTH,
   canEditOAuthClient,
@@ -46,103 +65,104 @@ import {
   hasRemainingError,
   hasSameNameClient,
   parseRedirectUris,
-  registrationTypeLabel,
+  registrationLabel,
   validateOAuthClientName,
   validateRedirectUris,
 } from './oauthClientForm'
 
-const CREATE_FIELD_KEYS = ['name', 'redirect_uris', 'redirect_uris.*', 'is_confidential', 'is_certified'] as const
+const CREATE_FIELD_KEYS = ['name', 'redirect_uris', 'redirect_uris.*', 'is_confidential', 'is_trusted'] as const
 const EDIT_FIELD_KEYS = ['name', 'redirect_uris', 'redirect_uris.*'] as const
 
 const COPIED_MESSAGE_MS = 2000
 
+/** 管理者がブロック・ルールを操作できる権限。キーは変えず、表示名は「自動信頼ルールとブロックの管理」。 */
+const TRUST_PERMISSION = 'oauth_client.trust'
+
+type ClientAction = 'trust' | 'untrust' | 'block' | 'unblock' | 'policy'
+
 /**
- * 管理者向けのOAuthアプリ(OAuth2クライアント)の保守画面。作成・名前とredirect URIの変更・削除を行う。
- * 認定の判断・解除は「認定アプリ」画面で行う(この画面は認定状態の表示と、そこへのリンクだけ)。
- * 権限(`mcp_client.manage`)の判定はメニューと管理画面のルートガードで行う。
+ * 管理者向けのOAuth2クライアントの管理画面。2つのタブ: [OAuth2クライアント] [自動信頼ルール]。
+ * OAuth2クライアントのタブでは、信頼・ブロック・リフレッシュトークンの更新方式の変更と、登録・編集・削除を行う。
+ * ブロックと自動信頼ルールの操作は`oauth_client.trust`を持つ人にだけ出す(`oauth_client.manage`だけの人は閲覧のみ)。
+ * 画面そのものの権限(`oauth_client.manage`)の判定はメニューと管理画面のルートガードで行う。
  */
 export function OAuthClientAdminPage() {
+  const { user } = useAuth()
+  const canTrust = user?.effective_permissions?.includes(TRUST_PERMISSION) ?? false
+
+  return (
+    <div className="space-y-6">
+      <Tabs defaultValue="clients" className="space-y-0">
+        <PageHeader description="AIアプリなどが接続するOAuth2クライアントの信頼・ブロックを管理します。ブロックは client_id ごとに効くため、新しい client_id を作るアプリは自動信頼ルールで止めます。" />
+        <TabsList className="mt-6">
+          <TabsTrigger value="clients">OAuth2クライアント</TabsTrigger>
+          <TabsTrigger value="rules">自動信頼ルール</TabsTrigger>
+        </TabsList>
+        <TabsContent value="clients">
+          <OAuthClientsSection canTrust={canTrust} />
+        </TabsContent>
+        <TabsContent value="rules">
+          <OAuthAutoTrustRulesSection canManage={canTrust} />
+        </TabsContent>
+      </Tabs>
+    </div>
+  )
+}
+
+/** 「OAuth2クライアント」タブ。 */
+function OAuthClientsSection({ canTrust }: { canTrust: boolean }) {
   const { data, isLoading, error } = useOAuthClients()
   const [isCreateOpen, setIsCreateOpen] = useState(false)
   const [editTarget, setEditTarget] = useState<OAuthClient | null>(null)
   const [deleteTarget, setDeleteTarget] = useState<OAuthClient | null>(null)
+  const [stateAction, setStateAction] = useState<{ action: ClientAction; client: OAuthClient } | null>(null)
 
   const list = data?.data ?? []
-  const createButton = <Button onClick={() => setIsCreateOpen(true)}>新規作成</Button>
+  const createButton = <Button onClick={() => setIsCreateOpen(true)}>登録</Button>
+  const closeStateAction = () => setStateAction(null)
 
   return (
-    <div className="space-y-6">
-      <PageHeader
-        description="AIアプリなどがこの組織のデータへ接続するためのOAuthアプリを作成・変更・削除します。認定の判断は「認定アプリ」画面で行います。"
-        actions={createButton}
-      />
-      <Card>
+    <>
+      <Card
+        title="OAuth2クライアント"
+        actions={list.length > 0 ? createButton : undefined}
+      >
         {error && !data ? (
-          <ErrorMessage error={error} fallback="OAuthアプリの一覧を取得できませんでした。" />
+          <ErrorMessage error={error} fallback="OAuth2クライアントの一覧を取得できませんでした。" />
         ) : isLoading ? (
           <LoadingState />
         ) : list.length === 0 ? (
           <EmptyState
-            title="OAuthアプリはまだありません。"
-            description="「新規作成」からOAuthアプリを作成できます。"
+            title="OAuth2クライアントはまだありません。"
+            description="「登録」から登録できます。AIアプリが自動で登録(DCR)されると、ここに表示されます。"
             action={createButton}
           />
         ) : (
-          <Table>
+          /*
+            本文幅(約702px)の予算。列の最小幅の合計: 名前・登録・種別 176 + リダイレクトURL 160 + 信頼 160 + リフレッシュトークン 112 + 操作 56 = 664px。
+            表全体にも最小幅(min-w-[664px])を付け、可変列が幅0につぶれないようにする。足りない幅では表内を横スクロールにする(表のカード表示は作らない)。
+            状態(ブロック中)は独立した列にせず、信頼の列に信頼のバッジと並べる。リフレッシュトークンのバッジは折り返さない(whitespace-nowrap)。
+          */
+          <Table className="min-w-[664px]">
             <TableHeader>
               <TableRow>
-                <TableHead className="w-48 whitespace-normal">アプリ</TableHead>
-                <TableHead className="w-24 whitespace-normal">種別</TableHead>
-                <TableHead className="w-24 whitespace-normal">認定</TableHead>
-                <TableHead className="w-12 whitespace-normal text-right">連携数</TableHead>
-                <TableHead className="w-48 whitespace-normal">redirect URI</TableHead>
-                <TableHead className="w-12 whitespace-nowrap">操作</TableHead>
+                <TableHead className="min-w-[176px] whitespace-normal">名前・登録・種別</TableHead>
+                <TableHead className="min-w-[160px] whitespace-normal">リダイレクトURL</TableHead>
+                <TableHead className="min-w-[160px] whitespace-normal">信頼</TableHead>
+                <TableHead className="min-w-[112px] whitespace-nowrap">更新方式</TableHead>
+                <TableHead className="min-w-[56px] whitespace-nowrap">操作</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {list.map((client) => (
-                <TableRow key={client.client_id}>
-                  <TableCell className="w-48 whitespace-normal">
-                    <div className="font-medium text-foreground">{client.name}</div>
-                    {client.is_orphan && (
-                      <div className="mt-1">
-                        <Badge tone="warning">MCPに存在しません</Badge>
-                      </div>
-                    )}
-                    <ClientIdCell clientId={client.client_id} />
-                  </TableCell>
-                  <TableCell className="w-24 whitespace-normal">
-                    <div>{clientTypeLabel(client.token_endpoint_auth_method)}</div>
-                    <div className="text-xs text-muted-foreground">{registrationTypeLabel(client.registration_type)}</div>
-                  </TableCell>
-                  <TableCell className="w-24 whitespace-normal">
-                    {client.is_certified ? <Badge tone="success">認定済み</Badge> : <span className="text-muted-foreground">未認定</span>}
-                    <div className="mt-1">
-                      <Link to="/admin/ai-connect" className="text-xs text-primary underline-offset-4 hover:underline">
-                        認定アプリの画面へ
-                      </Link>
-                    </div>
-                  </TableCell>
-                  <TableCell className="w-12 text-right tabular-nums">{client.integration_count}</TableCell>
-                  <TableCell className="w-48 whitespace-normal">
-                    {client.redirect_uris.length === 0 ? (
-                      <span className="text-muted-foreground">-</span>
-                    ) : (
-                      client.redirect_uris.map((uri) => (
-                        <div key={uri} className="break-all font-mono text-xs text-muted-foreground">
-                          {uri}
-                        </div>
-                      ))
-                    )}
-                  </TableCell>
-                  <TableCell className="w-12 whitespace-nowrap">
-                    <ClientRowMenu
-                      client={client}
-                      onEdit={() => setEditTarget(client)}
-                      onDelete={() => setDeleteTarget(client)}
-                    />
-                  </TableCell>
-                </TableRow>
+                <ClientRow
+                  key={client.client_id}
+                  client={client}
+                  canTrust={canTrust}
+                  onEdit={() => setEditTarget(client)}
+                  onDelete={() => setDeleteTarget(client)}
+                  onStateAction={(action) => setStateAction({ action, client })}
+                />
               ))}
             </TableBody>
           </Table>
@@ -154,19 +174,132 @@ export function OAuthClientAdminPage() {
         <EditOAuthClientDialog key={editTarget.client_id} target={editTarget} onClose={() => setEditTarget(null)} />
       )}
       <DeleteOAuthClientDialog target={deleteTarget} onClose={() => setDeleteTarget(null)} />
-    </div>
+      {stateAction?.action === 'trust' && <TrustOAuthClientDialog state={stateAction.client.client_state} onClose={closeStateAction} />}
+      {stateAction?.action === 'untrust' && (
+        <UntrustOAuthClientDialog state={stateAction.client.client_state} onClose={closeStateAction} />
+      )}
+      {stateAction?.action === 'policy' && (
+        <RefreshPolicyDialog key={stateAction.client.client_id} state={stateAction.client.client_state} onClose={closeStateAction} />
+      )}
+      {(stateAction?.action === 'block' || stateAction?.action === 'unblock') && (
+        <BlockOAuthClientDialog
+          key={`${stateAction.action}-${stateAction.client.client_id}`}
+          mode={stateAction.action}
+          client={stateAction.client}
+          onClose={closeStateAction}
+        />
+      )}
+    </>
   )
 }
 
-/** 行末の「⋯」メニュー。編集はDCR由来と孤児には出さない。削除は確認ダイアログを開く。 */
-function ClientRowMenu({
+/** 一覧の1行。信頼・状態・リフレッシュトークンは`client_state`(未接続のときは記録がまだ無いことを表示する)を見る。 */
+function ClientRow({
   client,
+  canTrust,
   onEdit,
   onDelete,
+  onStateAction,
 }: {
   client: OAuthClient
+  canTrust: boolean
   onEdit: () => void
   onDelete: () => void
+  onStateAction: (action: ClientAction) => void
+}) {
+  const state = client.client_state
+  const basisLine = state.recorded ? trustBasisLine(state) : null
+
+  return (
+    <TableRow>
+      <TableCell className="min-w-[176px] whitespace-normal">
+        <div className="font-medium text-foreground">{client.name}</div>
+        <div className="text-xs text-muted-foreground">
+          {registrationLabel(client)}・{clientTypeLabel(client.token_endpoint_auth_method)}・連携 {client.integration_count}件
+        </div>
+        {client.is_orphan && (
+          <div className="mt-1">
+            <Badge tone="warning">MCPに存在しません</Badge>
+          </div>
+        )}
+        <ClientIdCell clientId={client.client_id} />
+      </TableCell>
+      <TableCell className="min-w-[160px] whitespace-normal">
+        {client.redirect_uris.length === 0 ? (
+          <span className="text-muted-foreground">{state.recorded ? '-' : '(未接続)'}</span>
+        ) : (
+          client.redirect_uris.map((uri) => (
+            <div key={uri} className="break-all font-mono text-xs text-muted-foreground">
+              {uri}
+            </div>
+          ))
+        )}
+      </TableCell>
+      <TableCell className="min-w-[160px] whitespace-normal">
+        {state.recorded ? (
+          <div className="flex flex-wrap gap-1">
+            <Badge tone={state.trusted ? 'success' : 'neutral'}>{trustLabel(state.trusted)}</Badge>
+            {state.blocked && <Badge tone="danger">ブロック中</Badge>}
+          </div>
+        ) : (
+          <>
+            <div className="whitespace-nowrap text-sm text-muted-foreground">未接続</div>
+            {unconnectedRuleMatchLabel(state) && (
+              <div className="whitespace-nowrap text-xs text-muted-foreground">{unconnectedRuleMatchLabel(state)}</div>
+            )}
+            {state.blocked && (
+              <div className="mt-1">
+                <Badge tone="danger">ブロック中</Badge>
+              </div>
+            )}
+          </>
+        )}
+        {basisLine && <div className="mt-1 text-xs text-muted-foreground">信頼の根拠: {basisLine}</div>}
+      </TableCell>
+      <TableCell className="min-w-[112px] whitespace-nowrap">
+        {state.recorded ? (
+          <>
+            <Badge
+              tone={isReusePolicy(state.refresh_token_policy, state.is_confidential) ? 'warning' : 'neutral'}
+              className="whitespace-nowrap"
+            >
+              {state.is_confidential === true ? '固定' : refreshPolicyLabel(state.refresh_token_policy)}
+            </Badge>
+            {state.is_confidential === true && <div className="mt-0.5 text-xs text-muted-foreground">(機密)</div>}
+          </>
+        ) : (
+          <span className="text-muted-foreground">—</span>
+        )}
+      </TableCell>
+      <TableCell className="min-w-[56px] whitespace-nowrap">
+        <ClientRowMenu
+          client={client}
+          canTrust={canTrust}
+          onEdit={onEdit}
+          onDelete={onDelete}
+          onStateAction={onStateAction}
+        />
+      </TableCell>
+    </TableRow>
+  )
+}
+
+/**
+ * 行末の「⋯」メニュー。信頼する/信頼を解除・リフレッシュトークンの更新方式を変えるは誰でも、ブロック/ブロックを解除は`oauth_client.trust`を持つ人にだけ出す。
+ * 編集はDCR由来と孤児には出さない。機密のOAuth2クライアントは常に固定ので、リフレッシュトークンの更新方式の変更は出さない。
+ */
+function ClientRowMenu({
+  client,
+  canTrust,
+  onEdit,
+  onDelete,
+  onStateAction,
+}: {
+  client: OAuthClient
+  canTrust: boolean
+  onEdit: () => void
+  onDelete: () => void
+  onStateAction: (action: ClientAction) => void
 }) {
   const [open, setOpen] = useState(false)
   const runAfterClose = (action: () => void) => (event: Event) => {
@@ -174,6 +307,7 @@ function ClientRowMenu({
     setOpen(false)
     action()
   }
+  const state = client.client_state
 
   return (
     <DropdownMenu open={open} onOpenChange={setOpen}>
@@ -183,6 +317,20 @@ function ClientRowMenu({
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
+        {state.trusted ? (
+          <DropdownMenuItem onSelect={runAfterClose(() => onStateAction('untrust'))}>信頼を解除</DropdownMenuItem>
+        ) : (
+          <DropdownMenuItem onSelect={runAfterClose(() => onStateAction('trust'))}>信頼する</DropdownMenuItem>
+        )}
+        {canTrust &&
+          (state.blocked ? (
+            <DropdownMenuItem onSelect={runAfterClose(() => onStateAction('unblock'))}>ブロックを解除</DropdownMenuItem>
+          ) : (
+            <DropdownMenuItem onSelect={runAfterClose(() => onStateAction('block'))}>ブロックする</DropdownMenuItem>
+          ))}
+        {state.is_confidential !== true && (
+          <DropdownMenuItem onSelect={runAfterClose(() => onStateAction('policy'))}>リフレッシュトークンの更新方式を変える</DropdownMenuItem>
+        )}
         {canEditOAuthClient(client) && <DropdownMenuItem onSelect={runAfterClose(onEdit)}>編集</DropdownMenuItem>}
         <DropdownMenuItem variant="destructive" onSelect={runAfterClose(onDelete)}>
           削除する
@@ -192,7 +340,57 @@ function ClientRowMenu({
   )
 }
 
-/** クライアントIDを省略せず等幅で折り返して表示し、コピーできるようにする(アプリの列の中で使う小さな部品)。 */
+/** ブロック・ブロック解除の確認。影響(新しい許可と既存の連携の呼び出しが止まる・トークンは失効しない・解除で戻る)と、無効化・削除とは別の操作であることを書く。 */
+function BlockOAuthClientDialog({
+  mode,
+  client,
+  onClose,
+}: {
+  mode: 'block' | 'unblock'
+  client: OAuthClient
+  onClose: () => void
+}) {
+  const block = useBlockOAuthClient()
+  const unblock = useUnblockOAuthClient()
+  const mutation = mode === 'block' ? block : unblock
+
+  return (
+    <ConfirmActionDialog
+      open
+      onOpenChange={(open) => {
+        if (!open) onClose()
+      }}
+      title={mode === 'block' ? 'このOAuth2クライアントをブロックしますか?' : 'ブロックを解除しますか?'}
+      description={
+        <>
+          <span className="block">{client.name}</span>
+          {client.redirect_uris.map((url) => (
+            <span key={url} className="block break-all font-mono text-xs">
+              {url}
+            </span>
+          ))}
+          <span className="mt-2 block">
+            {mode === 'block'
+              ? BLOCK_CONFIRM_DESCRIPTION
+              : 'このOAuth2クライアントの新しい許可と、すでにある連携の呼び出しが、再び使えるようになります。無効化した連携は有効化されません。'}
+          </span>
+          {mode === 'block' && <span className="mt-2 block">{BLOCK_LIMIT_NOTE}</span>}
+        </>
+      }
+      confirmLabel={mode === 'block' ? 'ブロックする' : 'ブロックを解除する'}
+      confirmVariant={mode === 'block' ? 'danger' : 'primary'}
+      isPending={mutation.isPending}
+      error={mutation.error}
+      onConfirm={() =>
+        mutation.mutateAsync(client.client_id).then(() => {
+          notify.success(mode === 'block' ? `${client.name}をブロックしました` : `${client.name}のブロックを解除しました`)
+        })
+      }
+    />
+  )
+}
+
+/** クライアントIDを省略せず等幅で折り返して表示し、コピーできるようにする(名前の列の中で使う小さな部品)。 */
 function ClientIdCell({ clientId }: { clientId: string }) {
   const [status, setStatus] = useState<'idle' | 'copied' | 'failed'>('idle')
 
@@ -212,11 +410,13 @@ function ClientIdCell({ clientId }: { clientId: string }) {
   }
 
   return (
-    <div className="mt-1 flex flex-col items-start gap-1">
-      <code className="break-all font-mono text-xs text-muted-foreground">{clientId}</code>
-      <Button size="sm" variant="secondary" onClick={handleCopy}>
-        コピー
-      </Button>
+    <div className="mt-1">
+      <div className="flex items-start gap-1">
+        <code className="break-all font-mono text-xs text-muted-foreground">{clientId}</code>
+        <Button size="sm" variant="secondary" aria-label="client_id をコピー" className="h-6 w-6 shrink-0 p-0" onClick={handleCopy}>
+          <Copy aria-hidden="true" className="h-3 w-3" />
+        </Button>
+      </div>
       <span aria-live="polite" className="text-xs text-muted-foreground">
         {status === 'copied' && 'コピーしました'}
         {status === 'failed' && 'コピーできませんでした'}
@@ -226,14 +426,14 @@ function ClientIdCell({ clientId }: { clientId: string }) {
 }
 
 /**
- * 作成ダイアログ。作成の成功後は同じダイアログで client_id(機密のみ client_secret)を表示する。
+ * 登録ダイアログ。登録の成功後は同じダイアログで client_id(機密のみ client_secret)を表示する。
  * シークレットは mutation の戻り値としてこのダイアログの状態にだけ持ち、閉じると破棄する(キャッシュに残さない)。
  */
 function CreateOAuthClientDialog({ clients, onClose }: { clients: OAuthClient[]; onClose: () => void }) {
   const [name, setName] = useState('')
   const [redirectText, setRedirectText] = useState('')
   const [clientType, setClientType] = useState<'public' | 'confidential'>('public')
-  const [isCertified, setIsCertified] = useState(false)
+  const [isTrusted, setIsTrusted] = useState(true)
   const [submitted, setSubmitted] = useState(false)
   const createOAuthClient = useCreateOAuthClient()
   const created = createOAuthClient.data
@@ -253,11 +453,11 @@ function CreateOAuthClientDialog({ clients, onClose }: { clients: OAuthClient[];
         name: trimmedName,
         redirect_uris: parseRedirectUris(redirectText),
         is_confidential: clientType === 'confidential',
-        is_certified: isCertified,
+        is_trusted: isTrusted,
       },
       {
         onSuccess: () => {
-          notify.success(`${trimmedName}を作成しました`)
+          notify.success(`${trimmedName}を登録しました`)
         },
       },
     )
@@ -272,11 +472,11 @@ function CreateOAuthClientDialog({ clients, onClose }: { clients: OAuthClient[];
     >
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>{created ? 'OAuthアプリを作成しました' : 'OAuthアプリを作成'}</DialogTitle>
+          <DialogTitle>{created ? 'OAuth2クライアントを登録しました' : 'OAuth2クライアントを登録'}</DialogTitle>
           <DialogDescription>
             {created
               ? 'この画面を閉じると、表示しているクライアントIDとシークレットは再び確認できません。'
-              : 'AIアプリなどがこの組織のデータへ接続するためのOAuthアプリを作成します。'}
+              : 'AIアプリなどがこの組織のデータへ接続するためのOAuth2クライアントを登録します。'}
           </DialogDescription>
         </DialogHeader>
 
@@ -299,7 +499,7 @@ function CreateOAuthClientDialog({ clients, onClose }: { clients: OAuthClient[];
               htmlFor="oauth-client-name"
               required
               error={nameError ?? fieldOf('name')}
-              description={sameName ? '同じ名前のOAuthアプリが既にあります。別のアプリとして作成されます。' : undefined}
+              description={sameName ? '同じ名前のOAuth2クライアントが既にあります。別のOAuth2クライアントとして登録されます。' : undefined}
             >
               <Input
                 id="oauth-client-name"
@@ -310,7 +510,7 @@ function CreateOAuthClientDialog({ clients, onClose }: { clients: OAuthClient[];
             </FormField>
 
             <FormField
-              label="redirect URI"
+              label="リダイレクトURL"
               htmlFor="oauth-client-redirect-uris"
               required
               description="1行に1件ずつ入力します(1〜10件)。https://のURLを入力します。ローカル開発用に http://localhost・http://127.0.0.1 も使えます。"
@@ -324,7 +524,7 @@ function CreateOAuthClientDialog({ clients, onClose }: { clients: OAuthClient[];
               />
             </FormField>
 
-            <FormField label="種別" htmlFor="oauth-client-type" description="作成後は変更できません。">
+            <FormField label="種別" htmlFor="oauth-client-type" description="登録後は変更できません。">
               <RadioGroup
                 id="oauth-client-type"
                 value={clientType}
@@ -345,7 +545,7 @@ function CreateOAuthClientDialog({ clients, onClose }: { clients: OAuthClient[];
                   <span>
                     機密
                     <span className="block text-xs text-muted-foreground">
-                      シークレットを持ちます。シークレットは作成直後の1回だけ表示されます。
+                      シークレットを持ちます。シークレットは登録直後の1回だけ表示されます。
                     </span>
                   </span>
                 </label>
@@ -355,19 +555,17 @@ function CreateOAuthClientDialog({ clients, onClose }: { clients: OAuthClient[];
             <div className="mb-4">
               <label className="flex items-start gap-2 text-sm text-foreground">
                 <Checkbox
-                  id="oauth-client-certified"
+                  id="oauth-client-trusted"
                   className="mt-0.5"
-                  checked={isCertified}
-                  onCheckedChange={(checked) => setIsCertified(checked === true)}
+                  checked={isTrusted}
+                  onCheckedChange={(checked) => setIsTrusted(checked === true)}
                 />
-                認定アプリにする
+                信頼する
               </label>
               <p className="mt-1 text-xs text-muted-foreground">
-                組織として利用を認めます。認定されたアプリは、社員が許可画面で更新操作も選べます。
+                信頼済みのOAuth2クライアントは、社員が許可画面で更新操作も選べます。オフのときは未信頼で登録され、参照のみ選べます。
               </p>
-              {fieldOf('is_certified') && (
-                <p className="mt-1 text-xs text-destructive">{fieldOf('is_certified')}</p>
-              )}
+              {fieldOf('is_trusted') && <p className="mt-1 text-xs text-destructive">{fieldOf('is_trusted')}</p>}
             </div>
 
             {hasRemainingError(rest) && <ErrorMessage error={rest} />}
@@ -383,7 +581,7 @@ function CreateOAuthClientDialog({ clients, onClose }: { clients: OAuthClient[];
                 キャンセル
               </Button>
               <Button isLoading={createOAuthClient.isPending} onClick={submit}>
-                作成
+                登録
               </Button>
             </>
           )}
@@ -393,7 +591,7 @@ function CreateOAuthClientDialog({ clients, onClose }: { clients: OAuthClient[];
   )
 }
 
-/** 編集ダイアログ(名前・redirect URI)。種別とシークレットは変更できない。 */
+/** 編集ダイアログ(名前・リダイレクトURL)。種別とシークレットは変更できない。 */
 function EditOAuthClientDialog({ target, onClose }: { target: OAuthClient; onClose: () => void }) {
   const [name, setName] = useState(target.name)
   const [redirectText, setRedirectText] = useState(target.redirect_uris.join('\n'))
@@ -432,8 +630,8 @@ function EditOAuthClientDialog({ target, onClose }: { target: OAuthClient; onClo
     >
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>OAuthアプリを編集</DialogTitle>
-          <DialogDescription>名前とredirect URIを変更します。種別・シークレットは変更できません。</DialogDescription>
+          <DialogTitle>OAuth2クライアントを編集</DialogTitle>
+          <DialogDescription>名前とリダイレクトURLを変更します。種別・シークレットは変更できません。</DialogDescription>
         </DialogHeader>
 
         <div>
@@ -447,10 +645,10 @@ function EditOAuthClientDialog({ target, onClose }: { target: OAuthClient; onClo
           </FormField>
 
           <FormField
-            label="redirect URI"
+            label="リダイレクトURL"
             htmlFor="oauth-client-edit-redirect-uris"
             required
-            description="redirect URIを変えても、発行済みのトークンは有効です。新しい認可から新しいURIになります。"
+            description="リダイレクトURLを変えても、発行済みのトークンは有効です。新しい許可から新しいURLになります。"
             error={redirectClientError ?? redirectServerError}
           >
             <Textarea
@@ -477,7 +675,7 @@ function EditOAuthClientDialog({ target, onClose }: { target: OAuthClient; onClo
   )
 }
 
-/** 削除の確認。連携・認定も消えることと元に戻せないことを本文に書く。 */
+/** 削除の確認。連携も消えることと元に戻せないことを本文に書く。 */
 function DeleteOAuthClientDialog({ target, onClose }: { target: OAuthClient | null; onClose: () => void }) {
   const deleteOAuthClient = useDeleteOAuthClient()
 
@@ -492,7 +690,7 @@ function DeleteOAuthClientDialog({ target, onClose }: { target: OAuthClient | nu
       onOpenChange={(open) => {
         if (!open) close()
       }}
-      title="OAuthアプリを削除しますか?"
+      title="OAuth2クライアントを削除しますか?"
       description={target ? deleteConfirmDescription(target) : ''}
       confirmLabel="削除する"
       isPending={deleteOAuthClient.isPending}

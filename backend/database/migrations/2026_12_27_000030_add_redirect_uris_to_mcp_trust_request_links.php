@@ -19,6 +19,10 @@ return new class extends Migration
 
     public function down(): void
     {
+        // 旧表は2026_12_28_000040で削除済み(戻せない)ため、残っているときだけ列を外す。
+        if (! Schema::hasTable('mcp_trust_request_links') || ! Schema::hasColumn('mcp_trust_request_links', 'redirect_uris')) {
+            return;
+        }
         Schema::table('mcp_trust_request_links', function (Blueprint $table) {
             $table->dropColumn('redirect_uris');
         });

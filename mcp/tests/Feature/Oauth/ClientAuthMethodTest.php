@@ -16,7 +16,7 @@ use Tests\TestCase;
 /**
  * トークンエンドポイントの認証方式(oauth_clients.token_endpoint_auth_method)の受け入れ条件
  * (docs/changesets/20261227-oauth-client-auth-method の acceptance 1・2・7・8・9・10の内部API部分)。
- * DCRの記録・置き換えは DynamicClientRegistrationTest(MCP_DCR_ENABLED が必要なため)で確かめる。
+ * DCRの記録・置き換えは DynamicClientRegistrationTestで確かめる。
  */
 class ClientAuthMethodTest extends TestCase
 {

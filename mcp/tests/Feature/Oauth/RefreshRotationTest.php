@@ -16,7 +16,7 @@ use Tests\Concerns\DrivesOAuthFlow;
 use Tests\TestCase;
 
 /**
- * リフレッシュトークンの系列(family)・ローテーション・再利用検知・同時更新・失敗時の原子性
+ * リフレッシュトークンの系列(family)・毎回更新・再利用検知・同時更新・失敗時の原子性
  * (docs/changesets/20261226-refresh-token-reuse-detection の受け入れ条件 1〜15)。
  * 理由コードと監査の記録は RefreshAuditTest で確かめる。
  */
@@ -155,7 +155,7 @@ class RefreshRotationTest extends TestCase
         $refreshed = $this->refresh($tokens['refresh_token'], $clientId, ['client_secret' => $tokens['secret']]);
 
         $refreshed->assertOk();
-        $this->assertSame($tokens['refresh_token'], $refreshed->json('refresh_token'), '入れ替えないので受け取った値と同じ');
+        $this->assertSame($tokens['refresh_token'], $refreshed->json('refresh_token'), '固定なので受け取った値と同じ');
         $this->assertNotSame($tokens['access_token'], $refreshed->json('access_token'));
         // 行は使用済みにならない。後継も作らない。旧アクセストークンは失効する。
         $row = $this->rowOf($first->id);
@@ -241,7 +241,7 @@ class RefreshRotationTest extends TestCase
             ->assertStatus(400)
             ->assertJsonPath('error', 'invalid_grant');
 
-        // 連携の失効で拒否されても、入れ替えはしていない(旧アクセストークンもそのまま。行は失効の理由だけ残る)。
+        // 連携の失効で拒否されても、毎回更新はしていない(旧アクセストークンもそのまま。行は失効の理由だけ残る)。
         $row = $this->rowOf($first->id);
         $this->assertSame($accessId, $row->access_token_id);
         $this->assertNull($row->used_at);
@@ -338,7 +338,7 @@ class RefreshRotationTest extends TestCase
             $this->refresh($tokens['refresh_token'], $clientId, ['client_secret' => $tokens['secret']])->assertOk(),
             $this->refresh($tokens['refresh_token'], $clientId, ['client_secret' => $tokens['secret']])->assertOk(),
         ];
-        // 入れ替えないので、以前のものも含めて3つのアクセストークンが有効のまま。
+        // 固定なので、以前のものも含めて3つのアクセストークンが有効のまま。
         $this->assertSame(3, Passport::token()->newQuery()->where('client_id', $clientId)->where('revoked', false)->count());
         $userId = (int) Passport::token()->newQuery()->where('client_id', $clientId)->value('user_id');
 
@@ -361,7 +361,7 @@ class RefreshRotationTest extends TestCase
         $clientId = (string) $tokens['client']->getKey();
         $first = $this->firstRowOf($clientId);
 
-        // 入れ替えを止める前に作られた行を再現する: 入れ替え済み(rotated)の旧行と、その後継(生きている)。
+        // 毎回更新を止める前に作られた行を再現する: 毎回更新済み(rotated)の旧行と、その後継(生きている)。
         $row = $this->rowOf($first->id);
         $successor = $row->replicate();
         $successor->id = (string) \Illuminate\Support\Str::uuid();
@@ -468,7 +468,7 @@ class RefreshRotationTest extends TestCase
 
         $refreshed = $this->refresh($tokens['refresh_token'], $clientId)->assertOk();
 
-        // 入れ替え済みの旧トークンを再送する(直後の再送。猶予なし)。
+        // 毎回更新済みの旧トークンを再送する(直後の再送。猶予なし)。
         $this->refresh($tokens['refresh_token'], $clientId)->assertStatus(400)->assertJsonPath('error', 'invalid_grant');
 
         // 系列の全てのリフレッシュトークンと、紐づくアクセストークンが失効する。
@@ -628,7 +628,7 @@ class RefreshRotationTest extends TestCase
 
         $second = $this->refresh($tokens['refresh_token'], $clientId)->assertOk();
 
-        // 既存の失効済みの行(系列なし・使用日時なし)を再現する。入れ替えかどうかは判別できない。
+        // 既存の失効済みの行(系列なし・使用日時なし)を再現する。毎回更新かどうかは判別できない。
         Passport::refreshToken()->newQuery()->whereKey($first->id)->update(['family_id' => null, 'used_at' => null, 'revoked_reason' => null]);
 
         $this->refresh($tokens['refresh_token'], $clientId)->assertStatus(400)->assertJsonPath('error', 'invalid_grant');

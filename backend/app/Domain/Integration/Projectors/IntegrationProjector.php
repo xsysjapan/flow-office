@@ -33,9 +33,7 @@ class IntegrationProjector extends Projector
                 'status' => 'active',
                 'registered_by_user_id' => $event->registeredByUserId,
                 'client_id' => $event->clientId,
-                'is_client_verified' => $event->isClientVerified,
                 'claim_scopes' => $event->claimScopes,
-                'redirect_uris' => $event->redirectUris,
             ],
         );
 

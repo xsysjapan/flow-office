@@ -3,11 +3,12 @@
 namespace Tests\Unit\Integration;
 
 use App\Domain\Integration\Aggregates\ApplicationIntegrationAggregate;
+use App\Domain\Integration\Aggregates\OAuthClientAggregate;
+use App\Domain\Integration\Support\ApplicationClientState;
 use App\Domain\Integration\Services\IntegrationScopeChangePolicy;
 use App\Domain\Integration\Support\IntegrationRevocationReason;
 use App\Models\IntegrationClientType;
 use App\Models\IntegrationScopeType;
-use App\Models\McpTrustedClient;
 use App\Models\Role;
 use App\Models\User;
 use Illuminate\Auth\Access\AuthorizationException;
@@ -61,7 +62,7 @@ class IntegrationScopeChangePolicyTest extends TestCase
             registeredByUserId: $owner->id,
             operationRoute: 'mcp',
             clientId: $clientId,
-            isClientVerified: $verified,
+            preRegistered: $verified,
             claimScopes: $claimScopes,
         )->persist();
 
@@ -136,7 +137,7 @@ class IntegrationScopeChangePolicyTest extends TestCase
         $this->assertSame([], $this->policy->violations($integration, $owner, [self::PROFILE]));
     }
 
-    public function test_unverified_mcp_client_cannot_expand_write_scopes_but_can_expand_read_scopes(): void
+    public function test_an_untrusted_mcp_client_cannot_expand_write_scopes_but_can_expand_read_scopes(): void
     {
         $owner = $this->employee();
         $integration = $this->mcp($owner, [self::PROFILE], verified: false, claimScopes: [self::PROFILE, self::READ, self::CLOCK]);
@@ -145,16 +146,22 @@ class IntegrationScopeChangePolicyTest extends TestCase
         $this->assertNotSame([], $this->policy->violations($integration, $owner, [self::PROFILE, self::CLOCK]));
     }
 
-    public function test_an_organization_certified_client_can_expand_write_scopes(): void
+    public function test_a_trusted_oauth_client_can_expand_write_scopes_and_untrusting_or_blocking_stops_it(): void
     {
         $owner = $this->employee();
-        McpTrustedClient::query()->create([
-            'client_id' => 'client-9', 'client_name' => 'Claude', 'redirect_host' => 'claude.ai',
-            'trusted_by_user_id' => $owner->id, 'trusted_by_user_name' => '管理者', 'trusted_at' => now(),
-        ]);
+        // 連携の登録(Reactor)がOAuth2クライアントを未信頼で記録する。そのあと、信頼する。
         $integration = $this->mcp($owner, [self::PROFILE], verified: false, claimScopes: [self::PROFILE, self::CLOCK], clientId: 'client-9');
+        $this->assertNotSame([], $this->policy->violations($integration, $owner, [self::PROFILE, self::CLOCK]));
 
+        OAuthClientAggregate::retrieve('client-9')->trust($owner->id, '一般')->persist();
         $this->assertSame([], $this->policy->violations($integration, $owner, [self::PROFILE, self::CLOCK]));
+
+        OAuthClientAggregate::retrieve('client-9')->block($owner->id, '管理')->persist();
+        $this->assertNotSame([], $this->policy->violations($integration, $owner, [self::PROFILE, self::CLOCK]));
+        $this->assertNotSame([], $this->policy->violations($integration, $owner, [self::PROFILE, self::READ]), 'ブロック中は読み取りも拡大できない');
+
+        OAuthClientAggregate::retrieve('client-9')->unblock($owner->id, '管理')->untrust($owner->id, '一般')->persist();
+        $this->assertNotSame([], $this->policy->violations($integration, $owner, [self::PROFILE, self::CLOCK]));
     }
 
     public function test_expansion_checks_the_owners_own_feature_and_permission(): void
@@ -189,24 +196,17 @@ class IntegrationScopeChangePolicyTest extends TestCase
         $this->assertTrue(true);
     }
 
-    public function test_write_scopes_are_grantable_only_for_verified_or_certified_mcp_clients(): void
+    private function state(bool $trusted, bool $blocked): ApplicationClientState
     {
-        $this->assertTrue($this->policy->clientMayGrantWrite(IntegrationClientType::API_CLIENT, null, null, false));
-        $this->assertTrue($this->policy->clientMayGrantWrite(IntegrationClientType::MCP_CLIENT, true, 'c', false));
-        $this->assertTrue($this->policy->clientMayGrantWrite(IntegrationClientType::MCP_CLIENT, false, 'c', true));
-        $this->assertFalse($this->policy->clientMayGrantWrite(IntegrationClientType::MCP_CLIENT, false, 'c', false));
-        $this->assertFalse($this->policy->clientMayGrantWrite(IntegrationClientType::MCP_CLIENT, null, null, false));
+        return new ApplicationClientState('c', 'C', [], true, $trusted, $trusted ? 'manual' : 'none', [], $blocked, 'rotate');
     }
 
-    public function test_certified_client_lookup_returns_only_certified_ids_in_one_query(): void
+    public function test_write_scopes_are_grantable_only_for_trusted_unblocked_mcp_clients(): void
     {
-        $owner = $this->employee();
-        McpTrustedClient::query()->create([
-            'client_id' => 'client-a', 'client_name' => 'A', 'redirect_host' => 'a.example.test',
-            'trusted_by_user_id' => $owner->id, 'trusted_by_user_name' => '管理者', 'trusted_at' => now(),
-        ]);
-
-        $this->assertSame(['client-a'], $this->policy->certifiedClientIds(['client-a', 'client-b']));
-        $this->assertSame([], $this->policy->certifiedClientIds([]));
+        $this->assertTrue($this->policy->clientMayGrantWrite(IntegrationClientType::API_CLIENT, null));
+        $this->assertTrue($this->policy->clientMayGrantWrite(IntegrationClientType::MCP_CLIENT, $this->state(true, false)));
+        $this->assertFalse($this->policy->clientMayGrantWrite(IntegrationClientType::MCP_CLIENT, $this->state(false, false)));
+        $this->assertFalse($this->policy->clientMayGrantWrite(IntegrationClientType::MCP_CLIENT, $this->state(true, true)));
+        $this->assertFalse($this->policy->clientMayGrantWrite(IntegrationClientType::MCP_CLIENT, null));
     }
 }

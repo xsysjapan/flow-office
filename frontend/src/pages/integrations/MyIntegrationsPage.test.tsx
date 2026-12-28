@@ -5,7 +5,8 @@ import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError } from '../../api/client'
 import * as integrationsApi from '../../api/integrations'
-import type { ApplicationIntegration, IntegrationScopeType, User } from '../../api/types'
+import * as oauthClientsApi from '../../api/oauthClients'
+import type { ApplicationIntegration, IntegrationScopeType, OAuthClientState, User } from '../../api/types'
 import { AuthContext, type AuthContextValue } from '../../auth/AuthContext'
 import { notify } from '../../lib/notify'
 import { getMcpEndpointUrl } from '../../lib/mcpEndpoint'
@@ -196,28 +197,15 @@ describe('MyIntegrationsPage', () => {
     const dialog = await openWizard(user, 'Claude')
     expect(within(dialog).getByText('画面名・ボタン名は各社の更新で異なる場合があります(実機未確認)')).toBeInTheDocument()
     expect(within(dialog).getByText('ステップ 1/3: 会社でコネクターが登録済みか確認')).toBeInTheDocument()
+    expect(
+      within(dialog).getByRole('group', { name: '接続用URL(管理者がコネクターを登録するときに入力します)' }),
+    ).toHaveTextContent(getMcpEndpointUrl())
 
     await user.click(within(dialog).getByRole('button', { name: '次へ' }))
     expect(within(dialog).getByText('ステップ 2/3: Claudeで接続する')).toBeInTheDocument()
     await user.click(within(dialog).getByRole('button', { name: '次へ' }))
     expect(within(dialog).getByText('ステップ 3/3: 許可して完了')).toBeInTheDocument()
     expect(wizardFinishButton(dialog)).toBeEnabled()
-  })
-
-  it('shows the 管理者 settings link on the Claude wizard for users with system_settings.read', async () => {
-    const user = userEvent.setup()
-    renderPage(['system_settings.read'])
-
-    const dialog = await openWizard(user, 'Claude')
-    expect(within(dialog).getByRole('link', { name: 'AI連携の設定を開く' })).toHaveAttribute('href', '/admin/ai-connect')
-  })
-
-  it('hides the 管理者 settings link for users without system_settings.read', async () => {
-    const user = userEvent.setup()
-    renderPage([])
-
-    const dialog = await openWizard(user, 'Claude')
-    expect(within(dialog).queryByRole('link', { name: 'AI連携の設定を開く' })).not.toBeInTheDocument()
   })
 
   it('shows the connection URL in the request text step (no URL-only step) for Muse', async () => {
@@ -231,16 +219,6 @@ describe('MyIntegrationsPage', () => {
     expect(within(dialog).queryByRole('group', { name: '接続用URL' })).not.toBeInTheDocument()
     expect(within(dialog).getByRole('group', { name: 'Museに送る依頼文' })).toHaveTextContent(`Remote MCP endpoint: ${mcpUrl}`)
 
-    await user.click(within(dialog).getByRole('button', { name: '次へ' }))
-    expect(within(dialog).getByText('ステップ 2/2: 許可して完了')).toBeInTheDocument()
-  })
-
-  it('shows no admin link for Muse even with system_settings.read and keeps the Muse wizard at 2 steps', async () => {
-    const user = userEvent.setup()
-    renderPage(['system_settings.read'])
-
-    const dialog = await openWizard(user, 'Muse(実験的)')
-    expect(within(dialog).queryByRole('link', { name: 'AI連携の設定を開く' })).not.toBeInTheDocument()
     await user.click(within(dialog).getByRole('button', { name: '次へ' }))
     expect(within(dialog).getByText('ステップ 2/2: 許可して完了')).toBeInTheDocument()
   })
@@ -757,5 +735,149 @@ describe('MyIntegrationsPage', () => {
     expect(within(dialog).queryByLabelText('自分の勤怠を閲覧する')).not.toBeInTheDocument()
     expect(within(dialog).queryByLabelText('すべて選択')).not.toBeInTheDocument()
     expect(within(dialog).getByRole('button', { name: '次へ' })).toBeDisabled()
+  })
+
+  describe('OAuth2クライアントの信頼・ブロック・リフレッシュトークン', () => {
+    function clientState(overrides: Partial<OAuthClientState> = {}): OAuthClientState {
+      return {
+        client_id: 'client-claude',
+        client_name: 'Claude Desktop',
+        redirect_uris: ['https://claude.ai/api/mcp/auth_callback'],
+        recorded: true,
+        trusted: true,
+        trust_basis: 'rule',
+        rule_snapshots: [],
+        blocked: false,
+        refresh_token_policy: 'rotate',
+        is_confidential: false,
+        trusted_changed_by_name: null,
+        trusted_changed_at: null,
+        blocked_changed_by_name: null,
+        blocked_changed_at: null,
+        rule_match: null,
+        ...overrides,
+      }
+    }
+
+    function mcpWith(state: OAuthClientState | null): ApplicationIntegration[] {
+      return [{ ...integrations[0], oauth_client: state }, integrations[1]]
+    }
+
+    it('shows the trust state and the refresh key policy under the MCP link name, and nothing for a personal token', async () => {
+      renderPage([], mcpWith(clientState()))
+
+      const row = (await screen.findByText('Claude Desktop')).closest('tr') as HTMLElement
+      expect(within(row).getByText('信頼済み')).toBeInTheDocument()
+      expect(within(row).getByText('リフレッシュトークンの更新方式: 毎回更新')).toBeInTheDocument()
+      const tokenRow = screen.getByText('自作アプリ').closest('tr') as HTMLElement
+      expect(within(tokenRow).queryByText('信頼済み')).not.toBeInTheDocument()
+      expect(within(tokenRow).queryByText(/リフレッシュトークン/)).not.toBeInTheDocument()
+    })
+
+    it('shows 未信頼 and the blocked notice for a blocked untrusted client', async () => {
+      renderPage([], mcpWith(clientState({ trusted: false, trust_basis: 'none', blocked: true })))
+
+      const row = (await screen.findByText('Claude Desktop')).closest('tr') as HTMLElement
+      expect(within(row).getByText('未信頼')).toBeInTheDocument()
+      expect(within(row).getByText('ブロック中')).toBeInTheDocument()
+      expect(within(row).getByText(/ブロックされているため、呼び出しできません。管理者に連絡してください。/)).toBeInTheDocument()
+    })
+
+    it('shows 固定 in a warning color with the explanation, and 固定(機密) for a confidential client', async () => {
+      renderPage([], mcpWith(clientState({ refresh_token_policy: 'reuse' })))
+
+      const label = await screen.findByText('リフレッシュトークンの更新方式: 固定')
+      expect(label).toHaveClass('text-warning')
+      expect(screen.getByText(/リフレッシュトークンが漏れると気づかれない恐れがあります。/)).toBeInTheDocument()
+    })
+
+    it('labels a confidential client as 固定(機密)', async () => {
+      renderPage([], mcpWith(clientState({ is_confidential: true })))
+
+      expect(await screen.findByText('リフレッシュトークンの更新方式: 固定(機密)')).toBeInTheDocument()
+    })
+
+    it('offers 信頼を変える and リフレッシュトークンの更新方式を変える only for an MCP link with a known OAuth2 client', async () => {
+      const user = userEvent.setup()
+      renderPage([], mcpWith(clientState()))
+
+      await screen.findByText('Claude Desktop')
+      await user.click(screen.getByRole('button', { name: 'Claude Desktopの操作' }))
+      expect(await screen.findByRole('menuitem', { name: '信頼を変える' })).toBeInTheDocument()
+      expect(screen.getByRole('menuitem', { name: 'リフレッシュトークンの更新方式を変える' })).toBeInTheDocument()
+      // 既存の操作は残る
+      expect(screen.getByRole('menuitem', { name: '無効化する' })).toBeInTheDocument()
+      expect(screen.getByRole('menuitem', { name: '許可する操作を変更' })).toBeInTheDocument()
+      await user.keyboard('{Escape}')
+
+      await user.click(screen.getByRole('button', { name: '自作アプリの操作' }))
+      expect(await screen.findByRole('menuitem', { name: '削除する' })).toBeInTheDocument()
+      expect(screen.queryByRole('menuitem', { name: '信頼を変える' })).not.toBeInTheDocument()
+      expect(screen.queryByRole('menuitem', { name: 'リフレッシュトークンの更新方式を変える' })).not.toBeInTheDocument()
+    })
+
+    it('does not offer the refresh key change for a confidential client', async () => {
+      const user = userEvent.setup()
+      renderPage([], mcpWith(clientState({ is_confidential: true })))
+
+      await screen.findByText('Claude Desktop')
+      await user.click(screen.getByRole('button', { name: 'Claude Desktopの操作' }))
+      expect(await screen.findByRole('menuitem', { name: '信頼を変える' })).toBeInTheDocument()
+      expect(screen.queryByRole('menuitem', { name: 'リフレッシュトークンの更新方式を変える' })).not.toBeInTheDocument()
+    })
+
+    it('untrusts a trusted client after confirmation (no signed request from this screen) and refetches the list', async () => {
+      const user = userEvent.setup()
+      renderPage([], mcpWith(clientState()))
+      const untrustSpy = vi
+        .spyOn(oauthClientsApi, 'untrustOAuthClient')
+        .mockResolvedValue({ data: clientState({ trusted: false }) })
+
+      await screen.findByText('Claude Desktop')
+      await user.click(screen.getByRole('button', { name: 'Claude Desktopの操作' }))
+      await user.click(await screen.findByRole('menuitem', { name: '信頼を変える' }))
+      const dialog = await screen.findByRole('dialog')
+      expect(within(dialog).getByText('このOAuth2クライアントの信頼を解除しますか?')).toBeInTheDocument()
+      expect(within(dialog).getByText('この設定は、このOAuth2クライアントを使う全員に適用されます。')).toBeInTheDocument()
+      await user.click(within(dialog).getByRole('button', { name: '信頼を解除する' }))
+
+      await vi.waitFor(() => expect(untrustSpy).toHaveBeenCalledWith('client-claude', {}))
+      expect(notify.success).toHaveBeenCalledWith('信頼を解除しました')
+    })
+
+    it('trusts an untrusted client after confirmation', async () => {
+      const user = userEvent.setup()
+      renderPage([], mcpWith(clientState({ trusted: false, trust_basis: 'none' })))
+      const trustSpy = vi.spyOn(oauthClientsApi, 'trustOAuthClient').mockResolvedValue({ data: clientState() })
+
+      await screen.findByText('Claude Desktop')
+      await user.click(screen.getByRole('button', { name: 'Claude Desktopの操作' }))
+      await user.click(await screen.findByRole('menuitem', { name: '信頼を変える' }))
+      const dialog = await screen.findByRole('dialog')
+      expect(within(dialog).getByText('このOAuth2クライアントを信頼しますか?')).toBeInTheDocument()
+      await user.click(within(dialog).getByRole('button', { name: '信頼する' }))
+
+      await vi.waitFor(() => expect(trustSpy).toHaveBeenCalledWith('client-claude', {}))
+    })
+
+    it('changes the refresh key policy with a warning for 固定 and shows the error when it fails', async () => {
+      const user = userEvent.setup()
+      renderPage([], mcpWith(clientState()))
+      const policySpy = vi
+        .spyOn(oauthClientsApi, 'changeOAuthClientRefreshPolicy')
+        .mockRejectedValue(new ApiError(404, 'このOAuth2クライアントが見つかりません。'))
+
+      await screen.findByText('Claude Desktop')
+      await user.click(screen.getByRole('button', { name: 'Claude Desktopの操作' }))
+      await user.click(await screen.findByRole('menuitem', { name: 'リフレッシュトークンの更新方式を変える' }))
+      const dialog = await screen.findByRole('dialog')
+      await user.click(within(dialog).getByRole('radio', { name: '固定' }))
+      expect(within(dialog).getByText(/リフレッシュトークンが漏れると、30日間/)).toBeInTheDocument()
+      await user.click(within(dialog).getByRole('button', { name: '変更する' }))
+
+      await vi.waitFor(() => expect(policySpy).toHaveBeenCalledWith('client-claude', { refresh_token_policy: 'reuse' }))
+      expect(await within(dialog).findByText('このOAuth2クライアントが見つかりません。')).toBeInTheDocument()
+      expect(notify.success).not.toHaveBeenCalled()
+    })
   })
 })

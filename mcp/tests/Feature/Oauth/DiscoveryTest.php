@@ -41,7 +41,7 @@ class DiscoveryTest extends TestCase
             'grant_types_supported' => ['authorization_code', 'refresh_token'],
             'scopes_supported' => ['mcp:use'],
         ]);
-        $this->assertArrayNotHasKey('registration_endpoint', $as->json());
+        $this->assertSame(route('mcp.oauth.register'), $as->json('registration_endpoint'));
     }
 
     public function test_unauthenticated_request_leads_to_metadata(): void

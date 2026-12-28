@@ -3,12 +3,13 @@
 namespace App\Domain\Integration\Services;
 
 use App\Domain\AccessControl\Services\EffectiveAccessResolver;
+use App\Domain\Integration\Support\ApplicationClientState;
 use App\Models\IntegrationScopeType;
 use App\Models\User;
 
 /**
  * MCP連携(承認ページ)で許可するスコープの判定。許可画面の項目(日本語ラベル・必須・更新系)と、
- * 許可できるスコープの検証(claimsの範囲・必須・未検証クライアントの更新系・本人のPermissionの範囲)を持つ。
+ * 許可できるスコープの検証(claimsの範囲・必須・信頼していないOAuth2クライアントの更新系・本人のPermissionの範囲)を持つ。
  * ラベルは`mcp/`の`config/mcp.php`と同じ文言にする(インターフェース契約)。
  */
 class McpLinkScopePolicy
@@ -124,7 +125,7 @@ class McpLinkScopePolicy
      * @param  array<int, string>  $claimScopes
      * @return array<int, string>
      */
-    public function violations(User $user, array $requested, array $claimScopes, bool $verified): array
+    public function violations(User $user, array $requested, array $claimScopes, ApplicationClientState $client): array
     {
         $errors = [];
 
@@ -142,10 +143,11 @@ class McpLinkScopePolicy
             $errors[] = '許可されていないスコープが含まれています: '.implode(', ', $unknown);
         }
 
-        if (! $verified) {
+        // 更新系は、信頼済み(`stateOf`。ブロック中は信頼の状態にかかわらず不可)のOAuth2クライアントにだけ許可できる。
+        if (! $client->mayGrantWrite()) {
             $writes = array_values(array_filter($requested, fn (string $scope) => self::isWrite($scope)));
             if ($writes !== []) {
-                $errors[] = '未検証のクライアントには更新系のスコープを許可できません: '.implode(', ', $writes);
+                $errors[] = '信頼していないOAuth2クライアントには更新系のスコープを許可できません: '.implode(', ', $writes);
             }
         }
 

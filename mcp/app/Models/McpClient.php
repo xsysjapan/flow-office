@@ -10,8 +10,9 @@ use Laravel\Passport\Client;
 /**
  * Passportのクライアント。
  *
- * - dynamically_registered: DCR(動的クライアント登録)で登録されたクライアントは承認ページで「未検証」とし、
- *   事前登録クライアント(php artisan mcp:register-client / passport:client)は「検証済み」とする。
+ * - dynamically_registered: DCR(動的クライアント登録)で登録されたかを示す。信頼の状態はbackendが持つ(自動信頼ルールで決まる)。
+ *   事前登録クライアント(php artisan mcp:register-client / passport:client)は、署名クレームの verified=true として
+ *   backend に伝わり、初回の記録で信頼済みになる(表示用・初回の記録の入力。信頼の判定そのものには使わない)。
  * - skipsAuthorization: Passportの同意画面は使わない(同意は backend の承認ページが担う)。承認ページを
  *   通った直後の1回限りのセッションフラグ(LinkSession::consentFor)がこのクライアント・ユーザーに
  *   立っているときだけ true。それ以外は常にfalseで、承認ページへ戻す(同意の使い回しをしない)。
@@ -28,7 +29,7 @@ class McpClient extends Client
     protected static function booted(): void
     {
         static::creating(function (self $client): void {
-            // DCRエンドポイント(mcp.oauth.register)経由の作成は常に「未検証」・公開(none)として記録する。
+            // DCRエンドポイント(mcp.oauth.register)経由の作成は常にDCR(dynamically_registered=true)・公開(none)として記録する(信頼するかはbackendの自動信頼ルールが決める)。
             if (request()->routeIs('mcp.oauth.register')) {
                 $client->dynamically_registered = true;
                 $client->token_endpoint_auth_method = self::AUTH_NONE;

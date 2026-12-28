@@ -4,6 +4,7 @@ namespace App\Http\Controllers\OAuth;
 
 use App\Models\McpAuditLog;
 use App\Models\McpClient;
+use App\OAuth\ClientRegistrar;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Laravel\Mcp\Server\Http\Controllers\OAuthRegisterController;
@@ -15,7 +16,8 @@ use Throwable;
  * - 標準の処理は、要求された token_endpoint_auth_method・grant_types を検証せず、常に公開クライアント
  *   (応答の token_endpoint_auth_method=none)・grant_types=authorization_code,refresh_token で登録する
  *   (RFC 7591 §3.2.1。要求と違う値を返してよい)。この置き換えは標準の処理のまま行う。
- * - 成功(201)と拒否(400。許可リスト外のredirect URI等)の両方を mcp_audit_logs に tool_name='dcr_register' で残す。
+ * - redirect URIは許可オリジンを設けず、ClientRegistrar の形式の規則(https・localhostのみhttp・フラグメント不可・件数・重複)で検証する。
+ * - 成功(201)と拒否(400。不正なredirect URI等)の両方を mcp_audit_logs に tool_name='dcr_register' で残す。
  *   要求された認証方式・グラントと、応答で付与した値を detail に残す(Museなど新しいクライアントの要求を把握するため)。
  *   シークレット・本文全体は残さない。値は固定の英字・記号だけを通す。
  */
@@ -32,7 +34,7 @@ class RegisterClientController extends OAuthRegisterController
 
     public function __invoke(Request $request): JsonResponse
     {
-        $response = parent::__invoke($request);
+        $response = $this->redirectUriRejection($request) ?? parent::__invoke($request);
 
         if ($response->getStatusCode() === 201) {
             $this->recordRegistration($request, $response);
@@ -43,6 +45,25 @@ class RegisterClientController extends OAuthRegisterController
         }
 
         return $response;
+    }
+
+    /** redirect_uris の形式が不正なら 400(invalid_redirect_uri)。配列でないなど他の不備は標準の検証に任せる。 */
+    private function redirectUriRejection(Request $request): ?JsonResponse
+    {
+        $uris = $request->input('redirect_uris');
+        if (! is_array($uris) || $uris === []) {
+            return null;
+        }
+
+        $errors = app(ClientRegistrar::class)->validateRedirectUris($uris);
+        if ($errors === []) {
+            return null;
+        }
+
+        return response()->json([
+            'error' => 'invalid_redirect_uri',
+            'error_description' => (string) (reset($errors)[0] ?? 'redirect_uri is invalid.'),
+        ], 400);
     }
 
     private function recordRegistration(Request $request, JsonResponse $response): void

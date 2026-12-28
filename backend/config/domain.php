@@ -320,36 +320,44 @@ use App\Domain\Integration\Commands\AuthorizeMcpLink;
 use App\Domain\Integration\Commands\DisableIntegration;
 use App\Domain\Integration\Commands\EnableIntegration;
 use App\Domain\Integration\Commands\ChangeIntegrationScopes;
-use App\Domain\Integration\Commands\DeleteMcpClient;
 use App\Domain\Integration\Commands\RegisterIntegration;
-use App\Domain\Integration\Commands\RegisterMcpClient;
-use App\Domain\Integration\Commands\RequestMcpClientTrust;
 use App\Domain\Integration\Commands\ReissueIntegrationToken;
 use App\Domain\Integration\Commands\RevokeIntegration;
 use App\Domain\Integration\Commands\RevokeIntegrationOnMcpNotice;
-use App\Domain\Integration\Commands\ChangeMcpDestinationRefreshPolicy;
-use App\Domain\Integration\Commands\TrustMcpClient;
-use App\Domain\Integration\Commands\TrustMcpDestination;
-use App\Domain\Integration\Commands\UntrustMcpDestination;
-use App\Domain\Integration\Commands\UntrustMcpClient;
-use App\Domain\Integration\Commands\UpdateMcpClient;
 use App\Domain\Integration\Handlers\AuthorizeMcpLinkHandler;
+use App\Domain\Integration\Commands\BlockOAuthClient;
+use App\Domain\Integration\Commands\ChangeOAuthAutoTrustRuleInitialState;
+use App\Domain\Integration\Commands\ChangeOAuthClientRefreshPolicy;
+use App\Domain\Integration\Commands\DeleteOAuthAutoTrustRule;
+use App\Domain\Integration\Commands\DeleteOAuthClient;
+use App\Domain\Integration\Commands\EnsureOAuthAutoTrustRule;
+use App\Domain\Integration\Commands\RecordOAuthClient;
+use App\Domain\Integration\Commands\RegisterOAuthAutoTrustRule;
+use App\Domain\Integration\Commands\RegisterOAuthClient;
+use App\Domain\Integration\Commands\TrustOAuthClient;
+use App\Domain\Integration\Commands\UnblockOAuthClient;
+use App\Domain\Integration\Commands\UntrustOAuthClient;
+use App\Domain\Integration\Commands\UpdateOAuthClient;
+use App\Domain\Integration\Handlers\BlockOAuthClientHandler;
+use App\Domain\Integration\Handlers\ChangeOAuthAutoTrustRuleInitialStateHandler;
+use App\Domain\Integration\Handlers\ChangeOAuthClientRefreshPolicyHandler;
+use App\Domain\Integration\Handlers\DeleteOAuthAutoTrustRuleHandler;
+use App\Domain\Integration\Handlers\DeleteOAuthClientHandler;
+use App\Domain\Integration\Handlers\EnsureOAuthAutoTrustRuleHandler;
+use App\Domain\Integration\Handlers\RecordOAuthClientHandler;
+use App\Domain\Integration\Handlers\RegisterOAuthAutoTrustRuleHandler;
+use App\Domain\Integration\Handlers\RegisterOAuthClientHandler;
+use App\Domain\Integration\Handlers\TrustOAuthClientHandler;
+use App\Domain\Integration\Handlers\UnblockOAuthClientHandler;
+use App\Domain\Integration\Handlers\UntrustOAuthClientHandler;
+use App\Domain\Integration\Handlers\UpdateOAuthClientHandler;
 use App\Domain\Integration\Handlers\DisableIntegrationHandler;
 use App\Domain\Integration\Handlers\EnableIntegrationHandler;
 use App\Domain\Integration\Handlers\ChangeIntegrationScopesHandler;
-use App\Domain\Integration\Handlers\DeleteMcpClientHandler;
 use App\Domain\Integration\Handlers\RegisterIntegrationHandler;
-use App\Domain\Integration\Handlers\RegisterMcpClientHandler;
-use App\Domain\Integration\Handlers\RequestMcpClientTrustHandler;
 use App\Domain\Integration\Handlers\ReissueIntegrationTokenHandler;
 use App\Domain\Integration\Handlers\RevokeIntegrationHandler;
 use App\Domain\Integration\Handlers\RevokeIntegrationOnMcpNoticeHandler;
-use App\Domain\Integration\Handlers\ChangeMcpDestinationRefreshPolicyHandler;
-use App\Domain\Integration\Handlers\TrustMcpClientHandler;
-use App\Domain\Integration\Handlers\TrustMcpDestinationHandler;
-use App\Domain\Integration\Handlers\UntrustMcpDestinationHandler;
-use App\Domain\Integration\Handlers\UntrustMcpClientHandler;
-use App\Domain\Integration\Handlers\UpdateMcpClientHandler;
 use App\Domain\Notification\Commands\ConfirmNotification;
 use App\Domain\Notification\Handlers\ConfirmNotificationHandler;
 use App\Domain\PaidLeave\Commands\ApprovePaidLeaveRequest;
@@ -645,15 +653,19 @@ return [
         RevokeIntegrationOnMcpNotice::class => RevokeIntegrationOnMcpNoticeHandler::class,
         ChangeIntegrationScopes::class => ChangeIntegrationScopesHandler::class,
         ReissueIntegrationToken::class => ReissueIntegrationTokenHandler::class,
-        TrustMcpClient::class => TrustMcpClientHandler::class,
-        TrustMcpDestination::class => TrustMcpDestinationHandler::class,
-        UntrustMcpDestination::class => UntrustMcpDestinationHandler::class,
-        ChangeMcpDestinationRefreshPolicy::class => ChangeMcpDestinationRefreshPolicyHandler::class,
-        RequestMcpClientTrust::class => RequestMcpClientTrustHandler::class,
-        UntrustMcpClient::class => UntrustMcpClientHandler::class,
-        RegisterMcpClient::class => RegisterMcpClientHandler::class,
-        UpdateMcpClient::class => UpdateMcpClientHandler::class,
-        DeleteMcpClient::class => DeleteMcpClientHandler::class,
+        BlockOAuthClient::class => BlockOAuthClientHandler::class,
+        ChangeOAuthAutoTrustRuleInitialState::class => ChangeOAuthAutoTrustRuleInitialStateHandler::class,
+        ChangeOAuthClientRefreshPolicy::class => ChangeOAuthClientRefreshPolicyHandler::class,
+        DeleteOAuthAutoTrustRule::class => DeleteOAuthAutoTrustRuleHandler::class,
+        DeleteOAuthClient::class => DeleteOAuthClientHandler::class,
+        EnsureOAuthAutoTrustRule::class => EnsureOAuthAutoTrustRuleHandler::class,
+        RecordOAuthClient::class => RecordOAuthClientHandler::class,
+        RegisterOAuthAutoTrustRule::class => RegisterOAuthAutoTrustRuleHandler::class,
+        RegisterOAuthClient::class => RegisterOAuthClientHandler::class,
+        TrustOAuthClient::class => TrustOAuthClientHandler::class,
+        UnblockOAuthClient::class => UnblockOAuthClientHandler::class,
+        UntrustOAuthClient::class => UntrustOAuthClientHandler::class,
+        UpdateOAuthClient::class => UpdateOAuthClientHandler::class,
 
         ConfirmNotification::class => ConfirmNotificationHandler::class,
 

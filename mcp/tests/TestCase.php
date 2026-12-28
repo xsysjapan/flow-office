@@ -80,7 +80,7 @@ abstract class TestCase extends BaseTestCase
     }
 
     /**
-     * 事前登録クライアント(検証済み)を作る。DCR経由ではないので dynamically_registered=false。
+     * 事前登録クライアントを作る。DCR経由ではないので dynamically_registered=false。
      *
      * @param  string[]  $redirectUris
      */

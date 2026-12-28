@@ -27,7 +27,10 @@ class ReadModelRebuildRunService
     /** 打刻の時刻指定の区別の過去データ作り直し(attendance:backfill-punch-time-specified。変更セット 20261224-punch-time-specified)。 */
     public const BACKFILL_PUNCH_TIME_SPECIFIED_COMMAND_NAME = 'attendance:backfill-punch-time-specified';
 
-    public const MAINTENANCE_COMMANDS = [self::COMMAND_NAME, self::MIGRATE_REQUEST_TYPES_COMMAND_NAME, self::BACKFILL_PUNCH_TIME_SPECIFIED_COMMAND_NAME];
+    /** 認定の一本化(OAuth2クライアントの信頼)のイベント作り直し(integrations:migrate-oauth-client-trust。変更セット 20261227-oauth-client-trust 仕様確定事項F)。 */
+    public const MIGRATE_OAUTH_CLIENT_TRUST_COMMAND_NAME = 'integrations:migrate-oauth-client-trust';
+
+    public const MAINTENANCE_COMMANDS = [self::COMMAND_NAME, self::MIGRATE_REQUEST_TYPES_COMMAND_NAME, self::BACKFILL_PUNCH_TIME_SPECIFIED_COMMAND_NAME, self::MIGRATE_OAUTH_CLIENT_TRUST_COMMAND_NAME];
 
     public const LOCK_NAME = 'read-model-rebuild-run';
 

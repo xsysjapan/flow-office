@@ -80,7 +80,7 @@ class RegisterIntegrationHandler implements CommandHandler
                 registeredByUserId: $command->registeredByUserId,
                 operationRoute: $command->operationRoute,
                 clientId: $command->clientId,
-                isClientVerified: $command->isClientVerified,
+                preRegistered: $command->preRegistered,
                 claimScopes: $command->claimScopes,
                 redirectUris: $command->redirectUris,
             )

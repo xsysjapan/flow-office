@@ -9,30 +9,22 @@
 # MCP_ADMIN_BASE_URL(backendのみ。既定は $APP_URL/mcp)。
 # shared/backend/.env と shared/mcp/.env が既に存在することを前提とし、無ければエラー終了する(新規作成はしない)。
 #
-# 使い方: setup-mcp-env.sh <BASE_DIR> <APP_PUBLIC_URL> <OVERWRITE(true|false)> <DCR_MODE(unchanged|true|false)> <REDIRECT_DOMAINS>
+# 使い方: setup-mcp-env.sh <BASE_DIR> <APP_PUBLIC_URL> <OVERWRITE(true|false)>
 #
 # OVERWRITE は共有シークレット(MCP_LINK_*・MCP_ADMIN_SHARED_SECRET)の再生成と既存のMCP値の上書きにだけ作用する。
-# DCR_MODE は OVERWRITE と無関係に、明示された値で DCR のキーを更新する(値が違えば更新=入力が同意)。
-#   unchanged : MCP_DCR_ENABLED・MCP_REDIRECT_DOMAINS の両方に触れない(既定)
-#   true      : MCP_DCR_ENABLED=true を設定する。MCP_REDIRECT_DOMAINS は REDIRECT_DOMAINS が空でなければ
-#               設定し(カンマ区切りの https://<host>[:port] 形式のみ可)、空なら両方に触れない。
-#               キーが無いままなら config の既定オリジン(claude.ai・claude.com・chatgpt.com・agent.meta.ai)を使う
-#   false     : MCP_DCR_ENABLED=false を設定する(MCP_REDIRECT_DOMAINS には触れない)
-# DCRの更新ではシークレット(MCP_LINK_*・MCP_ADMIN_*)に触れない(OVERWRITE=false のとき)。
-#
+# DCR(動的クライアント登録)は常に有効で環境変数が無いため、このスクリプトはDCR関連のキーを設定しない・削除もしない
+# (既存の.envに旧キーが残っていてもコードが読まないので無害)。
 # 値はログに出さない(ログにはキー名と「設定」「維持」のみ)。.envはsourceせず、grep/awkで扱う。
 set -euo pipefail
 
-if [ "$#" -ne 5 ]; then
-  echo "usage: setup-mcp-env.sh <BASE_DIR> <APP_PUBLIC_URL> <OVERWRITE(true|false)> <DCR_MODE(unchanged|true|false)> <REDIRECT_DOMAINS>" >&2
+if [ "$#" -ne 3 ]; then
+  echo "usage: setup-mcp-env.sh <BASE_DIR> <APP_PUBLIC_URL> <OVERWRITE(true|false)>" >&2
   exit 1
 fi
 
 BASE_DIR="$1"
 APP_PUBLIC_URL_RAW="$2"
 OVERWRITE="$3"
-DCR_MODE="$4"
-REDIRECT_DOMAINS_RAW="$5"
 
 case "$OVERWRITE" in
   true|false) ;;
@@ -41,43 +33,6 @@ case "$OVERWRITE" in
     exit 1
     ;;
 esac
-
-case "$DCR_MODE" in
-  unchanged|true|false) ;;
-  *)
-    echo "DCR_MODE must be unchanged, true or false" >&2
-    exit 1
-    ;;
-esac
-
-# MCP_REDIRECT_DOMAINSの検証と正規化(DCR_MODE=trueのときだけ呼ぶ)。結果はDCR_REDIRECT_DOMAINSへ入れる。
-# 要素は https://<host>[:port] のみ可。末尾の'/'は除去する。パス・ワイルドカード(*)・http://・空要素・空白は不可。
-# 失敗時はexitする($(...)の中で呼ぶとサブシェルのexitが効かないため、グローバル変数へ代入する)。
-DCR_REDIRECT_DOMAINS=""
-normalize_redirect_domains() {
-  local raw="$1" rest item host_re='^https://[A-Za-z0-9.-]+(:[0-9]+)?$'
-  rest="$raw"
-  while true; do
-    item="${rest%%,*}"
-    while [ "${item%/}" != "$item" ]; do
-      item="${item%/}"
-    done
-    if ! [[ "$item" =~ $host_re ]]; then
-      echo "invalid redirect domain (must be https://<host>, without path, wildcard, http or empty elements)" >&2
-      exit 1
-    fi
-    DCR_REDIRECT_DOMAINS="${DCR_REDIRECT_DOMAINS:+$DCR_REDIRECT_DOMAINS,}$item"
-    case "$rest" in
-      *,*) rest="${rest#*,}" ;;
-      *) break ;;
-    esac
-  done
-}
-
-# 空のREDIRECT_DOMAINSは検証しない(MCP_REDIRECT_DOMAINSに触れず、config の既定オリジンを使う)
-if [ "$DCR_MODE" = "true" ] && [ -n "$REDIRECT_DOMAINS_RAW" ]; then
-  normalize_redirect_domains "$REDIRECT_DOMAINS_RAW"
-fi
 
 # APP_PUBLIC_URLの末尾スラッシュを全て除去してから"/mcp-link"等を連結する(二重スラッシュを避ける)
 APP_URL="$APP_PUBLIC_URL_RAW"
@@ -223,19 +178,6 @@ set_shared_secret() {
   fi
 }
 
-# DCRのキーを明示された値へ更新する(OVERWRITEとは無関係。現在値と違えば更新する=入力が同意)。
-# 同じ値なら維持する。シークレット(MCP_LINK_*)には触れない。
-set_dcr_key() {
-  local key="$1" value="$2" current
-  current="$(get_value "$MCP_ENV" "$key")"
-  if [ "$current" = "$value" ]; then
-    echo "[mcp] $key: 維持"
-  else
-    write_value "$MCP_ENV" "$key" "$value"
-    echo "[mcp] $key: 設定"
-  fi
-}
-
 set_shared_secret MCP_LINK_REQUEST_KEY
 set_shared_secret MCP_LINK_SHARED_SECRET
 set_shared_secret MCP_ADMIN_SHARED_SECRET
@@ -246,22 +188,6 @@ set_if_empty mcp "$MCP_ENV" MCP_BACKEND_API_BASE_URL "$APP_URL/api/"
 set_if_empty backend "$BACKEND_ENV" MCP_LINK_CALLBACK_ALLOWED "$APP_URL/mcp/oauth/link/callback"
 set_if_empty backend "$BACKEND_ENV" MCP_ADMIN_BASE_URL "$APP_URL/mcp"
 
-# DCR。DCR_MODE=unchangedのときは両キーに触れない(既存の値もそのまま残す)
-case "$DCR_MODE" in
-  true)
-    set_dcr_key MCP_DCR_ENABLED true
-    if [ -n "$DCR_REDIRECT_DOMAINS" ]; then
-      set_dcr_key MCP_REDIRECT_DOMAINS "$DCR_REDIRECT_DOMAINS"
-    else
-      echo "[mcp] MCP_REDIRECT_DOMAINS: 未指定(キーには触れない)"
-    fi
-    ;;
-  false)
-    set_dcr_key MCP_DCR_ENABLED false
-    ;;
-  unchanged) ;;
-esac
-
 # 書き込み後の確認: 必要な値が空でないこと、共有シークレットが両ファイルで一致すること(値は表示しない)
 verify_failed=0
 for key in MCP_LINK_REQUEST_KEY MCP_LINK_SHARED_SECRET MCP_ADMIN_SHARED_SECRET MCP_FRONTEND_LINK_URL MCP_ENABLED MCP_BACKEND_API_BASE_URL; do
@@ -270,24 +196,6 @@ for key in MCP_LINK_REQUEST_KEY MCP_LINK_SHARED_SECRET MCP_ADMIN_SHARED_SECRET M
     verify_failed=1
   fi
 done
-case "$DCR_MODE" in
-  true)
-    if [ "$(get_value "$MCP_ENV" MCP_DCR_ENABLED)" != "true" ]; then
-      echo "verify: MCP_DCR_ENABLED is not true in $MCP_ENV" >&2
-      verify_failed=1
-    fi
-    if [ -n "$DCR_REDIRECT_DOMAINS" ] && [ "$(get_value "$MCP_ENV" MCP_REDIRECT_DOMAINS)" != "$DCR_REDIRECT_DOMAINS" ]; then
-      echo "verify: MCP_REDIRECT_DOMAINS differs from the requested value in $MCP_ENV" >&2
-      verify_failed=1
-    fi
-    ;;
-  false)
-    if [ "$(get_value "$MCP_ENV" MCP_DCR_ENABLED)" != "false" ]; then
-      echo "verify: MCP_DCR_ENABLED is not false in $MCP_ENV" >&2
-      verify_failed=1
-    fi
-    ;;
-esac
 for key in MCP_LINK_REQUEST_KEY MCP_LINK_SHARED_SECRET MCP_ADMIN_SHARED_SECRET MCP_ADMIN_BASE_URL MCP_LINK_CALLBACK_ALLOWED; do
   if [ -z "$(get_value "$BACKEND_ENV" "$key")" ]; then
     echo "verify: empty $key in $BACKEND_ENV" >&2

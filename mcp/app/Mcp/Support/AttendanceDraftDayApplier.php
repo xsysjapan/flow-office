@@ -30,11 +30,13 @@ class AttendanceDraftDayApplier
 
     private const INTEGRATION_DISABLED_NOT_ATTEMPTED_MESSAGE = '連携が無効化されているため処理していません。';
 
+    private const CLIENT_BLOCKED_NOT_ATTEMPTED_MESSAGE = 'このOAuth2クライアントがブロックされているため処理していません。';
+
     /**
      * 日ごとの結果の status は ACCEPTED(反映済み)・REJECTED(業務ルール等で拒否。反映されていない)・
      * UNKNOWN_RESULT(書き込みの応答がタイムアウト。反映済みの可能性があり、再実行前に日次勤怠を確認する。以降の日は処理しない)・
      * NOT_ATTEMPTED(前の日でUNKNOWN_RESULTが出たため未処理)。UNKNOWN_RESULT・NOT_ATTEMPTEDがあれば下書きはNEEDS_REVIEW。
-     * 書き込みが連携の無効化(BackendIntegrationDisabledException)で拒否された日は、REJECTED(code=INTEGRATION_DISABLED)にし、
+     * 書き込みが連携の無効化・ブロック(BackendLinkStoppedException)で拒否された日は、REJECTED(code=INTEGRATION_DISABLED または CLIENT_BLOCKED)にし、
      * 以降は NOT_ATTEMPTED で止める(実行されていないことが確定しているため UNKNOWN_RESULT にはしない)。
      * 停止した結果(UNKNOWN_RESULT・無効化)は冪等キーにキャッシュしない。
      * 読み取り(GET /auth/me・months)の到達不能は、日ごとの結果にせず例外として上へ投げる。
@@ -103,10 +105,12 @@ class AttendanceDraftDayApplier
                     // 書き込み(POST/PUT)の応答がタイムアウト。実行済みかどうか分からないため REJECTED にしない。
                     $results[] = ['date' => $date, 'status' => 'UNKNOWN_RESULT', 'errors' => [['code' => 'RESULT_UNKNOWN', 'message' => self::RESULT_UNKNOWN_MESSAGE]]];
                     $stopMessage = self::NOT_ATTEMPTED_MESSAGE;
-                } catch (BackendIntegrationDisabledException) {
-                    // 無効化は「実行されていない」ことが確定している(UNKNOWN_RESULTにしない)。以降は連携を止めるため処理しない。
-                    $results[] = ['date' => $date, 'status' => 'REJECTED', 'errors' => [['code' => 'INTEGRATION_DISABLED', 'message' => BackendIntegrationDisabledException::MESSAGE]]];
-                    $stopMessage = self::INTEGRATION_DISABLED_NOT_ATTEMPTED_MESSAGE;
+                } catch (BackendLinkStoppedException $e) {
+                    // 無効化・ブロックは「実行されていない」ことが確定している(UNKNOWN_RESULTにしない)。以降は連携を止めるため処理しない。
+                    $results[] = ['date' => $date, 'status' => 'REJECTED', 'errors' => [['code' => strtoupper($e->errorCode), 'message' => $e->getMessage()]]];
+                    $stopMessage = $e->errorCode === BackendSession::STOP_CLIENT_BLOCKED
+                        ? self::CLIENT_BLOCKED_NOT_ATTEMPTED_MESSAGE
+                        : self::INTEGRATION_DISABLED_NOT_ATTEMPTED_MESSAGE;
                 } catch (Throwable $e) {
                     $results[] = ['date' => $date, 'status' => 'REJECTED', 'errors' => [['code' => 'DOMAIN_RULE_VIOLATION', 'message' => $e->getMessage()]]];
                 }

@@ -261,7 +261,6 @@ class AuthorizationFlowTest extends TestCase
 
     public function test_dcr_client_is_shown_as_unverified_to_the_approval_page(): void
     {
-        config(['mcp.dcr_enabled' => true]);
         $client = $this->createClient(['https://dyn.example/cb'], 'Dynamic Client', dynamic: true);
 
         $this->authorize($this->authorizeQuery($client, $this->pkce()['challenge']));

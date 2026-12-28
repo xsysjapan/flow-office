@@ -40,7 +40,7 @@ class RevokeIntegrationsOnAccountDeactivatedTest extends TestCase
             registeredByUserId: $owner->id,
             operationRoute: $isMcp ? 'mcp' : null,
             clientId: $isMcp ? 'client-'.Str::random(6) : null,
-            isClientVerified: $isMcp ? true : null,
+            preRegistered: $isMcp ? true : null,
             claimScopes: $isMcp ? [IntegrationScopeType::PROFILE_SELF_READ] : null,
         ))['integration'];
     }
@@ -216,7 +216,7 @@ class RevokeIntegrationsOnAccountDeactivatedTest extends TestCase
             registeredByUserId: $owner->id,
             operationRoute: 'mcp',
             clientId: 'client-'.Str::random(6),
-            isClientVerified: true,
+            preRegistered: true,
             claimScopes: [IntegrationScopeType::PROFILE_SELF_READ],
         ));
         $token = $registered['plainTextToken'];

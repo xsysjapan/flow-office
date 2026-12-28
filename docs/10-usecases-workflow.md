@@ -54,9 +54,9 @@
 
 MCP(AIアプリ)からの承認(承認者本人の個人連携。変更セット `20261224-mcp-approvals`)は、承認待ち一覧・詳細・承認・差戻し・却下の
 5つの`ability`で制限する(`approvals:self:read`=`to-approve`・詳細、`approvals:self:decide`=承認・差戻し・却下)。
-承認者本人の連携でも、承認者でない申請・状態に反する操作はbackendが拒否する。承認は取り消せないため、連携からは
-`MCPクライアントの認定の依頼`(`subject_type=mcp_client`)を承認・差戻し・却下させない(422。画面からのみ行う)。
-月次勤怠の申請(`subject_type=attendance_month`)も、承認者本人の連携から承認できる(できない操作はバックエンドが判定する)。連携から拒否するのは、MCPクライアントの認定(`mcp_client`)の承認・差戻し・却下だけ。
+承認者本人の連携でも、承認者でない申請・状態に反する操作はbackendが拒否する。
+月次勤怠の申請(`subject_type=attendance_month`)も、承認者本人の連携から承認できる(できない操作はバックエンドが判定する)。
+(以前は、MCPクライアントの信頼の依頼(`subject_type=mcp_client`)だけを連携から承認・差戻し・却下させなかったが、信頼の依頼を廃止したため、この例外は無い。changeset `20261227-oauth-client-trust` 論点7)
 申請詳細(`GET /workflow-requests/{id}`)は、フルアクセス以外のトークンでは申請者・承認者・共有先のときだけ返す(403)。
 
 承認一覧からの「まとめて承認」は、選んだワークフローの申請のIDを一括承認のAPI(`POST /workflow-requests/bulk-approve`。
@@ -91,9 +91,7 @@ MCP(AIアプリ)からの承認(承認者本人の個人連携。変更セット
 | 月次勤怠(`attendance_month`)・経費精算(`expense_claim`) | 業務の対象は差戻しと同じく編集できる状態に戻る(提出し直せる) |
 | 備品の貸出(`asset_loan`) | 貸出の申請は`rejected`になる(既存の動き。`asset_loan_requests`の状態の扱いは[34章 UC-L09](./34-usecases-asset-management.md)) |
 
-MCPクライアントの認定の依頼(`subject_type=mcp_client`)は却下できない(422。画面からも差戻しを使う。連携からは
-「このアプリの認定は、連携からは却下できません。画面から行ってください。」)。それ以外の経路では
-「このアプリの認定の依頼は却下できません。差戻しを使ってください。」。
+(以前は、MCPクライアントの信頼の依頼(`subject_type=mcp_client`)だけを却下できなかったが、信頼の依頼を廃止したため、この例外は無い。)
 
 却下は画面の承認待ち一覧の「却下」タブに出る(変更セット論点3)。
 
@@ -105,8 +103,7 @@ MCPクライアントの認定の依頼(`subject_type=mcp_client`)は却下で�
 4. 申請者へ通知する(通知は申請・承認文脈が出す)
 5. 申請者は「申請し直す」で新しい申請を作る
 
-MCP(AIアプリ)からも差戻しできる(承認者本人の個人連携。`approvals:self:decide`。comment必須)。ただし
-MCPクライアントの認定の依頼(`subject_type=mcp_client`)は連携からは差戻しできない(422。画面から行う。変更セット `20261224-mcp-approvals`)。
+MCP(AIアプリ)からも差戻しできる(承認者本人の個人連携。`approvals:self:decide`。comment必須)。
 差戻し・却下の使い分け(MCP `return_request`・`reject_request`の説明と同じ): 却下=今回は認められない。差戻し=直して出し直してほしい。どちらも最終の結果で、再申請は新しい申請になる。
 
 差戻しは申請(ワークフロー)の**最終の結果**で、承認・却下・取消と同じ終わりの状態になる(変更セット
@@ -246,9 +243,12 @@ Projectorと集約が今までどおり読む(作り直しで同じ状態にな�
   `asset.manage`Permission保有者に絞る。詳細は[34章 備品管理](./34-usecases-asset-management.md)、
   `changesets/20260830-equipment-management/spec.md`論点1・論点2を参照。
 
-### アプリ利用の依頼(subject_type=mcp_client)
+### アプリ利用の依頼(subject_type=mcp_client。廃止)
 
-MCPクライアントの認定を管理者に依頼する申請(変更セット `20261220-trusted-mcp-clients`)。申請種別マスタは使わず、
-経費精算・月次勤怠と同じくsubject型で作る(`subject_id`はMCPクライアントの`client_id`)。依頼のイベント
-(`mcp_client.trust_requested`)を受けて、ワークフロー側のReactorが下書きと提出を行う。承認されると、Integration文脈の
-Reactorが組織として認定する(承認者が`mcp_client.trust`を失っていれば承認は失敗する)。MCP認定の依頼は却下できず、差戻しを使う(UC-W003-2)。詳細は[25章 UC-I005](./25-usecases-integrations-mcp.md)。
+OAuth2クライアントの信頼を管理者に依頼する申請(変更セット `20261220-trusted-mcp-clients`)は、**廃止した**(変更セット `20261227-oauth-client-trust` 論点7)。
+OAuth2クライアントの信頼は、ログイン済みの全ユーザーが自分で設定できる(許可画面の「このOAuth2クライアントを信頼する」)ため、依頼→承認の流れは要らない。
+信頼の依頼のイベント・Command・ワークフロー側のReactor・承認で信頼に変える連鎖・許可画面の依頼ボタンは無い。依頼を受け付ける入口(`POST /users/me/integrations/mcp-link-requests/certification-requests`)も無い。
+
+- **完了済みの過去の申請の表示は残る**: 承認・差戻し・却下・取下げで終わった過去の申請(`subject_type=mcp_client`)は、申請の詳細・一覧で従来どおり読める(読み取りの経路は変えない)。表示の用語も当時のまま(「認定」)で、書き換えない。
+- 未完了(下書き・承認待ち)だった依頼は、移行コマンドが取り下げにして終わらせる(docs/27)。
+- 申請種別マスタは使わない(従来どおり)。信頼の詳細は[25章 UC-I005](./25-usecases-integrations-mcp.md)。

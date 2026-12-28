@@ -8,6 +8,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Concerns\FakesBackend;
+use Tests\Support\ContractFixtures;
 use Tests\TestCase;
 
 /**
@@ -58,6 +59,63 @@ class BackendLinkCheckerTest extends TestCase
         $this->assertTrue($result['valid']);
         $this->assertSame('ok', $result['reason']);
         $this->assertSame($expected, $result['refresh_token_policy']);
+    }
+
+    /** @return array<string, array{string, ?string, ?string}> 停止の理由コード, 本文の refresh_token_policy => 期待する値 */
+    public static function stopPolicyCases(): array
+    {
+        return [
+            'ブロック中の reuse は reuse' => ['client_blocked', 'reuse', 'reuse'],
+            'ブロック中の rotate は rotate' => ['client_blocked', 'rotate', 'rotate'],
+            'ブロック中の項目なし(null)は null' => ['client_blocked', null, null],
+            '無効化中の reuse は reuse' => ['integration_disabled', 'reuse', 'reuse'],
+            '無効化中の rotate は rotate' => ['integration_disabled', 'rotate', 'rotate'],
+            '無効化中の null は null' => ['integration_disabled', null, null],
+            '無効化中の不明な値は rotate(安全側)' => ['integration_disabled', 'whatever', 'rotate'],
+        ];
+    }
+
+    #[DataProvider('stopPolicyCases')]
+    public function test_a_stopped_link_403_gives_valid_with_the_policy_in_its_body(string $errorCode, ?string $value, ?string $expected): void
+    {
+        $link = $this->linkedUser();
+        $this->fakeAccessMe(403, ['error_code' => $errorCode, 'message' => 'x', 'refresh_token_policy' => $value]);
+
+        $result = app(BackendLinkChecker::class)->check($link['mcp_user_id'], $link['passport_client_id']);
+
+        $this->assertTrue($result['valid']);
+        $this->assertSame('ok', $result['reason']);
+        $this->assertSame($expected, $result['refresh_token_policy']);
+    }
+
+    public function test_the_contract_fixture_shapes_of_the_stopped_links_give_their_policy(): void
+    {
+        $link = $this->linkedUser();
+
+        $blocked = ContractFixtures::response('access_me__client_blocked');
+        $this->fakeAccessMe($blocked['status'], $blocked['body']);
+        $result = app(BackendLinkChecker::class)->check($link['mcp_user_id'], $link['passport_client_id']);
+        $this->assertTrue($result['valid']);
+        $this->assertSame('reuse', $result['refresh_token_policy']);
+
+        $disabled = ContractFixtures::response('access_me__integration_disabled');
+        $this->fakeAccessMe($disabled['status'], $disabled['body']);
+        $result = app(BackendLinkChecker::class)->check($link['mcp_user_id'], $link['passport_client_id']);
+        $this->assertTrue($result['valid']);
+        $this->assertNull($result['refresh_token_policy']);
+    }
+
+    public function test_a_non_stop_403_on_access_me_revokes_and_does_not_read_the_policy_from_its_body(): void
+    {
+        // 停止の理由コードでない/access/meの403は従来どおり失効(valid=false)。本文の policy は読まない。
+        $link = $this->linkedUser();
+        $this->fakeAccessMe(403, ['error_code' => 'feature_disabled', 'message' => 'x', 'refresh_token_policy' => 'reuse']);
+
+        $result = app(BackendLinkChecker::class)->check($link['mcp_user_id'], $link['passport_client_id']);
+
+        $this->assertFalse($result['valid']);
+        $this->assertSame('backend_check_failed', $result['reason']);
+        $this->assertNull($result['refresh_token_policy']);
     }
 
     public function test_a_response_without_the_policy_item_gives_null(): void

@@ -168,36 +168,6 @@ class WorkflowRequestRejectTest extends TestCase
         $this->assertSame(WorkflowRequestStatus::REJECTED, $rejected->status);
     }
 
-    public function test_an_mcp_client_certification_request_cannot_be_rejected_from_the_web_either(): void
-    {
-        $applicant = User::factory()->create();
-        $approver = $this->createApprover();
-
-        $draft = $this->bus()->dispatch(new DraftWorkflowRequest(
-            requestTypeCode: null,
-            applicantUserId: $applicant->id,
-            title: 'MCP認定の依頼',
-            formData: [],
-            approverUserId: $approver->id,
-            subjectType: 'mcp_client',
-            subjectId: (string) Str::uuid(),
-        ));
-        $this->bus()->dispatch(new SubmitWorkflowRequest(
-            workflowRequestId: $draft->id,
-            submittedByUserId: $applicant->id,
-            approverUserId: $approver->id,
-        ));
-
-        try {
-            $this->bus()->dispatch(new RejectWorkflowRequest($draft->id, $approver->id, '理由'));
-            $this->fail('MCP認定の依頼は却下できない');
-        } catch (DomainRuleException $e) {
-            $this->assertSame('このアプリの認定の依頼は却下できません。差戻しを使ってください。', $e->getMessage());
-        }
-
-        $this->assertSame(WorkflowRequestStatus::SUBMITTED, WorkflowRequest::query()->findOrFail($draft->id)->status);
-    }
-
     public function test_history_records_the_rejection_with_reason(): void
     {
         ['approver' => $approver, 'workflowRequestId' => $id] = $this->makeSubmittedRequest();

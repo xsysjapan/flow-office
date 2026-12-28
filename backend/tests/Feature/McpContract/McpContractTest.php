@@ -354,6 +354,50 @@ class McpContractTest extends TestCase
     }
 
     /**
+     * 管理者がOAuth2クライアントをブロックしたとき(changeset 20261227-oauth-client-trust 仕様確定事項A.10)。
+     * backendは403・error_code=client_blockedで拒否する(integration_disabledと同じ形。ブロックが優先)。
+     * MCPはこの応答で連携を失効させない。
+     */
+    public function test_access_me__client_blocked(): void
+    {
+        [$approver, $applicant] = $this->approverAndApplicant();
+        $admin = User::factory()->create();
+        $this->assignRole($admin, \App\Models\Role::query()->firstOrCreate(['code' => \App\Models\Role::ADMIN], ['name' => 'Admin']));
+        $result = app(CommandBus::class)->dispatch(new \App\Domain\Integration\Commands\RegisterIntegration(
+            ownerUserId: $applicant->id,
+            clientType: IntegrationClientType::MCP_CLIENT,
+            clientName: 'Claude',
+            purpose: null,
+            scopes: [IntegrationScopeType::PROFILE_SELF_READ],
+            registeredByUserId: $applicant->id,
+            operationRoute: 'mcp',
+            clientId: 'contract-client',
+            preRegistered: false,
+            claimScopes: [IntegrationScopeType::PROFILE_SELF_READ],
+        ));
+        $token = $result['plainTextToken'];
+        app(CommandBus::class)->dispatch(new \App\Domain\Integration\Commands\BlockOAuthClient(
+            clientId: 'contract-client',
+            changedByUserId: $admin->id,
+            context: new \App\Domain\Integration\Support\OAuthClientContext('Claude', [], false),
+        ));
+        app(CommandBus::class)->dispatch(new \App\Domain\Integration\Commands\ChangeOAuthClientRefreshPolicy(
+            clientId: 'contract-client',
+            refreshTokenPolicy: 'reuse',
+            changedByUserId: $admin->id,
+            context: new \App\Domain\Integration\Support\OAuthClientContext('Claude', [], false),
+        ));
+        $this->app['auth']->forgetGuards();
+
+        $request = ['method' => 'GET', 'path' => '/access/me', 'query' => [], 'body' => []];
+        $response = $this->send($token, $request);
+
+        // ブロック中もリフレッシュトークンの更新方式(reuse)は変わらず、本文に載る(mcpのリフレッシュが読む)。
+        $response->assertForbidden()->assertJsonPath('error_code', 'client_blocked')->assertJsonPath('refresh_token_policy', 'reuse');
+        $this->record('access_me__client_blocked', $request, $response);
+    }
+
+    /**
      * MCPが呼ぶbackendルート。キーは "METHOD パステンプレート"(ルート定義の実際のパラメータ名で書く)。
      * 要件はルート定義のミドルウェアとEnsureRouteFeatureAccess::featureForの実際の戻りから作る(手書きしない)。
      */

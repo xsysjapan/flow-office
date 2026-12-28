@@ -7,8 +7,8 @@ use App\Domain\EventSourcing\Exceptions\DomainRuleException;
 /**
  * 接続先のリフレッシュトークンの扱い(docs/changesets/20261227-trusted-destination 決定2)。
  *
- * - `rotate`: 更新のたびに新しいリフレッシュトークンへ入れ替える(既定。規格どおり)。
- * - `reuse`: 入れ替えない(規格から外れる例外。ユーザーが承知した設定。接続先ごとに管理者が設定する)。
+ * - `rotate`: 更新のたびに新しいリフレッシュトークンを発行(毎回更新)(既定。規格どおり)。
+ * - `reuse`: 固定(規格から外れる例外。ユーザーが承知した設定。接続先ごとに管理者が設定する)。
  */
 final class McpRefreshTokenPolicy
 {

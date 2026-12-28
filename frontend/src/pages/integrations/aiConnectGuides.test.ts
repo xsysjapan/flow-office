@@ -1,9 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  CLAUDE_REDIRECT_URI,
   GUIDE_NOTICE,
-  MUSE_REDIRECT_URI,
-  getAdminGuide,
   getEmployeeGuide,
   type ServiceKey,
 } from './aiConnectGuides'
@@ -23,39 +20,17 @@ describe('getEmployeeGuide', () => {
   })
 })
 
-describe('getAdminGuide', () => {
-  it.each([
-    ['claude', 3],
-    ['chatgpt', 3],
-    ['muse', 3],
-  ] as const)('has %s steps = %i', (service, count) => {
-    expect(getAdminGuide(service, options)).toHaveLength(count)
-  })
-})
-
 describe('connection URL placement', () => {
   it('has no URL-only first step in any wizard', () => {
     const guides = [
-      getAdminGuide('claude', options),
-      getAdminGuide('chatgpt', options),
+      getEmployeeGuide('claude', options),
+      getEmployeeGuide('chatgpt', options),
       getEmployeeGuide('muse', options),
     ]
     for (const guide of guides) {
       expect(guide[0].title).not.toBe('接続用URLをコピー')
       expect(guide.some((step) => step.title === '接続用URLをコピー')).toBe(false)
     }
-  })
-
-  it('puts the connection URL copy value on the Claude connector-adding step', () => {
-    const step = getAdminGuide('claude', options)[0]
-    expect(step.title).toBe('Claudeにコネクターを追加する')
-    expect(step.copyValues).toEqual([{ label: '接続用URL', value: MCP_URL }])
-  })
-
-  it('puts the connection URL copy value on the ChatGPT MCP server step', () => {
-    const step = getAdminGuide('chatgpt', options)[0]
-    expect(step.title).toBe('ChatGPTにMCPサーバーを追加する')
-    expect(step.copyValues).toEqual([{ label: '接続用URL', value: MCP_URL }])
   })
 
   it('starts the Muse employee guide with the request text that contains the URL', () => {
@@ -68,10 +43,18 @@ describe('connection URL placement', () => {
   })
 })
 
+describe('admin connection URL', () => {
+  it.each(['claude', 'chatgpt'] as const)('shows the copyable MCP URL in step 1 for %s', (service) => {
+    const first = getEmployeeGuide(service, options)[0]
+    expect(first.copyValues).toEqual([
+      { label: '接続用URL(管理者がコネクターを登録するときに入力します)', value: MCP_URL },
+    ])
+  })
+})
+
 describe('guide content', () => {
   const allGuides = services.flatMap((service) => [
     ...getEmployeeGuide(service, options),
-    ...getAdminGuide(service, options),
   ])
 
   it('gives every step a title and at least one body paragraph', () => {
@@ -85,31 +68,12 @@ describe('guide content', () => {
   })
 
   it('injects the MCP URL into the copyable values', () => {
-    const values = allGuides.flatMap((step) => step.copyValues ?? [])
-    const urlValues = values.filter((v) => v.value.includes(MCP_URL))
-    expect(urlValues.length).toBeGreaterThan(0)
     expect(getEmployeeGuide('muse', options)[0].copyValues?.[0].value).toContain(`Remote MCP endpoint: ${MCP_URL}`)
   })
 
-  it('includes the Claude redirect URI in the admin guide', () => {
-    const values = getAdminGuide('claude', options).flatMap((step) => step.copyValues ?? [])
-    expect(values.map((v) => v.value)).toContain('https://claude.ai/api/mcp/auth_callback')
-    expect(CLAUDE_REDIRECT_URI).toBe('https://claude.ai/api/mcp/auth_callback')
-  })
-
-  it('includes the Muse redirect URI in the admin guide for the fallback client ID', () => {
-    expect(MUSE_REDIRECT_URI).toBe('https://agent.meta.ai/api/hatch/oauth/callback')
-    const fallback = getAdminGuide('muse', options)[2]
-    expect(fallback.copyValues?.map((v) => v.value)).toEqual([MUSE_REDIRECT_URI])
-    expect(fallback.body.join('\n')).toContain(`php artisan mcp:register-client "Muse" "<下のredirect URI>"`)
-  })
-
-  it('states that no organization registration or client ID is needed for Muse', () => {
-    const adminText = getAdminGuide('muse', options).flatMap((step) => step.body).join('\n')
-    expect(adminText).toContain('組織に登録する必要はありません')
-    expect(adminText).toContain('クライアントIDも不要')
+  it('states that the client ID is not needed for Muse', () => {
     const employeeText = getEmployeeGuide('muse', options).flatMap((step) => step.body).join('\n')
-    expect(employeeText).toContain('クライアントIDは通常不要')
+    expect(employeeText).toContain('クライアントIDの入力は不要')
   })
 
   it('defines the guide notice', () => {

@@ -8,11 +8,12 @@ use App\Domain\Integration\Commands\DisableIntegration;
 use App\Domain\Integration\Commands\RegisterIntegration;
 use App\Domain\Integration\Commands\RevokeIntegration;
 use App\Domain\Integration\Support\IntegrationRevocationReason;
-use App\Domain\Integration\Commands\TrustMcpClient;
+use App\Domain\Integration\Commands\TrustOAuthClient;
+use App\Domain\Integration\Support\OAuthClientContext;
 use App\Models\ApplicationIntegration;
 use App\Models\IntegrationClientType;
 use App\Models\IntegrationScopeType;
-use App\Models\McpTrustedClient;
+use App\Models\OAuthClientState;
 use App\Models\Role;
 use App\Models\RoleAssignment;
 use App\Models\User;
@@ -29,7 +30,7 @@ use Tests\TestCase;
 
 /**
  * 管理画面からのOAuth2クライアント(MCPクライアント)の登録・変更・削除・一覧(docs/changesets/20261224-admin-oauth-client-management)。
- * 外部(mcp)はHttp::fakeで差し替える。ユースケースの操作から、mcp・stored_events・認定・連携の状態までを確かめる(domain-test)。
+ * 外部(mcp)はHttp::fakeで差し替える。ユースケースの操作から、mcp・stored_events・信頼・連携の状態までを確かめる(domain-test)。
  */
 class OAuthClientAdminTest extends TestCase
 {
@@ -164,13 +165,13 @@ class OAuthClientAdminTest extends TestCase
         return json_decode((string) $query->orderBy('id')->value('event_properties'), true);
     }
 
-    private function trustClient(User $admin, string $clientId = self::CLIENT_ID, string $name = 'Claude', string $redirectHost = 'claude.ai'): void
+    /** OAuth2クライアントを信頼済みとして記録する(状態の行を作る)。 */
+    private function trustClient(User $admin, string $clientId = self::CLIENT_ID, string $name = 'Claude', string $redirectUri = self::CLAUDE_URI): void
     {
-        app(CommandBus::class)->dispatch(new TrustMcpClient(
+        app(CommandBus::class)->dispatch(new TrustOAuthClient(
             clientId: $clientId,
-            clientName: $name,
-            redirectHost: $redirectHost,
-            trustedByUserId: $admin->id,
+            changedByUserId: $admin->id,
+            context: new OAuthClientContext($name, [$redirectUri], false),
         ));
     }
 
@@ -184,7 +185,7 @@ class OAuthClientAdminTest extends TestCase
             scopes: [IntegrationScopeType::PROFILE_SELF_READ],
             registeredByUserId: $owner->id,
             clientId: $clientId,
-            isClientVerified: true,
+            preRegistered: true,
         ));
 
         return $result['integration'];
@@ -214,12 +215,13 @@ class OAuthClientAdminTest extends TestCase
         $admin = $this->admin();
         $this->fakeMcp(['POST /mcp/internal/clients' => Http::response($this->mcpClient(['client_secret' => null]), 201)]);
 
-        $this->actingAs($admin)->postJson('/api/admin/oauth-clients', $this->registerBody())
+        $this->actingAs($admin)->postJson('/api/admin/oauth-clients', $this->registerBody(['is_trusted' => false]))
             ->assertCreated()
             ->assertJsonPath('client_id', self::CLIENT_ID)
             ->assertJsonPath('client_secret', null)
             ->assertJsonPath('is_confidential', false)
-            ->assertJsonPath('is_certified', false)
+            ->assertJsonPath('client_state.trusted', false)
+            ->assertJsonPath('client_state.trust_basis', 'none')
             ->assertJsonPath('integration_count', 0)
             ->assertJsonPath('is_orphan', false);
 
@@ -229,15 +231,15 @@ class OAuthClientAdminTest extends TestCase
             && $request['is_confidential'] === false
             && $request->hasHeader('X-Mcp-Admin-Secret', self::SECRET));
 
-        $this->assertSame(1, $this->eventCount('mcp_client.registered'));
-        $payload = $this->payloadOf('mcp_client.registered');
+        $this->assertSame(1, $this->eventCount('oauth_client.registered'));
+        $payload = $this->payloadOf('oauth_client.registered');
         $this->assertSame(self::CLIENT_ID, $payload['clientId']);
         $this->assertSame('Claude', $payload['clientName']);
         $this->assertSame([self::CLAUDE_URI], $payload['redirectUris']);
         $this->assertFalse($payload['isConfidential']);
-        $this->assertFalse($payload['certify']);
+        $this->assertFalse($payload['trusted']);
+        $this->assertSame('rotate', $payload['refreshTokenPolicy']);
         $this->assertSame($admin->id, $payload['registeredByUserId']);
-        $this->assertSame(0, $this->eventCount('mcp_client.trusted'));
     }
 
     public function test_confidential_client_shows_the_secret_once_and_it_is_never_stored_or_listed(): void
@@ -254,7 +256,7 @@ class OAuthClientAdminTest extends TestCase
             ->assertJsonPath('is_confidential', true)
             ->assertJsonPath('token_endpoint_auth_method', 'client_secret_basic');
 
-        $payload = $this->payloadOf('mcp_client.registered');
+        $payload = $this->payloadOf('oauth_client.registered');
         $this->assertTrue($payload['isConfidential']);
         $this->assertArrayNotHasKey('clientSecret', $payload);
         $this->assertArrayNotHasKey('client_secret', $payload);
@@ -269,50 +271,51 @@ class OAuthClientAdminTest extends TestCase
         $this->assertStringNotContainsString(self::CLIENT_SECRET, $list->getContent());
     }
 
-    public function test_certify_at_registration_trusts_the_client_through_the_reactor(): void
+    public function test_trusting_at_registration_records_the_state_as_admin_registered_and_the_policy(): void
     {
         $admin = $this->admin();
         $this->fakeMcp(['POST /mcp/internal/clients' => Http::response($this->mcpClient(['client_secret' => null]), 201)]);
 
-        $this->actingAs($admin)->postJson('/api/admin/oauth-clients', $this->registerBody(['is_certified' => true]))
+        $this->actingAs($admin)->postJson('/api/admin/oauth-clients', $this->registerBody(['is_trusted' => true, 'refresh_token_policy' => 'reuse']))
             ->assertCreated()
-            ->assertJsonPath('is_certified', true);
+            ->assertJsonPath('client_state.trusted', true)
+            ->assertJsonPath('client_state.trust_basis', 'admin_registered')
+            ->assertJsonPath('client_state.refresh_token_policy', 'reuse');
 
-        $trusted = McpTrustedClient::query()->whereKey(self::CLIENT_ID)->first();
-        $this->assertNotNull($trusted);
-        $this->assertSame('claude.ai', $trusted->redirect_host);
-        $this->assertSame($admin->id, $trusted->trusted_by_user_id);
+        $state = OAuthClientState::query()->whereKey(self::CLIENT_ID)->firstOrFail();
+        $this->assertTrue($state->trusted);
+        $this->assertSame('reuse', $state->refresh_token_policy);
 
-        $this->assertSame(1, $this->eventCount('mcp_client.registered'));
-        $this->assertTrue($this->payloadOf('mcp_client.registered')['certify']);
-        $this->assertSame(1, $this->eventCount('mcp_client.trusted'));
-        $this->assertSame($admin->id, $this->payloadOf('mcp_client.trusted')['trustedByUserId']);
+        $payload = $this->payloadOf('oauth_client.registered');
+        $this->assertTrue($payload['trusted']);
+        $this->assertSame('reuse', $payload['refreshTokenPolicy']);
+        $this->assertSame($admin->id, $payload['registeredByUserId']);
+        // 新しいリダイレクトURLの自動信頼ルールが未信頼で作られる(同じ連鎖)。
+        $this->assertSame(1, $this->eventCount('oauth_auto_trust_rule.registered'));
     }
 
-    public function test_certify_without_the_trust_permission_is_rejected_before_calling_mcp(): void
+    public function test_a_manager_with_only_the_manage_permission_can_register_a_trusted_client(): void
     {
-        $manager = $this->userWithPermissions(['mcp_client.manage']);
-        Http::fake();
-
-        $this->actingAs($manager)->postJson('/api/admin/oauth-clients', $this->registerBody(['is_certified' => true]))
-            ->assertStatus(422)
-            ->assertJsonPath('message', '「認定アプリにする」を選ぶには、認定の権限(mcp_client.trust)が必要です。');
-
-        Http::assertNothingSent();
-        $this->assertSame(0, $this->eventCount('mcp_client.registered'));
-        $this->assertSame(0, $this->eventCount('mcp_client.trusted'));
-    }
-
-    public function test_registration_without_the_trust_permission_succeeds_when_not_certifying(): void
-    {
-        $manager = $this->userWithPermissions(['mcp_client.manage']);
+        $manager = $this->userWithPermissions(['oauth_client.manage']);
         $this->fakeMcp(['POST /mcp/internal/clients' => Http::response($this->mcpClient(['client_secret' => null]), 201)]);
 
-        $this->actingAs($manager)->postJson('/api/admin/oauth-clients', $this->registerBody())
+        $this->actingAs($manager)->postJson('/api/admin/oauth-clients', $this->registerBody(['is_trusted' => true]))
             ->assertCreated()
-            ->assertJsonPath('is_certified', false);
+            ->assertJsonPath('client_state.trusted', true);
 
-        $this->assertSame(1, $this->eventCount('mcp_client.registered'));
+        $this->assertSame(1, $this->eventCount('oauth_client.registered'));
+    }
+
+    public function test_registration_defaults_to_trusted_when_the_flag_is_omitted_and_rotate(): void
+    {
+        $admin = $this->admin();
+        $this->fakeMcp(['POST /mcp/internal/clients' => Http::response($this->mcpClient(['client_secret' => null]), 201)]);
+
+        $this->actingAs($admin)->postJson('/api/admin/oauth-clients', $this->registerBody())->assertCreated()
+            ->assertJsonPath('client_state.trusted', true);
+
+        $this->assertTrue($this->payloadOf('oauth_client.registered')['trusted']);
+        $this->assertSame('rotate', $this->payloadOf('oauth_client.registered')['refreshTokenPolicy']);
     }
 
     /**
@@ -347,7 +350,7 @@ class OAuthClientAdminTest extends TestCase
         }
 
         Http::assertNothingSent();
-        $this->assertSame(0, $this->eventCount('mcp_client.registered'));
+        $this->assertSame(0, $this->eventCount('oauth_client.registered'));
     }
 
     /**
@@ -385,7 +388,7 @@ class OAuthClientAdminTest extends TestCase
         $this->actingAs($admin)->postJson('/api/admin/oauth-clients', $this->registerBody(['redirect_uris' => ['http://localhost:3000/cb']]))
             ->assertCreated();
 
-        $this->assertSame(1, $this->eventCount('mcp_client.registered'));
+        $this->assertSame(1, $this->eventCount('oauth_client.registered'));
     }
 
     /**
@@ -394,7 +397,7 @@ class OAuthClientAdminTest extends TestCase
     public function test_when_recording_the_registration_fails_the_mcp_client_is_removed_again(): void
     {
         $admin = $this->admin();
-        DB::unprepared("CREATE TRIGGER fail_mcp_client_registered BEFORE INSERT ON stored_events WHEN NEW.event_class = 'mcp_client.registered' BEGIN SELECT RAISE(ABORT, 'forced failure'); END;");
+        DB::unprepared("CREATE TRIGGER fail_mcp_client_registered BEFORE INSERT ON stored_events WHEN NEW.event_class = 'oauth_client.registered' BEGIN SELECT RAISE(ABORT, 'forced failure'); END;");
         $this->fakeMcp([
             'POST /mcp/internal/clients' => Http::response($this->mcpClient(['client_secret' => null]), 201),
             'DELETE /mcp/internal/clients/'.self::CLIENT_ID => Http::response(null, 204),
@@ -408,12 +411,12 @@ class OAuthClientAdminTest extends TestCase
 
         Http::assertSent(fn (Request $request) => $request->method() === 'DELETE'
             && $request->url() === self::BASE.'/internal/clients/'.self::CLIENT_ID);
-        $this->assertSame(0, $this->eventCount('mcp_client.registered'));
+        $this->assertSame(0, $this->eventCount('oauth_client.registered'));
     }
 
     // ---------------------------------------------------------------- 変更
 
-    public function test_update_changes_name_and_redirect_uris_and_the_certified_snapshot_stays(): void
+    public function test_update_changes_name_and_redirect_uris_and_the_trust_stays(): void
     {
         $admin = $this->admin();
         $this->trustClient($admin);
@@ -424,22 +427,23 @@ class OAuthClientAdminTest extends TestCase
             ->assertOk()
             ->assertJsonPath('name', 'Claude Desktop')
             ->assertJsonPath('redirect_uris.0', $newUri)
-            ->assertJsonPath('is_certified', true);
+            ->assertJsonPath('client_state.trusted', true);
 
         Http::assertSent(fn (Request $request) => $request->method() === 'PATCH'
             && $request->url() === self::BASE.'/internal/clients/'.self::CLIENT_ID
             && $request['name'] === 'Claude Desktop'
             && $request['redirect_uris'] === [$newUri]);
 
-        $this->assertSame(1, $this->eventCount('mcp_client.updated'));
-        $payload = $this->payloadOf('mcp_client.updated');
+        $this->assertSame(1, $this->eventCount('oauth_client.updated'));
+        $payload = $this->payloadOf('oauth_client.updated');
         $this->assertSame('Claude Desktop', $payload['clientName']);
         $this->assertSame($admin->id, $payload['updatedByUserId']);
 
-        // 認定のスナップショット(名前・接続先)は追随しない。
-        $trusted = McpTrustedClient::query()->whereKey(self::CLIENT_ID)->firstOrFail();
-        $this->assertSame('Claude', $trusted->client_name);
-        $this->assertSame('claude.ai', $trusted->redirect_host);
+        // 信頼はリダイレクトURLの変更で変わらない。状態の名前・URLは変更に追随する。
+        $state = OAuthClientState::query()->whereKey(self::CLIENT_ID)->firstOrFail();
+        $this->assertTrue($state->trusted);
+        $this->assertSame('Claude Desktop', $state->client_name);
+        $this->assertSame([$newUri], $state->redirect_uris);
     }
 
     public function test_updating_a_dynamically_registered_client_is_rejected_and_records_nothing(): void
@@ -451,7 +455,7 @@ class OAuthClientAdminTest extends TestCase
             ->assertStatus(422)
             ->assertJsonPath('message', 'このアプリは編集できません(MCPの自動登録によるアプリです)。');
 
-        $this->assertSame(0, $this->eventCount('mcp_client.updated'));
+        $this->assertSame(0, $this->eventCount('oauth_client.updated'));
     }
 
     public function test_updating_an_unknown_client_is_404_and_records_nothing(): void
@@ -462,12 +466,12 @@ class OAuthClientAdminTest extends TestCase
         $this->actingAs($admin)->patchJson('/api/admin/oauth-clients/'.self::ORPHAN_ID, ['name' => 'X', 'redirect_uris' => [self::CLAUDE_URI]])
             ->assertNotFound();
 
-        $this->assertSame(0, $this->eventCount('mcp_client.updated'));
+        $this->assertSame(0, $this->eventCount('oauth_client.updated'));
     }
 
     // ---------------------------------------------------------------- 削除
 
-    public function test_delete_removes_the_client_revokes_its_integrations_and_untrusts_it(): void
+    public function test_delete_removes_the_client_revokes_its_integrations_and_removes_its_state(): void
     {
         $admin = $this->admin();
         $owner = User::factory()->create();
@@ -498,11 +502,11 @@ class OAuthClientAdminTest extends TestCase
         // 同じ利用者の別のクライアントの連携は残る。
         $this->assertSame('active', ApplicationIntegration::query()->findOrFail($other->id)->status);
 
-        // 認定は解除される。
-        $this->assertFalse(McpTrustedClient::query()->whereKey(self::CLIENT_ID)->exists());
+        // OAuth2クライアントの状態の行は消える。
+        $this->assertFalse(OAuthClientState::query()->whereKey(self::CLIENT_ID)->exists());
 
-        $this->assertSame(1, $this->eventCount('mcp_client.deleted'));
-        $deleted = $this->payloadOf('mcp_client.deleted');
+        $this->assertSame(1, $this->eventCount('oauth_client.deleted'));
+        $deleted = $this->payloadOf('oauth_client.deleted');
         $this->assertSame('Claude', $deleted['clientName']);
         $this->assertSame($admin->id, $deleted['deletedByUserId']);
         $this->assertSame(2, $this->eventCount('application_integration.revoked'));
@@ -520,30 +524,29 @@ class OAuthClientAdminTest extends TestCase
         $this->actingAs($admin)->deleteJson('/api/admin/oauth-clients/'.self::CLIENT_ID)->assertNoContent();
 
         Http::assertSentCount(2);
-        $this->assertSame(1, $this->eventCount('mcp_client.deleted'));
-        $this->assertSame(1, $this->eventCount('mcp_client.untrusted'));
+        $this->assertSame(1, $this->eventCount('oauth_client.deleted'));
+        $this->assertSame(0, $this->eventCount('oauth_client.untrusted'));
     }
 
-    public function test_a_manager_without_the_trust_permission_can_delete_and_the_certification_is_removed(): void
+    public function test_a_manager_without_the_trust_permission_can_delete_and_the_state_is_removed(): void
     {
         $admin = $this->admin();
         $this->trustClient($admin);
-        $manager = $this->userWithPermissions(['mcp_client.manage']);
+        $manager = $this->userWithPermissions(['oauth_client.manage']);
         $this->fakeMcp(['DELETE /mcp/internal/clients/'.self::CLIENT_ID => Http::response(null, 204)]);
 
         $this->actingAs($manager)->deleteJson('/api/admin/oauth-clients/'.self::CLIENT_ID)->assertNoContent();
 
-        $this->assertFalse(McpTrustedClient::query()->whereKey(self::CLIENT_ID)->exists());
-        $this->assertSame(1, $this->eventCount('mcp_client.deleted'));
-        $this->assertSame($manager->id, $this->payloadOf('mcp_client.deleted')['deletedByUserId']);
-        $this->assertSame($manager->id, $this->payloadOf('mcp_client.untrusted')['untrustedByUserId']);
+        $this->assertFalse(OAuthClientState::query()->whereKey(self::CLIENT_ID)->exists());
+        $this->assertSame(1, $this->eventCount('oauth_client.deleted'));
+        $this->assertSame($manager->id, $this->payloadOf('oauth_client.deleted')['deletedByUserId']);
     }
 
     public function test_an_orphan_that_mcp_no_longer_has_is_cleaned_up_by_delete(): void
     {
         $admin = $this->admin();
         $owner = User::factory()->create();
-        $this->trustClient($admin, self::ORPHAN_ID, 'Old app', 'old.example');
+        $this->trustClient($admin, self::ORPHAN_ID, 'Old app', 'https://old.example/cb');
         $integration = $this->mcpIntegration($owner, self::ORPHAN_ID, 'Old app');
         // mcpは既に無い(DELETEは存在しなくても204)。
         $this->fakeMcp(['DELETE /mcp/internal/clients/'.self::ORPHAN_ID => Http::response(null, 204)]);
@@ -551,9 +554,9 @@ class OAuthClientAdminTest extends TestCase
         $this->actingAs($admin)->deleteJson('/api/admin/oauth-clients/'.self::ORPHAN_ID)->assertNoContent();
 
         $this->assertSame('client_deleted', ApplicationIntegration::query()->findOrFail($integration->id)->revoked_reason);
-        $this->assertFalse(McpTrustedClient::query()->whereKey(self::ORPHAN_ID)->exists());
-        $this->assertSame(1, $this->eventCount('mcp_client.deleted'));
-        $this->assertSame('Old app', $this->payloadOf('mcp_client.deleted')['clientName']);
+        $this->assertFalse(OAuthClientState::query()->whereKey(self::ORPHAN_ID)->exists());
+        $this->assertSame(1, $this->eventCount('oauth_client.deleted'));
+        $this->assertSame('Old app', $this->payloadOf('oauth_client.deleted')['clientName']);
     }
 
     public function test_delete_when_mcp_is_unreachable_records_nothing_and_keeps_the_integrations(): void
@@ -569,13 +572,13 @@ class OAuthClientAdminTest extends TestCase
             ->assertJsonPath('message', 'OAuthアプリの管理サーバー(MCP)に接続できませんでした。');
 
         $this->assertSame('active', ApplicationIntegration::query()->findOrFail($integration->id)->status);
-        $this->assertTrue(McpTrustedClient::query()->whereKey(self::CLIENT_ID)->exists());
-        $this->assertSame(0, $this->eventCount('mcp_client.deleted'));
+        $this->assertTrue(OAuthClientState::query()->whereKey(self::CLIENT_ID)->exists());
+        $this->assertSame(0, $this->eventCount('oauth_client.deleted'));
     }
 
     // ---------------------------------------------------------------- 一覧
 
-    public function test_list_shows_sorted_clients_with_certification_counts_and_orphans_without_n_plus_one(): void
+    public function test_list_shows_sorted_clients_with_client_state_counts_and_orphans_without_n_plus_one(): void
     {
         $admin = $this->admin();
         $owner = User::factory()->create();
@@ -610,8 +613,11 @@ class OAuthClientAdminTest extends TestCase
         $this->assertSame(['Alpha', 'Old app', 'Zeta'], array_column($data, 'name'));
 
         $alpha = $data[0];
-        $this->assertSame(['client_id' => self::DYNAMIC_ID, 'registration_type' => 'dynamic', 'is_certified' => false, 'integration_count' => 0, 'is_orphan' => false],
-            array_intersect_key($alpha, array_flip(['client_id', 'registration_type', 'is_certified', 'integration_count', 'is_orphan'])));
+        $this->assertSame(['client_id' => self::DYNAMIC_ID, 'registration_type' => 'dynamic', 'integration_count' => 0, 'is_orphan' => false],
+            array_intersect_key($alpha, array_flip(['client_id', 'registration_type', 'integration_count', 'is_orphan'])));
+        $this->assertArrayNotHasKey('is_certified', $alpha);
+        $this->assertFalse($alpha['client_state']['recorded']);
+        $this->assertFalse($alpha['client_state']['trusted']);
 
         $orphan = $data[1];
         $this->assertTrue($orphan['is_orphan']);
@@ -627,10 +633,34 @@ class OAuthClientAdminTest extends TestCase
         $zeta = $data[2];
         // mcpの認証方式をそのまま通す(一覧で機密(Basic)かどうかが分かる)。
         $this->assertSame('client_secret_basic', $zeta['token_endpoint_auth_method']);
-        $this->assertTrue($zeta['is_certified']);
+        $this->assertTrue($zeta['client_state']['trusted']);
+        $this->assertSame('manual', $zeta['client_state']['trust_basis']);
         // 有効2・無効化中1。削除済みは数えない。
         $this->assertSame(3, $zeta['integration_count']);
         $this->assertFalse($zeta['is_orphan']);
+    }
+
+    public function test_list_tells_how_each_client_was_registered(): void
+    {
+        $admin = $this->admin();
+        $adminRegistered = '0190c2a4-4444-7000-8000-000000000004';
+        $this->fakeMcp([
+            'POST /mcp/internal/clients' => Http::response($this->mcpClient(['client_id' => $adminRegistered, 'name' => 'Admin made', 'client_secret' => null]), 201),
+            'GET /mcp/internal/clients' => Http::response(['data' => [
+                $this->mcpClient(['client_id' => $adminRegistered, 'name' => 'Admin made']),
+                $this->mcpClient(['client_id' => self::CLIENT_ID, 'name' => 'Cli made']),
+                $this->mcpClient(['client_id' => self::DYNAMIC_ID, 'name' => 'Dcr made', 'registration_type' => 'dynamic']),
+            ]]),
+        ]);
+        $this->actingAs($admin)->postJson('/api/admin/oauth-clients', $this->registerBody(['name' => 'Admin made']))->assertCreated();
+        // CLI登録のクライアントが初回の許可で記録されても(oauth_client.recordedだけ)、管理画面の登録とは見なさない。
+        $this->mcpIntegration($this->admin(), self::CLIENT_ID);
+
+        $rows = collect($this->actingAs($admin)->getJson('/api/admin/oauth-clients')->assertOk()->json('data'))->keyBy('client_id');
+
+        $this->assertSame('admin', $rows[$adminRegistered]['registered_via']);
+        $this->assertSame('pre_registered', $rows[self::CLIENT_ID]['registered_via']);
+        $this->assertSame('dcr', $rows[self::DYNAMIC_ID]['registered_via']);
     }
 
     // ---------------------------------------------------------------- 権限
@@ -641,7 +671,7 @@ class OAuthClientAdminTest extends TestCase
         $this->assignRole($employee, Role::query()->firstOrCreate(['code' => Role::EMPLOYEE], ['name' => 'Employee']));
         $adminFeatureOnly = User::factory()->create();
         $this->assignRole($adminFeatureOnly, Role::query()->firstOrCreate(['code' => Role::HR_STAFF], ['name' => 'HR']));
-        $trustOnly = $this->userWithPermissions(['mcp_client.trust']);
+        $trustOnly = $this->userWithPermissions(['oauth_client.trust']);
         Http::fake();
 
         foreach ([$employee, $adminFeatureOnly, $trustOnly] as $user) {
@@ -652,8 +682,8 @@ class OAuthClientAdminTest extends TestCase
         }
 
         Http::assertNothingSent();
-        $this->assertSame(0, $this->eventCount('mcp_client.registered'));
-        $this->assertSame(0, $this->eventCount('mcp_client.deleted'));
+        $this->assertSame(0, $this->eventCount('oauth_client.registered'));
+        $this->assertSame(0, $this->eventCount('oauth_client.deleted'));
     }
 
     public function test_a_limited_ability_token_cannot_manage_oauth_clients(): void
@@ -685,8 +715,8 @@ class OAuthClientAdminTest extends TestCase
         $this->actingAs($admin)->deleteJson('/api/admin/oauth-clients/'.self::CLIENT_ID)->assertStatus(422);
 
         Http::assertNothingSent();
-        $this->assertSame(0, $this->eventCount('mcp_client.registered'));
-        $this->assertSame(0, $this->eventCount('mcp_client.deleted'));
+        $this->assertSame(0, $this->eventCount('oauth_client.registered'));
+        $this->assertSame(0, $this->eventCount('oauth_client.deleted'));
     }
 
     /**
@@ -714,7 +744,7 @@ class OAuthClientAdminTest extends TestCase
             ->assertJsonPath('message', 'OAuthアプリの管理サーバー(MCP)に接続できませんでした。');
 
         $this->assertStringNotContainsString(self::SECRET, $result->getContent());
-        $this->assertSame(0, $this->eventCount('mcp_client.registered'));
+        $this->assertSame(0, $this->eventCount('oauth_client.registered'));
     }
 
     #[DataProvider('mcpFailures')]
@@ -739,6 +769,6 @@ class OAuthClientAdminTest extends TestCase
         $this->actingAs($admin)->patchJson('/api/admin/oauth-clients/'.self::CLIENT_ID, ['name' => 'X', 'redirect_uris' => [self::CLAUDE_URI]])
             ->assertStatus(422);
 
-        $this->assertSame(0, $this->eventCount('mcp_client.updated'));
+        $this->assertSame(0, $this->eventCount('oauth_client.updated'));
     }
 }

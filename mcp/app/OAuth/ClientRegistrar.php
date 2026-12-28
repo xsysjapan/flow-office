@@ -27,7 +27,7 @@ class ClientRegistrar
     public function __construct(private readonly ClientRepository $clients) {}
 
     /**
-     * 検証済みのクライアントを作る(DCRではないので「検証済み」)。機密のときは作成直後のインスタンスの
+     * 事前登録のクライアントを作る(DCRではないので、backendでは初回の記録のとき信頼済みになる)。機密のときは作成直後のインスタンスの
      * plainSecret に平文シークレットが入る(呼び出し元がこの1回だけ返す。DBはハッシュ)。
      * 認証方式は McpClient の creating フックで決まる(機密=client_secret_basic・公開=none)。
      *
@@ -100,7 +100,7 @@ class ClientRegistrar
      * @param  array<int, mixed>  $redirectUris
      * @return array<string, string[]> 項目名(redirect_uris.{番号})=>メッセージ
      */
-    private function validateRedirectUris(array $redirectUris): array
+    public function validateRedirectUris(array $redirectUris): array
     {
         $count = count($redirectUris);
         if ($count === 0) {

@@ -326,6 +326,26 @@ describe('WorkflowRequestSubjectDetail', () => {
     expect(
       screen.getByText('承認するとこのアプリが組織で認定され、全社員が打刻・下書き作成などの更新操作を許可できるようになります。'),
     ).toBeInTheDocument()
+    expect(screen.queryByText(/この申請は完了しています/)).not.toBeInTheDocument()
+  })
+
+  it.each(['approved', 'rejected', 'cancelled'] as const)('does not show the future-tense warning for a %s mcp_client request', (status) => {
+    render(
+      <WorkflowRequestSubjectDetail
+        request={{
+          ...baseRequest,
+          status,
+          subject_type: 'mcp_client',
+          subject: { type: 'mcp_client', client_id: 'c', client_name: 'Claude Desktop', redirect_host: 'claude.ai', purpose: null },
+        }}
+      />,
+    )
+
+    expect(screen.queryByText(/承認するとこのアプリが組織で認定され/)).not.toBeInTheDocument()
+    expect(screen.getByText('Claude Desktop')).toBeInTheDocument()
+    const note = screen.queryByText('この申請は完了しています。認定の仕組みは廃止され、現在は誰でも信頼を変更できます。')
+    if (status === 'approved') expect(note).toBeInTheDocument()
+    else expect(note).not.toBeInTheDocument()
   })
 
   it('does not use the word 「信頼」 in the mcp_client subject detail', () => {

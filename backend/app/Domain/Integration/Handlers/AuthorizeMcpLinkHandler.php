@@ -6,7 +6,8 @@ use App\Domain\EventSourcing\Contracts\Command;
 use App\Domain\EventSourcing\Contracts\CommandHandler;
 use App\Domain\Integration\Commands\AuthorizeMcpLink;
 use App\Domain\Integration\Commands\RegisterIntegration;
-use App\Domain\Integration\Services\McpClientTrustPolicy;
+use App\Domain\Integration\Exceptions\OAuthClientBlockedException;
+use App\Domain\Integration\Services\ApplicationClientTrustPolicy;
 use App\Domain\Integration\Services\McpLinkRequestVerifier;
 use App\Domain\Integration\Services\McpLinkScopePolicy;
 use App\Models\IntegrationClientType;
@@ -18,11 +19,13 @@ use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
 /**
- * UC-I004: 承認ページからのMCP連携。検証済みは McpClientTrustPolicy(mcpの印 OR 組織の認定)で判定する。署名付き`request`・callback許可リスト・nonce・スコープを検証し、
+ * UC-I004: 承認ページからのMCP連携。OAuth2クライアントの信頼・ブロックは ApplicationClientTrustPolicy::stateOf(記録済みはその状態、未記録は自動信頼ルールの評価の予測)で判定する。署名付き`request`・callback許可リスト・nonce・スコープを検証し、
  * 既存の登録処理(`RegisterIntegrationHandler`。Sanctumトークン・application_integrations・
  * `application_integration.registered`)を1回だけ行い、同一トランザクションでワンタイムコード
- * (`mcp_link_codes`。認証手続きの保持領域)を作る。新しいイベントは作らない
- * (許可の正は`registered`。docs/changesets/20261220-ai-connector-mcp/spec.md)。
+ * (`mcp_link_codes`。認証手続きの保持領域)を作る。許可の正は`registered`(docs/changesets/20261220-ai-connector-mcp/spec.md)。
+ * 未記録のOAuth2クライアントの記録と、新しいリダイレクトURLの自動信頼ルールの作成は、`registered`を受ける同期Reactorの連鎖で行う
+ * (`RecordOAuthClientOnIntegrationRegistered`→`EnsureAutoTrustRulesOnOAuthClientRecorded`。docs/changesets/20261227-oauth-client-trust)。
+ * ブロック中のOAuth2クライアントの許可は422(`client_blocked`)。
  *
  * @implements CommandHandler<AuthorizeMcpLink>
  */
@@ -31,7 +34,7 @@ class AuthorizeMcpLinkHandler implements CommandHandler
     public function __construct(
         private readonly McpLinkRequestVerifier $verifier,
         private readonly McpLinkScopePolicy $scopePolicy,
-        private readonly McpClientTrustPolicy $trustPolicy,
+        private readonly ApplicationClientTrustPolicy $trustPolicy,
         private readonly RegisterIntegrationHandler $registerHandler,
     ) {}
 
@@ -55,8 +58,12 @@ class AuthorizeMcpLinkHandler implements CommandHandler
 
         $user = User::query()->findOrFail($command->userId);
         $scopes = array_values(array_unique($command->scopes));
-        // 検証済みの判定は McpClientTrustPolicy の1か所(mcpの印 OR 組織の認定。解除後は未検証として扱う)。
-        $violations = $this->scopePolicy->violations($user, $scopes, $claims['scopes'], $this->trustPolicy->isVerified($claims));
+        // 信頼・ブロックの判定は ApplicationClientTrustPolicy::stateOf の1か所(表示・許可・記録が同じ判定)。
+        $client = $this->trustPolicy->stateOf($claims['client_id'], $claims['redirect_uris'], $claims['verified'], $claims['client_name']);
+        if ($client->blocked) {
+            throw new OAuthClientBlockedException;
+        }
+        $violations = $this->scopePolicy->violations($user, $scopes, $claims['scopes'], $client);
         if ($violations !== []) {
             throw ValidationException::withMessages(['scopes' => $violations]);
         }
@@ -70,7 +77,7 @@ class AuthorizeMcpLinkHandler implements CommandHandler
             registeredByUserId: $user->id,
             operationRoute: 'mcp',
             clientId: $claims['client_id'],
-            isClientVerified: $claims['verified'],
+            preRegistered: $claims['verified'],
             claimScopes: $claims['scopes'],
             redirectUris: $claims['redirect_uris'],
         ));

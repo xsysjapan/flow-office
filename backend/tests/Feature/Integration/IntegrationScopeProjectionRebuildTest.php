@@ -15,9 +15,9 @@ use Tests\Feature\EventSourcing\Concerns\BuildsReadModelRebuildFixtures;
 use Tests\TestCase;
 
 /**
- * integration_scopes(許可する操作)と、連携の追加項目(client_id・is_client_verified・claim_scopes)は、
+ * integration_scopes(許可する操作)と、連携の追加項目(client_id・claim_scopes)は、
  * イベントから作り直せる(changesets/20261220-integration-scope-edit 決定2・8)。
- * 作り直しは全表を空にするため、既存の作り直しのテスト(McpClientTrustProjectionRebuildTest)と同じく`DatabaseMigrations`で行う。
+ * 作り直しは全表を空にするため、既存の作り直しのテスト(OAuthClientProjectionRebuildTest)と同じく`DatabaseMigrations`で行う。
  */
 class IntegrationScopeProjectionRebuildTest extends TestCase
 {
@@ -57,7 +57,7 @@ class IntegrationScopeProjectionRebuildTest extends TestCase
     private function integrationRows(): array
     {
         return DB::table('application_integrations')->orderBy('id')
-            ->get(['id', 'status', 'client_type', 'client_name', 'owner_user_id', 'client_id', 'is_client_verified', 'claim_scopes'])
+            ->get(['id', 'status', 'client_type', 'client_name', 'owner_user_id', 'client_id', 'claim_scopes'])
             ->map(fn ($row) => (array) $row)->all();
     }
 
@@ -73,7 +73,7 @@ class IntegrationScopeProjectionRebuildTest extends TestCase
         $mcp = $bus->dispatch(new RegisterIntegration(
             ownerUserId: $owner->id, clientType: IntegrationClientType::MCP_CLIENT, clientName: 'Claude', purpose: null,
             scopes: [IntegrationScopeType::PROFILE_SELF_READ, IntegrationScopeType::ATTENDANCE_SELF_READ], registeredByUserId: $owner->id,
-            operationRoute: 'mcp', clientId: 'client-1', isClientVerified: true,
+            operationRoute: 'mcp', clientId: 'client-1', preRegistered: true,
             claimScopes: [IntegrationScopeType::PROFILE_SELF_READ, IntegrationScopeType::ATTENDANCE_SELF_READ, IntegrationScopeType::ATTENDANCE_SELF_CLOCK],
         ))['integration'];
 
@@ -91,8 +91,8 @@ class IntegrationScopeProjectionRebuildTest extends TestCase
             $scopesBefore[$mcp->id],
         );
         $mcpRow = collect($rowsBefore)->firstWhere('id', $mcp->id);
-        $this->assertSame(['client-1', true, [IntegrationScopeType::PROFILE_SELF_READ, IntegrationScopeType::ATTENDANCE_SELF_READ, IntegrationScopeType::ATTENDANCE_SELF_CLOCK]],
-            [$mcpRow['client_id'], (bool) $mcpRow['is_client_verified'], json_decode($mcpRow['claim_scopes'], true)]);
+        $this->assertSame(['client-1', [IntegrationScopeType::PROFILE_SELF_READ, IntegrationScopeType::ATTENDANCE_SELF_READ, IntegrationScopeType::ATTENDANCE_SELF_CLOCK]],
+            [$mcpRow['client_id'], json_decode($mcpRow['claim_scopes'], true)]);
 
         // 行を壊してから、イベントから作り直す。同じ結果になる(何度作り直しても同じ)。
         DB::table('integration_scopes')->delete();

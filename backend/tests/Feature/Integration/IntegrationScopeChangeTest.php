@@ -64,7 +64,7 @@ class IntegrationScopeChangeTest extends TestCase
             registeredByUserId: $owner->id,
             operationRoute: $mcp === [] ? null : 'mcp',
             clientId: $mcp['client_id'] ?? null,
-            isClientVerified: $mcp['verified'] ?? null,
+            preRegistered: $mcp['verified'] ?? null,
             claimScopes: $mcp['claim_scopes'] ?? null,
         ));
 
@@ -259,30 +259,45 @@ class IntegrationScopeChangeTest extends TestCase
         $this->assertSame($this->sorted([self::PROFILE, self::READ]), $this->storedScopes($integration->id));
     }
 
-    public function test_an_mcp_client_expansion_depends_on_verification_and_certification_and_uncertification_takes_effect(): void
+    public function test_an_mcp_client_expansion_follows_the_trust_of_the_oauth_client_and_untrusting_takes_effect(): void
     {
         $owner = User::factory()->create();
-        $admin = User::factory()->create();
-        $this->assignRole($admin, Role::query()->firstOrCreate(['code' => Role::ADMIN], ['name' => 'Admin']));
         ['integration' => $integration] = $this->mcp($owner, [self::PROFILE, self::READ], verified: false, claimScopes: [self::PROFILE, self::READ, self::CLOCK]);
         $url = $this->url($integration->id);
 
-        // 未検証・未認定は更新系を拡大できない。
+        // 信頼していないOAuth2クライアントは更新系を拡大できない。
         $this->asSession($owner)->patchJson($url, ['scopes' => [self::PROFILE, self::READ, self::CLOCK]])
             ->assertStatus(422)->assertJsonValidationErrors('scopes');
         $this->assertSame(0, $this->scopesChangedCount());
 
-        // 組織が認定すると拡大できる。
-        $this->asSession($admin)->postJson('/api/users/me/integrations/mcp-link-requests/certify', [
-            'request' => $this->mcpLinkRequest(['client_id' => 'client-1']),
-        ])->assertOk();
+        // 自分の連携のクライアントを信頼すると拡大できる(信頼は全ユーザーが変更できる)。
+        $this->asSession($owner)->postJson('/api/oauth-clients/client-1/trust')->assertOk()->assertJsonPath('data.trusted', true);
         $this->asSession($owner)->patchJson($url, ['scopes' => [self::PROFILE, self::READ, self::CLOCK]])->assertOk();
 
-        // 認定を解除すると、更新系の拡大はできなくなる。縮小は常に可。
-        $this->asSession($admin)->postJson('/api/admin/mcp-clients/client-1/uncertify')->assertNoContent();
+        // 信頼を解除すると、更新系の拡大はできなくなる。縮小は常に可。
+        $this->asSession($owner)->deleteJson('/api/oauth-clients/client-1/trust')->assertOk()->assertJsonPath('data.trusted', false);
         $this->asSession($owner)->patchJson($url, ['scopes' => [self::PROFILE, self::READ]])->assertOk();
         $this->asSession($owner)->patchJson($url, ['scopes' => [self::PROFILE, self::READ, self::CLOCK]])
             ->assertStatus(422)->assertJsonValidationErrors('scopes');
+    }
+
+    public function test_a_blocked_oauth_client_cannot_be_expanded_even_when_trusted_and_unblocking_restores_it(): void
+    {
+        $owner = User::factory()->create();
+        $admin = User::factory()->create();
+        $this->assignRole($admin, Role::query()->firstOrCreate(['code' => Role::ADMIN], ['name' => 'Admin']));
+        ['integration' => $integration] = $this->mcp($owner, [self::PROFILE], verified: true, claimScopes: [self::PROFILE, self::READ, self::CLOCK]);
+        $url = $this->url($integration->id);
+
+        $this->asSession($admin)->postJson('/api/admin/oauth-clients/client-1/block')->assertOk()->assertJsonPath('data.blocked', true);
+
+        // ブロック中は、信頼済みでも、読み取り・更新系のどちらも拡大できない。
+        $this->asSession($owner)->patchJson($url, ['scopes' => [self::PROFILE, self::READ]])->assertStatus(422)->assertJsonValidationErrors('scopes');
+        $this->asSession($owner)->patchJson($url, ['scopes' => [self::PROFILE, self::CLOCK]])->assertStatus(422)->assertJsonValidationErrors('scopes');
+        $this->assertSame(0, $this->scopesChangedCount());
+
+        $this->asSession($admin)->deleteJson('/api/admin/oauth-clients/client-1/block')->assertOk()->assertJsonPath('data.blocked', false);
+        $this->asSession($owner)->patchJson($url, ['scopes' => [self::PROFILE, self::CLOCK]])->assertOk();
     }
 
     public function test_an_mcp_client_cannot_be_expanded_beyond_the_scopes_it_claimed(): void
@@ -315,7 +330,7 @@ class IntegrationScopeChangeTest extends TestCase
         // 追加項目が無い時代のregisteredイベントに書き換える。
         $row = DB::table('stored_events')->where('event_class', 'application_integration.registered')->first();
         $payload = json_decode($row->event_properties, true);
-        unset($payload['clientId'], $payload['isClientVerified'], $payload['claimScopes']);
+        unset($payload['clientId'], $payload['preRegistered'], $payload['claimScopes']);
         DB::table('stored_events')->where('id', $row->id)->update(['event_properties' => json_encode($payload)]);
 
         $this->asSession($owner)->patchJson($this->url($integration->id), ['scopes' => [self::PROFILE, self::READ, self::CLOCK]])
@@ -381,19 +396,21 @@ class IntegrationScopeChangeTest extends TestCase
         $this->assertFalse($rows[$legacy->id]['allows_write_scopes']);
     }
 
-    public function test_a_certified_mcp_client_allows_write_scopes_in_the_list(): void
+    public function test_a_trusted_mcp_client_allows_write_scopes_in_the_list_and_the_row_carries_the_client_state(): void
     {
         $owner = User::factory()->create();
-        $admin = User::factory()->create();
-        $this->assignRole($admin, Role::query()->firstOrCreate(['code' => Role::ADMIN], ['name' => 'Admin']));
-        $unverified = $this->mcp($owner, [self::PROFILE], verified: false, claimScopes: [self::PROFILE, self::CLOCK], clientId: 'client-c')['integration'];
-        $this->asSession($admin)->postJson('/api/users/me/integrations/mcp-link-requests/certify', [
-            'request' => $this->mcpLinkRequest(['client_id' => 'client-c']),
-        ])->assertOk();
+        $untrusted = $this->mcp($owner, [self::PROFILE], verified: false, claimScopes: [self::PROFILE, self::CLOCK], clientId: 'client-c')['integration'];
+        $personal = $this->personal($owner, [self::PROFILE])['integration'];
+        $this->asSession($owner)->postJson('/api/oauth-clients/client-c/trust')->assertOk();
 
-        $row = collect($this->asSession($owner)->getJson('/api/users/me/integrations')->assertOk()->json())->firstWhere('id', $unverified->id);
+        $rows = collect($this->asSession($owner)->getJson('/api/users/me/integrations')->assertOk()->json())->keyBy('id');
 
-        $this->assertTrue($row['allows_write_scopes']);
+        $this->assertTrue($rows[$untrusted->id]['allows_write_scopes']);
+        $this->assertSame('client-c', $rows[$untrusted->id]['oauth_client']['client_id']);
+        $this->assertTrue($rows[$untrusted->id]['oauth_client']['trusted']);
+        $this->assertSame('manual', $rows[$untrusted->id]['oauth_client']['trust_basis']);
+        $this->assertFalse($rows[$untrusted->id]['oauth_client']['blocked']);
+        $this->assertNull($rows[$personal->id]['oauth_client']);
     }
 
     /*

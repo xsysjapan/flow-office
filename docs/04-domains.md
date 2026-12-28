@@ -21,11 +21,12 @@
 - AuthenticationKey(認証キー。NFC・生体認証端末の外部ID・QR・FIDO等をユーザーに紐付ける。
   docs/24-usecases-authentication-keys.md)
 - Integration(個人/組織のAPI・MCP連携。MCPサーバーはこのドメインのクライアントとして
-  勤怠管理APIを呼び出す。docs/25-usecases-integrations-mcp.md)。MCPクライアントの組織としての認定
-  (`McpClientTrust`集約。認定アプリ。UC-I005)、接続先(リダイレクトURI)の認定(`McpDestinationTrust`集約。changeset 20261227-trusted-destination。
-  権限は既存の`mcp_client.trust`を流用し、新しい権限は作らない)もこのドメインに置く。連携の許可する操作(スコープ)の変更は
-  UC-I002・UC-I007(`ChangeIntegrationScopes`。拡大は本人のみ・管理者は縮小のみ)。一般社員の認定の依頼は、申請(`subject_type=mcp_client`。
-  ワークフロー)として`mcp_trust_request_links`の対応表で依頼中を判定する
+  勤怠管理APIを呼び出す。docs/25-usecases-integrations-mcp.md)。OAuth2クライアントの信頼・ブロック・リフレッシュトークンの更新方式
+  (`OAuthClient`集約。UC-I005)と、リダイレクトURL(完全一致)ごとの自動信頼ルール(`OAuthAutoTrustRule`集約。初回の登録のときだけ評価する初期設定)もこのドメインに置く
+  (changeset 20261227-oauth-client-trust)。権限は既存の`oauth_client.trust`(表示名「自動信頼ルールとブロックの管理」。自動信頼ルールの登録・変更・削除とブロックだけに必要)を流用し、新しい権限は作らない。
+  信頼・信頼解除・リフレッシュトークンの更新方式の変更はログイン済みの全ユーザーが行える(自分が関わるOAuth2クライアントに限る)。連携の許可する操作(スコープ)の変更は
+  UC-I002・UC-I007(`ChangeIntegrationScopes`。拡大は本人のみ・管理者は縮小のみ)。信頼の依頼の申請(旧`subject_type=mcp_client`のワークフロー)は廃止した
+  (完了済みの過去の申請の表示は残る)
 - AttendanceImport(作業報告書等から月次勤怠下書きを作成する。docs/26-usecases-monthly-import.md)
 
 ## 休暇まわりの文脈の責務(変更セット `20261009-keep-leave-work-type-on-edit`)
@@ -35,7 +36,7 @@
 (docs/03-architecture.md 3.10)。
 
 - **申請・承認**(Workflow): 誰が・何を・いつ申請し誰が承認するかの進行状況(`workflow_requests`)。業務固有の
-  判断(残数・衝突・締め)は持たない。業務側(`subject_type`)を持つ申請も却下でき、業務側は差戻しと同じ結果になる(10章 UC-W003-2)。MCPクライアントの認定の依頼は却下できない。
+  判断(残数・衝突・締め)は持たない。業務側(`subject_type`)を持つ申請も却下でき、業務側は差戻しと同じ結果になる(10章 UC-W003-2)。信頼の依頼(旧`subject_type=mcp_client`)は廃止した。完了済みの過去の申請の表示だけが残る。
 - **休暇申請**(PaidLeaveRequest・SpecialLeave・CompensatoryLeave の申請部分): 休暇の申請状態
   (申請中・差戻し・承認済み・取消)。申請Handlerは他文脈の集約・テーブルを読み書きしない。
   ワークフローIDから申請への対応表(`leave_request_workflow_links`)を持つ。

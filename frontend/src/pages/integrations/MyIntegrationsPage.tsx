@@ -1,6 +1,4 @@
-import { Fragment, useState, type ReactNode } from 'react'
-import { Link } from 'react-router-dom'
-import { useAuth } from '../../auth/useAuth'
+import { Fragment, useState } from 'react'
 import { Badge } from '../../components/Badge/Badge'
 import { Button } from '../../components/Button/Button'
 import { Card } from '../../components/Card/Card'
@@ -11,6 +9,11 @@ import { FormField } from '../../components/FormField/FormField'
 import { LoadingState } from '../../components/LoadingState/LoadingState'
 import { StepWizard, type WizardStep } from '../../components/StepWizard/StepWizard'
 import { ConfirmActionDialog } from '../../components/ConfirmActionDialog/ConfirmActionDialog'
+import {
+  RefreshPolicyDialog,
+  TrustOAuthClientDialog,
+  UntrustOAuthClientDialog,
+} from '../../components/OAuthClientTrustDialogs/OAuthClientTrustDialogs'
 import { Checkbox } from '../../components/ui/checkbox'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '../../components/ui/dialog'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '../../components/ui/dropdown-menu'
@@ -18,7 +21,7 @@ import { Input } from '../../components/ui/input'
 import { NativeSelect } from '../../components/ui/native-select'
 import { RadioGroup, RadioGroupItem } from '../../components/ui/radio-group'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../components/ui/table'
-import type { ApplicationIntegration, IntegrationClientType, IntegrationScopeType } from '../../api/types'
+import type { ApplicationIntegration, IntegrationClientType, IntegrationScopeType, OAuthClientState } from '../../api/types'
 import {
   useDisableIntegration,
   useEnableIntegration,
@@ -31,6 +34,7 @@ import {
 import { getMcpEndpointUrl } from '../../lib/mcpEndpoint'
 import { notify } from '../../lib/notify'
 import { fieldErrors } from '../../utils/fieldErrors'
+import { isReusePolicy, refreshPolicyLabel, trustLabel } from '../../utils/oauthClientState'
 import { GUIDE_NOTICE, getEmployeeGuide, type GuideStep, type ServiceKey } from './aiConnectGuides'
 import { IntegrationScopeDialog } from './IntegrationScopeDialog'
 import { SCOPE_LABELS, scopeNote, visibleSelectableScopes } from './integrationScopes'
@@ -61,9 +65,6 @@ const ENTRY_OPTIONS: Array<{ value: EntryKey; label: string; dialogTitle: string
 /** 複数行で表示するコピー値(依頼文)。aiConnectGuides.tsのcopyValuesのlabelで指定する。 */
 const MULTILINE_COPY_LABELS: readonly string[] = ['Museに送る依頼文']
 
-/** 管理者向け「AI連携の設定」を開ける権限。 */
-const ADMIN_SETTINGS_PERMISSION = 'system_settings.read'
-
 const INTEGRATION_STATUS_TONE: Record<'active' | 'disabled', 'success' | 'neutral'> = {
   active: 'success',
   disabled: 'neutral',
@@ -87,7 +88,6 @@ function formatConnectedDate(value: string | null): string {
  * 「削除」は内部の失効(revoke)で、元に戻せず一覧から消える。「無効」は有効化で元に戻せる。
  */
 export function MyIntegrationsPage() {
-  const { user } = useAuth()
   const { data: integrations, isLoading, error } = useMyIntegrations()
   const reissueToken = useReissueIntegrationToken()
   // 削除(画面上の名称)= 内部の失効(revoke)。hook名は内部名のまま。
@@ -104,6 +104,8 @@ export function MyIntegrationsPage() {
   const [deleteTarget, setDeleteTarget] = useState<ApplicationIntegration | null>(null)
   // 行内の「⋯」メニューから開く「許可する操作を変更」ダイアログの対象
   const [scopeTarget, setScopeTarget] = useState<ApplicationIntegration | null>(null)
+  // 行内の「⋯」メニューから開く「信頼を変える」「リフレッシュトークンの更新方式を変える」ダイアログの対象(OAuth2クライアントの状態)
+  const [clientAction, setClientAction] = useState<{ kind: 'trust' | 'policy'; state: OAuthClientState } | null>(null)
 
   const closeReissueDialog = () => {
     reissueToken.reset()
@@ -203,12 +205,16 @@ export function MyIntegrationsPage() {
         {list.length === 0 ? (
           <EmptyState title="まだ連携していません。上の「連携を始める」から始めてください" />
         ) : (
-          <Table>
+          /*
+            表の最小幅。列の最小幅の合計: 名称 192 + 種別 約104 + 許可された操作 224 + 状態 約72 + 接続日 約96 + 最終利用 約160 + 操作 約56 = 約904px を
+            920pxに丸めた。狭い画面では表内を横スクロールにし、許可された操作の列が1文字ずつ折れないようにする。
+          */
+          <Table className="min-w-[920px]">
             <TableHeader>
               <TableRow>
                 <TableHead className="whitespace-normal min-w-48">名称</TableHead>
                 <TableHead>種別</TableHead>
-                <TableHead>許可された操作</TableHead>
+                <TableHead className="whitespace-normal min-w-56">許可された操作</TableHead>
                 <TableHead>状態</TableHead>
                 <TableHead>接続日</TableHead>
                 <TableHead>最終利用</TableHead>
@@ -218,9 +224,12 @@ export function MyIntegrationsPage() {
             <TableBody>
               {list.map((integration) => (
                 <TableRow key={integration.id}>
-                  <TableCell className="whitespace-normal min-w-48 font-medium text-foreground">{integration.client_name}</TableCell>
+                  <TableCell className="whitespace-normal min-w-48 font-medium text-foreground">
+                    {integration.client_name}
+                    {integration.oauth_client && <OAuthClientStateSummary state={integration.oauth_client} />}
+                  </TableCell>
                   <TableCell className="text-muted-foreground">{LIST_CLIENT_TYPE_LABELS[integration.client_type]}</TableCell>
-                  <TableCell className="whitespace-normal min-w-32 text-muted-foreground">
+                  <TableCell className="whitespace-normal min-w-56 text-muted-foreground">
                     {(integration.scopes ?? []).map((scope) => SCOPE_LABELS[scope] ?? scope).join(' / ') || '-'}
                   </TableCell>
                   <TableCell>
@@ -236,6 +245,9 @@ export function MyIntegrationsPage() {
                     <IntegrationRowMenu
                       integration={integration}
                       canReissue={integration.client_type !== 'mcp_client'}
+                      clientState={integration.oauth_client ?? null}
+                      onChangeTrust={(state) => setClientAction({ kind: 'trust', state })}
+                      onChangePolicy={(state) => setClientAction({ kind: 'policy', state })}
                       onDisable={() => handleDisable(integration)}
                       onEnable={() => handleEnable(integration)}
                       onChangeScopes={() => setScopeTarget(integration)}
@@ -274,7 +286,6 @@ export function MyIntegrationsPage() {
               ) : (
                 <ServiceWizard
                   service={wizardEntry}
-                  canOpenAdminSettings={user?.effective_permissions?.includes(ADMIN_SETTINGS_PERMISSION) ?? false}
                   onFinish={closeWizard}
                 />
               )}
@@ -288,6 +299,20 @@ export function MyIntegrationsPage() {
           key={scopeTarget.id}
           integration={scopeTarget}
           onClose={() => setScopeTarget(null)}
+        />
+      )}
+
+      {clientAction?.kind === 'trust' &&
+        (clientAction.state.trusted ? (
+          <UntrustOAuthClientDialog state={clientAction.state} onClose={() => setClientAction(null)} />
+        ) : (
+          <TrustOAuthClientDialog state={clientAction.state} onClose={() => setClientAction(null)} />
+        ))}
+      {clientAction?.kind === 'policy' && (
+        <RefreshPolicyDialog
+          key={clientAction.state.client_id}
+          state={clientAction.state}
+          onClose={() => setClientAction(null)}
         />
       )}
 
@@ -325,13 +350,12 @@ export function MyIntegrationsPage() {
 }
 
 /** 手順1つ分の本文。段落・コピーできる値(接続用URL・redirect URI・依頼文)を並べる。 */
-function GuideStepContent({ step, extra }: { step: GuideStep; extra?: ReactNode }) {
+function GuideStepContent({ step }: { step: GuideStep }) {
   return (
     <div className="flex flex-col gap-3">
       {step.body.map((paragraph, index) => (
         <p key={index}>{paragraph}</p>
       ))}
-      {extra}
       {step.copyValues?.map((copy) => (
         <CopyableValue
           key={copy.label}
@@ -347,29 +371,15 @@ function GuideStepContent({ step, extra }: { step: GuideStep; extra?: ReactNode 
 /** Claude・ChatGPT・Museの社員向け開通ウィザード。手順の文言はaiConnectGuides.tsから取る。 */
 function ServiceWizard({
   service,
-  canOpenAdminSettings,
   onFinish,
 }: {
   service: ServiceKey
-  canOpenAdminSettings: boolean
   onFinish: () => void
 }) {
   const guide = getEmployeeGuide(service, { mcpUrl: getMcpEndpointUrl() })
-  // 管理者ページへの導線は、管理者が組織にコネクターを登録する前提のサービス(Claude・ChatGPT)の最初の手順だけに出す。
-  const steps: WizardStep[] = guide.map((step, index) => ({
+  const steps: WizardStep[] = guide.map((step) => ({
     title: step.title,
-    content: (
-      <GuideStepContent
-        step={step}
-        extra={
-          index === 0 && canOpenAdminSettings && service !== 'muse' ? (
-            <Link to="/admin/ai-connect" className="text-sm font-medium text-primary underline-offset-4 hover:underline">
-              AI連携の設定を開く
-            </Link>
-          ) : undefined
-        }
-      />
-    ),
+    content: <GuideStepContent step={step} />,
   }))
 
   return (
@@ -589,13 +599,42 @@ function PersonalTokenWizard({ onFinish }: { onFinish: () => void }) {
 }
 
 /**
+ * MCP連携の行の名称の下に出す、OAuth2クライアントの状態(信頼・ブロック・リフレッシュトークンの更新方式)。
+ * 列を増やさず、名称の列の中に縦に並べる(本文幅を使わない)。
+ * 「固定」は注意の色で、リフレッシュトークンが漏れたときのリスクを短く添える。機密は「固定(機密)」。
+ */
+function OAuthClientStateSummary({ state }: { state: OAuthClientState }) {
+  const reuse = isReusePolicy(state.refresh_token_policy, state.is_confidential)
+  return (
+    <div className="mt-1 flex flex-col items-start gap-1 text-xs font-normal">
+      <div className="flex flex-wrap gap-1">
+        <Badge tone={state.trusted ? 'success' : 'neutral'}>{trustLabel(state.trusted)}</Badge>
+        {state.blocked && <Badge tone="danger">ブロック中</Badge>}
+      </div>
+      {state.blocked && (
+        <span className="text-destructive">このOAuth2クライアントはブロックされているため、呼び出しできません。管理者に連絡してください。</span>
+      )}
+      <span className={reuse ? 'text-warning' : 'text-muted-foreground'}>
+        リフレッシュトークンの更新方式: {refreshPolicyLabel(state.refresh_token_policy, state.is_confidential)}
+      </span>
+      {reuse && (
+        <span className="text-warning">リフレッシュトークンが漏れると気づかれない恐れがあります。</span>
+      )}
+    </div>
+  )
+}
+
+/**
  * 行末の「⋯」メニュー。有効な行は無効化・許可する操作の変更・トークン再発行・削除、
- * 無効な行は有効化・削除だけを出す。項目を選ぶとメニューを閉じてから実行する
+ * 無効な行は有効化・削除だけを出す。MCP連携の行には、どちらも「信頼を変える」「リフレッシュトークンの更新方式を変える」を足す(誰でも変更できる)。項目を選ぶとメニューを閉じてから実行する
  * (削除・再発行の確認ダイアログをメニュー内に残さない)。
  */
 function IntegrationRowMenu({
   integration,
   canReissue,
+  clientState,
+  onChangeTrust,
+  onChangePolicy,
   onDisable,
   onEnable,
   onChangeScopes,
@@ -604,6 +643,10 @@ function IntegrationRowMenu({
 }: {
   integration: ApplicationIntegration
   canReissue: boolean
+  /** MCP連携のOAuth2クライアントの状態。無ければ(個人トークン・client_id不明)信頼・リフレッシュトークンの項目は出さない。 */
+  clientState: OAuthClientState | null
+  onChangeTrust: (state: OAuthClientState) => void
+  onChangePolicy: (state: OAuthClientState) => void
   onDisable: () => void
   onEnable: () => void
   onChangeScopes: () => void
@@ -634,6 +677,12 @@ function IntegrationRowMenu({
             <DropdownMenuItem onSelect={runAfterClose(onChangeScopes)}>許可する操作を変更</DropdownMenuItem>
             {canReissue && <DropdownMenuItem onSelect={runAfterClose(onReissue)}>トークン再発行</DropdownMenuItem>}
           </>
+        )}
+        {clientState && (
+          <DropdownMenuItem onSelect={runAfterClose(() => onChangeTrust(clientState))}>信頼を変える</DropdownMenuItem>
+        )}
+        {clientState && clientState.is_confidential !== true && (
+          <DropdownMenuItem onSelect={runAfterClose(() => onChangePolicy(clientState))}>リフレッシュトークンの更新方式を変える</DropdownMenuItem>
         )}
         <DropdownMenuItem variant="destructive" onSelect={runAfterClose(onDelete)}>
           削除する

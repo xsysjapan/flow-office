@@ -33,12 +33,10 @@ Route::middleware(EnsureMcpEnabled::class)->group(function () {
         ->where('path', '.*')
         ->name('mcp.oauth.protected-resource.nested');
 
-    // DCR(/oauth/register)は既定で無効。有効時も未検証クライアントとして登録される。
-    if (config('mcp.dcr_enabled')) {
-        Route::post('/oauth/register', RegisterClientController::class)
-            ->middleware('throttle:10,1')
-            ->name('mcp.oauth.register');
-    }
+    // DCR(/oauth/register)は常に有効。公開クライアントだけを作り、信頼はbackendの自動信頼ルールで決まる。
+    Route::post('/oauth/register', RegisterClientController::class)
+        ->middleware('throttle:10,1')
+        ->name('mcp.oauth.register');
 
     // OAuthクライアントの管理内部API(backendの管理画面から呼ぶ。changesets/20261224-admin-oauth-client-management)。
     // throttle(IP単位)を認証より前に適用し、共有シークレット(X-Mcp-Admin-Secret)で認証する(EnsureAdminSecret)。

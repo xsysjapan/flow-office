@@ -20,6 +20,7 @@ class BackendFailurePolicyTest extends TestCase
     {
         $inactive = ['error_code' => 'account_inactive', 'message' => 'x'];
         $disabled = ['error_code' => 'integration_disabled', 'message' => 'この連携は無効化されています。'];
+        $blocked = ['error_code' => 'client_blocked', 'message' => 'このOAuth2クライアントは管理者によってブロックされています。'];
 
         return [
             '401は失効' => [401, '/attendance/days', ['message' => 'Unauthenticated.'], true],
@@ -27,6 +28,8 @@ class BackendFailurePolicyTest extends TestCase
             '403 account_inactiveは失効' => [403, '/attendance/clock-in', $inactive, true],
             '403 integration_disabled(機能ルート)は失効しない' => [403, '/attendance/clock-in', $disabled, false],
             '403 integration_disabled(/access/me)も失効しない' => [403, '/access/me', $disabled, false],
+            '403 client_blocked(機能ルート)は失効しない' => [403, '/attendance/clock-in', $blocked, false],
+            '403 client_blocked(/access/me)も失効しない' => [403, '/access/me', $blocked, false],
             '403 /access/meは失効(error_codeなし)' => [403, '/access/me', ['message' => 'no'], true],
             '403 /access/me(先頭スラッシュなし)も失効' => [403, 'access/me', null, true],
             '403 /access/me以外(機能停止)は失効しない' => [403, '/attendance/clock-in', ['message' => 'この機能は現在利用できません。'], false],
@@ -59,7 +62,30 @@ class BackendFailurePolicyTest extends TestCase
 
         $this->assertSame(403, $fixture['status']);
         $this->assertFalse(BackendSession::needsRevocation($fixture['status'], '/access/me', $fixture['body']));
-        $this->assertTrue(BackendSession::isIntegrationDisabled($fixture['status'], $fixture['body']));
+        $this->assertTrue(BackendSession::isLinkStopped($fixture['status'], $fixture['body']));
+        $this->assertSame(BackendSession::STOP_INTEGRATION_DISABLED, BackendSession::linkStopReason($fixture['status'], $fixture['body']));
+    }
+
+    public function test_the_contract_fixture_for_client_blocked_does_not_require_revocation(): void
+    {
+        // 契約フィクスチャ(backend/tests/Contracts/mcp)の403 client_blocked。/access/me でも失効しない。
+        $fixture = ContractFixtures::response('access_me__client_blocked');
+
+        $this->assertSame(403, $fixture['status']);
+        $this->assertFalse(BackendSession::needsRevocation($fixture['status'], '/access/me', $fixture['body']));
+        $this->assertTrue(BackendSession::isLinkStopped($fixture['status'], $fixture['body']));
+        $this->assertSame(BackendSession::STOP_CLIENT_BLOCKED, BackendSession::linkStopReason($fixture['status'], $fixture['body']));
+    }
+
+    public function test_client_blocked_is_a_link_stop_that_does_not_require_revocation(): void
+    {
+        $body = ['error_code' => 'client_blocked', 'message' => 'x'];
+
+        $this->assertFalse(BackendSession::needsRevocation(403, '/access/me', $body));
+        $this->assertFalse(BackendSession::needsRevocation(403, '/attendance/clock-in', $body));
+        $this->assertSame(BackendSession::STOP_CLIENT_BLOCKED, BackendSession::linkStopReason(403, $body));
+        $this->assertNull(BackendSession::linkStopReason(401, $body));
+        $this->assertNull(BackendSession::linkStopReason(500, $body));
     }
 
     /** @return array<string, array{string, string}> */

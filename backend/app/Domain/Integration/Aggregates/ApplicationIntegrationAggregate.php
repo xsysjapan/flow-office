@@ -39,13 +39,13 @@ class ApplicationIntegrationAggregate extends AggregateRoot
     /** MCP連携の署名のclient_id。旧イベント・個人トークンはnull。 */
     private ?string $clientId = null;
 
-    /** MCP連携の署名のverified。旧イベント・個人トークンはnull。 */
-    private ?bool $isClientVerified = null;
+    /** MCP連携の署名のverified=事前登録のクライアントか。個人トークンはnull。 */
+    private ?bool $preRegistered = null;
 
     /** MCP連携がクライアントの要求した範囲。旧イベント・個人トークンはnull。 */
     private ?array $claimScopes = null;
 
-    /** MCP連携の署名のredirect_uris(接続先の記録)。旧イベント・個人トークンはnull。 */
+    /** MCP連携の署名のredirect_uris(OAuth2クライアントの初回の記録の入力)。個人トークンはnull。 */
     private ?array $redirectUris = null;
 
     public function status(): string
@@ -81,9 +81,9 @@ class ApplicationIntegrationAggregate extends AggregateRoot
         return $this->clientId;
     }
 
-    public function isClientVerified(): ?bool
+    public function preRegistered(): ?bool
     {
-        return $this->isClientVerified;
+        return $this->preRegistered;
     }
 
     /**
@@ -117,7 +117,7 @@ class ApplicationIntegrationAggregate extends AggregateRoot
         string $registeredByUserId,
         ?string $operationRoute = null,
         ?string $clientId = null,
-        ?bool $isClientVerified = null,
+        ?bool $preRegistered = null,
         ?array $claimScopes = null,
         ?array $redirectUris = null,
     ): self {
@@ -132,7 +132,7 @@ class ApplicationIntegrationAggregate extends AggregateRoot
             registeredByUserId: $registeredByUserId,
             operationRoute: $operationRoute,
             clientId: $clientId,
-            isClientVerified: $isClientVerified,
+            preRegistered: $preRegistered,
             claimScopes: $claimScopes,
             redirectUris: $redirectUris,
         ));
@@ -236,7 +236,7 @@ class ApplicationIntegrationAggregate extends AggregateRoot
         $this->ownerUserId = $event->ownerUserId;
         $this->clientType = $event->clientType;
         $this->clientId = $event->clientId;
-        $this->isClientVerified = $event->isClientVerified;
+        $this->preRegistered = $event->preRegistered;
         $this->claimScopes = $event->claimScopes;
         $this->redirectUris = $event->redirectUris;
     }

@@ -2,7 +2,7 @@
 
 namespace Tests\Feature\Mcp;
 
-use App\Mcp\Support\BackendIntegrationDisabledException;
+use App\Mcp\Support\BackendLinkStoppedException;
 use App\Models\MonthlyAttendanceDraft;
 use App\Models\MonthlyDraftStatus;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -237,7 +237,7 @@ class AttendanceDraftWriteTimeoutTest extends TestCase
         $this->assertSame('PARTIALLY_ACCEPTED', $result['status']);
         $this->assertSame([
             ['date' => '2026-11-01', 'status' => 'ACCEPTED', 'errors' => []],
-            ['date' => '2026-11-02', 'status' => 'REJECTED', 'errors' => [['code' => 'INTEGRATION_DISABLED', 'message' => BackendIntegrationDisabledException::MESSAGE]]],
+            ['date' => '2026-11-02', 'status' => 'REJECTED', 'errors' => [['code' => 'INTEGRATION_DISABLED', 'message' => BackendLinkStoppedException::INTEGRATION_DISABLED_MESSAGE]]],
             ['date' => '2026-11-03', 'status' => 'NOT_ATTEMPTED', 'errors' => [['code' => 'NOT_ATTEMPTED', 'message' => self::INTEGRATION_DISABLED_NOT_ATTEMPTED_MESSAGE]]],
         ], $result['results']);
 

@@ -45,12 +45,12 @@ describe('ApproverPicker', () => {
   })
 
   it('narrows the candidates to the given permission when one is specified', async () => {
-    renderPicker(vi.fn(), 'mcp_client.trust')
+    renderPicker(vi.fn(), 'oauth_client.trust')
 
     await userEvent.click(screen.getByRole('combobox'))
 
     await waitFor(() =>
-      expect(usersApi.searchUsers).toHaveBeenCalledWith('', 100, 'mcp_client.trust', undefined, true),
+      expect(usersApi.searchUsers).toHaveBeenCalledWith('', 100, 'oauth_client.trust', undefined, true),
     )
   })
 

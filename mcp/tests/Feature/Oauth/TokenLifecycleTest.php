@@ -83,7 +83,7 @@ class TokenLifecycleTest extends TestCase
         // 新しいアクセストークンでMCPを呼べる。
         $this->mcpCall($refreshed->json('access_token'), ['jsonrpc' => '2.0', 'id' => 1, 'method' => 'tools/list'])->assertOk();
 
-        // 標準のローテーション: 使用済みのrefresh tokenは再利用できない。
+        // 標準の毎回更新: 使用済みのrefresh tokenは再利用できない。
         $this->refresh($tokens['refresh_token'], $tokens['client'])->assertStatus(400);
     }
 

@@ -153,15 +153,15 @@ class AuditLogSecretMaskTest extends TestCase
     public function test_a_policy_setting_is_shown_while_secret_values_stay_masked(): void
     {
         EloquentStoredEvent::query()->create([
-            'event_class' => 'mcp_destination.trusted',
+            'event_class' => 'oauth_auto_trust_rule.registered',
             'aggregate_uuid' => (string) Str::uuid(),
             'aggregate_version' => 1,
             'event_version' => 1,
             'meta_data' => [],
             'created_at' => now(),
             'event_properties' => [
-                'redirectUri' => 'https://agent.meta.ai/api/hatch/oauth/callback',
-                'refreshTokenPolicy' => 'reuse',
+                'redirectUrl' => 'https://agent.meta.ai/api/hatch/oauth/callback',
+                'initialRefreshTokenPolicy' => 'reuse',
                 'keyHash' => 'HASH-FOR-POLICY-CASE',
                 'qrToken' => 'QR-FOR-POLICY-CASE',
                 'personalAccessToken' => 'PAT-FOR-POLICY-CASE',
@@ -169,11 +169,11 @@ class AuditLogSecretMaskTest extends TestCase
             ],
         ]);
 
-        $response = $this->auditLog('/api/admin/audit-log', ['event_type' => 'mcp_destination.trusted']);
+        $response = $this->auditLog('/api/admin/audit-log', ['event_type' => 'oauth_auto_trust_rule.registered']);
         $response->assertOk();
 
         $payload = $response->json('data.0.payload');
-        $this->assertSame('reuse', $payload['refreshTokenPolicy'], '更新の扱いの設定は見える');
+        $this->assertSame('reuse', $payload['initialRefreshTokenPolicy'], 'リフレッシュトークンの更新方式の設定は見える');
         $this->assertSame('[MASKED]', $payload['keyHash']);
         $this->assertSame('[MASKED]', $payload['qrToken']);
         $this->assertSame('[MASKED]', $payload['personalAccessToken']);

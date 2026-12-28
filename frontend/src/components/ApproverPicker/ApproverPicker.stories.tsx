@@ -49,8 +49,8 @@ export const Empty: Story = {
   render: withSeededValue(undefined),
 }
 
-/** 権限を指定した候補(アプリ利用の依頼の承認者は`mcp_client.trust`保持者に絞る)。 */
+/** 権限を指定した候補(アプリ利用の依頼の承認者は`oauth_client.trust`保持者に絞る)。 */
 export const TrustPermission: Story = {
-  args: { id: 'approver', value: undefined, onChange: fn(), permission: 'mcp_client.trust' },
-  render: withSeededValue(undefined, 'mcp_client.trust'),
+  args: { id: 'approver', value: undefined, onChange: fn(), permission: 'oauth_client.trust' },
+  render: withSeededValue(undefined, 'oauth_client.trust'),
 }
