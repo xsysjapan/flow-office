@@ -24,7 +24,7 @@
 ## 用語(この変更セットで確定する。`docs/35` の用語表へ反映)
 - **OAuth2クライアント**: `client_id` を持つ登録情報。「クライアント」は、この意味だけに使う。AIアプリ(Claude・ChatGPT・Muse)は「AIアプリ」、利用者との結び付きは「連携」と書く。
 - **信頼**: OAuth2クライアントの状態(「信頼済み」/「未信頼」)。信頼済みなら、許可のとき更新系スコープを選べる。旧「認定」「検証済み」「接続先の認定」「組織でこのアプリの利用を認める」は、すべて「信頼」に統一する。
-- **自動信頼ルール**: 「このリダイレクトURL(完全一致)で新しく登録されたOAuth2クライアントは、信頼済みにする」という初期設定のルール。初期の更新用の鍵の扱いも持つ。
+- **自動信頼ルール**: リダイレクトURL(完全一致)ごとに1つ持つ初期設定。「このリダイレクトURLで新しく登録されたOAuth2クライアントを、最初から信頼済みにするか(初期の信頼)」と「初期の更新用の鍵の扱い」を決める。**管理者が登録できる。また、新しいリダイレクトURLを初めて認識すると、未信頼(初期の信頼=未信頼・更新用の鍵=入れ替える)で自動作成される**(ユーザーの指示 2026-12-28)。管理者が後から初期の信頼を「信頼済み」に変えると、以後そのURLで新しく登録されるOAuth2クライアントが信頼済みで作られる。
 - **ブロック**: OAuth2クライアントの状態(「通常」/「ブロック中」)。信頼とは別の軸。管理者だけが設定する。
 - **更新用の鍵の扱い**: リフレッシュトークンを「入れ替える」/「入れ替えない」。
 - **無効化**(連携の一時停止。既存)・**削除**(OAuth2クライアントの登録を消し、連携を失効させる。既存)は、ブロックとは別の操作。
@@ -53,14 +53,14 @@
 - 理由: 今回の食い違い(DCRで作られたクライアントが未認定になる)の原因は、判定が毎回導出される別の仕組みだったため。クライアントが状態を持てば、画面は1つの元データを見るだけになる。
 - 未確定・要確認事項: なし
 
-### 論点2: 自動信頼ルールは「初回登録時だけ」
-- 決定: ルールは、OAuth2クライアントが**初めて記録されたとき**に1回だけ評価し、結果(信頼済み/未信頼・根拠・初期の更新用の鍵の扱い)をクライアントの状態として記録する。ルールの作成・削除は、すでに記録されたクライアントに影響しない(ユーザーの確認: 「自動信頼の設定を変えた時にクライアントに影響しない」)。後からの信頼の変更は、人が行う。
+### 論点2: 自動信頼ルールは「初回登録時だけ」、ルールは認識したURLで自動作成される
+- 決定: ルールは、OAuth2クライアントが**初めて記録されたとき**に1回だけ評価し、結果(信頼済み/未信頼・根拠・初期の更新用の鍵の扱い)をクライアントの状態として記録する。ルールの登録・変更・削除は、すでに記録されたクライアントに影響しない(ユーザーの確認: 「自動信頼の設定を変えた時にクライアントに影響しない」)。後からの信頼の変更は、人が行う。**評価のとき、そのクライアントのリダイレクトURLにルールが無ければ、未信頼のルールを自動作成する**(同じトランザクション内の同期Reactor)。したがって、管理者は、自動作成されたルールを見て、「信頼済み」に変えるだけでよい(例: 初めてのMuseの接続でURLのルールが未信頼で作られる→管理者が信頼済みに変える→次のMuseの接続から信頼済みで作られる。最初に作られたクライアントは未信頼のままで、一般ユーザーが個別に信頼する)。
 - 理由: 信頼の履歴(誰が・いつ・何の根拠で)がクライアントのイベントに残り、ルール変更で状態が勝手に変わらない。
 - 未確定・要確認事項: なし
 
 ### 論点3: 「初回登録」はいつか(backendの制約)
 - 選択肢: A. mcpがDCR登録時にbackendへ通知する(mcpがbackendに依存し、登録の可用性が下がる。DBも別) / B. backendがそのclient_idを**初めて受け取った時**(最初のMCP連携の許可)を初回とする / C. 管理画面を開いたときに取得して記録する(GETで書き込む。原則17に反する)。
-- 決定: B。許可画面の表示は、記録の有無にかかわらず同じ判定(`AutoTrustRulePolicy`。未記録のクライアントは「ルールに合えば信頼済み」と扱う)を使い、連携を許可した同じトランザクションで、同期Reactor `RecordApplicationClientOnIntegrationRegistered` が、未記録のクライアントを評価結果で記録する(記録済みは触らない。冪等)。管理者が管理画面から登録したクライアントは、登録のCommandで記録する。
+- 決定: B。許可画面の表示は、記録の有無にかかわらず同じ判定(`AutoTrustRulePolicy`。未記録のクライアントは「ルールに合えば信頼済み」と扱う)を使い、連携を許可した同じトランザクションで、同期Reactor `RecordApplicationClientOnIntegrationRegistered` が、未記録のクライアントを評価結果で記録する(記録済みは触らない。冪等)。管理者が管理画面から登録したクライアントは、登録のCommandで記録する。**事前登録のクライアント**(mcpの署名クレーム `verified`=DCRでない。管理画面の登録のほか、CLI `mcp:register-client` で作るClaude・ChatGPTなどを含む)は、初回の記録のとき、ルールに関係なく信頼済み(basis=`pre_registered`)で作る(従来の「検証済み」の挙動を保つ。レビュー指摘H2)。
 - 理由: DCRの直後に許可が行われるのが通常の流れのため、実質的に登録直後と同じ。mcpをbackendに依存させない。表示・許可・記録が同じ判定関数を使うため、結果が食い違わない。
 - 未確定・要確認事項: なし(DCRしたがまだ許可されていないクライアントは、管理画面に「未接続。自動信頼ルールに一致します/しません」と表示する。記録がまだ無いことを隠さない)
 
@@ -70,21 +70,27 @@
 | OAuth2クライアントの信頼・信頼解除 | ログイン済みの全ユーザー |
 | OAuth2クライアントの更新用の鍵の扱いの変更 | ログイン済みの全ユーザー |
 | OAuth2クライアントのブロック・ブロック解除 | 管理者のみ |
-| 自動信頼ルールの作成・削除 | 管理者のみ |
+| 自動信頼ルールの登録・初期設定の変更・削除 | 管理者のみ(自動作成はシステムが行い、権限は要らない) |
 - 決定: 上表。管理者の権限は既存の `mcp_client.trust`(キーは変えず、表示名を「自動信頼ルールとブロックの管理」に改める)。全ユーザーが行う操作は権限を要求せず、ログインのみ。すべて、変更者・日時を記録し、画面と監査ログに出す。
 - 理由: ユーザーの指示。
 - 未確定・要確認事項: なし(リスクは「設計前提の検証」に記載。ユーザーは承知)
+
+### 論点4-2: 一般ユーザーが操作できる client_id の範囲(レビュー指摘H3)
+- 決定: 「誰でも」は、**自分が関わるクライアントに限る**。(i) 許可画面の署名付き `request`(許可リクエストの client_id・名前・URLを含む。ボディで client_id を受けない)、または (ii) **自分の失効していない連携**の client_id(API・MCP連携画面)。無関係な client_id・存在しない client_id は 404。信頼・信頼解除・更新用の鍵の変更のAPIにスロットル(`throttle:10,1`)を付ける。未記録のクライアントを信頼する場合の記録内容(名前・URL)は、署名クレームか連携から取る。管理者は、管理画面(mcpの一覧経由)から、全てのクライアントを操作できる。
+- 理由: 「ログイン済みなら誰でも」の指示は保ちつつ、任意の client_id でイベントを作る・他人が使うクライアントの信頼や更新用の鍵を、無関係な人が変える穴(IDOR)をふさぐ。
+- 未確定・要確認事項: なし(私の判断。レビューで修正可)
 
 ### 論点5: ブロック(信頼とは別の軸)
 - 選択肢: A. 信頼を3状態(未信頼/信頼済み/ブロック)にする / B. 信頼とは別の軸(通常/ブロック中)にする。
 - 決定: B。理由: 信頼は全ユーザーが変更でき、ブロックは管理者のみのため、同じ項目にすると、一般ユーザーが信頼を操作することでブロックを外せてしまう。ブロックは信頼の状態と独立に保持し、ブロック中は信頼の状態にかかわらず止める。
 - 効果(連携の無効化と同じ作り。トークンは失効させず、解除で即時に戻る): (1) 許可画面: 新しい許可を拒否し「このOAuth2クライアントはブロックされています」と表示。 (2) すでにある連携: トークンは残り、更新はできるが、API・MCPの呼び出しは403(理由コード `client_blocked`)で止め、専用の文言を返す(連携の無効化 `integration_disabled` と同じ扱い。mcpは理由コードを増やすだけ)。 (3) ブロック解除で、再接続なしで元に戻る。
+- **ブロックの限界(画面・docs/25に明記)**: ブロックは client_id 単位。Museのように接続のたびに新しい client_id ができるAIアプリは、同じURLの自動信頼ルールがあれば、新しい client_id が信頼済み・ブロックなしで作られる。悪いURLを止める手段は、**自動信頼ルールを削除する**ことと、新しい client_id を個別にブロックすることで、既存のブロックは自動では継承されない。client_id が不明(旧い連携)の連携は、ブロックできない。
 - 無効化・削除との違い: 無効化=1つの連携(本人または管理者)、ブロック=OAuth2クライアント単位(そのクライアントの全連携)、削除=登録そのものを消し連携を失効(戻せない)。画面で3つを区別して説明する。
 - 理由: ユーザーの指示(無効化・削除とは別の状態)。
 - 未確定・要確認事項: なし
 
 ### 論点6: 更新用の鍵の扱い
-- 決定: OAuth2クライアントごとの値(`rotate`/`reuse`)を持つ。初期値は、登録時に評価した自動信頼ルールの初期値(複数のURLがあれば、全てのURLが一致するルールのうち全てが `reuse` のときだけ `reuse`。それ以外は `rotate`)。ルールのあとからの変更は、すでにあるクライアントに影響しない(論点2)。ログイン済みなら誰でも変更できる(当初の仕様)。機密クライアントは従来どおり常に入れ替えない。毎回、クライアントの値から導出し、次の更新から効く。`/access/me` の `refresh_token_policy` は、連携のクライアントの値(クライアント不明は `null`)。
+- 決定: OAuth2クライアントごとの値(`rotate`/`reuse`)を持つ。初期値は、登録時に評価した自動信頼ルールの初期の更新用の鍵(複数のURLがあれば、全てのURLのルールが `reuse` のときだけ `reuse`。それ以外は `rotate`)。ルールのあとからの変更は、すでにあるクライアントに影響しない(論点2)。ログイン済みなら誰でも変更できる(当初の仕様)。機密クライアントは従来どおり常に入れ替えない。毎回、クライアントの値から導出し、次の更新から効く。`/access/me` の `refresh_token_policy` は、連携のクライアントの値(クライアント不明は `null`)。
 - 理由: ユーザーの指示「信頼でもクライアント別でも設定できる」。自動信頼ルール側で初期値、クライアント側で個別変更という形で、両方を満たす。
 - 未確定・要確認事項: なし
 
@@ -115,9 +121,10 @@ Claude  管理者     機密  claude.ai/…/callback      信頼済み ブロッ
   ⋯(一般ユーザーが開ける範囲=許可画面・API・MCP連携から): 信頼する/信頼を解除・更新用の鍵の扱い
 
 自動信頼ルール                                                     [ ルールを追加 ]
-リダイレクトURL(完全一致)               名前  初期の更新用の鍵  作成者・日時      操作
-https://agent.meta.ai/api/hatch/oauth/callback Muse 入れ替えない  Test Admin 12/27  ⋯ 削除
- 注: 「ルールは、OAuth2クライアントが初めて登録されたときだけ使われます。ルールを変えても、すでに登録されたクライアントの信頼は変わりません。」
+リダイレクトURL(完全一致)               初期の信頼  初期の更新用の鍵  登録         クライアント数  操作
+https://agent.meta.ai/api/hatch/oauth/callback 信頼済み   入れ替えない    管理者 12/27   12            ⋯ 初期設定を変える・削除
+https://foo.example/cb                          未信頼     入れ替える      自動 12/27     1             ⋯ 初期設定を変える・削除
+ 注: 「ルールは、OAuth2クライアントが初めて登録されたときだけ使われます。ルールを変えても、すでに登録されたOAuth2クライアントの信頼は変わりません。新しいリダイレクトURLは、未信頼のルールが自動で作られます。」
 ```
 - 部品・文言・状態: `ui-writing`・`ui-interaction-patterns`(§2.27 狭い幅: 表のカード表示は作らない。列幅は実画面で測る。`delegate-implementer` 6.5)・`ui-design-system`。0件・読み込み・エラー・権限なしを実装。「入れ替えない」には、従来の警告文を出す。
 - 未確定・要確認事項: なし
@@ -126,53 +133,55 @@ https://agent.meta.ai/api/hatch/oauth/callback Muse 入れ替えない  Test Adm
 
 ### A. OAuth2クライアントの状態(新ドメイン要素)
 1. 集約 `OAuthClient`(`App\Domain\Integration`)。キーはmcpが発番した `client_id`。状態: `trusted`(bool)・`trustBasis`(`rule`|`admin_registered`|`manual`|`migrated`|`none`)・`blocked`(bool)・`refreshTokenPolicy`(`rotate`|`reuse`)。
-2. イベント:
+2. イベント(`trustBasis` は `rule`|`pre_registered`|`admin_registered`|`manual`|`migrated`|`none`。`trusted`/`untrusted` イベントは変更後の basis(`manual`|`migrated`)を持つ。`recorded` は、評価に使ったルールのURL・名前の写し `ruleSnapshots` を持つ=ルール削除後も、画面に「信頼の根拠: 自動信頼ルール「Muse」」を出せる):
    - `oauth_client.recorded`(clientId・clientName・redirectUris・trusted・trustBasis・ruleIds・refreshTokenPolicy)— DCRのクライアントをbackendが初めて知った事実と初期状態。
    - `oauth_client.registered`(既存の `mcp_client.registered` を改名。`certify` を `trusted` に改める。管理者の登録の事実と初期状態。コンストラクタに `refreshTokenPolicy` を足す)。
    - `oauth_client.trusted`・`oauth_client.untrusted`(changedByUserId・changedByUserName)。
    - `oauth_client.blocked`・`oauth_client.unblocked`(changedByUserId・changedByUserName・note?)。
    - `oauth_client.refresh_policy_changed`(previous・current・changedBy)。
+   - `oauth_client.updated`(既存の `mcp_client.updated` を改名。管理者の名前・URLの変更。ReadModelの client_name・redirect_uris に反映。DCR由来は従来どおり422)。
    - `oauth_client.deleted`(既存の `mcp_client.deleted` を改名)。
-3. Command(原則17: 1操作=1Command): `RecordOAuthClient`(未記録のときだけ。ルール評価の結果で初期状態を決める。冪等)、`TrustOAuthClient`・`UntrustOAuthClient`(未記録なら `recorded` を先に作る=記録と信頼を1回で。同じ状態なら何もしない)、`BlockOAuthClient`・`UnblockOAuthClient`(管理者の権限を検査。同じ状態なら何もしない)、`ChangeOAuthClientRefreshPolicy`。
+3. Command(原則17: 1操作=1Command。**同じ client_id の同時要求**に備え、`Record…`・`Trust…`・`Untrust…`・`ChangeRefreshPolicy` は、集約の一意制約違反(`stored_events` の `aggregate_uuid, aggregate_version`)を捕捉し、集約を再取得して「記録済み・同じ状態なら何もしない」へ進む。許可全体が500で巻き戻らない。レビュー指摘M1): `RecordOAuthClient`(未記録のときだけ。ルール評価の結果で初期状態を決める。冪等)、`TrustOAuthClient`・`UntrustOAuthClient`(未記録なら `recorded` を先に作る=記録と信頼を1回で。同じ状態なら何もしない)、`BlockOAuthClient`・`UnblockOAuthClient`(管理者の権限を検査。同じ状態なら何もしない)、`ChangeOAuthClientRefreshPolicy`。
 4. ReadModel `oauth_client_states`(client_id 主キー・client_name・redirect_uris json・trusted・trust_basis・blocked・refresh_token_policy・recorded_at・trusted_changed_by_user_id/name・trusted_changed_at・blocked_changed_by_user_id/name・blocked_changed_at)。Projectorで再生成できる。
 
 ### B. 自動信頼ルール
-5. 集約 `OAuthAutoTrustRule`(ruleId UUID)。イベント `oauth_auto_trust_rule.created`(redirectUrl(完全一致)・label・initialRefreshTokenPolicy・createdByUserId/name)・`oauth_auto_trust_rule.deleted`。同じURLの重複は422。ルールの編集はなし(削除→作成)。ReadModel `oauth_auto_trust_rules`。URLの正規化・検証は `20261227-trusted-destination` の `McpDestinationUri` を流用して改名(https のみ・localhost/127.0.0.1 の http 可・クエリ/フラグメント/ワイルドカードなし・2048字以内)。管理者のみ(`mcp_client.trust`)。
-6. 評価 `AutoTrustRulePolicy::initialStateFor(redirectUris)`: 空でなく、**全てのURL**が、完全一致するルールを持つなら `trusted=true`・basis=`rule`・初期の更新用の鍵は論点6の規則。それ以外は `trusted=false`・basis=`none`・`rotate`。純粋関数(ルール一覧だけを読む)で、単独でテストできる。
+5. 集約 `OAuthAutoTrustRule`(キーは正規化したURLのUUIDv5。1URL=1ルール)。イベント: `oauth_auto_trust_rule.registered`(redirectUrl・initialTrusted・initialRefreshTokenPolicy・label・source=`admin`|`auto`|`migrated`・createdByUserId/name?・firstClientId?)、`oauth_auto_trust_rule.initial_state_changed`(previous・current。管理者)、`oauth_auto_trust_rule.deleted`(管理者)。管理者の登録で、すでにあるURL(自動作成を含む)を指定したら422(「一覧で初期設定を変えてください」)。自動作成: `initialTrusted=false`・`rotate`・label=そのクライアントが名乗った名前(自己申告)・source=`auto`・createdBy なし。ReadModel `oauth_auto_trust_rules`(rule_id 主キー・redirect_url 一意でなくUUIDで一意・initial_trusted・initial_refresh_token_policy・label・source・created_by・created_at・initial_state_changed_by/at)。URLの正規化・検証は `20261227-trusted-destination` の `McpDestinationUri` を流用して改名(https のみ・localhost/127.0.0.1 の http 可・クエリ/フラグメント/ワイルドカードなし・2048字以内。検証に合わないURL(mcpがすでに受理した値)は、ルールを作らず、評価は未信頼として扱う)。登録・初期設定の変更・削除は管理者のみ(`mcp_client.trust`)。自動作成はシステム(同期Reactor `EnsureAutoTrustRulesOnOAuthClientRecorded`。`oauth_client.recorded` を購読。冪等・一意制約違反は無視)で、権限を要求しない。
+6. 評価 `AutoTrustRulePolicy::initialStateFor(redirectUris, preRegistered)`: `preRegistered` が真なら `trusted=true`・basis=`pre_registered`・`rotate`。そうでなく、リダイレクトURLが空でなく、**全てのURL**に、`initialTrusted=true` のルールがあれば `trusted=true`・basis=`rule`・更新用の鍵は論点6の規則。それ以外(ルールなし・一部のURLが未信頼のルール)は `trusted=false`・basis=`none`・`rotate`。純粋関数(ルール一覧だけを読む。ルールの自動作成は別のReactorで行い、この関数は書き込まない)で、単独でテストできる。許可画面の表示(`stateOf`。未記録の予測)も、この関数を使う(GETでは書き込まない)。
 
 ### C. 判定と連鎖
 7. `ApplicationClientTrustPolicy::stateOf(clientId, redirectUris)`: 記録済みならその状態、未記録なら `AutoTrustRulePolicy` の評価結果(表示用の予測。`recorded=false`)。許可画面の表示・許可(`McpLinkScopePolicy`)・許可する操作の拡大(`IntegrationScopeChangePolicy`)・管理画面の「信頼」列は、すべてこの関数だけを使う。mcpの `verified`(署名)・旧client_id認定・旧接続先の認定は使わない。
-8. `AuthorizeMcpLinkHandler`: 判定は `stateOf`。ブロック中なら422(`client_blocked`)。同期Reactor `RecordOAuthClientOnIntegrationRegistered`(`application_integration.registered` を購読)が `RecordOAuthClient` を発行(原則15。1回の許可=1Command+連鎖で1トランザクション)。`application_integration.registered` の `isClientVerified`・`redirectUris`(`20261227-trusted-destination` で追加)は廃止し、`clientId` だけを持つ。
+8. `AuthorizeMcpLinkHandler`: 判定は `stateOf`。ブロック中なら422(`client_blocked`)。同期Reactor `RecordOAuthClientOnIntegrationRegistered`(`application_integration.registered` を購読)が `RecordOAuthClient` を発行し、続けて同期Reactor `EnsureAutoTrustRulesOnOAuthClientRecorded`(`oauth_client.recorded`/`oauth_client.registered` を購読)がURLごとの未信頼ルールを自動作成する(原則15。1回の許可=1Command+連鎖で1トランザクション。循環なし)。`application_integration.registered` は `redirectUris` を残し(Reactorが初期評価に使う唯一の取得元)、`isClientVerified` を `preRegistered`(mcpの署名クレーム `verified`)に改める。ReadModel `application_integrations` の `redirect_uris`・`is_client_verified` 列は廃止する(信頼の判定には使わない)。
 9. 管理者のクライアント登録(`RegisterMcpClient`→`oauth_client.registered`): 信頼のチェック(既定は真)を `trusted` として記録(basis=`admin_registered`)。
 10. ブロックの効果: ① `/access/me` とAPI・MCPの呼び出しの認可層(連携の無効化 `integration_disabled` を判定している箇所)に、OAuth2クライアントのブロック判定を足し、403(`client_blocked`)で止める。mcpは `client_blocked` を `integration_disabled` と同じ扱い(トークンを失効させず、専用文言)にする。 ② 許可画面・許可(論点5)。③ 更新(リフレッシュ)は、連携の無効化と同じく通す(トークンは残る)。
 11. 許可画面のAPI: `redirect_uris`・`client_state`(trusted・trust_basis・blocked・recorded・信頼した人・日時)・`is_client_trusted`・`is_client_blocked`(bool。`is_*` 命名)。ログイン済みユーザー向け: `POST /oauth-clients/{clientId}/trust`・`DELETE …/trust`・`PATCH …/refresh-policy`。管理者向け: `POST/DELETE /admin/oauth-clients/{clientId}/block`、`GET/POST/DELETE /admin/oauth-auto-trust-rules`、OAuth2クライアントの一覧(`OAuthClientDirectory`)に `trust`・`blocked`・`trust_basis`・更新用の鍵の扱い・信頼の変更者/日時・未接続のときの `rule_match` を足す(`is_certified` は廃止)。
-12. 「API・MCP連携」の連携一覧API(本人)に、MCP連携の `client_state` を足す。
+12. 「API・MCP連携」の連携一覧API(本人)に、MCP連携の `client_state` と `is_confidential` を足す(機密クライアントは更新用の鍵の列に「入れ替えない(機密)」と表示)。管理画面のブロック・ルールの操作は、`mcp_client.trust` を持つ人にだけ出す(既存の管理画面のルートは `mcp_client.manage`。manage だけの人には閲覧のみ)。管理者のクライアント登録の `refreshTokenPolicy` は、フォーム入力(既定: 自動信頼ルールの評価)。信頼した人の氏名は、同じ組織の利用者に表示する(組織内の運用情報として。個人情報の観点で問題があれば、レビューで「管理者」「利用者」程度に落とす)。削除済みのクライアントへの記録・信頼は、許可を422にする。mcpから消えた孤児のOAuth2クライアントは、従来どおり `is_orphan` で表示し、自動では消さない。ブロックの判定は、`EnsureIntegrationEnabled`(連携の無効化の判定)と同じ位置で、`oauth_client_states` を client_id(主キー)で引く1クエリを足す。
 
 ### D. 更新用の鍵の扱い
 13. `RefreshTokenPolicyResolver`: 連携の `client_id` の `oauth_client_states.refresh_token_policy`(記録なしは `rotate`)。`/access/me` の `refresh_token_policy`(`rotate`/`reuse`/`null`)は従来の形のまま。mcpのリフレッシュ処理は変更なし(`reuse` なら入れ替えなしで更新する既存の処理)。
 
 ### E. 廃止するもの
-14. `mcp_trusted_clients`・`McpClientTrust*`(`mcp_client.trusted`/`untrusted`/`trust_requested`)・`McpDestinationTrust*`(`mcp_destination.*`・`mcp_trusted_destinations`・`/admin/mcp-destinations`・`/admin/mcp-clients/certified`・`/uncertify`・`certify`・`certification-requests`)・認定依頼のワークフロー種別と関連Reactor・`is_client_verified`・`application_integrations.redirect_uris`・`McpClientTrustPolicy` の旧判定・画面の「認定したアプリ」「認定した接続先」「個別に認定したアプリ(従来)」。mcpの署名クレーム `verified` は、管理画面の「登録」列(自動/管理者)の表示用に残すだけ。
+14. `mcp_trusted_clients`・`McpClientTrust*`(`mcp_client.trusted`/`untrusted`/`trust_requested`)・`McpDestinationTrust*`(`mcp_destination.*`・`mcp_trusted_destinations`・`/admin/mcp-destinations`・`/admin/mcp-clients/certified`・`/uncertify`・`certify`・`certification-requests`)・認定依頼のワークフロー種別と関連Reactor・`is_client_verified`・`application_integrations.redirect_uris`・`McpClientTrustPolicy` の旧判定・画面の「認定したアプリ」「認定した接続先」「個別に認定したアプリ(従来)」。`IntegrationController::annotateCanGrantWrite`・`allows_write_scopes` は `stateOf` ベースに置き換える。`ApplicationIntegrationAggregate` の旧イベント欠損を許す互換部分と、それを検証するテスト(`ApplicationIntegrationLegacyEventTest` ほか `isClientVerified` を使うテスト)は、原則2により互換コードごと削除する。frontend の `mcpLinkCertification.ts`・`useMcpDestinations.ts`・`api/mcpDestinations.ts`・`CertifiedMcpDestinationsSection.tsx`・`mcpDestinationForm.ts`・`adminNavGroups.ts` の認定の記述。mcpの `RegisterClient`(CLI)の説明文・`mcp/README.md` の「検証済みクライアント」を「事前登録のクライアント(自動で信頼済み)」に改める。mcpの署名クレーム `verified` は、事前登録の判定(初回の記録の入力)と、管理画面の「登録」列(自動/管理者)の表示に使う。
 
 ### F. 移行(過去のイベント履歴を作り直す。`data-correction`。移行イベントは作らない)
-15. 既存のOAuth2クライアントを全て(mcpの内部API `GET /internal/clients` で取得)、`oauth_client.recorded`(または管理者登録の `oauth_client.registered`)として作る。`trusted` = (client_idの認定が `mcp_client.trusted` にあり `untrusted` されていない)OR(事前登録=`dynamically_registered=false`)OR(移行後のルール(下)に全URLが一致)。basis=`migrated`。元の認定者・日時を引き継ぐ。`refreshTokenPolicy`: 移行後のルールの規則。
-16. `mcp_destination.trusted`/`untrusted`/`refresh_policy_changed` → `oauth_auto_trust_rule.created`/`deleted` へ作り直す(認定→created、解除→deleted。更新用の鍵の扱いの変更は、作成イベントの初期値に畳み込む)。
-17. `application_integration.registered` から `isClientVerified`・`redirectUris` を除く(ペイロードを作り直す)。`clientId` が無いものは、mcpの内部APIで補えれば補い、補えなければそのまま(信頼は `none`)。診断として件数を出す(値は出さない)。
-18. `mcp_client.trust_requested` と関連ワークフロー: 未完了の依頼は、移行コマンドが取り下げ(システム操作)にし、件数を診断に出す。廃止したイベントの再生での扱い(読み飛ばし)が原則2(再生成できる)と矛盾しないことを実装担当が確認し、矛盾する場合は止めて報告する。
-19. `mcp_client.registered`・`mcp_client.deleted` は `oauth_client.registered`・`oauth_client.deleted` へ改名(過去のイベントも作り直す)。権限キー `mcp_client.trust` は変えない。
-20. 管理画面の運用コマンドから、試し実行→本実行の順で行う(CLIだけにしない)。試し実行は本実行の停止条件を先に検出する。**本番の本実行は、ユーザーの許可を得てから行う**。デプロイ前に本番へ確かめるSELECTを `docs/27` に書く。
+15. **対象クライアント** = mcpの内部API(`GET /internal/clients`。項目は `registration_type`(`dynamic`|`pre_registered`)・`is_confidential`・`token_endpoint_auth_method`・`created_at`・`redirect_uris`・`name`・`client_id`)の一覧 ∪ backendのイベントにだけ現れる `client_id`(`mcp_client.*`・`application_integration.registered`。mcp側で削除・期限切れ削除された孤児)。孤児は、イベントから名前・URL(無ければ空)を取り、`recorded`(trusted=false)として作り、診断に件数を出す。
+16. **履歴の再構成**(`client_id` ごと。`stored_events` の版を時系列で振り直す。旧 `mcp_client.*` と新 `oauth_client.*` は同じ `aggregate_uuid=client_id` のため、1集約として作り直す): 管理者登録のあるクライアントは `oauth_client.registered`(旧 `mcp_client.registered`。`certify`→`trusted`。basis=`admin_registered`)、そうでないクライアントは `oauth_client.recorded`(basis: 事前登録なら `pre_registered`、そうでなければ移行後のルールの規則で `rule`/`none`。`recordedAt` は最初に現れた旧イベントの時刻)。続けて、旧 `mcp_client.updated` → `oauth_client.updated`(改名。管理者のURL・名前の変更の経路を残す)、旧 `mcp_client.trusted`/`untrusted` → `oauth_client.trusted`/`untrusted`(元の認定者・日時・basis=`migrated`)を時系列で、最後に `mcp_client.deleted` → `oauth_client.deleted`。
+17. **ルールの移行**: `mcp_destination.trusted`/`untrusted`/`refresh_policy_changed` → `oauth_auto_trust_rule.registered`(initialTrusted=true・source=`migrated`・更新用の鍵は最後の値に畳み込む)/`deleted`。さらに、対象クライアントのURLでルールが無いものは、`registered`(initialTrusted=false・source=`auto`・createdBy なし。時刻はそのクライアントの最初のイベント)で作る(新しいURLの自動作成と同じ結果にそろえる)。
+18. `application_integration.registered`: `isClientVerified` → `preRegistered` に改名(ペイロードの作り直し)。`redirectUris` は残す。`clientId` が無いものは、mcpの内部APIで補えれば補い、補えなければそのまま(診断に件数)。個人トークンの連携は `clientId` なしで、Reactorは null をスキップする。
+19. **認定依頼のワークフロー**: 未完了の依頼は、移行コマンドが取り下げ(システム操作。業務の事実として取り下げイベントを足す)にし、件数を診断に出す。**完了済みの過去の申請(`subject_type=mcp_client`)の表示は残す**(読み取りの経路 `WorkflowRequestController::buildMcpClientTrustSubject`・`WorkflowRequestSubjectDetail`・`workflowRequests.ts` は消さない)。書き込み側(認定依頼のReactor・承認/却下/差戻しのHandlerの `MCP_CLIENT_SUBJECT_TYPE` ガード)だけを外す。
+20. 旧イベント(`mcp_client.*`・`mcp_destination.*`)は、移行後に `stored_events` に1件も残らない(再生での読み飛ばしの互換は作らない)。`config/event-sourcing.php`・`config/domain.php` の旧イベント別名・Handler対応表も削除する。権限キー `mcp_client.trust` は変えない。
+21. **実行**: 管理画面の運用コマンドから、試し実行→本実行の順(CLIだけにしない)。試し実行は、取得したmcpの一覧を**スナップショットとして保存**し、本実行は同じスナップショットを使う。停止条件(試し実行で検出): mcpに接続できない・イベントにある `client_id` がmcpの一覧に無い件数(孤児。診断に出すだけで止めない)・スナップショットの取得後にイベントが増えた(本実行の前に再取得を促す)。途中で失敗したら全て戻す(1トランザクション)。再実行は冪等。**本番の本実行は、ユーザーの許可を得てから行う**。デプロイ前に本番へ確かめるSELECTと、戻し方(旧イベントを書き換えるため、バックアップの復元)を `docs/27` に書く。
 
 ## 受け入れ条件
 [acceptance.md](./acceptance.md)
 
 ## 対象外
-- ホスト一致・パス前方一致のルール(完全一致のみ)。ルールの編集(削除→作成)。
+- ホスト一致・パス前方一致のルール(完全一致のみ)。
 - 権限キー `mcp_client.trust` の改名。DCRそのもの・リダイレクトドメインの許可リスト(`MCP_REDIRECT_DOMAINS`)・機密クライアントの更新・公開クライアントの再利用検知の変更。
 - DCR登録時にbackendへ通知する仕組み(論点3)。信頼の変更を管理者のみにする案(2026-12-28にユーザーが見送り)。
 - 信頼済みへの変更に、承認や通知を足すこと(緩和は、変更者・日時の表示と監査ログのみ)。
 
 ## ドキュメントへの影響
-`docs/04`(権限の表示名)・`docs/16`(新テーブル・廃止テーブル・`application_integrations`)・`docs/17`(イベントの追加・廃止・改名)・`docs/25`(UC-I005の全面更新: 信頼・自動信頼ルール・ブロック・更新用の鍵・解除の意味・Museの設定例)・`docs/27`(デプロイ前のSELECT・移行・確認SQL・戻し方)・`docs/35`(用語表: OAuth2クライアント・信頼・自動信頼ルール・ブロック・更新用の鍵。旧語の廃止)。
+`docs/04`(権限の表示名)・`docs/10`(UC-W003-2と「アプリ利用の依頼」節。認定依頼の廃止。過去の申請の表示は残す)・`docs/16`(新テーブル・廃止テーブル・`application_integrations`)・`docs/17`(イベントの追加・廃止・改名)・`docs/25`(UC-I005の全面更新: 信頼・自動信頼ルール・ブロック・更新用の鍵・解除の意味・Museの設定例)・`docs/27`(デプロイ前のSELECT・移行・確認SQL・戻し方)・`docs/35`(用語表: OAuth2クライアント・信頼・自動信頼ルール・ブロック・更新用の鍵。旧語の廃止)。
 
 ## モック・アセット
 `assets/mock.md`(論点8のASCIIモック)。
@@ -187,7 +196,10 @@ https://agent.meta.ai/api/hatch/oauth/callback Muse 入れ替えない  Test Adm
 
 ## レビュー履歴
 - 2026-12-27 初版(信頼の単位をリダイレクトURLとした案)。
-- 2026-12-28 全面改訂: ユーザーの指示(用語の統一(のち撤回し元の用語へ)・信頼の単位をOAuth2クライアントに変更・自動信頼ルールは管理者のみ・一般ユーザーはクライアントの信頼を変更可・ブロックは管理者のみで無効化/削除とは別)。主要サービス・標準との比較レビューを反映(変更を管理者のみにする案は、ユーザーが見送り)。フォルダ名を `20261227-oauth-client-trust` に改めた。2026-12-28 用語を「OAuth2クライアント」「自動信頼ルール」に戻した(他の決定は維持)。独立した設計レビューは実施中。
+- 2026-12-28 全面改訂: ユーザーの指示(用語の統一(のち撤回し元の用語へ)・信頼の単位をOAuth2クライアントに変更・自動信頼ルールは管理者のみ・一般ユーザーはクライアントの信頼を変更可・ブロックは管理者のみで無効化/削除とは別)。主要サービス・標準との比較レビューを反映(変更を管理者のみにする案は、ユーザーが見送り)。フォルダ名を `20261227-oauth-client-trust` に改めた。2026-12-28 用語を「OAuth2クライアント」「自動信頼ルール」に戻した(他の決定は維持)。独立した設計レビュー(同じモデルの別エージェント)を実施し、指摘を反映した(下記)。
+
+- 2026-12-28 ユーザーの指示: 自動信頼ルールは、管理者のみ登録ではなく、管理者が登録でき、新しいリダイレクトURLを認識したら未信頼で自動作成される。→ ルールを1URL=1ルール、`registered`(source=admin/auto/migrated)・`initial_state_changed`・`deleted` に改め、Reactor `EnsureAutoTrustRulesOnOAuthClientRecorded` を追加。ルールのタブに「初期の信頼」「クライアント数」を出す。
+- 2026-12-28 独立設計レビューの反映: H1(`application_integration.registered` に `redirectUris` を残し、評価の入力にする)・H2(事前登録クライアント=CLIを含む、は初回の記録で信頼済み)・H3(一般ユーザーが操作できる client_id を、署名付き request か自分の連携に限る。404・スロットル)・M1(同時要求の一意制約違反を捕捉し再取得)・M2(移行: `mcp_client.updated` の改名、孤児、履歴の再構成規則、スナップショット、`registration_type`、ワークフローの過去表示を残す、旧イベントを残さない、戻し方)・M3(ブロックの限界を明記)・M4(信頼した人の氏名の表示)・L1〜L7・廃止リストと docs/10 の補足。
 
 ## 実装結果
 未着手
