@@ -41,6 +41,7 @@
 | 37 | DCR(`POST /oauth/register`)が環境変数なしで常に有効で、`registration_endpoint` が常に広告される。許可オリジンの判定が無く、任意のhttps URL(と localhost・127.0.0.1・[::1] の http)のリダイレクトで登録できる。https以外・フラグメント付き・重複・件数超過は拒否される。公開クライアントのみ・throttle・監査ログは従来どおり | PHPUnit(mcp) | 達成(mcp PHPUnit 607件・実機: 任意https 201、localhost 201、http://evil 400、registration_endpoint広告) |
 | 38 | `MCP_DCR_ENABLED`・`MCP_REDIRECT_DOMAINS`・setup-mcp-env の `dcr_enabled`/`redirect_domains`・docs/27 の関連手順・`.env.example` が削除され、残らない | grep | 達成(grep: コード・deploy・workflow・.env.exampleから削除。旧.envの値は無害) |
 | 39 | 任意のURLでDCRした未信頼クライアントの許可画面が、リダイレクトURLを主表示し、参照系のスコープしか選べない(実機) | 実機 | 達成(実機1280/375: リダイレクトURL主表示・未信頼・参照系のみ選択可) |
+| 40 | 移行の試し実行が、スナップショットを保存できなかったとき(書き込めない等)に成功と表示せず、保存先と原因を出して停止する。保存できたときは読み直して確かめてから成功と表示する | PHPUnit | 達成(PHPUnit: 保存先を塞いだ状態で試し実行が停止し診断に保存先が出る・イベント不変・続く --execute も停止。全件3487件合格)|
 
 ## 依頼にない追加(私の判断。レビューで確認してください)
 - ブロックを、トークンを失効させず、連携の無効化と同じ作り(呼び出しを403で止め、解除で復帰)にした。「失効」ではなく「止める」とした理由: 無効化・削除とは別の状態にする指示のため。

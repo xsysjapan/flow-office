@@ -289,6 +289,27 @@ class OAuthClientTrustMigrationCommandTest extends TestCase
         Storage::disk('local')->assertMissing(\App\Domain\Integration\Migration\OAuthClientTrustMigrator::SNAPSHOT_PATH);
     }
 
+    public function test_dry_run_stops_when_the_snapshot_cannot_be_saved(): void
+    {
+        $this->buildLegacyWorld();
+        $this->fakeMcp();
+        $old = $this->oldCount();
+        $before = DB::table('stored_events')->orderBy('id')->get()->map(fn ($r) => (array) $r)->all();
+        // 保存先のディレクトリをファイルで塞ぎ、書き込めない状態にする
+        Storage::disk('local')->put('oauth-client-trust-migration', 'blocker');
+
+        $this->artisan(self::COMMAND)
+            ->expectsOutputToContain('スナップショットを保存できませんでした。保存先: '.Storage::disk('local')->path(\App\Domain\Integration\Migration\OAuthClientTrustMigrator::SNAPSHOT_PATH))
+            ->assertFailed();
+
+        $this->assertSame($old, $this->oldCount());
+        $this->assertSame($before, DB::table('stored_events')->orderBy('id')->get()->map(fn ($r) => (array) $r)->all());
+        $this->artisan(self::COMMAND, ['--execute' => true])
+            ->expectsOutputToContain('スナップショットがありません')
+            ->assertFailed();
+        $this->assertSame($old, $this->oldCount());
+    }
+
     public function test_execute_requires_a_dry_run_snapshot_and_stops_when_events_increased(): void
     {
         $this->buildLegacyWorld();

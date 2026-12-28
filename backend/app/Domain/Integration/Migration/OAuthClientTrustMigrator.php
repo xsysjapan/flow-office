@@ -74,7 +74,23 @@ final class OAuthClientTrustMigrator
                 return $this->blocked($summary, ['mcpに接続できませんでした。mcpの設定(MCP_ADMIN_BASE_URL・MCP_ADMIN_SHARED_SECRET)と起動を確かめてください。何も変更していません。']);
             }
             $snapshot = ['taken_at' => now()->toIso8601String(), 'fingerprint' => $fingerprint, 'clients' => $clients];
-            Storage::disk('local')->put(self::SNAPSHOT_PATH, json_encode($snapshot, JSON_THROW_ON_ERROR));
+            $json = json_encode($snapshot, JSON_THROW_ON_ERROR);
+            $failure = null;
+            try {
+                $disk = Storage::disk('local');
+                if ($disk->put(self::SNAPSHOT_PATH, $json) !== true) {
+                    $failure = '';
+                } elseif (! $disk->exists(self::SNAPSHOT_PATH) || $disk->get(self::SNAPSHOT_PATH) !== $json) {
+                    $failure = '';
+                }
+            } catch (Throwable $e) {
+                $failure = '原因: '.$e::class.': '.$e->getMessage().'。';
+            }
+            if ($failure !== null) {
+                $path = Storage::disk('local')->path(self::SNAPSHOT_PATH);
+
+                return $this->blocked($summary, ['スナップショットを保存できませんでした。保存先: '.$path.'(storage/app/private が書き込めるか確かめてください)。'.$failure.'何も変更していません。']);
+            }
         } else {
             $raw = Storage::disk('local')->exists(self::SNAPSHOT_PATH) ? Storage::disk('local')->get(self::SNAPSHOT_PATH) : null;
             $snapshot = $raw === null ? null : json_decode($raw, true);
