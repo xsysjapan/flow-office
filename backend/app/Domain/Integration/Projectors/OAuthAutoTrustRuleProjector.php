@@ -27,6 +27,7 @@ class OAuthAutoTrustRuleProjector extends Projector
                 'source' => $event->source,
                 'created_by_user_id' => $event->createdByUserId,
                 'created_by_user_name' => $event->createdByUserName,
+                'first_client_id' => $event->firstClientId,
                 'created_at' => $event->createdAt(),
                 'initial_state_changed_by_user_id' => null,
                 'initial_state_changed_by_user_name' => null,

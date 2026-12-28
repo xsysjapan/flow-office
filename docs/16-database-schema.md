@@ -911,6 +911,7 @@ OAuth2クライアントが初めて記録されたとき(`oauth_client.recorded
 - initial_refresh_token_policy (`rotate`(既定)・`reuse`)
 - source (`admin`(管理者の登録)・`auto`(新しいURLの自動作成。未信頼・入れ替える)・`migrated`(移行))
 - created_by_user_id・created_by_user_name (登録した管理者。`auto`はnull)
+- first_client_id (string nullable。自動作成のきっかけのOAuth2クライアントのID。`registered`の`firstClientId`。管理者の登録はnull。マイグレーション`2026_12_28_000050`)
 - created_at
 - initial_state_changed_by_user_id・initial_state_changed_by_user_name・initial_state_changed_at (初期設定を最後に変えた管理者と日時。nullable)
 

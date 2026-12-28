@@ -28,7 +28,7 @@ import {
   refreshPolicyLabel,
   trustLabel,
 } from '../../utils/oauthClientState'
-import { hasRemainingError, validateRuleLabel, validateRuleRedirectUrl } from './oauthClientForm'
+import { hasRemainingError, registeredViaLabel, validateRuleLabel, validateRuleRedirectUrl } from './oauthClientForm'
 
 const RULE_FIELD_KEYS = ['redirect_url', 'label', 'initial_trusted', 'initial_refresh_token_policy'] as const
 const COPIED_MESSAGE_MS = 2000
@@ -399,16 +399,16 @@ export function OAuthAutoTrustRulesSection({ canManage }: { canManage: boolean }
         ) : (
           <>
             {/*
-            表全体の最小幅。列の最小幅の合計(リダイレクトURL 224 + 初期の信頼 88 + 初期の更新用の鍵 112 + 登録 96 + クライアント数 96 + 操作 56 = 672px)を
+            表全体の最小幅。列の最小幅の合計(リダイレクトURL 200 + 初期の信頼 88 + 初期の更新用の鍵 112 + 登録 144 + クライアント数 96 + 操作 56 = 696px)を
             表の最小幅にした。本文幅(約702px)に収まり、狭い画面では表内を横スクロールにする(表のカード表示は作らない)。
           */}
-            <Table className="min-w-[672px]">
+            <Table className="min-w-[696px]">
               <TableHeader>
                 <TableRow>
-                  <TableHead className="min-w-56 whitespace-normal">リダイレクトURL(完全一致)</TableHead>
+                  <TableHead className="min-w-[200px] whitespace-normal">リダイレクトURL(完全一致)</TableHead>
                   <TableHead className="min-w-[88px] whitespace-nowrap">初期の信頼</TableHead>
                   <TableHead className="min-w-[112px] whitespace-nowrap">初期の更新用の鍵</TableHead>
-                  <TableHead className="min-w-[96px] whitespace-nowrap">登録</TableHead>
+                  <TableHead className="min-w-[144px] whitespace-nowrap">登録</TableHead>
                   <TableHead className="min-w-[96px] whitespace-nowrap text-right">クライアント数</TableHead>
                   <TableHead className="min-w-[56px] whitespace-nowrap">操作</TableHead>
                 </TableRow>
@@ -416,7 +416,7 @@ export function OAuthAutoTrustRulesSection({ canManage }: { canManage: boolean }
               <TableBody>
                 {list.map((rule) => (
                   <TableRow key={rule.rule_id}>
-                    <TableCell className="min-w-56 whitespace-normal">
+                    <TableCell className="min-w-[200px] whitespace-normal">
                       <RedirectUrlCell url={rule.redirect_url} />
                       <div className="mt-1 break-words text-xs text-muted-foreground">名前: {rule.label}</div>
                     </TableCell>
@@ -432,11 +432,18 @@ export function OAuthAutoTrustRulesSection({ canManage }: { canManage: boolean }
                       </Badge>
                     </TableCell>
                     <TableCell
-                      className="min-w-[96px] whitespace-nowrap"
+                      className="min-w-[144px] whitespace-normal"
                       title={rule.created_by_user_name ? `登録者: ${rule.created_by_user_name}` : undefined}
                     >
                       <div>{SOURCE_LABELS[rule.source] ?? rule.source}</div>
                       <div className="text-xs text-muted-foreground">{formatShortDate(rule.created_at)}</div>
+                      {rule.source === 'auto' && (
+                        <div className="mt-1 break-words text-xs text-muted-foreground">
+                          {rule.first_client
+                            ? `きっかけ: ${rule.first_client.name}(${registeredViaLabel(rule.first_client.registered_via)})`
+                            : 'きっかけ: 不明のクライアント'}
+                        </div>
+                      )}
                     </TableCell>
                     <TableCell className="min-w-[96px] text-right tabular-nums">{rule.client_count}</TableCell>
                     <TableCell className="min-w-[56px] whitespace-nowrap">

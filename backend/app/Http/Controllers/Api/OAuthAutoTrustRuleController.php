@@ -6,6 +6,7 @@ use App\Domain\EventSourcing\CommandBus;
 use App\Domain\Integration\Commands\ChangeOAuthAutoTrustRuleInitialState;
 use App\Domain\Integration\Commands\DeleteOAuthAutoTrustRule;
 use App\Domain\Integration\Commands\RegisterOAuthAutoTrustRule;
+use App\Domain\Integration\Services\OAuthClientDirectory;
 use App\Domain\Integration\Support\McpRefreshTokenPolicy;
 use App\Domain\Integration\Support\OAuthRedirectUrl;
 use App\Http\Controllers\Controller;
@@ -29,16 +30,18 @@ class OAuthAutoTrustRuleController extends Controller
         path: '/admin/oauth-auto-trust-rules',
         operationId: 'admin.oauthAutoTrustRules.index',
         summary: '自動信頼ルールの一覧(権限 mcp_client.manage)',
-        description: '登録の古い順。client_count=そのリダイレクトURLを持つ、記録済みのOAuth2クライアントの数。source=admin(管理者の登録)・auto(新しいURLの自動作成)・migrated(移行)。',
+        description: '登録の古い順。client_count=そのリダイレクトURLを持つ、記録済みのOAuth2クライアントの数。source=admin(管理者の登録)・auto(新しいURLの自動作成)・migrated(移行)。first_client=自動作成のきっかけのクライアント({client_id, name, registered_via(admin/pre_registered/dcr)})。管理者の登録・移行のルール、記録が見つからないクライアントはnull。',
         tags: ['OAuth2クライアント'],
-        responses: [new OA\Response(response: 200, description: 'data: ルールの配列(rule_id・redirect_url・label・initial_trusted・initial_refresh_token_policy・source・created_by_user_name・created_at・client_count)')],
+        responses: [new OA\Response(response: 200, description: 'data: ルールの配列(rule_id・redirect_url・label・initial_trusted・initial_refresh_token_policy・source・created_by_user_name・created_at・client_count・first_client)')],
     )]
     public function index(): JsonResponse
     {
         $counts = $this->clientCounts();
         $rows = OAuthAutoTrustRule::query()->orderBy('created_at')->orderBy('rule_id')->get();
 
-        return response()->json(['data' => $rows->map(fn (OAuthAutoTrustRule $row) => $this->present($row, $counts[$row->rule_id] ?? 0))->values()]);
+        $clients = $this->firstClients($rows->pluck('first_client_id')->filter()->unique()->all());
+
+        return response()->json(['data' => $rows->map(fn (OAuthAutoTrustRule $row) => $this->present($row, $counts[$row->rule_id] ?? 0, $clients))->values()]);
     }
 
     #[OA\Post(
@@ -165,15 +168,38 @@ class OAuthAutoTrustRuleController extends Controller
     {
         $row = OAuthAutoTrustRule::query()->findOrFail($ruleId);
 
-        return $this->present($row, $this->clientCounts()[$ruleId] ?? 0);
+        return $this->present($row, $this->clientCounts()[$ruleId] ?? 0, $this->firstClients(array_filter([$row->first_client_id])));
     }
 
     /**
+     * きっかけのクライアント(client_id)ごとの記録済みの状態(まとめて1回で引く)。
+     *
+     * @param  array<int, string>  $clientIds
+     * @return \Illuminate\Support\Collection<string, OAuthClientState>
+     */
+    private function firstClients(array $clientIds): \Illuminate\Support\Collection
+    {
+        if ($clientIds === []) {
+            return collect();
+        }
+
+        return OAuthClientState::query()->whereIn('client_id', $clientIds)->get()->keyBy('client_id');
+    }
+
+    /**
+     * @param  \Illuminate\Support\Collection<string, OAuthClientState>  $clients
      * @return array<string, mixed>
      */
-    private function present(OAuthAutoTrustRule $row, int $clientCount): array
+    private function present(OAuthAutoTrustRule $row, int $clientCount, \Illuminate\Support\Collection $clients): array
     {
+        $first = $row->first_client_id !== null ? $clients->get($row->first_client_id) : null;
+
         return [
+            'first_client' => $first === null ? null : [
+                'client_id' => $first->client_id,
+                'name' => $first->client_name,
+                'registered_via' => OAuthClientDirectory::registeredViaOf($first),
+            ],
             'rule_id' => $row->rule_id,
             'redirect_url' => $row->redirect_url,
             'label' => $row->label,

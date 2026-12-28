@@ -3,6 +3,7 @@
 namespace App\Domain\Integration\Services;
 
 use App\Domain\Integration\Support\ApplicationClientState;
+use App\Domain\Integration\Support\OAuthClientTrustBasis;
 use App\Models\ApplicationIntegration;
 use App\Models\OAuthAutoTrustRule;
 use App\Models\OAuthClientState;
@@ -144,11 +145,24 @@ class OAuthClientDirectory
      */
     private function registeredVia(array $client, ?OAuthClientState $row): string
     {
+        return self::registeredViaOf($row, isset($client['registration_type']) ? (string) $client['registration_type'] : null);
+    }
+
+    /**
+     * 登録の経路の算出(一覧と自動信頼ルールの「きっかけのクライアント」で共通)。mcpの`registration_type`が分かればそれを使い、
+     * 分からない(mcpを引かない)ときは記録済みの状態から判別する(信頼の根拠が`pre_registered`=事前登録、それ以外=動的登録)。
+     */
+    public static function registeredViaOf(?OAuthClientState $row, ?string $registrationType = null): string
+    {
         if ($row?->registered_by_user_id !== null) {
             return 'admin';
         }
 
-        return ($client['registration_type'] ?? null) === 'dynamic' ? 'dcr' : 'pre_registered';
+        if ($registrationType !== null) {
+            return $registrationType === 'dynamic' ? 'dcr' : 'pre_registered';
+        }
+
+        return $row?->trust_basis === OAuthClientTrustBasis::PRE_REGISTERED ? 'pre_registered' : 'dcr';
     }
 
     /**

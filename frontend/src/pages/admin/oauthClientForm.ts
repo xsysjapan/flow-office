@@ -57,7 +57,12 @@ const REGISTERED_VIA_LABELS: Record<OAuthClientRegisteredVia, string> = {
 
 /** 一覧の「登録」の表示。登録の経路(`registered_via`)だけで決める。未知の値はそのまま返す。 */
 export function registrationLabel(client: OAuthClient): string {
-  return REGISTERED_VIA_LABELS[client.registered_via] ?? String(client.registered_via)
+  return registeredViaLabel(client.registered_via)
+}
+
+/** 登録の経路(`registered_via`)の表示名。未知の値はそのまま返す。 */
+export function registeredViaLabel(via: OAuthClientRegisteredVia): string {
+  return REGISTERED_VIA_LABELS[via] ?? String(via)
 }
 
 /** 編集ボタンを出せるか。DCR由来と孤児は編集できない(削除のみ)。 */

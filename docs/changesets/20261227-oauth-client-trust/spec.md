@@ -1,6 +1,6 @@
 # 認定をOAuth2クライアントの「信頼」に一本化し、自動信頼ルール・ブロックを別に持つ
 
-ステータス: 完了
+ステータス: 実装中
 受け入れ条件: [acceptance.md](./acceptance.md)
 
 ## 変更要望(原文)
@@ -170,6 +170,12 @@ https://foo.example/cb                          未信頼     入れ替える   
 19. **認定依頼のワークフロー**: 未完了の依頼は、移行コマンドが取り下げ(システム操作。業務の事実として取り下げイベントを足す)にし、件数を診断に出す。**完了済みの過去の申請(`subject_type=mcp_client`)の表示は残す**(読み取りの経路 `WorkflowRequestController::buildMcpClientTrustSubject`・`WorkflowRequestSubjectDetail`・`workflowRequests.ts` は消さない)。書き込み側(認定依頼のReactor・承認/却下/差戻しのHandlerの `MCP_CLIENT_SUBJECT_TYPE` ガード)だけを外す。
 20. 旧イベント(`mcp_client.*`・`mcp_destination.*`)は、移行後に `stored_events` に1件も残らない(再生での読み飛ばしの互換は作らない)。`config/event-sourcing.php`・`config/domain.php` の旧イベント別名・Handler対応表も削除する。権限キー `mcp_client.trust` は変えない。
 21. **実行**: 管理画面の運用コマンドから、試し実行→本実行の順(CLIだけにしない)。試し実行は、取得したmcpの一覧を**スナップショットとして保存**し、本実行は同じスナップショットを使う。停止条件(試し実行で検出): mcpに接続できない・イベントにある `client_id` がmcpの一覧に無い件数(孤児。診断に出すだけで止めない)・スナップショットの取得後にイベントが増えた(本実行の前に再取得を促す)。途中で失敗したら全て戻す(1トランザクション)。再実行は冪等。**本番の本実行は、ユーザーの許可を得てから行う**。デプロイ前に本番へ確かめるSELECTと、戻し方(旧イベントを書き換えるため、バックアップの復元)を `docs/27` に書く。
+
+### 追補(2026-12-28 ユーザーの指示): 自動信頼ルールに「どこから登録されたか」を表示する
+- 背景: 管理者登録・事前登録の信頼済みクライアントのURLにも、未信頼の自動作成ルールが並び、由来が分からず紛らわしい(ユーザーの指摘)。
+- 決定: 自動信頼ルールの一覧の「登録」に、ルールを作ったきっかけを出す。`source=auto` のルールは、きっかけのクライアント(`firstClientId`)の名前と登録経路(`registered_via`: 管理者登録/事前登録/自動(DCR))を出す(例: 「自動 · Claude Enterprise(社内)(管理者登録)のクライアントから」)。`source=admin` は管理者名、`migrated` は「移行」。きっかけのクライアントが見つからない(孤児で削除済み等)ときは「自動 · 不明のクライアントから」。
+- API: `GET /admin/oauth-auto-trust-rules` の各行に `first_client: {client_id, name, registered_via: 'admin'|'pre_registered'|'dcr'} | null` を足す(`oauth_auto_trust_rule.registered` の `firstClientId` を、ReadModel `oauth_auto_trust_rules` に新しい列 `first_client_id`(nullable)として足し(別マイグレーション。Projectorで書く。再生成で戻る)、`oauth_client_states` と `registered_via` の既存の算出で引く)。ルールの発生元が事前登録・管理者登録のクライアントでも、ルール自体の初期の信頼は未信頼のまま(仕様を変えない)。
+- 画面: タブ2の「登録」列を、1行目に「管理者」「自動」「移行」、2行目に日付、3行目(自動のみ)に小さく「きっかけ: <名前>(<登録経路>)」。列幅は実測して収める。
 
 ## 受け入れ条件
 [acceptance.md](./acceptance.md)

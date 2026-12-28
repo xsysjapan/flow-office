@@ -21,6 +21,7 @@ const museRule: OAuthAutoTrustRule = {
   created_by_user_name: '管理者 花子',
   created_at: '2026-12-27T08:10:00+09:00',
   client_count: 12,
+  first_client: null,
 }
 
 const fooRule: OAuthAutoTrustRule = {
@@ -33,6 +34,7 @@ const fooRule: OAuthAutoTrustRule = {
   created_by_user_name: null,
   created_at: '2026-12-27T09:00:00+09:00',
   client_count: 1,
+  first_client: { client_id: 'c-foo', name: 'Fooアプリ', registered_via: 'dcr' },
 }
 
 function renderSection(canManage = true) {
@@ -88,6 +90,30 @@ describe('OAuthAutoTrustRulesSection', () => {
     expect(within(foo).getByText('未信頼')).toBeInTheDocument()
     expect(within(foo).getByText('入れ替える')).toBeInTheDocument()
     expect(within(foo).getByText('自動')).toBeInTheDocument()
+  })
+
+  it('shows the trigger client with its registration route only for auto rules', async () => {
+    const via = (registered_via: 'admin' | 'pre_registered' | 'dcr', n: number): OAuthAutoTrustRule => ({
+      ...fooRule,
+      rule_id: `r${n}`,
+      redirect_url: `https://r${n}.example/cb`,
+      first_client: { client_id: `c${n}`, name: `名前${n}`, registered_via },
+    })
+    spyRules([
+      via('admin', 1),
+      via('pre_registered', 2),
+      via('dcr', 3),
+      { ...fooRule, rule_id: 'r4', redirect_url: 'https://r4.example/cb', first_client: null },
+      { ...museRule, first_client: { client_id: 'cm', name: '無視される', registered_via: 'admin' } },
+    ])
+    renderSection()
+    await screen.findByText('https://r1.example/cb')
+
+    expect(within(rowOf('https://r1.example/cb')).getByText('きっかけ: 名前1(管理者)')).toBeInTheDocument()
+    expect(within(rowOf('https://r2.example/cb')).getByText('きっかけ: 名前2(事前登録)')).toBeInTheDocument()
+    expect(within(rowOf('https://r3.example/cb')).getByText('きっかけ: 名前3(自動(DCR))')).toBeInTheDocument()
+    expect(within(rowOf('https://r4.example/cb')).getByText('きっかけ: 不明のクライアント')).toBeInTheDocument()
+    expect(within(rowOf(museRule.redirect_url)).queryByText(/きっかけ/)).not.toBeInTheDocument()
   })
 
   it('copies the redirect URL', async () => {

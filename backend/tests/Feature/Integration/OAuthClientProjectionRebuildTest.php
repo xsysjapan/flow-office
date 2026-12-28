@@ -91,6 +91,8 @@ class OAuthClientProjectionRebuildTest extends TestCase
         $before = $this->snapshot();
         $this->assertCount(2, $before['oauth_client_states']);
         $this->assertCount(2, $before['oauth_auto_trust_rules']);
+        // きっかけのクライアント(first_client_id)も再生成で同じ: 管理者登録のルールはnull、自動作成のルールはクライアントのID。
+        $this->assertEqualsCanonicalizing([null, 'client-b'], array_column($before['oauth_auto_trust_rules'], 'first_client_id'));
 
         DB::table('oauth_client_states')->delete();
         DB::table('oauth_auto_trust_rules')->delete();

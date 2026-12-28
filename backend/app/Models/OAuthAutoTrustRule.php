@@ -12,7 +12,7 @@ use Illuminate\Database\Eloquent\Model;
  */
 #[Fillable([
     'rule_id', 'redirect_url', 'label', 'initial_trusted', 'initial_refresh_token_policy', 'source',
-    'created_by_user_id', 'created_by_user_name', 'created_at',
+    'created_by_user_id', 'created_by_user_name', 'first_client_id', 'created_at',
     'initial_state_changed_by_user_id', 'initial_state_changed_by_user_name', 'initial_state_changed_at',
 ])]
 class OAuthAutoTrustRule extends Model

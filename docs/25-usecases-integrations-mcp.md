@@ -336,7 +336,7 @@ mcpは、この403(`integration_disabled`)では連携を失効させない(`doc
 
 管理者(権限`mcp_client.trust`(global)。ルートは`/admin`配下):
 - `POST /admin/oauth-clients/{clientId}/block`・`DELETE /admin/oauth-clients/{clientId}/block`(ブロック・ブロック解除。本文`{note?}`)
-- `GET /admin/oauth-auto-trust-rules`(一覧。権限`mcp_client.manage`。`rule_id`・`redirect_url`・`label`・`initial_trusted`・`initial_refresh_token_policy`・`source`・`created_by_user_name`・`created_at`・`client_count`)
+- `GET /admin/oauth-auto-trust-rules`(一覧。権限`mcp_client.manage`。`rule_id`・`redirect_url`・`label`・`initial_trusted`・`initial_refresh_token_policy`・`source`・`created_by_user_name`・`created_at`・`client_count`・`first_client`(自動作成のきっかけのクライアント`{client_id, name, registered_via(admin/pre_registered/dcr)}`。管理者の登録・移行のルール、記録が見つからないクライアントはnull。POST/PATCHの応答も同じ形))
 - `POST /admin/oauth-auto-trust-rules`(登録。`redirect_url`・`label`・`initial_trusted`(既定true)・`initial_refresh_token_policy`(既定`rotate`)。すでにあるURLは422)・`PATCH /admin/oauth-auto-trust-rules/{ruleId}`(初期設定の変更)・`DELETE /admin/oauth-auto-trust-rules/{ruleId}`
 - `GET /admin/oauth-clients`(UC-I009)の各行に`client_state`(信頼・ブロック・根拠・更新用の鍵・信頼の変更者・日時・未接続のときの`rule_match`)を含む。
 

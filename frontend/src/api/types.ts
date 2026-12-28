@@ -1869,6 +1869,8 @@ export interface OAuthAutoTrustRule {
   created_at: string;
   /** このルールのリダイレクトURLを持つOAuth2クライアントの数。 */
   client_count: number;
+  /** このルールが作られるきっかけになったOAuth2クライアント。見つからない(削除済み等)ときはnull。 */
+  first_client: { client_id: string; name: string; registered_via: OAuthClientRegisteredVia } | null;
 }
 
 /** 管理者向けOAuth2クライアントの登録方法(dynamic=DCRによる自動登録、pre_registered=管理者・CLIによる事前登録)。`unknown`は管理側に残っていて(孤児)登録情報が無いもの。 */
