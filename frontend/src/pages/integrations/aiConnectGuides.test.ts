@@ -43,6 +43,15 @@ describe('connection URL placement', () => {
   })
 })
 
+describe('admin connection URL', () => {
+  it.each(['claude', 'chatgpt'] as const)('shows the copyable MCP URL in step 1 for %s', (service) => {
+    const first = getEmployeeGuide(service, options)[0]
+    expect(first.copyValues).toEqual([
+      { label: '接続用URL(管理者がコネクターを登録するときに入力します)', value: MCP_URL },
+    ])
+  })
+})
+
 describe('guide content', () => {
   const allGuides = services.flatMap((service) => [
     ...getEmployeeGuide(service, options),

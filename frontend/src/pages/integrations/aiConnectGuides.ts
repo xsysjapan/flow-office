@@ -20,12 +20,15 @@ export const MUSE_REDIRECT_URI = 'https://agent.meta.ai/api/hatch/oauth/callback
 
 type GuideOptions = { mcpUrl: string }
 
-const ADMIN_CONFIRM_STEP: GuideStep = {
-  title: '会社でコネクターが登録済みか確認',
-  body: [
-    'あなたの会社で管理者がflow-officeのコネクターを登録済みか確認します。',
-    'まだの場合は、管理者に、flow-officeのコネクターの登録を依頼してください(管理者は、接続用URLをコネクターのMCP URLに入力するだけで登録できます)。',
-  ],
+function adminConfirmStep(mcpUrl: string): GuideStep {
+  return {
+    title: '会社でコネクターが登録済みか確認',
+    body: [
+      'あなたの会社で管理者がflow-officeのコネクターを登録済みか確認します。',
+      'まだの場合は、管理者に、flow-officeのコネクターの登録を依頼してください(管理者は、接続用URLをコネクターのMCP URLに入力するだけで登録できます)。',
+    ],
+    copyValues: [{ label: '接続用URL(管理者がコネクターを登録するときに入力します)', value: mcpUrl }],
+  }
 }
 
 /** 社員向けの手順(管理者が組織に登録済みのサービスは管理者登録の確認から始める)。 */
@@ -41,7 +44,7 @@ export function getEmployeeGuide(service: ServiceKey, { mcpUrl }: GuideOptions):
   switch (service) {
     case 'claude':
       return [
-        ADMIN_CONFIRM_STEP,
+        adminConfirmStep(mcpUrl),
         {
           title: 'Claudeで接続する',
           body: [
@@ -56,7 +59,7 @@ export function getEmployeeGuide(service: ServiceKey, { mcpUrl }: GuideOptions):
       ]
     case 'chatgpt':
       return [
-        ADMIN_CONFIRM_STEP,
+        adminConfirmStep(mcpUrl),
         {
           title: 'ChatGPTで接続する',
           body: ['ChatGPTで flow-office を接続し、会社アカウントでログインします。'],

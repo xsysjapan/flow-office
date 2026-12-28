@@ -197,6 +197,9 @@ describe('MyIntegrationsPage', () => {
     const dialog = await openWizard(user, 'Claude')
     expect(within(dialog).getByText('画面名・ボタン名は各社の更新で異なる場合があります(実機未確認)')).toBeInTheDocument()
     expect(within(dialog).getByText('ステップ 1/3: 会社でコネクターが登録済みか確認')).toBeInTheDocument()
+    expect(
+      within(dialog).getByRole('group', { name: '接続用URL(管理者がコネクターを登録するときに入力します)' }),
+    ).toHaveTextContent(getMcpEndpointUrl())
 
     await user.click(within(dialog).getByRole('button', { name: '次へ' }))
     expect(within(dialog).getByText('ステップ 2/3: Claudeで接続する')).toBeInTheDocument()

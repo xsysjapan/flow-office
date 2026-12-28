@@ -34,13 +34,13 @@
 | 30 | 自動信頼ルールの一覧に、自動作成のきっかけ(クライアント名・登録経路: 管理者登録/事前登録/自動(DCR))が出る。管理者登録・事前登録・DCRの3種で正しく出る。きっかけが見つからないときは「不明のクライアントから」 | PHPUnit+実画面 | 達成(PHPUnit 3484件+実画面。1280pxで表が702pxに収まり、きっかけと登録経路が出る) |
 | 31 | 機密クライアントがブロックされたときの挙動(新しい許可の拒否・既存連携の呼び出し停止・リフレッシュ・解除で復帰)が公開クライアントと同じ | 実機 | 達成(実機。機密クライアントも公開と同じ。機密はブロック中・無効化中も同じ鍵) |
 | 32 | 過去の認定依頼の申請(`subject_type=mcp_client`)の詳細画面が崩れず、旧い語のまま読み取れる | 実画面 | 達成(実画面。完了済みの申請は警告を出さず、承認待ちのときだけ出す) |
-| 33 | 画面・APIの文言・docs・MCPの文言に「更新用の鍵」「入れ替える」「入れ替えない」が残らない(シフト交換など無関係な「入れ替え」と、API値 rotate/reuse を除く)。「リフレッシュトークン」「毎回更新」「固定」「固定(機密)」で統一されている | grep+実画面 | 未確認 |
-| 34 | 「AI連携の設定」画面(`/admin/ai-connect`)・メニュー項目・リンク・管理者向けの手順データが削除され、`/admin/ai-connect` にアクセスしても画面が出ない(未定義のルート)。「API・MCP連携」の社員向けの手順は動く | 実画面+grep | 未確認 |
-| 35 | 権限キーが `oauth_client.manage`・`oauth_client.trust` に統一され、旧キー(`mcp_client.manage`・`mcp_client.trust`)が backend・frontend・docs・テストに残らない(変更セットの履歴・改名マイグレーションの対応表を除く)。ロールなどの権限が、改名後も同じ人に同じ権限として働く(画面・APIの出し分けが変わらない) | PHPUnit+grep+実画面 | 未確認 |
-| 36 | 改名マイグレーションが、`permissions` の行をIDを保って新キーへ改名する。ロールへの付与(`permission_role`)が移行前後で同一で、旧キーの行が残らない。再実行で同じ結果(冪等)。新キーの行が先にある場合は付与が新しい行へ移り旧行が消える | PHPUnit | 未確認 |
-| 37 | DCR(`POST /oauth/register`)が環境変数なしで常に有効で、`registration_endpoint` が常に広告される。許可オリジンの判定が無く、任意のhttps URL(と localhost・127.0.0.1・[::1] の http)のリダイレクトで登録できる。https以外・フラグメント付き・重複・件数超過は拒否される。公開クライアントのみ・throttle・監査ログは従来どおり | PHPUnit(mcp) | 未確認 |
-| 38 | `MCP_DCR_ENABLED`・`MCP_REDIRECT_DOMAINS`・setup-mcp-env の `dcr_enabled`/`redirect_domains`・docs/27 の関連手順・`.env.example` が削除され、残らない | grep | 未確認 |
-| 39 | 任意のURLでDCRした未信頼クライアントの許可画面が、リダイレクトURLを主表示し、参照系のスコープしか選べない(実機) | 実機 | 未確認 |
+| 33 | 画面・APIの文言・docs・MCPの文言に「更新用の鍵」「入れ替える」「入れ替えない」が残らない(シフト交換など無関係な「入れ替え」と、API値 rotate/reuse を除く)。「リフレッシュトークン」「毎回更新」「固定」「固定(機密)」で統一されている | grep+実画面 | 達成(grep・実画面1280/375。社員向け手順のClaude・ChatGPT手順1に接続用URLのコピー表示を追加し実機確認) |
+| 34 | 「AI連携の設定」画面(`/admin/ai-connect`)・メニュー項目・リンク・管理者向けの手順データが削除され、`/admin/ai-connect` にアクセスしても画面が出ない(未定義のルート)。「API・MCP連携」の社員向けの手順は動く | 実画面+grep | 達成(画面・ルート・メニュー・リンク・管理者向け手順を削除。/admin/ai-connect はホームへ戻る。実機確認) |
+| 35 | 権限キーが `oauth_client.manage`・`oauth_client.trust` に統一され、旧キー(`mcp_client.manage`・`mcp_client.trust`)が backend・frontend・docs・テストに残らない(変更セットの履歴・改名マイグレーションの対応表を除く)。ロールなどの権限が、改名後も同じ人に同じ権限として働く(画面・APIの出し分けが変わらない) | PHPUnit+grep+実画面 | 達成(PHPUnit・grep・実機: 管理者は操作可、一般社員は403・ホームへ戻る) |
+| 36 | 改名マイグレーションが、`permissions` の行をIDを保って新キーへ改名する。ロールへの付与(`permission_role`)が移行前後で同一で、旧キーの行が残らない。再実行で同じ結果(冪等)。新キーの行が先にある場合は付与が新しい行へ移り旧行が消える | PHPUnit | 達成(PHPUnit・実機: 旧キー付与のDBでmigrateして同じID・ロールへの付与を保持) |
+| 37 | DCR(`POST /oauth/register`)が環境変数なしで常に有効で、`registration_endpoint` が常に広告される。許可オリジンの判定が無く、任意のhttps URL(と localhost・127.0.0.1・[::1] の http)のリダイレクトで登録できる。https以外・フラグメント付き・重複・件数超過は拒否される。公開クライアントのみ・throttle・監査ログは従来どおり | PHPUnit(mcp) | 達成(mcp PHPUnit 607件・実機: 任意https 201、localhost 201、http://evil 400、registration_endpoint広告) |
+| 38 | `MCP_DCR_ENABLED`・`MCP_REDIRECT_DOMAINS`・setup-mcp-env の `dcr_enabled`/`redirect_domains`・docs/27 の関連手順・`.env.example` が削除され、残らない | grep | 達成(grep: コード・deploy・workflow・.env.exampleから削除。旧.envの値は無害) |
+| 39 | 任意のURLでDCRした未信頼クライアントの許可画面が、リダイレクトURLを主表示し、参照系のスコープしか選べない(実機) | 実機 | 達成(実機1280/375: リダイレクトURL主表示・未信頼・参照系のみ選択可) |
 
 ## 依頼にない追加(私の判断。レビューで確認してください)
 - ブロックを、トークンを失効させず、連携の無効化と同じ作り(呼び出しを403で止め、解除で復帰)にした。「失効」ではなく「止める」とした理由: 無効化・削除とは別の状態にする指示のため。

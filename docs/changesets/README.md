@@ -167,7 +167,7 @@
 | [20261227-refresh-attempt-log](./20261227-refresh-attempt-log/spec.md) | リフレッシュ要求の詳細な記録(Museの再送の原因調査用。DBのみ・画面なし) | 完了 |
 | [20261227-confidential-client-refresh](./20261227-confidential-client-refresh/spec.md) | 機密クライアントのリフレッシュトークンは入れ替えない(Museを機密クライアントとして扱う) | 完了 |
 | [20261227-oauth-client-auth-method](./20261227-oauth-client-auth-method/spec.md) | OAuthクライアントの認証方式の明示・DCRの要求の記録と置き換え | 完了 |
-| [20261227-oauth-client-trust](./20261227-oauth-client-trust/spec.md) | 認定をOAuth2クライアントの「信頼」に一本化し、自動信頼ルール・ブロックを別に持つ | 実装中 |
+| [20261227-oauth-client-trust](./20261227-oauth-client-trust/spec.md) | 認定をOAuth2クライアントの「信頼」に一本化し、自動信頼ルール・ブロックを別に持つ | 完了 |
 | [20261227-client-refresh-policy](./20261227-client-refresh-policy/spec.md) | クライアントごとのリフレッシュトークンの扱い(環境変数案。`20261227-trusted-destination` に置き換え) | 廃止 |
 | [20261227-trusted-destination](./20261227-trusted-destination/spec.md) | 認定を接続先(リダイレクトURI)単位にし、リフレッシュトークンの扱いを認定アプリ画面で設定する | 完了 |
 | [20261226-punch-duplicate-recorded-event](./20261226-punch-duplicate-recorded-event/spec.md) | 旧システム移行で重複した打刻の記録イベントを取り除く(打刻移行に組み込み) | 完了(本番の実行はデプロイ後、許可を得て) |
