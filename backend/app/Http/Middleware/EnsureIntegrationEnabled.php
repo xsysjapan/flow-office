@@ -3,6 +3,7 @@
 namespace App\Http\Middleware;
 
 use App\Domain\Integration\Exceptions\OAuthClientBlockedException;
+use App\Domain\Integration\Services\RefreshTokenPolicyResolver;
 use App\Models\ApplicationIntegration;
 use App\Models\OAuthClientState;
 use App\Models\User;
@@ -37,16 +38,25 @@ final class EnsureIntegrationEnabled
 
             if ($integration !== null) {
                 if ($this->isBlockedClient($integration->client_id)) {
-                    return response()->json(['message' => 'このOAuth2クライアントはブロックされています。管理者に確認してください。', 'error_code' => OAuthClientBlockedException::ERROR_CODE], 403);
+                    return response()->json(['message' => 'このOAuth2クライアントはブロックされています。管理者に確認してください。', 'error_code' => OAuthClientBlockedException::ERROR_CODE, 'refresh_token_policy' => $this->policyOf($integration)], 403);
                 }
 
                 if ($integration->status === 'disabled') {
-                    return response()->json(['message' => 'この連携は無効化されています。', 'error_code' => 'integration_disabled'], 403);
+                    return response()->json(['message' => 'この連携は無効化されています。', 'error_code' => 'integration_disabled', 'refresh_token_policy' => $this->policyOf($integration)], 403);
                 }
             }
         }
 
         return $next($request);
+    }
+
+    /**
+     * 停止中の応答にも更新用の鍵の扱いを載せる(`/access/me`の200と同じ値。クライアント不明は null)。
+     * mcpはこれを読んでリフレッシュの入れ替えを決めるため、ブロック・無効化の間も扱いを変えない(解除後に古い鍵が失効するのを防ぐ)。
+     */
+    private function policyOf(ApplicationIntegration $integration): ?string
+    {
+        return app(RefreshTokenPolicyResolver::class)->resolve($integration->client_id);
     }
 
     private function integrationOf(PersonalAccessToken $token): ?ApplicationIntegration

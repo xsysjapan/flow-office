@@ -418,15 +418,27 @@ class OAuthClientTrustScenarioTest extends TestCase
         $this->callWith($linked['token'])->assertForbidden()->assertJsonPath('error_code', 'integration_disabled');
     }
 
-    public function test_the_blocked_response_has_the_same_shape_as_the_disabled_response(): void
+    public function test_the_blocked_and_disabled_responses_have_the_same_shape_and_carry_the_refresh_policy(): void
     {
         $user = $this->employee();
         $linked = $this->link($user);
-        $this->as($this->admin())->postJson('/api/admin/oauth-clients/client-1/block')->assertOk();
+        $admin = $this->admin();
+        $this->as($user)->patchJson('/api/oauth-clients/client-1/refresh-policy', ['refresh_token_policy' => 'reuse'])->assertOk();
 
-        $body = $this->callWith($linked['token'])->assertForbidden()->json();
+        $this->as($admin)->postJson('/api/admin/oauth-clients/client-1/block')->assertOk();
+        $blocked = $this->callWith($linked['token'])->assertForbidden()->json();
+        $this->assertEqualsCanonicalizing(['error_code', 'message', 'refresh_token_policy'], array_keys($blocked));
+        $this->assertSame('reuse', $blocked['refresh_token_policy'], 'ブロック中も更新用の鍵の扱いは変わらない');
 
-        $this->assertEqualsCanonicalizing(['error_code', 'message'], array_keys($body));
+        $this->as($admin)->deleteJson('/api/admin/oauth-clients/client-1/block')->assertOk();
+        app(CommandBus::class)->dispatch(new DisableIntegration(integrationId: $linked['integration_id'], disabledByUserId: $user->id));
+        $disabled = $this->callWith($linked['token'])->assertForbidden()->json();
+        $this->assertEqualsCanonicalizing(['error_code', 'message', 'refresh_token_policy'], array_keys($disabled));
+        $this->assertSame('reuse', $disabled['refresh_token_policy']);
+
+        // 扱いを変えると、停止中の応答にも次から反映される。クライアント不明(client_idなし)の連携は null。
+        $this->as($user)->patchJson('/api/oauth-clients/client-1/refresh-policy', ['refresh_token_policy' => 'rotate'])->assertOk();
+        $this->assertSame('rotate', $this->callWith($linked['token'])->assertForbidden()->json('refresh_token_policy'));
     }
 
     public function test_deleting_a_blocked_client_still_revokes_its_integrations(): void

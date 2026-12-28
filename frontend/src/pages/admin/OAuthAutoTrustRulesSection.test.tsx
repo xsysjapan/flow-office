@@ -81,6 +81,7 @@ describe('OAuthAutoTrustRulesSection', () => {
     expect(within(muse).getByText('信頼済み')).toBeInTheDocument()
     expect(within(muse).getByText('入れ替えない')).toBeInTheDocument()
     expect(within(muse).getByText('管理者')).toBeInTheDocument()
+    expect(within(muse).getByText('管理者').closest('td')).toHaveAttribute('title', '登録者: 管理者 花子')
     expect(within(muse).getByText('12')).toBeInTheDocument()
     expect(within(muse).getByText('名前: Muse')).toBeInTheDocument()
     const foo = rowOf(fooRule.redirect_url)

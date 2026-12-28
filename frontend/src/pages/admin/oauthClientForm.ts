@@ -1,5 +1,5 @@
 import { ApiError } from '../../api/client'
-import type { OAuthClient, OAuthClientRegistrationType, OAuthClientTokenEndpointAuthMethod } from '../../api/types'
+import type { OAuthClient, OAuthClientRegisteredVia, OAuthClientRegistrationType, OAuthClientTokenEndpointAuthMethod } from '../../api/types'
 
 export const NAME_MAX_LENGTH = 255
 export const REDIRECT_URI_MAX_COUNT = 10
@@ -40,13 +40,24 @@ export function clientTypeLabel(method: OAuthClientTokenEndpointAuthMethod | nul
 }
 
 const REGISTRATION_TYPE_LABELS: Record<OAuthClientRegistrationType, string> = {
-  pre_registered: '管理者',
+  pre_registered: '事前登録',
   dynamic: '自動(DCR)',
   unknown: '不明',
 }
 
 export function registrationTypeLabel(type: OAuthClientRegistrationType): string {
   return REGISTRATION_TYPE_LABELS[type]
+}
+
+const REGISTERED_VIA_LABELS: Record<OAuthClientRegisteredVia, string> = {
+  dcr: '自動(DCR)',
+  admin: '管理者',
+  pre_registered: '事前登録',
+}
+
+/** 一覧の「登録」の表示。登録の経路(`registered_via`)だけで決める。未知の値はそのまま返す。 */
+export function registrationLabel(client: OAuthClient): string {
+  return REGISTERED_VIA_LABELS[client.registered_via] ?? String(client.registered_via)
 }
 
 /** 編集ボタンを出せるか。DCR由来と孤児は編集できない(削除のみ)。 */

@@ -23,7 +23,7 @@ class EffectiveAccessController extends Controller
         tags: ['認証'],
         responses: [
             new OA\Response(response: 200, description: 'features・permissions・global_permissions・explanation・token_scopes・refresh_token_policy(rotate|reuse|null)'),
-            new OA\Response(response: 403, description: 'アカウントが利用できない(退職・無効化・停止・承認待ち)。本文に`error_code: "account_inactive"`を含む。機能・権限不足の403には`error_code`は付かない'),
+            new OA\Response(response: 403, description: '連携の停止(`error_code: "client_blocked"`・`"integration_disabled"`。本文に`refresh_token_policy`(rotate|reuse|null)を含む)か、アカウントが利用できない(退職・無効化・停止・承認待ち)。本文に`error_code: "account_inactive"`を含む。機能・権限不足の403には`error_code`は付かない'),
         ],
     )]
     public function __invoke(Request $request, EffectiveAccessResolver $resolver, RefreshTokenPolicyResolver $refreshTokenPolicy): JsonResponse

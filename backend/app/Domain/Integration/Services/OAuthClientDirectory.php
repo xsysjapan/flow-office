@@ -44,7 +44,7 @@ class OAuthClientDirectory
         $items = [];
         foreach ($clients as $client) {
             $clientId = (string) $client['client_id'];
-            $items[] = $this->item($client, $this->stateOf($client, $recorded->get($clientId), $rules), $counts[$clientId] ?? 0);
+            $items[] = $this->item($client, $this->stateOf($client, $recorded->get($clientId), $rules), $counts[$clientId] ?? 0, $recorded->get($clientId));
         }
 
         // mcpに無く、backendに連携・記録だけが残るclient_id(孤児)。
@@ -67,6 +67,8 @@ class OAuthClientDirectory
                 'is_confidential' => false,
                 'token_endpoint_auth_method' => null,
                 'registration_type' => 'unknown',
+                // mcpに無い孤児は登録の種別が分からない。管理画面の登録の記録があれば admin、無ければ動的登録(dcr)として扱う。
+                'registered_via' => $row?->registered_by_user_id !== null ? 'admin' : 'dcr',
                 'client_state' => $state->toArray(),
                 'integration_count' => $counts[$clientId] ?? 0,
                 'created_at' => null,
@@ -135,6 +137,21 @@ class OAuthClientDirectory
     }
 
     /**
+     * 登録の経路。`admin`=管理画面の登録(`oauth_client.registered`がある)、`pre_registered`=mcpの事前登録でregisteredが無いもの(CLI)、
+     * `dcr`=mcpの動的登録(`registration_type=dynamic`)。
+     *
+     * @param  array<string, mixed>  $client
+     */
+    private function registeredVia(array $client, ?OAuthClientState $row): string
+    {
+        if ($row?->registered_by_user_id !== null) {
+            return 'admin';
+        }
+
+        return ($client['registration_type'] ?? null) === 'dynamic' ? 'dcr' : 'pre_registered';
+    }
+
+    /**
      * @param  array<string, mixed>  $client
      */
     private function withConfidential(ApplicationClientState $state, array $client): ApplicationClientState
@@ -150,7 +167,7 @@ class OAuthClientDirectory
      * @param  array<string, mixed>  $client
      * @return array<string, mixed>
      */
-    private function item(array $client, ApplicationClientState $state, int $integrationCount): array
+    private function item(array $client, ApplicationClientState $state, int $integrationCount, ?OAuthClientState $row = null): array
     {
         return [
             'client_id' => (string) $client['client_id'],
@@ -159,6 +176,7 @@ class OAuthClientDirectory
             'is_confidential' => (bool) ($client['is_confidential'] ?? false),
             'token_endpoint_auth_method' => (string) $client['token_endpoint_auth_method'],
             'registration_type' => (string) ($client['registration_type'] ?? 'unknown'),
+            'registered_via' => $this->registeredVia($client, $row),
             'client_state' => $this->withConfidential($state, $client)->toArray(),
             'integration_count' => $integrationCount,
             'created_at' => isset($client['created_at']) ? (string) $client['created_at'] : null,

@@ -278,6 +278,7 @@ mcpは、この403(`integration_disabled`)では連携を失効させない(`doc
 - すでにある連携: トークンは残り、更新(リフレッシュ)はできるが、API・MCPの呼び出しは403(`error_code=client_blocked`。「このOAuth2クライアントはブロックされています。管理者に確認してください。」)で止める
   (`EnsureIntegrationEnabled`が、連携の無効化の判定と同じ位置で、`oauth_client_states`を`client_id`(主キー)で引く1クエリで判定する。`client_blocked`と`integration_disabled`が両方あるときは`client_blocked`を優先)。
   mcpは`client_blocked`を`integration_disabled`と同じ扱い(トークンを失効させず、専用の文言)にする。
+- ブロック中のリフレッシュでも、更新用の鍵の扱いは変わらない。403(`client_blocked`・`integration_disabled`)の本文にも、`/access/me`の200と同じ`refresh_token_policy`(`rotate`|`reuse`|null)を載せ、mcpはこれで入れ替えを決める(読めなければ入れ替えてしまい、解除後に古い鍵が失効するため)。
 - ブロックを解除すると、再接続なしで元に戻る。
 
 | 操作 | 対象 | 誰が | 戻せるか |

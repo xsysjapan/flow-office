@@ -32,7 +32,7 @@ class OAuthClientController extends Controller
         description: 'mcpのクライアント一覧に、OAuth2クライアントの状態(client_state。信頼・ブロック・更新用の鍵の扱い。未記録のクライアントは recorded=false と自動信頼ルールの評価の予測 rule_match)と連携数(integration_count。有効・無効化中の連携)を付けて返す。mcpに無く、backendに連携・記録だけが残るものは is_orphan=true で返す(削除で掃除できる)。ページングなし・名前昇順。mcpに接続できなければ422。',
         tags: ['OAuth2クライアント'],
         responses: [
-            new OA\Response(response: 200, description: 'data: OAuth2クライアントの配列(client_id・name・redirect_uris・is_confidential・token_endpoint_auth_method・registration_type・client_state・integration_count・created_at・is_orphan)。token_endpoint_auth_methodはmcpの認証方式(none・client_secret_basic・client_secret_post)で、mcpに無い孤児はnull'),
+            new OA\Response(response: 200, description: 'data: OAuth2クライアントの配列(client_id・name・redirect_uris・is_confidential・token_endpoint_auth_method・registration_type・registered_via(admin|pre_registered|dcr。admin=管理画面の登録、pre_registered=mcpの事前登録でregisteredなし(CLI)、dcr=動的登録)・client_state・integration_count・created_at・is_orphan)。token_endpoint_auth_methodはmcpの認証方式(none・client_secret_basic・client_secret_post)で、mcpに無い孤児はnull'),
             new OA\Response(response: 403, description: '権限 mcp_client.manage が無い'),
             new OA\Response(response: 422, description: 'MCPが未設定・接続できない'),
         ],

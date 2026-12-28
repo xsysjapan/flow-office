@@ -59,6 +59,7 @@ class OAuthClientProjector extends Projector
                 'blocked' => false,
                 'refresh_token_policy' => $event->refreshTokenPolicy,
                 'is_confidential' => $event->isConfidential,
+                'registered_by_user_id' => $event->registeredByUserId,
                 'recorded_at' => $event->createdAt(),
                 'trusted_changed_by_user_id' => $event->trusted ? $event->registeredByUserId : null,
                 'trusted_changed_by_user_name' => $event->trusted ? $event->registeredByUserName : null,

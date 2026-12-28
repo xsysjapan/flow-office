@@ -28,6 +28,8 @@ use Illuminate\Support\Collection;
  * - (registeredが無いクライアントの最初の旧イベントの位置) -> oauth_client.recorded(事前登録=pre_registered信頼済み。それ以外は移行後のルールの評価)
  * - mcp_client.updated -> oauth_client.updated / mcp_client.deleted -> oauth_client.deleted
  * - mcp_client.trusted / untrusted -> oauth_client.trusted / untrusted(basis=migrated。状態が変わらないものは作らない)
+ * - 移行後の信頼が旧い規則の実効判定(事前登録 または クライアントの認定 または 全URLが認定済みの接続先)と違うクライアントには、
+ *   差を埋める oauth_client.trusted / untrusted(basis=migrated)を、そのクライアントの集約の最後に足す(現在の状態をそのまま引き継ぐ)
  * - mcp_client.trust_requested -> 作らない(取り下げはワークフロー側)
  * - mcp_destination.trusted -> oauth_auto_trust_rule.registered(initialTrusted=true・source=migrated。更新用の鍵は同じ信頼の期間の最後の値)
  * - mcp_destination.untrusted -> oauth_auto_trust_rule.deleted / mcp_destination.refresh_policy_changed -> registeredに畳む
@@ -58,7 +60,7 @@ final class OAuthClientTrustHistoryBuilder
         $problems = [];
         $counts = [
             'old_events' => 0, 'targets' => 0, 'recorded' => 0, 'admin_registered' => 0, 'orphans' => 0, 'never_seen' => 0,
-            'already_new_style' => 0, 'deleted_clients' => 0, 'trust_requested_dropped' => 0, 'redundant_trust_events_skipped' => 0, 'trust_events_dropped_to_keep_judgment' => 0,
+            'already_new_style' => 0, 'deleted_clients' => 0, 'trust_requested_dropped' => 0, 'redundant_trust_events_skipped' => 0, 'trust_events_dropped_to_keep_judgment' => 0, 'trust_events_added_to_keep_judgment' => 0,
             'rules_migrated' => 0, 'rules_deleted' => 0, 'rules_auto_created' => 0, 'invalid_destination_rows' => 0,
             'integrations_rewritten' => 0, 'integrations_without_client_id' => 0,
         ];
@@ -91,7 +93,7 @@ final class OAuthClientTrustHistoryBuilder
         $planned = [];
 
         // 1. 接続先 -> 自動信頼ルール
-        [$finalRules, $ruleLastRow] = $this->planRules($destinationRows, $existingAggregates, $planned, $counts, $problems, $affected);
+        [$finalRules, $ruleLastRow, $ruleTrustRow] = $this->planRules($destinationRows, $existingAggregates, $planned, $counts, $problems, $affected);
         $evalRules = new Collection;
         foreach ($finalRules as $ruleId => $rule) {
             $evalRules->put($ruleId, (new OAuthAutoTrustRule)->forceFill([
@@ -293,6 +295,48 @@ final class OAuthClientTrustHistoryBuilder
             }
             $affected[$clientId] = true;
 
+            // 現在の状態をそのまま引き継ぐ: 移行後の信頼が旧い規則の判定と違うときは、差を埋めるイベントを足す(止めない)。
+            if (! $deleted) {
+                $expectedTrusted = $this->expectation($clientId, $uris, $preRegistered, $name, $oldTrusted, $finalRules, null)['expected_trusted'];
+                if ($trusted !== $expectedTrusted) {
+                    $lastRow = $first;
+                    foreach ($rows as $row) {
+                        if ($row['id'] > $lastRow['id']) {
+                            $lastRow = $row;
+                        }
+                    }
+                    $fp = $first['properties'];
+                    $actorId = (string) ($fp['registeredByUserId'] ?? $fp['trustedByUserId'] ?? '');
+                    $actorName = (string) ($userNames[$actorId] ?? $fp['trustedByUserName'] ?? '');
+                    $at = $lastRow;
+                    if ($expectedTrusted) {
+                        // 旧い判定の根拠(認定済みの接続先の最後の認定イベント)の認定者を使う。無ければ最初のイベントの操作者。
+                        $basisRow = null;
+                        if (! $preRegistered) {
+                            foreach ($uris as $uri) {
+                                $normalized = OAuthRedirectUrl::normalize($uri);
+                                $r = $normalized === null ? null : ($ruleTrustRow[OAuthRedirectUrl::ruleId($normalized)] ?? null);
+                                if ($r !== null && ($basisRow === null || $r['id'] > $basisRow['id'])) {
+                                    $basisRow = $r;
+                                }
+                            }
+                        }
+                        if ($basisRow !== null) {
+                            $actorId = (string) ($basisRow['properties']['trustedByUserId'] ?? '');
+                            $actorName = (string) ($basisRow['properties']['trustedByUserName'] ?? '');
+                            if ($basisRow['id'] > $lastRow['id']) {
+                                $at = $basisRow;
+                            }
+                        }
+                        $event = new OAuthClientTrusted($clientId, OAuthClientTrustBasis::MIGRATED, $actorId, $actorName);
+                    } else {
+                        $event = new OAuthClientUntrusted($clientId, OAuthClientTrustBasis::MIGRATED, $actorId, $actorName);
+                    }
+                    $planned[] = $this->planned($at, 3, $clientId, $event);
+                    $counts['trust_events_added_to_keep_judgment']++;
+                }
+            }
+
             if ($deleted) {
                 $counts['deleted_clients']++;
                 $deletedClients[] = $clientId;
@@ -358,7 +402,7 @@ final class OAuthClientTrustHistoryBuilder
      *
      * @param  list<array<string, mixed>>  $destinationRows
      * @param  list<PlannedEvent>  $planned
-     * @return array{0: array<string, array{url: string, label: string, policy: string}>, 1: array<string, array<string, mixed>>}
+     * @return array{0: array<string, array{url: string, label: string, policy: string}>, 1: array<string, array<string, mixed>>, 2: array<string, array<string, mixed>>}  最後のルール・最後の行・信頼中のルールの認定の行
      */
     private function planRules(array $destinationRows, array $existingAggregates, array &$planned, array &$counts, array &$problems, array &$affected): array
     {
@@ -379,6 +423,7 @@ final class OAuthClientTrustHistoryBuilder
 
         $final = [];
         $lastRow = [];
+        $trustRow = [];
         foreach ($byRule as $ruleId => $group) {
             if (isset($existingAggregates[$ruleId])) {
                 $problems[] = "旧い接続先の履歴と、新しい自動信頼ルールのイベントが同じURLにあります(最初の旧イベント stored_events.id={$group['rows'][0]['id']})。";
@@ -411,6 +456,7 @@ final class OAuthClientTrustHistoryBuilder
             if ($open !== null) {
                 $periods[] = $open;
                 $final[$ruleId] = ['url' => $group['url'], 'label' => $open['label'], 'policy' => $open['policy']];
+                $trustRow[$ruleId] = $open['row'];
             }
             foreach ($periods as $period) {
                 $p = $period['row']['properties'];
@@ -432,7 +478,7 @@ final class OAuthClientTrustHistoryBuilder
             $affected[$ruleId] = true;
         }
 
-        return [$final, $lastRow];
+        return [$final, $lastRow, $trustRow];
     }
 
     /**

@@ -16,6 +16,7 @@ import {
   hasRemainingError,
   hasSameNameClient,
   parseRedirectUris,
+  registrationLabel,
   validateOAuthClientName,
   validateRedirectUris,
   validateRuleLabel,
@@ -53,6 +54,7 @@ const clients: OAuthClient[] = [
     is_confidential: false,
     token_endpoint_auth_method: 'none',
     registration_type: 'pre_registered',
+    registered_via: 'pre_registered',
     client_state: state(),
     integration_count: 2,
     created_at: '2026-07-01T00:00:00+09:00',
@@ -65,6 +67,7 @@ const clients: OAuthClient[] = [
     is_confidential: false,
     token_endpoint_auth_method: 'none',
     registration_type: 'dynamic',
+    registered_via: 'dcr',
     client_state: state({
       client_id: 'client-dcr-2',
       client_name: '自動登録アプリ',
@@ -87,6 +90,7 @@ const clients: OAuthClient[] = [
     is_confidential: false,
     token_endpoint_auth_method: null,
     registration_type: 'unknown',
+    registered_via: 'pre_registered',
     client_state: state({
       client_id: 'client-orphan-3',
       client_name: '消えたアプリ',
@@ -108,6 +112,7 @@ const unconnectedClient: OAuthClient = {
   is_confidential: false,
   token_endpoint_auth_method: 'none',
   registration_type: 'dynamic',
+  registered_via: 'dcr',
   client_state: state({
     client_id: 'client-new-4',
     client_name: '未接続アプリ',
@@ -197,6 +202,7 @@ function createdResult(overrides: Partial<OAuthClientCreated> = {}): OAuthClient
     is_confidential: false,
     token_endpoint_auth_method: 'none',
     registration_type: 'pre_registered',
+    registered_via: 'pre_registered',
     client_state: state({ client_id: 'new-client-id', trusted: false, trust_basis: 'admin_registered' }),
     integration_count: 0,
     created_at: '2026-12-24T00:00:00+09:00',
@@ -230,21 +236,20 @@ describe('OAuthClientAdminPage', () => {
       '名前・登録・種別',
       'リダイレクトURL',
       '信頼',
-      '状態',
       '更新用の鍵',
       '操作',
     ])
     const row = rowOf('Claude Desktop')
-    expect(within(row).getByText('管理者・公開')).toBeInTheDocument()
+    expect(within(row).getByText('事前登録・公開・連携 2件')).toBeInTheDocument()
     expect(within(row).getByText('https://claude.ai/api/mcp/auth_callback')).toBeInTheDocument()
     expect(within(row).getByText('信頼済み')).toBeInTheDocument()
     expect(within(row).getByText(/信頼の根拠: 事前登録/)).toBeInTheDocument()
-    expect(within(row).getByText('通常')).toBeInTheDocument()
+    expect(within(row).queryByText('通常')).not.toBeInTheDocument()
     expect(within(row).getByText('入れ替える')).toBeInTheDocument()
     expect(within(row).getByText('client-public-1')).toBeInTheDocument()
 
     const dcr = rowOf('自動登録アプリ')
-    expect(within(dcr).getByText('自動(DCR)・公開')).toBeInTheDocument()
+    expect(within(dcr).getByText('自動(DCR)・公開・連携 0件')).toBeInTheDocument()
     expect(within(dcr).getByText(/信頼の根拠: 自動信頼ルール「Muse」/)).toBeInTheDocument()
     expect(within(dcr).getByText('入れ替えない')).toBeInTheDocument()
     expect(screen.queryByText('認定済み')).not.toBeInTheDocument()
@@ -256,20 +261,21 @@ describe('OAuthClientAdminPage', () => {
 
     await screen.findByText('未接続アプリ')
     const row = rowOf('未接続アプリ')
-    expect(await within(row).findByText('未接続(自動信頼ルールに一致します)')).toBeInTheDocument()
+    expect(await within(row).findByText('未接続(ルールに一致)')).toBeInTheDocument()
     expect(within(row).queryByText('信頼済み')).not.toBeInTheDocument()
     expect(within(row).getByText('—')).toBeInTheDocument()
-    expect(within(rowOf('未接続の別アプリ')).getByText('未接続(自動信頼ルールに一致しません)')).toBeInTheDocument()
+    expect(within(rowOf('未接続の別アプリ')).getByText('未接続(ルールに不一致)')).toBeInTheDocument()
   })
 
-  it('shows the blocked state with a danger badge and 入れ替えない(機密) for a confidential client', async () => {
+  it('shows the blocked badge next to the trust badge (no separate state column) and 入れ替えない with (機密) for a confidential client', async () => {
     spyList([blockedClient])
     renderPage()
 
     await screen.findByText('ブロックされたアプリ')
     const row = rowOf('ブロックされたアプリ')
     expect(await within(row).findByText('ブロック中')).toBeInTheDocument()
-    expect(within(row).getByText('入れ替えない(機密)')).toBeInTheDocument()
+    expect(within(row).getByText('入れ替えない')).toHaveClass('whitespace-nowrap')
+    expect(within(row).getByText('(機密)')).toBeInTheDocument()
   })
 
   it('offers edit only for non-DCR, non-orphan clients, and always offers delete in the row menu', async () => {
@@ -285,7 +291,7 @@ describe('OAuthClientAdminPage', () => {
 
     expect(within(rowOf('消えたアプリ')).getByText('MCPに存在しません')).toBeInTheDocument()
     // 種別(認証方式が不明)と登録(不明)の2か所に「不明」が出る(「不明・不明」の1つの文字列)。
-    expect(within(rowOf('消えたアプリ')).getByText('不明・不明')).toBeInTheDocument()
+    expect(within(rowOf('消えたアプリ')).getByText('事前登録・不明・連携 1件')).toBeInTheDocument()
     await user.click(within(rowOf('消えたアプリ')).getByRole('button', { name: '消えたアプリの操作' }))
     expect(await screen.findByRole('menuitem', { name: '削除する' })).toBeInTheDocument()
     expect(screen.queryByRole('menuitem', { name: '編集' })).not.toBeInTheDocument()
@@ -347,6 +353,11 @@ describe('OAuthClientAdminPage', () => {
     await openRowAction(user, 'Claude Desktop', 'ブロックする')
     const dialog = await screen.findByRole('dialog')
     expect(within(dialog).getByText('このOAuth2クライアントをブロックしますか?')).toBeInTheDocument()
+    expect(
+      within(dialog).getByText(
+        'ブロックはこのOAuth2クライアントだけに効きます。接続のたびに新しい client_id を作るアプリ(Museなど)は、自動信頼ルールのタブでルールを削除するか初期の信頼を未信頼に戻してください。',
+      ),
+    ).toBeInTheDocument()
     expect(
       within(dialog).getByText(
         'このOAuth2クライアントの新しい許可を止め、すでにある連携の呼び出しも止めます。トークンは失効しません。解除すると元に戻ります。無効化・削除とは別の操作です。',
@@ -467,7 +478,7 @@ describe('OAuthClientAdminPage', () => {
     renderPage()
     await screen.findByText('Claude Desktop')
 
-    await user.click(within(rowOf('Claude Desktop')).getByRole('button', { name: 'コピー' }))
+    await user.click(within(rowOf('Claude Desktop')).getByRole('button', { name: 'client_id をコピー' }))
 
     expect(writeText).toHaveBeenCalledWith('client-public-1')
     expect(await screen.findByText('コピーしました')).toBeInTheDocument()
@@ -741,6 +752,14 @@ describe('OAuthClient form helpers', () => {
     expect(validateRuleRedirectUrl('https://example.com/cb?x=1')).toMatch(/クエリ/)
     expect(validateRuleLabel('  ')).toBe('名前を入力してください。')
     expect(validateRuleLabel('Muse')).toBeNull()
+  })
+})
+
+describe('registrationLabel', () => {
+  it('is decided by registered_via only', () => {
+    expect(registrationLabel({ ...clients[0], registered_via: 'dcr', client_state: state({ trust_basis: 'admin_registered' }) })).toBe('自動(DCR)')
+    expect(registrationLabel({ ...clients[0], registered_via: 'admin', client_state: state({ trust_basis: 'pre_registered' }) })).toBe('管理者')
+    expect(registrationLabel({ ...clients[0], registered_via: 'pre_registered', client_state: state({ trust_basis: 'none' }) })).toBe('事前登録')
   })
 })
 

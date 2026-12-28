@@ -70,8 +70,8 @@ describe('oauthClientState', () => {
   })
 
   it('tells whether an unconnected client matches an auto-trust rule', () => {
-    expect(unconnectedTrustLabel(state({ recorded: false, rule_match: 'matches' }))).toBe('未接続(自動信頼ルールに一致します)')
-    expect(unconnectedTrustLabel(state({ recorded: false, rule_match: 'no_match' }))).toBe('未接続(自動信頼ルールに一致しません)')
+    expect(unconnectedTrustLabel(state({ recorded: false, rule_match: 'matches' }))).toBe('未接続(ルールに一致)')
+    expect(unconnectedTrustLabel(state({ recorded: false, rule_match: 'no_match' }))).toBe('未接続(ルールに不一致)')
     expect(unconnectedTrustLabel(state({ recorded: false, rule_match: null }))).toBe('未接続')
   })
 })

@@ -211,12 +211,16 @@ export function MyIntegrationsPage() {
         {list.length === 0 ? (
           <EmptyState title="まだ連携していません。上の「連携を始める」から始めてください" />
         ) : (
-          <Table>
+          /*
+            表の最小幅。列の最小幅の合計: 名称 192 + 種別 約104 + 許可された操作 224 + 状態 約72 + 接続日 約96 + 最終利用 約160 + 操作 約56 = 約904px を
+            920pxに丸めた。狭い画面では表内を横スクロールにし、許可された操作の列が1文字ずつ折れないようにする。
+          */
+          <Table className="min-w-[920px]">
             <TableHeader>
               <TableRow>
                 <TableHead className="whitespace-normal min-w-48">名称</TableHead>
                 <TableHead>種別</TableHead>
-                <TableHead>許可された操作</TableHead>
+                <TableHead className="whitespace-normal min-w-56">許可された操作</TableHead>
                 <TableHead>状態</TableHead>
                 <TableHead>接続日</TableHead>
                 <TableHead>最終利用</TableHead>
@@ -231,7 +235,7 @@ export function MyIntegrationsPage() {
                     {integration.oauth_client && <OAuthClientStateSummary state={integration.oauth_client} />}
                   </TableCell>
                   <TableCell className="text-muted-foreground">{LIST_CLIENT_TYPE_LABELS[integration.client_type]}</TableCell>
-                  <TableCell className="whitespace-normal min-w-32 text-muted-foreground">
+                  <TableCell className="whitespace-normal min-w-56 text-muted-foreground">
                     {(integration.scopes ?? []).map((scope) => SCOPE_LABELS[scope] ?? scope).join(' / ') || '-'}
                   </TableCell>
                   <TableCell>

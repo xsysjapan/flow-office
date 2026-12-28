@@ -283,17 +283,19 @@ final class OAuthClientTrustMigrator
         }
 
         $mismatches = [];
+        $details = [];
         foreach ($plan->expectations as $expectation) {
             $state = $this->trustPolicy->stateOf($expectation['client_id'], $expectation['redirect_uris'], $expectation['pre_registered'], $expectation['name']);
             if ($state->trusted !== $expectation['expected_trusted']) {
                 $mismatches[] = $expectation['ref_event_id'];
+                $details[] = $expectation['client_id'].'(旧='.($expectation['expected_trusted'] ? '信頼済み' : '未信頼').'・移行後='.($state->trusted ? '信頼済み' : '未信頼').')';
             }
         }
         if ($mismatches !== []) {
             $refs = array_values(array_filter($mismatches, fn ($id) => $id !== null));
-            $problems[] = '移行の前後で、信頼の判定が変わるOAuth2クライアントが'.count($mismatches).'件あります'
-                .($refs === [] ? '' : '(最後の旧イベントの stored_events.id: '.implode(', ', array_slice($refs, 0, 20)).')').'。'
-                .'旧い規則は「事前登録 または クライアントの認定 または 全URLが認定済みの接続先」で、クライアントの認定を解除しても接続先の認定が残っていれば信頼済みでした。';
+            $problems[] = '差を埋めたあとも、移行後の信頼が旧い判定と一致しないOAuth2クライアントが'.count($mismatches).'件あります: '
+                .implode(', ', array_slice($details, 0, 20)).'。'
+                .($refs === [] ? '' : '(最後の旧イベントの stored_events.id: '.implode(', ', array_slice($refs, 0, 20)).')');
         }
 
         return $problems;

@@ -23,6 +23,7 @@ class BackendLinkChecker
      * @return array{valid: bool, reason: string, status: ?int, path: ?string, refresh_token_policy: ?string}
      *                                                                       reason は ok・backend_link_missing(連携の行なし)・backend_check_failed(backendの確認で失効条件)。
      *                                                                       refresh_token_policy は /access/me の応答の値を写す('reuse'|'rotate'|null)。
+     *                                                                       無効化・ブロック中の403(integration_disabled・client_blocked)は本文の値を写す。
      *                                                                       'reuse' 以外(不明な文字列を含む)は rotate(安全側)。項目が無い・確認できないときは null。
      */
     public function check(int $mcpUserId, string $passportClientId): array
@@ -46,7 +47,11 @@ class BackendLinkChecker
                 return ['valid' => false, 'reason' => 'backend_check_failed', 'status' => $e->status, 'path' => '/access/me', 'refresh_token_policy' => null];
             }
 
-            return ['valid' => true, 'reason' => 'ok', 'status' => null, 'path' => null, 'refresh_token_policy' => null];
+            // 無効化・ブロック中の403は、本文のトップレベルの refresh_token_policy を読む(更新用の鍵の扱いは連携の停止と無関係に決まる)。
+            // それ以外の403・5xx・タイムアウトは確認できないため null。
+            $policy = BackendSession::linkStopReason($e->status, $e->body) !== null ? $this->policyOf($e->body) : null;
+
+            return ['valid' => true, 'reason' => 'ok', 'status' => null, 'path' => null, 'refresh_token_policy' => $policy];
         } catch (Throwable) {
             // 接続失敗・タイムアウト等は失効させない。
             return ['valid' => true, 'reason' => 'ok', 'status' => null, 'path' => null, 'refresh_token_policy' => null];

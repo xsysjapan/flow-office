@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { Copy } from 'lucide-react'
 import { Badge } from '../../components/Badge/Badge'
 import { Button } from '../../components/Button/Button'
 import { Card } from '../../components/Card/Card'
@@ -48,6 +49,7 @@ import { notify } from '../../lib/notify'
 import { fieldErrors } from '../../utils/fieldErrors'
 import {
   BLOCK_CONFIRM_DESCRIPTION,
+  BLOCK_LIMIT_NOTE,
   isReusePolicy,
   refreshPolicyLabel,
   trustBasisLine,
@@ -63,7 +65,7 @@ import {
   hasRemainingError,
   hasSameNameClient,
   parseRedirectUris,
-  registrationTypeLabel,
+  registrationLabel,
   validateOAuthClientName,
   validateRedirectUris,
 } from './oauthClientForm'
@@ -91,7 +93,7 @@ export function OAuthClientAdminPage() {
   return (
     <div className="space-y-6">
       <Tabs defaultValue="clients" className="space-y-0">
-        <PageHeader description="AIアプリなどがこの組織のデータへ接続するためのOAuth2クライアントを確認し、信頼・ブロックを管理します。自動信頼ルールは、新しく登録されるOAuth2クライアントの初期の信頼を決めます。" />
+        <PageHeader description="AIアプリなどが接続するOAuth2クライアントの信頼・ブロックを管理します。ブロックは client_id ごとに効くため、新しい client_id を作るアプリは自動信頼ルールで止めます。" />
         <TabsList className="mt-6">
           <TabsTrigger value="clients">OAuth2クライアント</TabsTrigger>
           <TabsTrigger value="rules">自動信頼ルール</TabsTrigger>
@@ -137,19 +139,18 @@ function OAuthClientsSection({ canTrust }: { canTrust: boolean }) {
           />
         ) : (
           /*
-            本文幅(約702px)の予算。列の最小幅の合計: 名前・登録・種別 160 + リダイレクトURL 160 + 信頼 144 + 状態 80 + 更新用の鍵 96 + 操作 48 = 688px。
-            表全体にも最小幅(min-w-[688px])を付け、固定幅の列の合計が足りなくなっても可変列が幅0につぶれないようにする。
-            足りない幅では表内を横スクロールにする(表のカード表示は作らない)。
+            本文幅(約702px)の予算。列の最小幅の合計: 名前・登録・種別 176 + リダイレクトURL 160 + 信頼 160 + 更新用の鍵 112 + 操作 56 = 664px。
+            表全体にも最小幅(min-w-[664px])を付け、可変列が幅0につぶれないようにする。足りない幅では表内を横スクロールにする(表のカード表示は作らない)。
+            状態(ブロック中)は独立した列にせず、信頼の列に信頼のバッジと並べる。更新用の鍵のバッジは折り返さない(whitespace-nowrap)。
           */
-          <Table className="min-w-[688px]">
+          <Table className="min-w-[664px]">
             <TableHeader>
               <TableRow>
-                <TableHead className="min-w-40 whitespace-normal">名前・登録・種別</TableHead>
-                <TableHead className="min-w-40 whitespace-normal">リダイレクトURL</TableHead>
-                <TableHead className="min-w-36 whitespace-normal">信頼</TableHead>
-                <TableHead className="w-20 whitespace-normal">状態</TableHead>
-                <TableHead className="w-24 whitespace-normal">更新用の鍵</TableHead>
-                <TableHead className="w-12 whitespace-nowrap">操作</TableHead>
+                <TableHead className="min-w-[176px] whitespace-normal">名前・登録・種別</TableHead>
+                <TableHead className="min-w-[160px] whitespace-normal">リダイレクトURL</TableHead>
+                <TableHead className="min-w-[160px] whitespace-normal">信頼</TableHead>
+                <TableHead className="min-w-[112px] whitespace-nowrap">更新用の鍵</TableHead>
+                <TableHead className="min-w-[56px] whitespace-nowrap">操作</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -211,12 +212,11 @@ function ClientRow({
 
   return (
     <TableRow>
-      <TableCell className="min-w-40 whitespace-normal">
+      <TableCell className="min-w-[176px] whitespace-normal">
         <div className="font-medium text-foreground">{client.name}</div>
         <div className="text-xs text-muted-foreground">
-          {registrationTypeLabel(client.registration_type)}・{clientTypeLabel(client.token_endpoint_auth_method)}
+          {registrationLabel(client)}・{clientTypeLabel(client.token_endpoint_auth_method)}・連携 {client.integration_count}件
         </div>
-        <div className="text-xs text-muted-foreground tabular-nums">連携 {client.integration_count}件</div>
         {client.is_orphan && (
           <div className="mt-1">
             <Badge tone="warning">MCPに存在しません</Badge>
@@ -224,7 +224,7 @@ function ClientRow({
         )}
         <ClientIdCell clientId={client.client_id} />
       </TableCell>
-      <TableCell className="min-w-40 whitespace-normal">
+      <TableCell className="min-w-[160px] whitespace-normal">
         {client.redirect_uris.length === 0 ? (
           <span className="text-muted-foreground">{state.recorded ? '-' : '(未接続)'}</span>
         ) : (
@@ -235,32 +235,40 @@ function ClientRow({
           ))
         )}
       </TableCell>
-      <TableCell className="min-w-36 whitespace-normal">
+      <TableCell className="min-w-[160px] whitespace-normal">
+        {state.recorded ? (
+          <div className="flex flex-wrap gap-1">
+            <Badge tone={state.trusted ? 'success' : 'neutral'}>{trustLabel(state.trusted)}</Badge>
+            {state.blocked && <Badge tone="danger">ブロック中</Badge>}
+          </div>
+        ) : (
+          <>
+            <span className="text-sm text-muted-foreground">{unconnectedTrustLabel(state)}</span>
+            {state.blocked && (
+              <div className="mt-1">
+                <Badge tone="danger">ブロック中</Badge>
+              </div>
+            )}
+          </>
+        )}
+        {basisLine && <div className="mt-1 text-xs text-muted-foreground">信頼の根拠: {basisLine}</div>}
+      </TableCell>
+      <TableCell className="min-w-[112px] whitespace-nowrap">
         {state.recorded ? (
           <>
-            <Badge tone={state.trusted ? 'success' : 'neutral'}>{trustLabel(state.trusted)}</Badge>
-            {basisLine && <div className="mt-1 text-xs text-muted-foreground">信頼の根拠: {basisLine}</div>}
+            <Badge
+              tone={isReusePolicy(state.refresh_token_policy, state.is_confidential) ? 'warning' : 'neutral'}
+              className="whitespace-nowrap"
+            >
+              {state.is_confidential === true ? '入れ替えない' : refreshPolicyLabel(state.refresh_token_policy)}
+            </Badge>
+            {state.is_confidential === true && <div className="mt-0.5 text-xs text-muted-foreground">(機密)</div>}
           </>
-        ) : (
-          <span className="text-sm text-muted-foreground">{unconnectedTrustLabel(state)}</span>
-        )}
-      </TableCell>
-      <TableCell className="w-20 whitespace-normal">
-        {state.blocked ? <Badge tone="danger">ブロック中</Badge> : <span className="text-muted-foreground">通常</span>}
-      </TableCell>
-      <TableCell className="w-24 whitespace-normal">
-        {state.recorded ? (
-          <Badge
-            tone={isReusePolicy(state.refresh_token_policy, state.is_confidential) ? 'warning' : 'neutral'}
-            className="whitespace-normal"
-          >
-            {refreshPolicyLabel(state.refresh_token_policy, state.is_confidential)}
-          </Badge>
         ) : (
           <span className="text-muted-foreground">—</span>
         )}
       </TableCell>
-      <TableCell className="w-12 whitespace-nowrap">
+      <TableCell className="min-w-[56px] whitespace-nowrap">
         <ClientRowMenu
           client={client}
           canTrust={canTrust}
@@ -363,6 +371,7 @@ function BlockOAuthClientDialog({
               ? BLOCK_CONFIRM_DESCRIPTION
               : 'このOAuth2クライアントの新しい許可と、すでにある連携の呼び出しが、再び使えるようになります。無効化した連携は有効化されません。'}
           </span>
+          {mode === 'block' && <span className="mt-2 block">{BLOCK_LIMIT_NOTE}</span>}
         </>
       }
       confirmLabel={mode === 'block' ? 'ブロックする' : 'ブロックを解除する'}
@@ -398,11 +407,13 @@ function ClientIdCell({ clientId }: { clientId: string }) {
   }
 
   return (
-    <div className="mt-1 flex flex-col items-start gap-1">
-      <code className="break-all font-mono text-xs text-muted-foreground">{clientId}</code>
-      <Button size="sm" variant="secondary" onClick={handleCopy}>
-        コピー
-      </Button>
+    <div className="mt-1">
+      <div className="flex items-start gap-1">
+        <code className="break-all font-mono text-xs text-muted-foreground">{clientId}</code>
+        <Button size="sm" variant="secondary" aria-label="client_id をコピー" className="h-6 w-6 shrink-0 p-0" onClick={handleCopy}>
+          <Copy aria-hidden="true" className="h-3 w-3" />
+        </Button>
+      </div>
       <span aria-live="polite" className="text-xs text-muted-foreground">
         {status === 'copied' && 'コピーしました'}
         {status === 'failed' && 'コピーできませんでした'}

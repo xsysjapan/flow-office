@@ -9,7 +9,8 @@
     "response": {
         "body": {
             "error_code": "client_blocked",
-            "message": "このOAuth2クライアントはブロックされています。管理者に確認してください。"
+            "message": "このOAuth2クライアントはブロックされています。管理者に確認してください。",
+            "refresh_token_policy": "reuse"
         },
         "status": 403
     }

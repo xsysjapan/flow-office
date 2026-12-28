@@ -340,20 +340,27 @@ class OAuthClientTrustMigrationCommandTest extends TestCase
         $this->assertSame(0, DB::table('stored_events')->whereIn('aggregate_uuid', [$v, $w])->whereIn('event_class', ['oauth_client.trusted', 'oauth_client.untrusted'])->count());
     }
 
-    public function test_stops_when_the_judgment_would_still_change(): void
+    public function test_registered_without_certify_but_with_certified_destination_becomes_trusted_as_migrated(): void
     {
         $this->buildLegacyWorld();
-        // 管理者が「信頼しない」で登録したが、接続先は認定済み: 旧い規則では信頼済み、移すと未信頼になる(調整できないので止める)。
+        // 管理者が「信頼しない」で登録したが、接続先は認定済み: 旧い規則では信頼済み。移行後も信頼済み(basis=migrated)に合わせる。
         $z = '0190c2a4-0000-7000-8000-000000000022';
         $this->old('mcp_client.registered', $z, ['clientId' => $z, 'clientName' => 'Z', 'redirectUris' => ['https://z.example/cb'], 'isConfidential' => false, 'certify' => false, 'registeredByUserId' => $this->admin->id, 'registeredAt' => '2026-12-11T09:00:00+00:00'], '2026-12-11 09:00:00');
-        $this->destination('mcp_destination.trusted', 'https://z.example/cb', '2026-12-11 09:30:00', ['refreshTokenPolicy' => 'rotate', 'trustedByUserId' => $this->admin->id, 'trustedByUserName' => 'Admin']);
-        Http::fake(['mcp.test/*' => Http::response(['data' => [...$this->mcpList(), ['client_id' => $z, 'name' => 'Z', 'redirect_uris' => ['https://z.example/cb'], 'is_confidential' => false, 'registration_type' => 'dynamic']]])]);
-        $old = $this->oldCount();
+        $this->destination('mcp_destination.trusted', 'https://z.example/cb', '2026-12-11 09:30:00', ['refreshTokenPolicy' => 'rotate', 'trustedByUserId' => $this->admin->id, 'trustedByUserName' => 'DestAdmin']);
+        $list = [...$this->mcpList(), ['client_id' => $z, 'name' => 'Z', 'redirect_uris' => ['https://z.example/cb'], 'is_confidential' => false, 'registration_type' => 'dynamic']];
+        Http::fake(['mcp.test/*' => Http::response(['data' => $list])]);
 
-        $this->artisan(self::COMMAND)->expectsOutputToContain('信頼の判定が変わる')->assertFailed();
+        $this->artisan(self::COMMAND)->assertSuccessful();
+        $this->artisan(self::COMMAND, ['--execute' => true])->assertSuccessful();
 
-        $this->assertSame($old, $this->oldCount());
-        $this->assertSame(0, OAuthClientState::query()->count());
+        $state = OAuthClientState::query()->find($z);
+        $this->assertTrue($state->trusted);
+        $this->assertSame('migrated', $state->trust_basis);
+        $this->assertSame('DestAdmin', $state->trusted_changed_by_user_name);
+        $classes = DB::table('stored_events')->where('aggregate_uuid', $z)->orderBy('aggregate_version')->pluck('event_class')->all();
+        $this->assertSame(['oauth_client.registered', 'oauth_client.trusted'], $classes);
+        $this->assertTrue(app(ApplicationClientTrustPolicy::class)->stateOf($z, ['https://z.example/cb'], false, 'Z')->trusted);
+        $this->assertSame(0, app(ReadModelRebuilder::class)->rebuild(true)['changed_tables']);
     }
 
     public function test_a_failure_during_execute_rolls_everything_back(): void

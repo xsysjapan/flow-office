@@ -16,6 +16,10 @@ export const RULE_NOTICE =
 export const BLOCK_CONFIRM_DESCRIPTION =
   'このOAuth2クライアントの新しい許可を止め、すでにある連携の呼び出しも止めます。トークンは失効しません。解除すると元に戻ります。無効化・削除とは別の操作です。'
 
+/** ブロックの限界の説明。ブロックの確認ダイアログに添える。 */
+export const BLOCK_LIMIT_NOTE =
+  'ブロックはこのOAuth2クライアントだけに効きます。接続のたびに新しい client_id を作るアプリ(Museなど)は、自動信頼ルールのタブでルールを削除するか初期の信頼を未信頼に戻してください。'
+
 /** 信頼の状態の表示名。 */
 export function trustLabel(trusted: boolean): '信頼済み' | '未信頼' {
   return trusted ? '信頼済み' : '未信頼'
@@ -65,8 +69,8 @@ export function trustBasisLabel(state: OAuthClientState): string | null {
 
 /** 未接続(`recorded=false`)のOAuth2クライアントの信頼の表示。記録がまだ無いことを隠さない。 */
 export function unconnectedTrustLabel(state: OAuthClientState): string {
-  if (state.rule_match === 'matches') return '未接続(自動信頼ルールに一致します)'
-  if (state.rule_match === 'no_match') return '未接続(自動信頼ルールに一致しません)'
+  if (state.rule_match === 'matches') return '未接続(ルールに一致)'
+  if (state.rule_match === 'no_match') return '未接続(ルールに不一致)'
   return '未接続'
 }
 

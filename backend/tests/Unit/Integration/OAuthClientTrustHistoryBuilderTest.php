@@ -72,6 +72,43 @@ class OAuthClientTrustHistoryBuilderTest extends TestCase
         $this->assertSame(['clientId' => 'c3', 'clientName' => 'C', 'clientType' => 'mcp_client', 'preRegistered' => false, 'redirectUris' => ['https://t.example/cb']], $plan->integrationRewrites[2]);
     }
 
+    public function test_registered_without_certify_gets_a_trusted_event_when_the_old_judgment_was_trusted_by_the_destination_or_pre_registration(): void
+    {
+        $reg = fn (int $id, string $c, string $url) => $this->row($id, 'mcp_client.registered', $c, ['clientId' => $c, 'clientName' => $c, 'redirectUris' => [$url], 'isConfidential' => false, 'certify' => false, 'registeredByUserId' => 'u1', 'registeredAt' => 'x']);
+        $dest = $this->row(2, 'mcp_destination.trusted', 'd', ['redirectUri' => 'https://z.example/cb', 'label' => 'L', 'refreshTokenPolicy' => 'rotate', 'trustedByUserId' => 'u9', 'trustedByUserName' => 'DestAdmin'], '2026-12-02 00:00:00');
+        $mcp = [
+            ['client_id' => 'z', 'name' => 'z', 'redirect_uris' => ['https://z.example/cb'], 'registration_type' => 'dynamic'],
+            ['client_id' => 'p', 'name' => 'p', 'redirect_uris' => ['https://p.example/cb'], 'registration_type' => 'pre_registered'],
+        ];
+
+        $plan = (new OAuthClientTrustHistoryBuilder)->build($mcp, [$reg(1, 'z', 'https://z.example/cb'), $reg(3, 'p', 'https://p.example/cb')], [$dest], [], [], ['u1' => 'Admin1']);
+
+        $this->assertSame([], $plan->problems);
+        $this->assertSame(['OAuthClientRegistered', 'OAuthClientTrusted'], $this->classes($plan->events, 'z'));
+        $this->assertSame(['OAuthClientRegistered', 'OAuthClientTrusted'], $this->classes($plan->events, 'p'));
+        $trustedZ = array_values(array_filter($plan->events, fn (PlannedEvent $e) => $e->aggregateUuid === 'z' && $e->event instanceof \App\Domain\Integration\Events\OAuthClientTrusted))[0];
+        $this->assertSame('migrated', $trustedZ->event->trustBasis);
+        $this->assertSame('DestAdmin', $trustedZ->event->changedByUserName);
+        $this->assertSame(2, $trustedZ->sortId);
+        $this->assertSame('2026-12-02 00:00:00', $trustedZ->createdAt);
+        $trustedP = array_values(array_filter($plan->events, fn (PlannedEvent $e) => $e->aggregateUuid === 'p' && $e->event instanceof \App\Domain\Integration\Events\OAuthClientTrusted))[0];
+        $this->assertSame('Admin1', $trustedP->event->changedByUserName);
+        $this->assertSame(2, $plan->counts['trust_events_added_to_keep_judgment']);
+    }
+
+    public function test_trusted_new_state_with_untrusted_old_judgment_gets_an_untrusted_event(): void
+    {
+        // 旧イベントの記録が崩れていて、認定の登録(certify=true)に認定のイベントが無く、事前登録でも認定済みの接続先でもない場合(旧コードでは起こらない)。
+        $reg = $this->row(1, 'mcp_client.registered', 'c', ['clientId' => 'c', 'clientName' => 'c', 'redirectUris' => ['https://c.example/cb'], 'isConfidential' => false, 'certify' => true, 'registeredByUserId' => 'u1', 'registeredAt' => 'x']);
+        $mcp = [['client_id' => 'c', 'name' => 'c', 'redirect_uris' => ['https://c.example/cb'], 'registration_type' => 'dynamic']];
+
+        $plan = (new OAuthClientTrustHistoryBuilder)->build($mcp, [$reg], [], [], [], ['u1' => 'Admin1']);
+
+        $this->assertSame(['OAuthClientRegistered', 'OAuthClientUntrusted'], $this->classes($plan->events, 'c'));
+        $this->assertSame(1, $plan->counts['trust_events_added_to_keep_judgment']);
+        $this->assertFalse($plan->expectations[0]['expected_trusted']);
+    }
+
     public function test_unknown_old_event_and_mixed_old_and_new_events_stop_the_plan(): void
     {
         $unknown = $this->row(1, 'mcp_client.bogus', 'c', ['clientId' => 'c']);

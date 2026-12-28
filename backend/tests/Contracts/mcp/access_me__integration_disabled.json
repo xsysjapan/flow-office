@@ -9,7 +9,8 @@
     "response": {
         "body": {
             "error_code": "integration_disabled",
-            "message": "この連携は無効化されています。"
+            "message": "この連携は無効化されています。",
+            "refresh_token_policy": null
         },
         "status": 403
     }

@@ -35,6 +35,7 @@ const clients: OAuthClient[] = [
     is_confidential: false,
     token_endpoint_auth_method: 'none',
     registration_type: 'dynamic',
+    registered_via: 'dcr',
     client_state: state({
       client_id: '0190d3a2-7c1e-7b2a-9f4e-2d6a8c1b5e10',
       client_name: 'Muse',
@@ -56,6 +57,7 @@ const clients: OAuthClient[] = [
     is_confidential: false,
     token_endpoint_auth_method: 'none',
     registration_type: 'dynamic',
+    registered_via: 'dcr',
     client_state: state({
       client_id: '0190d3a2-8e2f-7c3b-8a5f-3e7b9d2c6f21',
       client_name: 'Foo',
@@ -72,6 +74,7 @@ const clients: OAuthClient[] = [
     is_confidential: false,
     token_endpoint_auth_method: 'none',
     registration_type: 'dynamic',
+    registered_via: 'dcr',
     client_state: state({
       client_id: '0190d3a2-9f3a-7d4c-9b6a-4f8c0e3d7a32',
       client_name: 'Bar',
@@ -90,6 +93,7 @@ const clients: OAuthClient[] = [
     is_confidential: true,
     token_endpoint_auth_method: 'client_secret_basic',
     registration_type: 'pre_registered',
+    registered_via: 'pre_registered',
     client_state: state({
       client_id: '0190d3a2-a04b-7e5d-8c7b-5a9d1f4e8b43',
       client_name: 'Claude',

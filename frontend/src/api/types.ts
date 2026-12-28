@@ -1877,6 +1877,8 @@ export type OAuthClientRegistrationType = 'pre_registered' | 'dynamic' | 'unknow
 /** OAuth2クライアントのトークンエンドポイントの認証方式(mcpの値をそのまま返す)。none=公開、client_secret_basic・client_secret_post=機密。 */
 export type OAuthClientTokenEndpointAuthMethod = 'none' | 'client_secret_basic' | 'client_secret_post';
 
+export type OAuthClientRegisteredVia = 'admin' | 'pre_registered' | 'dcr';
+
 /** 管理者向けOAuth2クライアントの一覧の1件(`GET /admin/oauth-clients`)。 */
 export interface OAuthClient {
   client_id: string;
@@ -1887,6 +1889,8 @@ export interface OAuthClient {
   /** トークンエンドポイントの認証方式。MCP側に無い孤児は null。 */
   token_endpoint_auth_method: OAuthClientTokenEndpointAuthMethod | null;
   registration_type: OAuthClientRegistrationType;
+  /** 登録の経路。dcr=自動(DCR)、admin=管理画面の登録、pre_registered=事前登録(CLI等)。 */
+  registered_via: OAuthClientRegisteredVia;
   /** 信頼・ブロック・更新用の鍵の扱い。 */
   client_state: OAuthClientState;
   /** このアプリで連携中(有効・無効)の連携数。 */

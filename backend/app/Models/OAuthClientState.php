@@ -14,7 +14,7 @@ use Illuminate\Database\Eloquent\Model;
 #[Fillable([
     'client_id', 'client_name', 'redirect_uris', 'trusted', 'trust_basis', 'rule_snapshots', 'blocked',
     'refresh_token_policy', 'is_confidential', 'recorded_at',
-    'trusted_changed_by_user_id', 'trusted_changed_by_user_name', 'trusted_changed_at',
+    'registered_by_user_id', 'trusted_changed_by_user_id', 'trusted_changed_by_user_name', 'trusted_changed_at',
     'blocked_changed_by_user_id', 'blocked_changed_by_user_name', 'blocked_changed_at',
 ])]
 class OAuthClientState extends Model

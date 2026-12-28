@@ -108,6 +108,7 @@ class IntegrationDisableEnableTest extends TestCase
             ->assertExactJson([
                 'message' => 'この連携は無効化されています。',
                 'error_code' => 'integration_disabled',
+                'refresh_token_policy' => null,
             ]);
     }
 

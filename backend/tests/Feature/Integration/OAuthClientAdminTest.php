@@ -640,6 +640,29 @@ class OAuthClientAdminTest extends TestCase
         $this->assertFalse($zeta['is_orphan']);
     }
 
+    public function test_list_tells_how_each_client_was_registered(): void
+    {
+        $admin = $this->admin();
+        $adminRegistered = '0190c2a4-4444-7000-8000-000000000004';
+        $this->fakeMcp([
+            'POST /mcp/internal/clients' => Http::response($this->mcpClient(['client_id' => $adminRegistered, 'name' => 'Admin made', 'client_secret' => null]), 201),
+            'GET /mcp/internal/clients' => Http::response(['data' => [
+                $this->mcpClient(['client_id' => $adminRegistered, 'name' => 'Admin made']),
+                $this->mcpClient(['client_id' => self::CLIENT_ID, 'name' => 'Cli made']),
+                $this->mcpClient(['client_id' => self::DYNAMIC_ID, 'name' => 'Dcr made', 'registration_type' => 'dynamic']),
+            ]]),
+        ]);
+        $this->actingAs($admin)->postJson('/api/admin/oauth-clients', $this->registerBody(['name' => 'Admin made']))->assertCreated();
+        // CLI登録のクライアントが初回の許可で記録されても(oauth_client.recordedだけ)、管理画面の登録とは見なさない。
+        $this->mcpIntegration($this->admin(), self::CLIENT_ID);
+
+        $rows = collect($this->actingAs($admin)->getJson('/api/admin/oauth-clients')->assertOk()->json('data'))->keyBy('client_id');
+
+        $this->assertSame('admin', $rows[$adminRegistered]['registered_via']);
+        $this->assertSame('pre_registered', $rows[self::CLIENT_ID]['registered_via']);
+        $this->assertSame('dcr', $rows[self::DYNAMIC_ID]['registered_via']);
+    }
+
     // ---------------------------------------------------------------- 権限
 
     public function test_users_without_the_permission_get_403_on_every_endpoint(): void

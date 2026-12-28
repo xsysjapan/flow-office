@@ -399,18 +399,18 @@ export function OAuthAutoTrustRulesSection({ canManage }: { canManage: boolean }
         ) : (
           <>
             {/*
-            表全体の最小幅。列の最小幅の合計(リダイレクトURL 224 + 初期の信頼 80 + 初期の更新用の鍵 96 + 登録 96 + クライアント数 64 + 操作 48 = 608px)を
-            640pxに丸めた。本文幅(約702px)に収まり、狭い画面では表内を横スクロールにする(表のカード表示は作らない)。
+            表全体の最小幅。列の最小幅の合計(リダイレクトURL 224 + 初期の信頼 88 + 初期の更新用の鍵 112 + 登録 96 + クライアント数 96 + 操作 56 = 672px)を
+            表の最小幅にした。本文幅(約702px)に収まり、狭い画面では表内を横スクロールにする(表のカード表示は作らない)。
           */}
-            <Table className="min-w-[640px]">
+            <Table className="min-w-[672px]">
               <TableHeader>
                 <TableRow>
                   <TableHead className="min-w-56 whitespace-normal">リダイレクトURL(完全一致)</TableHead>
-                  <TableHead className="w-20 whitespace-normal">初期の信頼</TableHead>
-                  <TableHead className="w-24 whitespace-normal">初期の更新用の鍵</TableHead>
-                  <TableHead className="w-24 whitespace-normal">登録</TableHead>
-                  <TableHead className="w-16 whitespace-normal text-right">クライアント数</TableHead>
-                  <TableHead className="w-12 whitespace-nowrap">操作</TableHead>
+                  <TableHead className="min-w-[88px] whitespace-nowrap">初期の信頼</TableHead>
+                  <TableHead className="min-w-[112px] whitespace-nowrap">初期の更新用の鍵</TableHead>
+                  <TableHead className="min-w-[96px] whitespace-nowrap">登録</TableHead>
+                  <TableHead className="min-w-[96px] whitespace-nowrap text-right">クライアント数</TableHead>
+                  <TableHead className="min-w-[56px] whitespace-nowrap">操作</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -420,26 +420,26 @@ export function OAuthAutoTrustRulesSection({ canManage }: { canManage: boolean }
                       <RedirectUrlCell url={rule.redirect_url} />
                       <div className="mt-1 break-words text-xs text-muted-foreground">名前: {rule.label}</div>
                     </TableCell>
-                    <TableCell className="w-20 whitespace-normal">
+                    <TableCell className="min-w-[88px] whitespace-nowrap">
                       <Badge tone={rule.initial_trusted ? 'success' : 'neutral'}>{trustLabel(rule.initial_trusted)}</Badge>
                     </TableCell>
-                    <TableCell className="w-24 whitespace-normal">
+                    <TableCell className="min-w-[112px] whitespace-nowrap">
                       <Badge
                         tone={rule.initial_refresh_token_policy === 'reuse' ? 'warning' : 'neutral'}
-                        className="whitespace-normal"
+                        className="whitespace-nowrap"
                       >
                         {refreshPolicyLabel(rule.initial_refresh_token_policy)}
                       </Badge>
                     </TableCell>
-                    <TableCell className="w-24 whitespace-normal">
+                    <TableCell
+                      className="min-w-[96px] whitespace-nowrap"
+                      title={rule.created_by_user_name ? `登録者: ${rule.created_by_user_name}` : undefined}
+                    >
                       <div>{SOURCE_LABELS[rule.source] ?? rule.source}</div>
-                      <div className="text-xs text-muted-foreground">
-                        {rule.created_by_user_name ? `${rule.created_by_user_name}・` : ''}
-                        {formatShortDate(rule.created_at)}
-                      </div>
+                      <div className="text-xs text-muted-foreground">{formatShortDate(rule.created_at)}</div>
                     </TableCell>
-                    <TableCell className="w-16 text-right tabular-nums">{rule.client_count}</TableCell>
-                    <TableCell className="w-12 whitespace-nowrap">
+                    <TableCell className="min-w-[96px] text-right tabular-nums">{rule.client_count}</TableCell>
+                    <TableCell className="min-w-[56px] whitespace-nowrap">
                       {canManage && (
                         <RuleRowMenu rule={rule} onEdit={() => setEditTarget(rule)} onDelete={() => setDeleteTarget(rule)} />
                       )}

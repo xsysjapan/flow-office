@@ -381,12 +381,19 @@ class McpContractTest extends TestCase
             changedByUserId: $admin->id,
             context: new \App\Domain\Integration\Support\OAuthClientContext('Claude', [], false),
         ));
+        app(CommandBus::class)->dispatch(new \App\Domain\Integration\Commands\ChangeOAuthClientRefreshPolicy(
+            clientId: 'contract-client',
+            refreshTokenPolicy: 'reuse',
+            changedByUserId: $admin->id,
+            context: new \App\Domain\Integration\Support\OAuthClientContext('Claude', [], false),
+        ));
         $this->app['auth']->forgetGuards();
 
         $request = ['method' => 'GET', 'path' => '/access/me', 'query' => [], 'body' => []];
         $response = $this->send($token, $request);
 
-        $response->assertForbidden()->assertJsonPath('error_code', 'client_blocked');
+        // ブロック中も更新用の鍵の扱い(reuse)は変わらず、本文に載る(mcpのリフレッシュが読む)。
+        $response->assertForbidden()->assertJsonPath('error_code', 'client_blocked')->assertJsonPath('refresh_token_policy', 'reuse');
         $this->record('access_me__client_blocked', $request, $response);
     }
 

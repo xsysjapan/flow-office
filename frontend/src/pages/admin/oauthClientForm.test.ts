@@ -17,9 +17,9 @@ describe('clientTypeLabel', () => {
 })
 
 describe('registrationTypeLabel', () => {
-  it('shows 自動(DCR) for dynamic registration and 管理者 for pre-registered clients', () => {
+  it('shows 自動(DCR) for dynamic registration and 事前登録 for pre-registered clients', () => {
     expect(registrationTypeLabel('dynamic')).toBe('自動(DCR)')
-    expect(registrationTypeLabel('pre_registered')).toBe('管理者')
+    expect(registrationTypeLabel('pre_registered')).toBe('事前登録')
     expect(registrationTypeLabel('unknown')).toBe('不明')
   })
 })
