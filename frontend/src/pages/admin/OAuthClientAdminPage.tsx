@@ -54,7 +54,7 @@ import {
   refreshPolicyLabel,
   trustBasisLine,
   trustLabel,
-  unconnectedTrustLabel,
+  unconnectedRuleMatchLabel,
 } from '../../utils/oauthClientState'
 import { OAuthAutoTrustRulesSection } from './OAuthAutoTrustRulesSection'
 import {
@@ -243,7 +243,10 @@ function ClientRow({
           </div>
         ) : (
           <>
-            <span className="text-sm text-muted-foreground">{unconnectedTrustLabel(state)}</span>
+            <div className="whitespace-nowrap text-sm text-muted-foreground">未接続</div>
+            {unconnectedRuleMatchLabel(state) && (
+              <div className="whitespace-nowrap text-xs text-muted-foreground">{unconnectedRuleMatchLabel(state)}</div>
+            )}
             {state.blocked && (
               <div className="mt-1">
                 <Badge tone="danger">ブロック中</Badge>

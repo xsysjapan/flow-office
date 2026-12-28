@@ -1532,15 +1532,55 @@ backend の migration は3本: `oauth_client_states`の新設(`2026_12_28_000010
 
 ### 10.1 移行(過去のイベント履歴の作り直し)のデプロイ前に確かめるSELECT
 
-(移行コマンドの実装後に追記)
+本番の旧イベントの規模と、移行で注意が要るケースを、デプロイ前に確かめる(読み取りのみ)。
+
+```sql
+-- 旧イベントの件数(短名ごと)
+SELECT event_class, COUNT(*) FROM stored_events
+WHERE event_class LIKE 'mcp\_client.%' OR event_class LIKE 'mcp\_destination.%'
+GROUP BY event_class;
+
+-- 認定されたまま(最後が trusted)のクライアントと、解除されたクライアント
+SELECT aggregate_uuid, MAX(id) AS last_id FROM stored_events
+WHERE event_class IN ('mcp_client.trusted','mcp_client.untrusted') GROUP BY aggregate_uuid;
+
+-- 未完了の認定依頼(移行コマンドが取り下げる)
+SELECT COUNT(*) FROM stored_events WHERE event_class = 'mcp_client.trust_requested';
+
+-- 旧い連携(clientId なし。移行では補完されず診断に件数が出る)
+SELECT COUNT(*) FROM stored_events
+WHERE event_class = 'application_integration.registered' AND event_properties NOT LIKE '%"clientId":"%';
+```
+
+あわせて、デプロイ前(旧コード)に、管理画面の運用コマンド「データの作り直し」(`read-models:rebuild`)を試し実行し、差分が0であることを基準として記録しておく
+(移行コマンドは、リビルド後に他の表が変わると停止するため、既存のドリフトがあると止まる)。
 
 ### 10.2 移行の使い方とデプロイの順
 
-(移行コマンドの実装後に追記)
+移行は、管理画面の運用コマンド「OAuth2クライアントの信頼への一本化(過去データの作り直し)」(CLI: `php artisan integrations:migrate-oauth-client-trust`)で行う。
+
+- **試し実行**(既定): mcpの内部API(`GET /internal/clients`)の一覧をスナップショットとして保存し(`storage/app/private/oauth-client-trust-migration/mcp-clients-snapshot.json`。client_id・name・redirect_uris・registration_type・is_confidential だけ)、全てをトランザクション内で仮に当て、リビルドと検証をしてから戻す。件数と停止条件だけが診断に出る(値・秘密は出さない)。
+- **本実行**(`--execute`): 試し実行のスナップショットを使い(mcpには接続しない)、実行前にバックアップ表 `stored_events_backup_oauth_trust_YYYYmmddHHMMSS` を作り、1トランザクションで旧イベントを新イベントへ作り直し、Projectorをリビルドする。成功後にスナップショットを消す。対象が無い(移行済み)場合は「対象なし」で何も変えない(冪等)。**本番の本実行は、ユーザーの許可を得てから行う**。
+- 移行の方針は「現在の状態をそのまま引き継ぐ」: 旧で実効信頼済み(事前登録・クライアントの認定・全URLが認定済み接続先のどれか)なら新も信頼済み、そうでなければ未信頼。移行前後の判定は検証で突き合わされ、一致しなければ停止する。旧で解除されたが接続先の認定などで信頼済みのままだったクライアントは、解除の記録を移さない。
+- 停止条件(何も変更しない): mcpに接続できない・スナップショットが無い(本実行)・スナップショット後に関係イベントが増えた・未知の旧イベントがある・新旧のイベントが混在している・リビルド後に`oauth_client_states`・`oauth_auto_trust_rules`以外の表が変わる・移行後の判定が旧の実効判定と一致しない。mcpに居ない孤児のクライアントは、件数を診断に出して続行する。
+- 実行中は全APIがメンテナンス扱い(503)になる。
+
+デプロイの順:
+
+1. 配備する(新コードと migration `2026_12_28_000010`〜`000040`。`000040` が旧3表を削除するが、移行は旧イベントだけを読み旧表は読まない)。
+2. 管理画面で試し実行し、件数と停止条件を確認する。
+3. ユーザーの許可を得て本実行する。
+4. 管理画面の「データの作り直し」(`read-models:rebuild`)を試し実行し、差分が0であることを確認する。
+5. 10.4・10.5の確認(Museの信頼の設定・`oauth_refresh_attempts`)を行う。
+
+注意: 配備から本実行の間は、旧イベントを持つクライアントを読む操作(既存クライアントの許可・全件リビルド)が、新コードが旧クラスを知らないため失敗する。配備と本実行の間は短くし、この間は新しいAIアプリの接続を行わない。
 
 ### 10.3 戻し方(バックアップの復元)
 
-(移行コマンドの実装後に追記)。移行は`stored_events`の旧イベントを書き換えるため、戻すにはバックアップの復元が要る。
+移行は`stored_events`の旧イベントを書き換えるため、戻すにはバックアップの復元が要る。本実行が途中で失敗した場合は、1トランザクションのため自動で全て戻る。
+
+成功した後に戻す必要が生じた場合は、バックアップ表 `stored_events_backup_oauth_trust_*` から旧イベントの行を`stored_events`へ戻し、新イベント(`oauth_client.*`・`oauth_auto_trust_rule.*`、および`application_integration.registered`の作り直し)を削除してから、旧コードへ戻してリビルドする。
+旧3表の削除(`2026_12_28_000040`)の`down()`は空のため、旧表は旧コードのリビルドで作り直す。バックアップ表は残る(削除は手動)。
 
 ### 10.4 運用: 信頼の確認
 

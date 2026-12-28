@@ -67,11 +67,11 @@ export function trustBasisLabel(state: OAuthClientState): string | null {
   return TRUST_BASIS_LABELS[basis] ?? String(basis)
 }
 
-/** 未接続(`recorded=false`)のOAuth2クライアントの信頼の表示。記録がまだ無いことを隠さない。 */
-export function unconnectedTrustLabel(state: OAuthClientState): string {
-  if (state.rule_match === 'matches') return '未接続(ルールに一致)'
-  if (state.rule_match === 'no_match') return '未接続(ルールに不一致)'
-  return '未接続'
+/** 未接続(`recorded=false`)のOAuth2クライアントの、自動信頼ルールとの一致の表示(「未接続」の下に小さく出す)。不明はnull。 */
+export function unconnectedRuleMatchLabel(state: OAuthClientState): string | null {
+  if (state.rule_match === 'matches') return 'ルールに一致'
+  if (state.rule_match === 'no_match') return 'ルールに不一致'
+  return null
 }
 
 /** `12/27 8:10`の形(年は出さない。一覧の根拠・日時の表示用)。 */

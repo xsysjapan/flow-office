@@ -640,7 +640,7 @@ function OAuthClientStateSummary({ state }: { state: OAuthClientState }) {
         更新用の鍵: {refreshPolicyLabel(state.refresh_token_policy, state.is_confidential)}
       </span>
       {reuse && (
-        <span className="text-warning">更新用の鍵を入れ替えないため、鍵が漏れると気づかずに使われる恐れがあります。</span>
+        <span className="text-warning">鍵が漏れると気づかれない恐れがあります。</span>
       )}
     </div>
   )

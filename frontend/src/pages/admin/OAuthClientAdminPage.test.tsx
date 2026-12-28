@@ -261,10 +261,11 @@ describe('OAuthClientAdminPage', () => {
 
     await screen.findByText('未接続アプリ')
     const row = rowOf('未接続アプリ')
-    expect(await within(row).findByText('未接続(ルールに一致)')).toBeInTheDocument()
+    expect(await within(row).findByText('未接続')).toBeInTheDocument()
+    expect(within(row).getByText('ルールに一致')).toHaveClass('whitespace-nowrap')
     expect(within(row).queryByText('信頼済み')).not.toBeInTheDocument()
     expect(within(row).getByText('—')).toBeInTheDocument()
-    expect(within(rowOf('未接続の別アプリ')).getByText('未接続(ルールに不一致)')).toBeInTheDocument()
+    expect(within(rowOf('未接続の別アプリ')).getByText('ルールに不一致')).toBeInTheDocument()
   })
 
   it('shows the blocked badge next to the trust badge (no separate state column) and 入れ替えない with (機密) for a confidential client', async () => {

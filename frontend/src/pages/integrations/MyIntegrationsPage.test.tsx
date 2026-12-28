@@ -811,7 +811,7 @@ describe('MyIntegrationsPage', () => {
 
       const label = await screen.findByText('更新用の鍵: 入れ替えない')
       expect(label).toHaveClass('text-warning')
-      expect(screen.getByText(/鍵が漏れると気づかずに使われる恐れがあります/)).toBeInTheDocument()
+      expect(screen.getByText(/鍵が漏れると気づかれない恐れがあります。/)).toBeInTheDocument()
     })
 
     it('labels a confidential client as 入れ替えない(機密)', async () => {
