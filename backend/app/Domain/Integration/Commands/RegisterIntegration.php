@@ -23,10 +23,11 @@ class RegisterIntegration implements Command
         public readonly ?string $operationRoute = null,
         /** MCP連携のみ。個人トークンはnull。 */
         public readonly ?string $clientId = null,
-        public readonly ?bool $isClientVerified = null,
+        /** MCP連携の署名のverified=事前登録のクライアントか。個人トークンはnull。 */
+        public readonly ?bool $preRegistered = null,
         /** @var array<int, string>|null */
         public readonly ?array $claimScopes = null,
-        /** MCP連携の署名のredirect_uris(接続先の記録)。個人トークンはnull。 @var array<int, string>|null */
+        /** MCP連携の署名のredirect_uris(OAuth2クライアントの初回の記録の入力)。個人トークンはnull。 @var array<int, string>|null */
         public readonly ?array $redirectUris = null,
     ) {}
 }

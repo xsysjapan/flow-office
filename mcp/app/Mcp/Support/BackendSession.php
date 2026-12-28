@@ -18,10 +18,17 @@ use Throwable;
  *
  * 失効の判定は needsRevocation() の1箇所だけで行う。失効するのは backendが401、または403かつ
  * error_code=account_inactive、または /access/me が403のとき。それ以外の403・5xx・タイムアウトでは失効しない。
- * 無効化中の403(error_code=integration_disabled)は、パスが /access/me でも失効しない(有効化で再開できる)。
+ * 無効化中・ブロック中の403(error_code=integration_disabled・client_blocked)は、パスが /access/me でも失効しない
+ * (有効化・ブロック解除で再開できる)。
  */
 class BackendSession
 {
+    /** backendの連携の無効化(利用者・管理者が連携を止めた)。403の error_code。 */
+    public const STOP_INTEGRATION_DISABLED = 'integration_disabled';
+
+    /** backendのOAuth2クライアントのブロック(管理者が止めた)。403の error_code。 */
+    public const STOP_CLIENT_BLOCKED = 'client_blocked';
+
     private bool $linkResolved = false;
 
     private ?McpUserBackendToken $link = null;
@@ -46,8 +53,8 @@ class BackendSession
     /** このリクエストで失効の記録(TokenRevoker・revoked行)を済ませたか。1リクエストにつき1回だけ。 */
     private bool $revocationRecorded = false;
 
-    /** backendが連携を無効化中(403 integration_disabled)と返したか。失効はしない(有効化で再開できる)。 */
-    private bool $integrationDisabled = false;
+    /** backendが連携を止めている(無効化・ブロック。403の error_code)と返した理由。失効はしない(有効化・解除で再開できる)。 */
+    private ?string $linkStopReason = null;
 
     private readonly string $requestId;
 
@@ -212,8 +219,8 @@ class BackendSession
      * - 403かつ本文の error_code が account_inactive(退職・無効化・停止。再承認で復帰する)
      * - 403かつ呼び先が /access/me(アカウント状態・ability不足。時間では回復しないため再接続させる)
      * それ以外の403(機能停止・権限不足のルート)・5xx・タイムアウトは失効しない。
-     * 無効化中の403(error_code=integration_disabled)は、呼び先が /access/me でも失効しない(最優先で判定。
-     * 利用者が有効化すれば同じトークンで再開できるため)。
+     * 無効化中・ブロック中の403(error_code=integration_disabled・client_blocked)は、呼び先が /access/me でも失効しない
+     * (最優先で判定。利用者が有効化・管理者が解除すれば同じトークンで再開できるため)。
      * 失効の判定はこのメソッドだけで行う(リフレッシュ時の確認 BackendLinkChecker も同じものを使う)。
      */
     public static function needsRevocation(int $status, string $path, mixed $body): bool
@@ -226,7 +233,7 @@ class BackendSession
             return false;
         }
 
-        if (self::isIntegrationDisabled($status, $body)) {
+        if (self::isLinkStopped($status, $body)) {
             return false;
         }
 
@@ -238,18 +245,30 @@ class BackendSession
     }
 
     /**
-     * backendが連携を無効化中として拒否したか(403かつ本文の error_code=integration_disabled。
-     * backend の EnsureIntegrationEnabled が返す)。
+     * backendが連携を止めている(無効化・ブロック)として拒否した理由コード。403かつ本文の error_code が
+     * STOP_INTEGRATION_DISABLED・STOP_CLIENT_BLOCKED のどちらかのときだけ、そのコードを返す。それ以外はnull。
+     * backend の EnsureIntegrationEnabled・ブロックの認可層が返す。
      */
-    public static function isIntegrationDisabled(int $status, mixed $body): bool
+    public static function linkStopReason(int $status, mixed $body): ?string
     {
-        return $status === 403 && is_array($body) && ($body['error_code'] ?? null) === 'integration_disabled';
+        if ($status !== 403 || ! is_array($body)) {
+            return null;
+        }
+
+        $code = $body['error_code'] ?? null;
+
+        return in_array($code, [self::STOP_INTEGRATION_DISABLED, self::STOP_CLIENT_BLOCKED], true) ? $code : null;
     }
 
-    /** このリクエストでbackendが連携を無効化中と返したか(確認の応答が無いときのツールの文言に使う)。 */
-    public function integrationDisabled(): bool
+    public static function isLinkStopped(int $status, mixed $body): bool
     {
-        return $this->integrationDisabled;
+        return self::linkStopReason($status, $body) !== null;
+    }
+
+    /** このリクエストでbackendが連携を止めている(無効化・ブロック)と返した理由(確認の応答が無いときのツールの文言に使う)。 */
+    public function linkStopped(): ?string
+    {
+        return $this->linkStopReason;
     }
 
     private function recordFailure(int $status, string $path, mixed $body): void
@@ -258,9 +277,7 @@ class BackendSession
 
         $this->firstFailure ??= $failure;
 
-        if (self::isIntegrationDisabled($status, $body)) {
-            $this->integrationDisabled = true;
-        }
+        $this->linkStopReason ??= self::linkStopReason($status, $body);
 
         if ($this->rejection === null && self::needsRevocation($status, $path, $body)) {
             $this->rejection = $failure;

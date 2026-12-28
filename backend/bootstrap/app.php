@@ -2,6 +2,7 @@
 
 use App\Domain\EventSourcing\BulkOperationRejected;
 use App\Domain\EventSourcing\Exceptions\DomainRuleException;
+use App\Domain\Integration\Exceptions\OAuthClientBlockedException;
 use App\Domain\Leave\Exceptions\LeaveApprovalRequiredException;
 use App\Http\Middleware\ApplyOperationContextFromAuth;
 use App\Http\Middleware\BlockDuringReadModelRebuild;
@@ -87,6 +88,13 @@ return Application::configure(basePath: dirname(__DIR__))
         $exceptions->render(function (LeaveApprovalRequiredException $e, Request $request) use ($isApiRequest) {
             if ($isApiRequest($request)) {
                 return response()->json(['message' => $e->getMessage(), 'error_code' => LeaveApprovalRequiredException::ERROR_CODE], 422);
+            }
+        });
+
+        // ブロック中のOAuth2クライアントの新しい許可の拒否にも error_code(client_blocked)を付ける(既存連携の呼び出しの403と同じ理由コード)。
+        $exceptions->render(function (OAuthClientBlockedException $e, Request $request) use ($isApiRequest) {
+            if ($isApiRequest($request)) {
+                return response()->json(['message' => $e->getMessage(), 'error_code' => OAuthClientBlockedException::ERROR_CODE], 422);
             }
         });
 

@@ -19,7 +19,7 @@ class EffectiveAccessController extends Controller
         path: '/access/me',
         operationId: 'access.me',
         summary: '自分の実効Feature・Permission・現在のトークンのスコープを取得する',
-        description: '`token_scopes`は現在のトークンのability。通常のログイン(フルアクセス)は`["*"]`、連携の限定トークンはその許可する操作の配列。MCPは実行時にこれで許可を照合する。`refresh_token_policy`は、MCP連携のトークンのときだけ値が入る(それ以外は null)。`rotate`=更新のたびにリフレッシュトークンを入れ替える(既定)、`reuse`=入れ替えない(認定した接続先の設定。規格から外れる例外。接続先の認定・設定変更は次の更新から効く。連携がリダイレクトURIを記録していない・接続先が未認定のものは`rotate`。記録が無い旧い連携は null)。',
+        description: '`token_scopes`は現在のトークンのability。通常のログイン(フルアクセス)は`["*"]`、連携の限定トークンはその許可する操作の配列。MCPは実行時にこれで許可を照合する。`refresh_token_policy`は、MCP連携のトークンのときだけ値が入る(それ以外は null)。`rotate`=更新のたびにリフレッシュトークンを入れ替える(既定)、`reuse`=入れ替えない(OAuth2クライアントの更新用の鍵の扱い。規格から外れる例外。設定の変更は次の更新から効く。クライアントが未記録のものは`rotate`。client_idが無い旧い連携は null。機密クライアントは、mcp側が常に入れ替えない)。',
         tags: ['認証'],
         responses: [
             new OA\Response(response: 200, description: 'features・permissions・global_permissions・explanation・token_scopes・refresh_token_policy(rotate|reuse|null)'),
@@ -39,7 +39,7 @@ class EffectiveAccessController extends Controller
     }
 
     /**
-     * MCP連携のトークンのリフレッシュトークンの扱い。連携の行を現在のトークンから引き、接続先の認定から毎回導出する。
+     * MCP連携のトークンのリフレッシュトークンの扱い。連携の行を現在のトークンから引き、連携のOAuth2クライアントの値から毎回導出する。
      * MCP連携以外のトークン(ログイン・個人トークン・端末)は null。
      */
     private function refreshTokenPolicy(Request $request, RefreshTokenPolicyResolver $resolver): ?string
@@ -54,7 +54,7 @@ class EffectiveAccessController extends Controller
             ->where('client_type', IntegrationClientType::MCP_CLIENT)
             ->first();
 
-        return $integration === null ? null : $resolver->resolve($integration->redirect_uris);
+        return $integration === null ? null : $resolver->resolve($integration->client_id);
     }
 
     /**

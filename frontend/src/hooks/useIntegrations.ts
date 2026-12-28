@@ -4,11 +4,8 @@ import {
   deleteAdminIntegration,
   fetchAdminIntegrations,
   type FetchAdminIntegrationsOptions,
-  certifyMcpLink,
   getMcpLinkRequest,
-  requestMcpLinkCertification,
   type AuthorizeMcpLinkInput,
-  type CertifyMcpLinkInput,
   changeIntegrationScopes,
   type ChangeIntegrationScopesInput,
   disableIntegration,
@@ -19,7 +16,6 @@ import {
   reissueIntegrationToken,
   revokeIntegration,
   type RegisterIntegrationInput,
-  type RequestMcpLinkCertificationInput,
 } from '../api/integrations'
 
 export function useMyIntegrations() {
@@ -76,30 +72,6 @@ export function useAuthorizeMcpLink() {
     mutationFn: (input: AuthorizeMcpLinkInput) => authorizeMcpLink(input),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['integrations', 'me'] })
-    },
-  })
-}
-
-/** 認定後は許可画面の表示(show)を取り直し、更新系スコープを選べる状態にする。 */
-export function useCertifyMcpLink() {
-  const queryClient = useQueryClient()
-
-  return useMutation({
-    mutationFn: (input: CertifyMcpLinkInput) => certifyMcpLink(input),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ['integrations', 'mcp-link-request'] })
-    },
-  })
-}
-
-/** 認定の依頼を提出する。依頼中の表示(pending_trust_request)を出すため、許可画面の表示(show)を取り直す。 */
-export function useRequestMcpLinkCertification() {
-  const queryClient = useQueryClient()
-
-  return useMutation({
-    mutationFn: (input: RequestMcpLinkCertificationInput) => requestMcpLinkCertification(input),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ['integrations', 'mcp-link-request'] })
     },
   })
 }

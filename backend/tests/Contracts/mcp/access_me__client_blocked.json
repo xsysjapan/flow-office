@@ -1,0 +1,16 @@
+{
+    "name": "access_me__client_blocked",
+    "request": {
+        "body": {},
+        "method": "GET",
+        "path": "/access/me",
+        "query": {}
+    },
+    "response": {
+        "body": {
+            "error_code": "client_blocked",
+            "message": "このOAuth2クライアントはブロックされています。管理者に確認してください。"
+        },
+        "status": 403
+    }
+}

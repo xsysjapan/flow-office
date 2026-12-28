@@ -4,7 +4,7 @@ namespace Tests\Feature\Integration;
 
 use App\Domain\AccessControl\AccessControlCatalog;
 use App\Domain\AccessControl\Services\SyncAccessControlCatalog;
-use App\Domain\Integration\Services\McpClientTrustPolicy;
+use App\Domain\Integration\Services\ApplicationClientTrustPolicy;
 use App\Models\Role;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
@@ -72,7 +72,7 @@ class GrantMcpClientTrustPermissionTest extends TestCase
             ->expectsOutputToContain('付与しました')
             ->assertSuccessful();
 
-        $this->assertSame(['attendance.read', McpClientTrustPolicy::PERMISSION, 'user.manage'], $this->permissionCodesOfAdmin());
+        $this->assertSame(['attendance.read', ApplicationClientTrustPolicy::PERMISSION, 'user.manage'], $this->permissionCodesOfAdmin());
         // 権限の変更はイベントとして記録される(permission_roleへの直接の書き込みはしない)。
         $this->assertSame(1, $this->permissionsChangedCount());
     }
@@ -87,12 +87,12 @@ class GrantMcpClientTrustPermissionTest extends TestCase
 
         $this->assertSame(1, $this->permissionsChangedCount());
         $this->assertSame(1, DB::table('permission_role')->where('role_id', $this->adminRole->id)
-            ->where('permission_id', DB::table('permissions')->where('code', McpClientTrustPolicy::PERMISSION)->value('id'))->count());
+            ->where('permission_id', DB::table('permissions')->where('code', ApplicationClientTrustPolicy::PERMISSION)->value('id'))->count());
     }
 
     public function test_a_fresh_environment_gets_the_permission_from_the_seeder_so_the_command_is_not_needed(): void
     {
         // 新規環境: AccessControlSeederは管理者ロールへ全カタログ権限を付ける(カタログに追加された権限を含む)。
-        $this->assertContains(McpClientTrustPolicy::PERMISSION, array_keys(AccessControlCatalog::PERMISSIONS));
+        $this->assertContains(ApplicationClientTrustPolicy::PERMISSION, array_keys(AccessControlCatalog::PERMISSIONS));
     }
 }

@@ -2,19 +2,25 @@
 
 namespace App\Domain\Integration\Services;
 
+use App\Domain\Integration\Support\ApplicationClientState;
 use App\Models\ApplicationIntegration;
-use App\Models\McpTrustedClient;
+use App\Models\OAuthAutoTrustRule;
+use App\Models\OAuthClientState;
 
 /**
- * 管理画面の「OAuthアプリ」一覧・登録/変更の応答の項目を作る(docs/changesets/20261224-admin-oauth-client-management 決定10・R10・R12)。
+ * 管理画面の「OAuth2クライアント」一覧・登録/変更の応答の項目を作る(docs/changesets/20261224-admin-oauth-client-management 決定10・R10・R12)。
  *
- * クライアントの一覧はmcpの内部APIの結果を正とし、backendの認定状態(`is_certified`)と連携数(`integration_count`=
- * `active`・`disabled`の連携でclient_idが一致する件数)を付ける。件数はまとめて1クエリで数える(N+1なし)。
- * mcpに無く、backendに連携または認定だけが残るclient_idは孤児(`is_orphan`=true)として出す(削除で掃除できる)。
+ * クライアントの一覧はmcpの内部APIの結果を正とし、backendのOAuth2クライアントの状態(`client_state`。信頼・ブロック・更新用の鍵の扱い。
+ * 記録済みはその状態、未記録は自動信頼ルールの評価の予測=`recorded:false`・`rule_match`)と連携数(`integration_count`=
+ * `active`・`disabled`の連携でclient_idが一致する件数)を付ける。件数・状態・ルールはまとめて引く(N+1なし)。
+ * mcpに無く、backendに連携または記録だけが残るclient_idは孤児(`is_orphan`=true)として出す(削除で掃除できる)。
  */
 class OAuthClientDirectory
 {
-    public function __construct(private readonly McpAdminClient $mcp) {}
+    public function __construct(
+        private readonly McpAdminClient $mcp,
+        private readonly ApplicationClientTrustPolicy $trustPolicy,
+    ) {}
 
     /**
      * 名前昇順(同名はclient_id順)。ページングなし。mcpに接続できなければMcpAdminException(422)。
@@ -31,31 +37,37 @@ class OAuthClientDirectory
         }
 
         $counts = $this->integrationCounts();
-        $trustedNames = McpTrustedClient::query()->pluck('client_name', 'client_id')->all();
+        $recorded = OAuthClientState::query()->get()->keyBy('client_id');
         $integrationNames = $this->integrationNames();
-        $certified = array_fill_keys(array_keys($trustedNames), true);
+        $rules = OAuthAutoTrustRule::query()->get()->keyBy('rule_id');
 
         $items = [];
         foreach ($clients as $client) {
             $clientId = (string) $client['client_id'];
-            $items[] = $this->item($client, isset($certified[$clientId]), $counts[$clientId] ?? 0);
+            $items[] = $this->item($client, $this->stateOf($client, $recorded->get($clientId), $rules), $counts[$clientId] ?? 0);
         }
 
-        // mcpに無く、backendに連携・認定だけが残るclient_id(孤児)。
-        $orphanIds = array_unique(array_merge(array_keys($trustedNames), array_keys($counts)));
+        // mcpに無く、backendに連携・記録だけが残るclient_id(孤児)。
+        $orphanIds = array_unique(array_merge($recorded->keys()->all(), array_keys($counts)));
         foreach ($orphanIds as $clientId) {
             if (isset($known[$clientId])) {
                 continue;
             }
 
+            $row = $recorded->get($clientId);
+            $name = (string) ($row?->client_name ?? $integrationNames[$clientId] ?? '');
+            $state = $row !== null
+                ? ApplicationClientTrustPolicy::fromRow($row)
+                : $this->trustPolicy->stateOf((string) $clientId, [], false, $name);
+
             $items[] = [
                 'client_id' => (string) $clientId,
-                'name' => (string) ($trustedNames[$clientId] ?? $integrationNames[$clientId] ?? ''),
+                'name' => $name,
                 'redirect_uris' => [],
                 'is_confidential' => false,
                 'token_endpoint_auth_method' => null,
                 'registration_type' => 'unknown',
-                'is_certified' => isset($certified[$clientId]),
+                'client_state' => $state->toArray(),
                 'integration_count' => $counts[$clientId] ?? 0,
                 'created_at' => null,
                 'is_orphan' => true,
@@ -76,20 +88,69 @@ class OAuthClientDirectory
     public function describe(array $client): array
     {
         $clientId = (string) $client['client_id'];
-        $certified = McpTrustedClient::query()->whereKey($clientId)->exists();
         $count = ApplicationIntegration::query()
             ->where('client_id', $clientId)
             ->whereIn('status', ['active', 'disabled'])
             ->count();
 
-        return $this->item($client, $certified, $count);
+        $state = $this->trustPolicy->stateOf(
+            $clientId,
+            array_values((array) ($client['redirect_uris'] ?? [])),
+            ($client['registration_type'] ?? null) === 'pre_registered',
+            (string) ($client['name'] ?? ''),
+        );
+
+        return $this->item($client, $state, $count);
+    }
+
+    /**
+     * mcpのクライアント1件の状態。記録済みはその状態、未記録は自動信頼ルールの評価の予測(ルールは一覧で1回だけ読む)。
+     * 機密かどうかは、mcpの値を正とする。
+     *
+     * @param  array<string, mixed>  $client
+     * @param  \Illuminate\Support\Collection<string, OAuthAutoTrustRule>  $rules
+     */
+    private function stateOf(array $client, ?OAuthClientState $row, \Illuminate\Support\Collection $rules): ApplicationClientState
+    {
+        $redirectUris = array_values((array) ($client['redirect_uris'] ?? []));
+
+        if ($row !== null) {
+            return $this->withConfidential(ApplicationClientTrustPolicy::fromRow($row), $client);
+        }
+
+        $initial = AutoTrustRulePolicy::evaluate($redirectUris, ($client['registration_type'] ?? null) === 'pre_registered', $rules);
+
+        return $this->withConfidential(new ApplicationClientState(
+            clientId: (string) $client['client_id'],
+            clientName: (string) ($client['name'] ?? ''),
+            redirectUris: $redirectUris,
+            recorded: false,
+            trusted: $initial->trusted,
+            trustBasis: $initial->trustBasis,
+            ruleSnapshots: $initial->ruleSnapshots,
+            blocked: false,
+            refreshTokenPolicy: $initial->refreshTokenPolicy,
+            ruleMatch: $initial->ruleMatches ? 'matches' : 'no_match',
+        ), $client);
+    }
+
+    /**
+     * @param  array<string, mixed>  $client
+     */
+    private function withConfidential(ApplicationClientState $state, array $client): ApplicationClientState
+    {
+        return new ApplicationClientState(
+            $state->clientId, $state->clientName, $state->redirectUris, $state->recorded, $state->trusted, $state->trustBasis,
+            $state->ruleSnapshots, $state->blocked, $state->refreshTokenPolicy, (bool) ($client['is_confidential'] ?? false),
+            $state->trustedChangedByName, $state->trustedChangedAt, $state->blockedChangedByName, $state->blockedChangedAt, $state->ruleMatch,
+        );
     }
 
     /**
      * @param  array<string, mixed>  $client
      * @return array<string, mixed>
      */
-    private function item(array $client, bool $certified, int $integrationCount): array
+    private function item(array $client, ApplicationClientState $state, int $integrationCount): array
     {
         return [
             'client_id' => (string) $client['client_id'],
@@ -98,7 +159,7 @@ class OAuthClientDirectory
             'is_confidential' => (bool) ($client['is_confidential'] ?? false),
             'token_endpoint_auth_method' => (string) $client['token_endpoint_auth_method'],
             'registration_type' => (string) ($client['registration_type'] ?? 'unknown'),
-            'is_certified' => $certified,
+            'client_state' => $this->withConfidential($state, $client)->toArray(),
             'integration_count' => $integrationCount,
             'created_at' => isset($client['created_at']) ? (string) $client['created_at'] : null,
             'is_orphan' => false,

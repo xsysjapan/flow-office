@@ -272,9 +272,10 @@
   - `operationRoute`(nullable。操作経路。AIクライアントの承認ページ経由のMCP連携(UC-I004。`client_type=mcp_client`)は`mcp`、
     手動登録はnull。以前のイベントにはこの項目が無くnullとして扱う)。承認ページからの入口は`AuthorizeMcpLink`を1回dispatchし、
     このイベントが1回だけ記録される(新しいイベントは作らない。ワンタイムコードは`mcp_link_codes`。docs/16)
-  - `clientId`・`isClientVerified`・`claimScopes`(nullable。MCP連携の署名のclient_id・verified・要求範囲。個人トークン・旧イベントはnull。
+  - `clientId`・`preRegistered`・`claimScopes`(nullable。MCP連携の署名のclient_id・verified(事前登録のクライアント=DCRでないか。旧称`isClientVerified`)・要求範囲。個人トークンはnull。
     docs/changesets/20261220-integration-scope-edit 決定8)
-  - `redirectUris`(nullable。MCP連携の署名のリダイレクトURI(接続先の記録)。個人トークン・旧イベントはnull。changeset 20261227-trusted-destination 決定9)
+  - `redirectUris`(nullable。MCP連携の署名のリダイレクトURL。個人トークンはnull)。`clientId`・`preRegistered`・`redirectUris`は、OAuth2クライアントの初回の記録で自動信頼ルールを評価する入力(同期Reactor `RecordOAuthClientOnIntegrationRegistered`が読む。信頼の判定には使わない)
+  - 旧イベントの`isClientVerified`は`preRegistered`へ作り直した(移行。docs/27。changeset 20261227-oauth-client-trust)
 - `application_integration.scopes_changed` (連携の許可する操作(スコープ)の変更。`previousScopes`・`scopes`(変更後の全体)・
   `changedByUserId`(本人または管理者)・`operationRoute`(nullable)。差分が無ければ記録しない。トークンの`abilities`を同じトランザクションで更新する。
   docs/25 UC-I002・UC-I007)
@@ -283,7 +284,7 @@
   `IntegrationRevocationReason`の許可値: `user`(本人)・`admin`(管理者)・`account_inactive`(利用者の退職・無効化。Reactor
   `RevokeIntegrationsOnAccountDeactivatedReactor`と運用コマンド`integrations:revoke-for-inactive-accounts`)・`mcp_token_revoked`
   (mcpが連携を失効したことの通知)・`replaced`(再接続で旧連携を置き換え)・`unlinked`(期限切れまで交換されなかった)・
-  `revoke_all`(運用コマンド`integrations:revoke-all-mcp`)・`client_deleted`(OAuthアプリの削除。`mcp_client.deleted`のReactor。
+  `revoke_all`(運用コマンド`integrations:revoke-all-mcp`)・`client_deleted`(OAuth2クライアントの削除。`oauth_client.deleted`のReactor。
   変更セット 20261224-admin-oauth-client-management 決定6・R4)。以前のイベントにはこの項目が無くnullとして扱う。
   既に停止済みの連携は記録しない(冪等)。changesets/20261223-integration-revocation-sync 決定6)。
   画面では「削除」と呼ぶ(内部名は失効のまま。docs/25 UC-I003の対応表。changeset 20261224-integration-disable-enable-delete 決定1)。
@@ -294,43 +295,55 @@
 - `application_integration.enabled` (連携の有効化(無効化の取り消し)。`enabledByUserId`と`enabledAt`。同じトークンで再び使える。
   既に有効なら記録しない(冪等)。削除済みへの有効化は拒否。changeset 20261224-integration-disable-enable-delete 決定3)
 
-### MCPクライアントの認定(UC-I005。docs/25 UC-I005、docs/changesets/20261220-trusted-mcp-clients)
+### OAuth2クライアントの信頼・ブロック(UC-I005。docs/25 UC-I005、changeset 20261227-oauth-client-trust)
 
-集約はMCPクライアントの`client_id`単位(`McpClientTrustAggregate`)。認定済みへの認定・未認定への解除は記録しない(冪等)。
-- `mcp_client.trust_requested` (一般社員が管理者(承認者)に認定を依頼した。UC-I005の依頼。申請(`subject_type=mcp_client`)の作成と提出は、ワークフロー側のReactorがこのイベントから行う)
-  - `clientId`・`clientName`・`redirectHost`(署名付きrequestの検証済みのクレーム)
-  - `requesterUserId`(依頼者)・`approverUserId`(承認者)・`purpose`(利用目的)
-  - `redirectUris`(nullable。依頼時点の署名のリダイレクトURI。承認の時点で接続先を認定する元。旧い依頼はnull。changeset 20261227-trusted-destination 決定7)
-- `mcp_client.trusted` (組織がMCPクライアントを認定した。権限`mcp_client.trust`の本人が、許可画面の認定API経由で行う。依頼の承認(`workflow_request.approved`)からも発行される。その場合の操作主体は承認者)
-  - `clientId`・`clientName`・`redirectHost`(署名付きrequestの検証済みのクレーム。名前は自己申告)
-  - `trustedByUserId`・`trustedByUserName`(認定した管理者)
-  - `redirectUris`(nullable。認定したクライアントのリダイレクトURI。接続先の認定の元。null=旧イベント(記録なし)で、接続先は作らない。changeset 20261227-trusted-destination 決定7)
-- `mcp_client.untrusted` (認定を解除した。管理画面「認定アプリ」から)
-  - `clientId`・`clientName`・`redirectHost`(認定時の値を引き継ぐ)
-  - `untrustedByUserId`・`untrustedByUserName`(解除した管理者。認定時の`trustedBy*`とは別の操作主体)
-- `mcp_client.registered` (管理者がOAuth2クライアント(公開・機密)を登録した。mcpが発番した`client_id`が集約のキー。変更セット 20261224-admin-oauth-client-management)
-  - `clientId`・`clientName`・`redirectUris`(配列)・`isConfidential`・`certify`(登録と同時に認定するか。真なら`mcp_client.trusted`を同じ連鎖で記録)
-  - `registeredByUserId`・`registeredAt`(`Y-m-d H:i:s`)
+集約はOAuth2クライアントの`client_id`単位(`OAuthClientAggregate`)。同じ状態への変更(信頼済みへの信頼・通常へのブロック解除・同じ更新用の鍵の扱い)は記録しない(冪等)。
+`trustBasis`(信頼の根拠)は`rule`(自動信頼ルール)・`pre_registered`(事前登録のクライアント)・`admin_registered`(管理者の登録)・`manual`(利用者・管理者が信頼した)・`migrated`(移行)・`none`(信頼していない)。
+- `oauth_client.recorded` (backendがDCRのクライアントを初めて知った事実と初期状態。最初のMCP連携の許可のとき、同期Reactor `RecordOAuthClientOnIntegrationRegistered`が`RecordOAuthClient`を発行して記録する。未記録のときだけ。冪等)
+  - `clientId`・`clientName`・`redirectUris`(配列)・`trusted`・`trustBasis`・`ruleIds`(評価に使った自動信頼ルールのID)・`ruleSnapshots`(ルールのURL・名前の写し。ルール削除後も根拠を出せる)・`refreshTokenPolicy`(`rotate`・`reuse`)
+- `oauth_client.registered` (管理者がOAuth2クライアント(公開・機密)を登録した。mcpが発番した`client_id`が集約のキー。変更セット 20261224-admin-oauth-client-management。旧`mcp_client.registered`を改名)
+  - `clientId`・`clientName`・`redirectUris`(配列)・`isConfidential`・`trusted`(登録と同時に信頼済みにするか。旧`certify`。basis=`admin_registered`)・`refreshTokenPolicy`
+  - `registeredByUserId`・`registeredByUserName`・`registeredAt`(`Y-m-d H:i:s`)
   - クライアントシークレットは含めない(登録の応答にだけ返す。再表示不可)
-- `mcp_client.updated` (OAuthアプリの名前・redirect URIを変えた。種別・シークレットは変えられない)
+- `oauth_client.trusted` / `oauth_client.untrusted` (OAuth2クライアントを信頼した/信頼を解除した。ログイン済みの全ユーザー。未記録なら先に`recorded`を作る=記録と信頼を1回で)
+  - `clientId`・`trustBasis`(変更後の根拠。`manual`・`migrated`)・`changedByUserId`・`changedByUserName`
+- `oauth_client.blocked` / `oauth_client.unblocked` (ブロック・ブロック解除。管理者のみ(`mcp_client.trust`)。信頼とは別の状態で、連携の無効化・クライアントの削除とも別)
+  - `clientId`・`changedByUserId`・`changedByUserName`・`note`(nullable)
+- `oauth_client.refresh_policy_changed` (更新用の鍵の扱いの変更。ログイン済みの全ユーザー。同じ値なら記録しない)
+  - `clientId`・`previousRefreshTokenPolicy`・`refreshTokenPolicy`・`changedByUserId`・`changedByUserName`
+- `oauth_client.updated` (OAuth2クライアントの名前・リダイレクトURLを変えた。管理者。DCR由来は変えられない(422)。旧`mcp_client.updated`を改名)
   - `clientId`・`clientName`・`redirectUris`・`updatedByUserId`
-- `mcp_client.deleted` (OAuthアプリを削除した。mcp側のトークン・クライアントは削除済み。同じ連鎖で、そのclient_idの有効・無効化中の
-  連携を`client_deleted`で削除し、認定を解除する(`mcp_client.untrusted`)。削除の2回目は記録しない)
+- `oauth_client.deleted` (OAuth2クライアントを削除した。mcp側のトークン・クライアントは削除済み。同じ連鎖で、そのclient_idの有効・無効化中の連携を`client_deleted`で削除する(同期Reactor `RevokeIntegrationsOnOAuthClientDeletedReactor`)。削除の2回目は記録しない。旧`mcp_client.deleted`を改名)
   - `clientId`・`clientName`(分かっている最後の名前。不明なら空文字)・`deletedByUserId`
 
+### 自動信頼ルール(UC-I005。changeset 20261227-oauth-client-trust)
 
-### 接続先の認定(UC-I005。changeset 20261227-trusted-destination)
+集約は正規化したリダイレクトURLのキー(`OAuthRedirectUrl`。UUIDv5。1URL=1ルール)単位(`OAuthAutoTrustRuleAggregate`)。
+ルールは、OAuth2クライアントが初めて記録されたときだけ評価する(`AutoTrustRulePolicy::initialStateFor`)。ルールの登録・変更・削除は、すでに記録されたクライアントに影響しない。
+- `oauth_auto_trust_rule.registered` (ルールを登録した。管理者の登録、または新しいリダイレクトURLの自動作成(同期Reactor `EnsureAutoTrustRulesOnOAuthClientRecorded`。`oauth_client.recorded`・`registered`を購読。未信頼・入れ替える。冪等))
+  - `ruleId`・`redirectUrl`(正規化済み)・`label`・`initialTrusted`・`initialRefreshTokenPolicy`(`rotate`・`reuse`)
+  - `source`(`admin`・`auto`・`migrated`)・`createdByUserId`・`createdByUserName`(`auto`はnull)・`firstClientId`(nullable。自動作成のきっかけのクライアント)
+- `oauth_auto_trust_rule.initial_state_changed` (初期の信頼・初期の更新用の鍵の扱いを変えた。管理者のみ。同じ値なら記録しない)
+  - `ruleId`・`previousInitialTrusted`・`previousInitialRefreshTokenPolicy`・`initialTrusted`・`initialRefreshTokenPolicy`・`changedByUserId`・`changedByUserName`
+- `oauth_auto_trust_rule.deleted` (ルールを削除した。管理者のみ。同じURLを次に認識したときは、未信頼のルールが自動作成される)
+  - `ruleId`・`redirectUrl`・`deletedByUserId`・`deletedByUserName`
 
-集約は接続先のキー(`McpDestinationUri::destinationId`。正規化したURLから決まるUUIDv5)単位(`McpDestinationTrustAggregate`)。
-認定済みへの認定・未認定への解除は記録しない(冪等)。認定済みへの認定は設定を上書きしない。
-- `mcp_destination.trusted` (接続先(リダイレクトURI)を組織として認定した。管理API `POST /admin/mcp-destinations`、または
-  クライアントの認定(`mcp_client.trusted`)の連鎖で発行する(同期Reactor `TrustMcpDestinationsOnMcpClientTrusted`。更新の扱いは`rotate`・ラベルはクライアント名))
-  - `destinationId`・`redirectUri`(正規化済み)・`label`・`refreshTokenPolicy`(`rotate`・`reuse`)
-  - `trustedByUserId`・`trustedByUserName`(認定した管理者。連鎖の場合はクライアントを認定した者)
-- `mcp_destination.untrusted` (接続先の認定を解除した。`DELETE /admin/mcp-destinations/{destinationId}`。解除しても既存の連携は止まらない)
-  - `destinationId`・`redirectUri`・`label`(認定時の値を引き継ぐ)・`untrustedByUserId`・`untrustedByUserName`
-- `mcp_destination.refresh_policy_changed` (認定済みの接続先の更新の扱いを変えた。`PATCH /admin/mcp-destinations/{destinationId}`。同じ値なら記録しない)
-  - `destinationId`・`redirectUri`・`label`・`previousRefreshTokenPolicy`・`refreshTokenPolicy`・`changedByUserId`・`changedByUserName`
+### 廃止・改名したイベント(旧→新。changeset 20261227-oauth-client-trust)
+
+旧イベント(`mcp_client.*`・`mcp_destination.*`)は、移行(docs/27)の後に`stored_events`へ1件も残らない(再生での読み飛ばしの互換は作らない)。
+
+| 旧 | 新・扱い |
+|---|---|
+| `mcp_client.registered` | `oauth_client.registered`(改名。`certify`→`trusted`。`refreshTokenPolicy`・`registeredByUserName`を追加) |
+| `mcp_client.updated` | `oauth_client.updated`(改名) |
+| `mcp_client.deleted` | `oauth_client.deleted`(改名) |
+| `mcp_client.trusted` / `mcp_client.untrusted` | `oauth_client.trusted` / `oauth_client.untrusted`(`client_id`単位の認定を移した。根拠=`migrated`。元の認定者・日時を引き継ぐ) |
+| `mcp_client.trust_requested` | 廃止(信頼の依頼を廃止。docs/10) |
+| `mcp_destination.trusted` / `mcp_destination.refresh_policy_changed` | `oauth_auto_trust_rule.registered`(`initialTrusted=true`・`source=migrated`。更新用の鍵の扱いは最後の値) |
+| `mcp_destination.untrusted` | `oauth_auto_trust_rule.deleted` |
+| (無し。新しいURLの未信頼のルール) | `oauth_auto_trust_rule.registered`(`initialTrusted=false`・`source=auto`) |
+| (無し。DCRのクライアントを初めて知ったとき) | `oauth_client.recorded` |
+| `application_integration.registered`の`isClientVerified` | 同イベントの`preRegistered`(項目の改名) |
 
 ## AttendanceImport / MonthlyAttendanceDraft (docs/26-usecases-monthly-import.md)
 

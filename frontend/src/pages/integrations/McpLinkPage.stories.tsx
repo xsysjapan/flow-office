@@ -1,19 +1,38 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { MemoryRouter } from 'react-router-dom'
-import type { McpLinkRequest } from '../../api/types'
+import type { McpLinkRequest, OAuthClientState } from '../../api/types'
 import { McpLinkPage } from './McpLinkPage'
 
 const REQUEST = 'signed.jwt.value'
 
+function clientState(overrides: Partial<OAuthClientState> = {}): OAuthClientState {
+  return {
+    client_id: 'client-claude',
+    client_name: 'Claude',
+    redirect_uris: ['https://claude.ai/api/mcp/auth_callback'],
+    recorded: true,
+    trusted: true,
+    trust_basis: 'pre_registered',
+    rule_snapshots: [],
+    blocked: false,
+    refresh_token_policy: 'rotate',
+    is_confidential: false,
+    trusted_changed_by_name: null,
+    trusted_changed_at: null,
+    blocked_changed_by_name: null,
+    blocked_changed_at: null,
+    rule_match: null,
+    ...overrides,
+  }
+}
+
 const linkRequest: McpLinkRequest = {
   client_name: 'Claude',
-  verified: true,
-  certified_by_org: false,
-  can_certify: false,
-  redirect_host: 'claude.ai',
   redirect_uris: ['https://claude.ai/api/mcp/auth_callback'],
-  is_destination_trusted: false,
+  client_state: clientState(),
+  is_client_trusted: true,
+  is_client_blocked: false,
   scopes: [
     { key: 'profile:self:read', label: '自分のプロフィールを閲覧する', required: true, write: false },
     { key: 'attendance:self:read', label: '自分の勤怠を閲覧する', required: false, write: false },
@@ -23,7 +42,6 @@ const linkRequest: McpLinkRequest = {
     { key: 'approvals:self:decide', label: '自分が承認者の申請を承認・差戻し・却下する', required: false, write: true },
   ],
   cancel_url: 'https://claude.ai/callback?error=access_denied&nonce=abc',
-  pending_trust_request: null,
 }
 
 function withSeeded(data: McpLinkRequest) {
@@ -49,46 +67,44 @@ const meta = {
 export default meta
 type Story = StoryObj<typeof meta>
 
-export const Verified: Story = {
+/** 信頼済み(事前登録)。更新系の操作も選べる。 */
+export const Trusted: Story = {
   render: withSeeded(linkRequest),
 }
 
-/** 未検証・本人は認定できない(参照のみ)。依頼できる状態なので「このアプリの利用を管理者に依頼する」ボタンが出る。 */
-export const Requestable: Story = {
-  render: withSeeded({ ...linkRequest, client_name: 'Unknown AI', verified: false, redirect_host: 'example.com' }),
-}
-
-/** 未検証・管理者への依頼が承認待ち。依頼ボタンの代わりに「依頼中」と申請詳細へのリンクを出す。 */
-export const Requested: Story = {
+/** 自動信頼ルールで信頼済み。根拠にルールの名前と日時を出す。 */
+export const TrustedByRule: Story = {
   render: withSeeded({
     ...linkRequest,
     client_name: 'Muse',
-    verified: false,
-    redirect_host: 'muse.example.com',
-    pending_trust_request: { workflow_request_id: 'wr-0001' },
+    redirect_uris: ['https://agent.meta.ai/api/hatch/oauth/callback'],
+    client_state: clientState({
+      client_name: 'Muse',
+      redirect_uris: ['https://agent.meta.ai/api/hatch/oauth/callback'],
+      trust_basis: 'rule',
+      rule_snapshots: [{ redirect_url: 'https://agent.meta.ai/api/hatch/oauth/callback', label: 'Muse' }],
+      trusted_changed_at: '2026-12-27T08:10:00+09:00',
+    }),
   }),
 }
 
-/** 未検証・管理者(mcp_client.trust)が認定できる。「組織でこのアプリの利用を認める」ボタンが出る。 */
-export const Certifiable: Story = {
-  render: withSeeded({ ...linkRequest, client_name: 'Muse', verified: false, redirect_host: 'muse.example.com', can_certify: true }),
-}
-
-/** 組織が認定済み。「認定済み」バッジで、更新系スコープも選べる。 */
-export const Certified: Story = {
-  render: withSeeded({ ...linkRequest, client_name: 'Muse', verified: true, certified_by_org: true, redirect_host: 'muse.example.com' }),
-}
-
-/** 接続先(リダイレクトURI)が組織で認定済み。「認定済みの接続先です」を出し、認定の依頼・操作は出さない。 */
-export const DestinationTrusted: Story = {
+/** 未信頼。更新系は選べず、「このOAuth2クライアントを信頼する」が出る(誰でも押せる)。 */
+export const Untrusted: Story = {
   render: withSeeded({
     ...linkRequest,
-    client_name: 'Muse',
-    verified: true,
-    certified_by_org: false,
-    can_certify: true,
-    redirect_host: 'agent.meta.ai',
-    redirect_uris: ['https://agent.meta.ai/api/hatch/oauth/callback'],
-    is_destination_trusted: true,
+    client_name: 'Unknown AI',
+    redirect_uris: ['https://example.com/callback'],
+    client_state: clientState({ client_name: 'Unknown AI', trusted: false, trust_basis: 'none' }),
+    is_client_trusted: false,
+  }),
+}
+
+/** ブロック中。許可できない旨を出し、「許可する」は出さない。 */
+export const Blocked: Story = {
+  render: withSeeded({
+    ...linkRequest,
+    client_state: clientState({ blocked: true, blocked_changed_by_name: '管理者 花子', blocked_changed_at: '2026-12-28T09:00:00+09:00' }),
+    is_client_trusted: false,
+    is_client_blocked: true,
   }),
 }

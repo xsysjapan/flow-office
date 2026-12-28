@@ -2,7 +2,7 @@
 
 namespace Tests\Feature\Oauth;
 
-use App\Mcp\Support\BackendIntegrationDisabledException;
+use App\Mcp\Support\BackendLinkStoppedException;
 use App\Mcp\Support\BackendSession;
 use App\Mcp\Tools\Clock\ClockInTool;
 use App\Models\McpAuditLog;
@@ -70,7 +70,7 @@ class IntegrationDisabledTest extends TestCase
 
         $response = $this->clockIn($tokens['access_token'])->assertOk()->assertJsonPath('result.isError', true);
 
-        $response->assertJsonPath('result.content.0.text', BackendIntegrationDisabledException::MESSAGE);
+        $response->assertJsonPath('result.content.0.text', BackendLinkStoppedException::INTEGRATION_DISABLED_MESSAGE);
         $this->assertStringNotContainsString('flow-office APIエラー', (string) $response->getContent());
         $this->assertNotRevoked((string) $client->getKey());
 
@@ -100,7 +100,7 @@ class IntegrationDisabledTest extends TestCase
 
         // 呼び出しは「not found」にならず、専用文言のツールエラーで止まる。backendへは送らない。
         $response = $this->clockIn($tokens['access_token'])->assertOk()->assertJsonPath('result.isError', true);
-        $response->assertJsonPath('result.content.0.text', BackendIntegrationDisabledException::MESSAGE);
+        $response->assertJsonPath('result.content.0.text', BackendLinkStoppedException::INTEGRATION_DISABLED_MESSAGE);
         Http::assertNotSent(fn (HttpRequest $request) => str_contains($request->url(), '/attendance/clock-in'));
         $this->assertNotRevoked((string) $client->getKey());
         $this->assertSame(1, McpAuditLog::query()->where('tool_name', 'clock_in')->where('result', McpAuditLog::RESULT_FORBIDDEN)->count());
@@ -125,7 +125,7 @@ class IntegrationDisabledTest extends TestCase
         $response = $tool->handle(new Request([]), $session);
 
         $this->assertTrue($response->isError());
-        $this->assertSame(BackendIntegrationDisabledException::MESSAGE, $response->content()->toArray()['text']);
+        $this->assertSame(BackendLinkStoppedException::INTEGRATION_DISABLED_MESSAGE, $response->content()->toArray()['text']);
         Http::assertNotSent(fn (HttpRequest $request) => str_contains($request->url(), '/attendance/clock-in'));
         $this->assertSame(1, McpUserBackendToken::query()->where('passport_client_id', (string) $client->getKey())->count());
         $this->assertSame(0, McpAuditLog::query()->where('result', McpAuditLog::RESULT_REVOKED)->count());
@@ -190,7 +190,7 @@ class IntegrationDisabledTest extends TestCase
             '*/access/me' => Http::response($fixture['body'], $fixture['status']),
             '*/attendance/clock-in' => Http::response($fixture['body'], $fixture['status']),
         ]);
-        $this->clockIn($tokens['access_token'])->assertOk()->assertJsonPath('result.content.0.text', BackendIntegrationDisabledException::MESSAGE);
+        $this->clockIn($tokens['access_token'])->assertOk()->assertJsonPath('result.content.0.text', BackendLinkStoppedException::INTEGRATION_DISABLED_MESSAGE);
         $this->assertNotRevoked((string) $client->getKey());
 
         // 有効化(backendが200を返すようになる)。同じMCPトークンで再び使える。

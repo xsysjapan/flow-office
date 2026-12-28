@@ -47,7 +47,9 @@ backend/ (Sanctum Bearer。Feature/Permission/業務ルールの判断はすべ�
 - 失効するのは、backendが**401**を返したとき、**403かつ`error_code=account_inactive`**(退職・停止・無効化)のとき、
   または**`/access/me`が403**のとき(`BackendSession::needsRevocation`。1か所で判定する)。失効すると、そのユーザー×クライアントの
   Passportトークンを失効し、HTTP 401(`invalid_token`)を返す。refresh時の確認(`BackendLinkChecker`)も同じ条件で`invalid_grant`にする。
-- **無効化中の403(`error_code=integration_disabled`)は、呼び先が`/access/me`でも失効しない**(`needsRevocation`で最優先に判定)。
+- **無効化中の403(`error_code=integration_disabled`)・ブロック中の403(`error_code=client_blocked`)は、呼び先が`/access/me`でも失効しない**(`needsRevocation`で最優先に判定。
+  理由コードは`BackendSession::linkStopReason`。例外は`BackendLinkStoppedException`(`errorCode`で理由を区別し、文言を分ける)。
+  `client_blocked`は、OAuth2クライアントを管理者がブロックしたとき。「このOAuth2クライアントは管理者によってブロックされています。解除されるまで利用できません。管理者に連絡してください。」を返す)。
   利用者が有効化すれば同じトークンで再開できる。ツール呼び出しは「この連携は無効化されています。flow-officeの『API・MCP連携』で有効化してください。」の
   ツールエラー(監査は`forbidden`。`backend_status=403`・`backend_path`付き。`revoked`は残さない)。refresh時の確認は通す(リフレッシュを通し、
   次のツール呼び出しで無効化の文言になる)。確認(`/access/me`)が無効化を返したときは、権限が分からないため業務ツールを全て一覧・検索に出し、呼び出しは専用文言のツールエラーで止める(backendへは送らない。失効はしない)。確認が5xx・到達不能のときは従来どおり一覧から外す。
@@ -72,8 +74,9 @@ backend/ (Sanctum Bearer。Feature/Permission/業務ルールの判断はすべ�
   - **値あり**: その値だけを許可(既定は使われない。例 `https://agent.meta.ai,https://claude.ai`)。
   Claude・ChatGPTの既定オリジンのコールバックURIは想定値で実機未確認(`docs/25`の表)。
   本番はGitHub Actionsの`setup-mcp-env`(`dcr_enabled=true`・`redirect_domains`は任意。docs/28 2.3.1)で設定する。
-  DCRで作られたクライアントは承認ページで「未検証」と表示され、同意は毎回表示される。`mcp:register-client`で作る
-  事前登録クライアントは「検証済み」で、DCR有効時も併用できる。DCR無効時は`registration_endpoint`を広告しない。
+  DCRで作られたクライアントの信頼の状態は、backend側の自動信頼ルール(リダイレクトURLごと。初期は未信頼)で決まり、同意は毎回表示される。
+  `mcp:register-client`で作る事前登録のクライアントは、初回の接続で自動的に信頼済みになり、DCR有効時も併用できる。DCR無効時は`registration_endpoint`を広告しない。
+  mcpは信頼の判定をせず、署名クレーム`verified`(事前登録かどうか)をbackendへの初回の記録の入力として渡すだけ。
 - `MCP_ENABLED=false`のとき、MCP・OAuthの全ルートが503。
 - 監査ログ`mcp_audit_logs`(ツール名・結果・プロトコルバージョン・backendの失敗のステータスとパス等。トークン・入力内容は記録しない)は
   90日で削除(`result='revoked'`の行は365日。`mcp:prune-audit-logs`)。トークンが90日間未発行のDCRクライアントも削除(`mcp:prune-clients`)。
@@ -105,7 +108,7 @@ cp .env.example .env && php artisan key:generate
 php artisan passport:keys       # アクセストークン署名用のRSA鍵ペア(storage/oauth-*.key)を生成する
 touch database/database.sqlite  # ローカル開発はsqlite
 php artisan migrate
-php artisan mcp:register-client "Claude" "https://claude.ai/api/mcp/auth_callback"   # 事前登録(検証済み)クライアント
+php artisan mcp:register-client "Claude" "https://claude.ai/api/mcp/auth_callback"   # 事前登録のクライアント
 php artisan serve --port=8090
 php artisan test
 ```
@@ -140,7 +143,7 @@ DCRに対応しないAIクライアントや、個人がアプリを登録して
 
 1. AIクライアントにMCPサーバーのURL(例 `https://host/flow-office/mcp`)を登録する。
 2. クライアントがブラウザを開き、flow-officeのSSOログイン(未ログインの場合)→
-   承認ページ(クライアント名・「未検証」表示の有無・許可項目のチェック。全て選択も可)へ遷移する。
+   承認ページ(クライアント名・信頼の状態・許可項目のチェック。全て選択も可)へ遷移する。
 3. 「承認」でクライアントへ戻り、以後ツールが使える。「キャンセル」ならクライアントへ`access_denied`で戻る。
 4. 承認は接続のたびに必ず行う。許可項目を変えたい・接続を止めたい場合は、アプリ連携画面で
    連携を無効化する(backend側が401を返すため、mcp/のトークンも次回の利用時に失効する)。
@@ -169,7 +172,7 @@ backendの管理画面(`/admin/oauth-clients`)から、OAuth2クライアント(
   `token_endpoint_auth_method`は種別から決まる(公開=`none`、機密=`client_secret_basic`。DCRは常に`none`)。
   `registration_type=dynamic`(DCR由来)は削除のみ可能(編集不可)。
 - `client_secret`は**POSTの成功応答だけ**に出る(機密のみ文字列。公開は`null`)。DBにはハッシュだけを保存する。再表示・再発行はしない。
-- 登録したクライアントは「検証済み」(DCRではない)。`is_confidential=true`は機密クライアント(`/oauth/token`で`client_secret`とPKCEの`code_verifier`の両方が必要)。
+- 登録したクライアントは事前登録(DCRではない。初回の接続で自動的に信頼済みになる)。`is_confidential=true`は機密クライアント(`/oauth/token`で`client_secret`とPKCEの`code_verifier`の両方が必要)。
 - 監査: 成功時のみ `mcp_audit_logs` に `oauth/client_registered`・`oauth/client_updated`・`oauth/client_deleted`
   (client_id と名前をdetailに残す)。シークレット・リクエスト本文・redirect URIの全文は記録しない。
   **操作者は記録しない**(誰が行ったかはbackendの`stored_events`が正)。

@@ -1785,8 +1785,10 @@ export interface ApplicationIntegration {
   revoked_reason: string | null;
   last_used_at: string | null;
   scopes: IntegrationScopeType[];
-  /** その連携で更新系スコープを新たに許可できるか(未検証のmcp_clientはfalse。個人トークンはtrue)。許可する操作の変更に使う。 */
+  /** その連携で更新系スコープを新たに許可できるか(未信頼・ブロック中のmcp_clientはfalse。個人トークンはtrue)。許可する操作の変更に使う。 */
   allows_write_scopes: boolean;
+  /** MCP連携のOAuth2クライアントの状態。MCP連携以外・client_id不明の連携はnull(未指定も同じ扱い)。 */
+  oauth_client?: OAuthClientState | null;
   created_at: string | null;
 }
 
@@ -1810,55 +1812,72 @@ export interface McpLinkRequestScope {
 }
 
 export interface McpLinkRequest {
+  /** 名乗っている名前(OAuth2クライアントが自己申告した名前)。 */
   client_name: string;
-  /** 最終判定(mcpの検証済み OR 組織の認定)。更新系スコープを選べるかはこの値で決まる。 */
-  verified: boolean;
-  /** 組織が認定しているか(「認定済み」バッジ用)。 */
-  certified_by_org: boolean;
-  /** 本人が組織の認定を行えるか(`mcp_client.trust`を保持し、未認定のとき)。 */
-  can_certify: boolean;
-  redirect_host: string;
+  /** OAuth2クライアントが登録したリダイレクトURL(完全なURL)。複数なら全て。 */
+  redirect_uris: string[];
+  /** OAuth2クライアントの状態(未記録のときは自動信頼ルールによる予測。`recorded=false`)。 */
+  client_state: OAuthClientState;
+  /** 更新系スコープを選べるか(信頼済みで、ブロックされていない)。 */
+  is_client_trusted: boolean;
+  /** ブロックされているか(許可できない)。 */
+  is_client_blocked: boolean;
   scopes: McpLinkRequestScope[];
   cancel_url: string;
-  /** 本人がこのアプリの利用を管理者に依頼中のアプリ利用の依頼(承認待ち)。無ければnull。 */
-  pending_trust_request: { workflow_request_id: string } | null;
-  /** このアプリが登録したリダイレクトURI(完全なURL)。複数なら全て。 */
-  redirect_uris: string[];
-  /** この接続先(リダイレクトURI)が組織で認定されているか(全てのURIが認定済みの接続先に一致)。 */
-  is_destination_trusted: boolean;
 }
 
-/** 接続先の更新の扱い。rotate=入れ替える(既定)、reuse=入れ替えない(更新用の鍵を入れ替えない)。 */
-export type McpDestinationRefreshTokenPolicy = 'rotate' | 'reuse';
+/** 更新用の鍵(リフレッシュトークン)の扱い。rotate=入れ替える(既定)、reuse=入れ替えない。 */
+export type OAuthRefreshTokenPolicy = 'rotate' | 'reuse';
 
-/** 管理画面「AI連携の設定」の認定した接続先(`GET /admin/mcp-destinations`)の1件。 */
-export interface McpDestination {
-  destination_id: string;
-  redirect_uri: string;
-  label: string;
-  refresh_token_policy: McpDestinationRefreshTokenPolicy;
-  trusted_by_user_id: string;
-  trusted_by_user_name: string;
-  trusted_at: string;
-}
+/** 信頼の根拠。rule=自動信頼ルール、pre_registered=事前登録、admin_registered=管理者の登録、manual=人の操作、migrated=移行、none=根拠なし(未信頼)。 */
+export type OAuthTrustBasis = 'rule' | 'pre_registered' | 'admin_registered' | 'manual' | 'migrated' | 'none';
 
-/** 管理画面「AI連携の設定」の認定アプリ一覧(`GET /admin/mcp-clients/certified`)の1件。 */
-export interface CertifiedMcpClient {
+/** OAuth2クライアントの状態(信頼・ブロック・更新用の鍵の扱い)。 */
+export interface OAuthClientState {
   client_id: string;
   client_name: string;
-  redirect_host: string;
-  trusted_by_user_id: string;
-  trusted_by_user_name: string;
-  trusted_at: string;
+  redirect_uris: string[];
+  /** backendが記録済みか。falseは未接続(許可されたことが無い)で、信頼は自動信頼ルールによる予測。 */
+  recorded: boolean;
+  trusted: boolean;
+  trust_basis: OAuthTrustBasis | null;
+  /** 信頼の根拠が自動信頼ルールのとき、評価に使ったルールのリダイレクトURLと名前の写し。 */
+  rule_snapshots: { redirect_url: string; label: string }[];
+  blocked: boolean;
+  refresh_token_policy: OAuthRefreshTokenPolicy;
+  /** 機密クライアントは常に入れ替えない。不明はnull。 */
+  is_confidential: boolean | null;
+  trusted_changed_by_name: string | null;
+  trusted_changed_at: string | null;
+  blocked_changed_by_name: string | null;
+  blocked_changed_at: string | null;
+  /** 未接続のときだけ、自動信頼ルールに一致するか。 */
+  rule_match: 'matches' | 'no_match' | null;
 }
 
-/** 管理者向けOAuthアプリ(OAuth2クライアント)の登録方法。`unknown`は管理側に残っていて(孤児)登録情報が無いもの。 */
+/** 自動信頼ルール(`GET /admin/oauth-auto-trust-rules`)の1件。リダイレクトURL(完全一致)ごとに1つ。 */
+export interface OAuthAutoTrustRule {
+  rule_id: string;
+  redirect_url: string;
+  label: string;
+  /** このリダイレクトURLで新しく登録されたOAuth2クライアントを、最初から信頼済みにするか。 */
+  initial_trusted: boolean;
+  initial_refresh_token_policy: OAuthRefreshTokenPolicy;
+  /** admin=管理者の登録、auto=新しいリダイレクトURLの認識による自動作成、migrated=移行。 */
+  source: 'admin' | 'auto' | 'migrated';
+  created_by_user_name: string | null;
+  created_at: string;
+  /** このルールのリダイレクトURLを持つOAuth2クライアントの数。 */
+  client_count: number;
+}
+
+/** 管理者向けOAuth2クライアントの登録方法(dynamic=DCRによる自動登録、pre_registered=管理者・CLIによる事前登録)。`unknown`は管理側に残っていて(孤児)登録情報が無いもの。 */
 export type OAuthClientRegistrationType = 'pre_registered' | 'dynamic' | 'unknown';
 
-/** OAuthアプリのトークンエンドポイントの認証方式(mcpの値をそのまま返す)。none=公開、client_secret_basic・client_secret_post=機密。 */
+/** OAuth2クライアントのトークンエンドポイントの認証方式(mcpの値をそのまま返す)。none=公開、client_secret_basic・client_secret_post=機密。 */
 export type OAuthClientTokenEndpointAuthMethod = 'none' | 'client_secret_basic' | 'client_secret_post';
 
-/** 管理者向けOAuthアプリの一覧の1件(`GET /admin/oauth-clients`)。 */
+/** 管理者向けOAuth2クライアントの一覧の1件(`GET /admin/oauth-clients`)。 */
 export interface OAuthClient {
   client_id: string;
   name: string;
@@ -1868,15 +1887,16 @@ export interface OAuthClient {
   /** トークンエンドポイントの認証方式。MCP側に無い孤児は null。 */
   token_endpoint_auth_method: OAuthClientTokenEndpointAuthMethod | null;
   registration_type: OAuthClientRegistrationType;
-  is_certified: boolean;
+  /** 信頼・ブロック・更新用の鍵の扱い。 */
+  client_state: OAuthClientState;
   /** このアプリで連携中(有効・無効)の連携数。 */
   integration_count: number;
   created_at: string | null;
-  /** MCP側に存在せず、連携・認定だけが残っている(孤児)。 */
+  /** MCP側に存在せず、連携だけが残っている(孤児)。 */
   is_orphan: boolean;
 }
 
-/** OAuthアプリの登録結果(`POST /admin/oauth-clients`)。`client_secret`は登録直後のこの1回だけ返る(機密のみ。公開はnull)。 */
+/** OAuth2クライアントの登録結果(`POST /admin/oauth-clients`)。`client_secret`は登録直後のこの1回だけ返る(機密のみ。公開はnull)。 */
 export interface OAuthClientCreated extends OAuthClient {
   client_secret: string | null;
 }

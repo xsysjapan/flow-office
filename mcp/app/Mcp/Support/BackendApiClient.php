@@ -86,9 +86,10 @@ class BackendApiClient implements BackendPort
                 ($this->onFailure)($response->status(), '/'.ltrim($path, '/'), $body);
             }
 
-            // 無効化中の連携は専用の例外にする(文言・失効させない扱いはツール側と BackendSession で行う)。
-            if (BackendSession::isIntegrationDisabled($response->status(), $body)) {
-                throw new BackendIntegrationDisabledException($response->status(), $body);
+            // 無効化・ブロック中の連携は専用の例外にする(文言・失効させない扱いはツール側と BackendSession で行う)。
+            $stopReason = BackendSession::linkStopReason($response->status(), $body);
+            if ($stopReason !== null) {
+                throw new BackendLinkStoppedException($stopReason, $response->status(), $body);
             }
 
             $message = is_array($body) && isset($body['message'])

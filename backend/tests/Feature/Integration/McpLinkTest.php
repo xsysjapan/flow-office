@@ -74,7 +74,12 @@ class McpLinkTest extends TestCase
 
         $data = $response->json('data');
         $this->assertSame('Claude', $data['client_name']);
-        $this->assertTrue($data['verified']);
+        $this->assertTrue($data['client_state']['trusted']);
+        $this->assertSame('pre_registered', $data['client_state']['trust_basis']);
+        $this->assertTrue($data['is_client_trusted']);
+        $this->assertFalse($data['is_client_blocked']);
+        $this->assertArrayNotHasKey('verified', $data);
+        $this->assertArrayNotHasKey('certified_by_org', $data);
         $this->assertSame('claude.ai', $data['redirect_host']);
         $this->assertSame(self::MCP_CALLBACK.'?error=access_denied&nonce='.$this->mcpNonce(), $data['cancel_url']);
         $profile = collect($data['scopes'])->firstWhere('key', 'profile:self:read');

@@ -5,8 +5,9 @@ import { MemoryRouter } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import * as oauthClientsApi from '../../api/oauthClients'
 import { ApiError } from '../../api/client'
-import type { OAuthClient, OAuthClientCreated, User } from '../../api/types'
+import type { OAuthClient, OAuthClientCreated, OAuthClientState, User } from '../../api/types'
 import { adminNavGroups, canAccessAdminItem } from '../../components/AdminLayout/adminNavGroups'
+import { AuthContext, type AuthContextValue } from '../../auth/AuthContext'
 import { notify } from '../../lib/notify'
 import { OAuthClientAdminPage } from './OAuthClientAdminPage'
 import {
@@ -17,9 +18,32 @@ import {
   parseRedirectUris,
   validateOAuthClientName,
   validateRedirectUris,
+  validateRuleLabel,
+  validateRuleRedirectUrl,
 } from './oauthClientForm'
 
 vi.mock('../../lib/notify', () => ({ notify: { success: vi.fn() } }))
+
+function state(overrides: Partial<OAuthClientState> = {}): OAuthClientState {
+  return {
+    client_id: 'client-public-1',
+    client_name: 'Claude Desktop',
+    redirect_uris: ['https://claude.ai/api/mcp/auth_callback'],
+    recorded: true,
+    trusted: true,
+    trust_basis: 'pre_registered',
+    rule_snapshots: [],
+    blocked: false,
+    refresh_token_policy: 'rotate',
+    is_confidential: false,
+    trusted_changed_by_name: null,
+    trusted_changed_at: null,
+    blocked_changed_by_name: null,
+    blocked_changed_at: null,
+    rule_match: null,
+    ...overrides,
+  }
+}
 
 const clients: OAuthClient[] = [
   {
@@ -29,7 +53,7 @@ const clients: OAuthClient[] = [
     is_confidential: false,
     token_endpoint_auth_method: 'none',
     registration_type: 'pre_registered',
-    is_certified: true,
+    client_state: state(),
     integration_count: 2,
     created_at: '2026-07-01T00:00:00+09:00',
     is_orphan: false,
@@ -41,7 +65,17 @@ const clients: OAuthClient[] = [
     is_confidential: false,
     token_endpoint_auth_method: 'none',
     registration_type: 'dynamic',
-    is_certified: false,
+    client_state: state({
+      client_id: 'client-dcr-2',
+      client_name: '自動登録アプリ',
+      redirect_uris: ['http://localhost:3000/callback'],
+      trusted: true,
+      trust_basis: 'rule',
+      rule_snapshots: [{ redirect_url: 'http://localhost:3000/callback', label: 'Muse' }],
+      refresh_token_policy: 'reuse',
+      trusted_changed_by_name: null,
+      trusted_changed_at: '2026-12-27T08:10:00+09:00',
+    }),
     integration_count: 0,
     created_at: '2026-07-10T00:00:00+09:00',
     is_orphan: false,
@@ -53,20 +87,88 @@ const clients: OAuthClient[] = [
     is_confidential: false,
     token_endpoint_auth_method: null,
     registration_type: 'unknown',
-    is_certified: true,
+    client_state: state({
+      client_id: 'client-orphan-3',
+      client_name: '消えたアプリ',
+      redirect_uris: [],
+      trusted: false,
+      trust_basis: 'none',
+    }),
     integration_count: 1,
     created_at: null,
     is_orphan: true,
   },
 ]
 
-function renderPage() {
+/** まだ許可されていない(backendに記録が無い)DCRのOAuth2クライアント。 */
+const unconnectedClient: OAuthClient = {
+  client_id: 'client-new-4',
+  name: '未接続アプリ',
+  redirect_uris: [],
+  is_confidential: false,
+  token_endpoint_auth_method: 'none',
+  registration_type: 'dynamic',
+  client_state: state({
+    client_id: 'client-new-4',
+    client_name: '未接続アプリ',
+    redirect_uris: [],
+    recorded: false,
+    trusted: true,
+    trust_basis: null,
+    rule_match: 'matches',
+  }),
+  integration_count: 0,
+  created_at: '2026-12-27T00:00:00+09:00',
+  is_orphan: false,
+}
+
+const blockedClient: OAuthClient = {
+  ...clients[0],
+  client_id: 'client-blocked-5',
+  name: 'ブロックされたアプリ',
+  is_confidential: true,
+  token_endpoint_auth_method: 'client_secret_basic',
+  client_state: state({
+    client_id: 'client-blocked-5',
+    client_name: 'ブロックされたアプリ',
+    blocked: true,
+    is_confidential: true,
+    refresh_token_policy: 'reuse',
+  }),
+}
+
+const ADMIN_PERMISSIONS = ['mcp_client.manage', 'mcp_client.trust']
+
+function authValue(permissions: string[]): AuthContextValue {
+  const user: User = {
+    id: 'user-1',
+    name: '管理者 花子',
+    email: 'admin@example.com',
+    department: '情報システム部',
+    job_title: '管理者',
+    employment_status: 'active',
+    last_login_at: null,
+    effective_permissions: permissions,
+  }
+  return {
+    user,
+    status: 'authenticated',
+    login: vi.fn(),
+    completeLogin: vi.fn(),
+    applySession: vi.fn(),
+    logout: vi.fn(),
+  }
+}
+
+function renderPage(permissions: string[] = ADMIN_PERMISSIONS) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
   render(
     <QueryClientProvider client={queryClient}>
-      <MemoryRouter initialEntries={['/admin/oauth-clients']}>
-        <OAuthClientAdminPage />
-      </MemoryRouter>
+      <AuthContext.Provider value={authValue(permissions)}>
+        <MemoryRouter initialEntries={['/admin/oauth-clients']}>
+          <OAuthClientAdminPage />
+        </MemoryRouter>
+      </AuthContext.Provider>
     </QueryClientProvider>,
   )
   return queryClient
@@ -95,7 +197,7 @@ function createdResult(overrides: Partial<OAuthClientCreated> = {}): OAuthClient
     is_confidential: false,
     token_endpoint_auth_method: 'none',
     registration_type: 'pre_registered',
-    is_certified: false,
+    client_state: state({ client_id: 'new-client-id', trusted: false, trust_basis: 'admin_registered' }),
     integration_count: 0,
     created_at: '2026-12-24T00:00:00+09:00',
     is_orphan: false,
@@ -108,21 +210,66 @@ describe('OAuthClientAdminPage', () => {
   beforeEach(() => {
     vi.restoreAllMocks()
     vi.mocked(notify.success).mockClear()
+    vi.spyOn(oauthClientsApi, 'fetchOAuthAutoTrustRules').mockResolvedValue({ data: [] })
   })
 
-  it('lists clients with type, registration method, certification link, usage count and redirect URIs', async () => {
+  it('has the two tabs, OAuth2クライアント and 自動信頼ルール', async () => {
+    spyList()
+    renderPage()
+
+    expect(await screen.findByRole('tab', { name: 'OAuth2クライアント' })).toHaveAttribute('data-state', 'active')
+    expect(screen.getByRole('tab', { name: '自動信頼ルール' })).toBeInTheDocument()
+  })
+
+  it('lists clients with registration, type, redirect URL, trust with its basis, state, refresh key policy and the row menu', async () => {
     spyList()
     renderPage()
 
     expect(await screen.findByText('Claude Desktop')).toBeInTheDocument()
+    expect(within(screen.getByRole('table')).getAllByRole('columnheader').map((header) => header.textContent)).toEqual([
+      '名前・登録・種別',
+      'リダイレクトURL',
+      '信頼',
+      '状態',
+      '更新用の鍵',
+      '操作',
+    ])
     const row = rowOf('Claude Desktop')
-    expect(within(row).getByText('公開(認証なし)')).toBeInTheDocument()
-    expect(within(row).getByText('事前登録')).toBeInTheDocument()
-    expect(within(row).getByText('認定済み')).toBeInTheDocument()
-    expect(within(row).getByText('2')).toBeInTheDocument()
+    expect(within(row).getByText('管理者・公開')).toBeInTheDocument()
     expect(within(row).getByText('https://claude.ai/api/mcp/auth_callback')).toBeInTheDocument()
+    expect(within(row).getByText('信頼済み')).toBeInTheDocument()
+    expect(within(row).getByText(/信頼の根拠: 事前登録/)).toBeInTheDocument()
+    expect(within(row).getByText('通常')).toBeInTheDocument()
+    expect(within(row).getByText('入れ替える')).toBeInTheDocument()
     expect(within(row).getByText('client-public-1')).toBeInTheDocument()
-    expect(within(row).getByRole('link', { name: '認定アプリの画面へ' })).toHaveAttribute('href', '/admin/ai-connect')
+
+    const dcr = rowOf('自動登録アプリ')
+    expect(within(dcr).getByText('自動(DCR)・公開')).toBeInTheDocument()
+    expect(within(dcr).getByText(/信頼の根拠: 自動信頼ルール「Muse」/)).toBeInTheDocument()
+    expect(within(dcr).getByText('入れ替えない')).toBeInTheDocument()
+    expect(screen.queryByText('認定済み')).not.toBeInTheDocument()
+  })
+
+  it('shows 未接続 with the auto-trust rule match for an unrecorded client, without a trust badge', async () => {
+    spyList([unconnectedClient, { ...unconnectedClient, client_id: 'client-new-5', name: '未接続の別アプリ', client_state: state({ recorded: false, rule_match: 'no_match' }) }])
+    renderPage()
+
+    await screen.findByText('未接続アプリ')
+    const row = rowOf('未接続アプリ')
+    expect(await within(row).findByText('未接続(自動信頼ルールに一致します)')).toBeInTheDocument()
+    expect(within(row).queryByText('信頼済み')).not.toBeInTheDocument()
+    expect(within(row).getByText('—')).toBeInTheDocument()
+    expect(within(rowOf('未接続の別アプリ')).getByText('未接続(自動信頼ルールに一致しません)')).toBeInTheDocument()
+  })
+
+  it('shows the blocked state with a danger badge and 入れ替えない(機密) for a confidential client', async () => {
+    spyList([blockedClient])
+    renderPage()
+
+    await screen.findByText('ブロックされたアプリ')
+    const row = rowOf('ブロックされたアプリ')
+    expect(await within(row).findByText('ブロック中')).toBeInTheDocument()
+    expect(within(row).getByText('入れ替えない(機密)')).toBeInTheDocument()
   })
 
   it('offers edit only for non-DCR, non-orphan clients, and always offers delete in the row menu', async () => {
@@ -137,8 +284,8 @@ describe('OAuthClientAdminPage', () => {
     await user.keyboard('{Escape}')
 
     expect(within(rowOf('消えたアプリ')).getByText('MCPに存在しません')).toBeInTheDocument()
-    // 種別(認証方式が不明)と登録方法(不明)の2か所に「不明」が出る。
-    expect(within(rowOf('消えたアプリ')).getAllByText('不明')).toHaveLength(2)
+    // 種別(認証方式が不明)と登録(不明)の2か所に「不明」が出る(「不明・不明」の1つの文字列)。
+    expect(within(rowOf('消えたアプリ')).getByText('不明・不明')).toBeInTheDocument()
     await user.click(within(rowOf('消えたアプリ')).getByRole('button', { name: '消えたアプリの操作' }))
     expect(await screen.findByRole('menuitem', { name: '削除する' })).toBeInTheDocument()
     expect(screen.queryByRole('menuitem', { name: '編集' })).not.toBeInTheDocument()
@@ -146,6 +293,169 @@ describe('OAuthClientAdminPage', () => {
 
     await user.click(within(rowOf('Claude Desktop')).getByRole('button', { name: 'Claude Desktopの操作' }))
     expect(await screen.findByRole('menuitem', { name: '編集' })).toBeInTheDocument()
+  })
+
+  it('offers 信頼を解除 for a trusted client and 信頼する for an untrusted one', async () => {
+    spyList()
+    const user = userEvent.setup()
+    renderPage()
+    await screen.findByText('Claude Desktop')
+
+    await user.click(within(rowOf('Claude Desktop')).getByRole('button', { name: 'Claude Desktopの操作' }))
+    expect(await screen.findByRole('menuitem', { name: '信頼を解除' })).toBeInTheDocument()
+    expect(screen.queryByRole('menuitem', { name: '信頼する' })).not.toBeInTheDocument()
+    await user.keyboard('{Escape}')
+
+    await user.click(within(rowOf('消えたアプリ')).getByRole('button', { name: '消えたアプリの操作' }))
+    expect(await screen.findByRole('menuitem', { name: '信頼する' })).toBeInTheDocument()
+  })
+
+  it('hides the block operations and keeps trust and refresh-key operations for a user without mcp_client.trust', async () => {
+    spyList()
+    const user = userEvent.setup()
+    renderPage(['mcp_client.manage'])
+    await screen.findByText('Claude Desktop')
+
+    await user.click(within(rowOf('Claude Desktop')).getByRole('button', { name: 'Claude Desktopの操作' }))
+    expect(await screen.findByRole('menuitem', { name: '信頼を解除' })).toBeInTheDocument()
+    expect(screen.getByRole('menuitem', { name: '更新用の鍵の扱いを変える' })).toBeInTheDocument()
+    expect(screen.queryByRole('menuitem', { name: 'ブロックする' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('menuitem', { name: 'ブロックを解除' })).not.toBeInTheDocument()
+  })
+
+  it('does not offer the refresh key operation for a confidential client', async () => {
+    spyList([blockedClient])
+    const user = userEvent.setup()
+    renderPage()
+    await screen.findByText('ブロックされたアプリ')
+
+    await user.click(within(rowOf('ブロックされたアプリ')).getByRole('button', { name: 'ブロックされたアプリの操作' }))
+    expect(await screen.findByRole('menuitem', { name: 'ブロックを解除' })).toBeInTheDocument()
+    expect(screen.queryByRole('menuitem', { name: '更新用の鍵の扱いを変える' })).not.toBeInTheDocument()
+  })
+
+  it('confirms the block with the impact and its separation from disable and delete, then blocks and refreshes the list', async () => {
+    const fetchSpy = spyList()
+    const blockSpy = vi
+      .spyOn(oauthClientsApi, 'blockOAuthClient')
+      .mockResolvedValue({ data: state({ blocked: true }) })
+    const user = userEvent.setup()
+    renderPage()
+    await screen.findByText('Claude Desktop')
+    const listCallsBefore = fetchSpy.mock.calls.length
+
+    await openRowAction(user, 'Claude Desktop', 'ブロックする')
+    const dialog = await screen.findByRole('dialog')
+    expect(within(dialog).getByText('このOAuth2クライアントをブロックしますか?')).toBeInTheDocument()
+    expect(
+      within(dialog).getByText(
+        'このOAuth2クライアントの新しい許可を止め、すでにある連携の呼び出しも止めます。トークンは失効しません。解除すると元に戻ります。無効化・削除とは別の操作です。',
+      ),
+    ).toBeInTheDocument()
+    expect(blockSpy).not.toHaveBeenCalled()
+
+    await user.click(within(dialog).getByRole('button', { name: 'ブロックする' }))
+
+    await waitFor(() => expect(blockSpy).toHaveBeenCalledWith('client-public-1'))
+    expect(notify.success).toHaveBeenCalledWith('Claude Desktopをブロックしました')
+    await waitFor(() => expect(fetchSpy.mock.calls.length).toBeGreaterThan(listCallsBefore))
+  })
+
+  it('unblocks after confirmation', async () => {
+    spyList([blockedClient])
+    const unblockSpy = vi.spyOn(oauthClientsApi, 'unblockOAuthClient').mockResolvedValue({ data: state() })
+    const user = userEvent.setup()
+    renderPage()
+    await screen.findByText('ブロックされたアプリ')
+
+    await openRowAction(user, 'ブロックされたアプリ', 'ブロックを解除')
+    const dialog = await screen.findByRole('dialog')
+    await user.click(within(dialog).getByRole('button', { name: 'ブロックを解除する' }))
+
+    await waitFor(() => expect(unblockSpy).toHaveBeenCalledWith('client-blocked-5'))
+    expect(notify.success).toHaveBeenCalledWith('ブロックされたアプリのブロックを解除しました')
+  })
+
+  it('keeps the block dialog open and shows the error when blocking fails', async () => {
+    spyList()
+    vi.spyOn(oauthClientsApi, 'blockOAuthClient').mockRejectedValue(new ApiError(403, 'ブロックする権限がありません。'))
+    const user = userEvent.setup()
+    renderPage()
+    await screen.findByText('Claude Desktop')
+
+    await openRowAction(user, 'Claude Desktop', 'ブロックする')
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'ブロックする' }))
+
+    expect(await screen.findByText('ブロックする権限がありません。')).toBeInTheDocument()
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
+    expect(notify.success).not.toHaveBeenCalled()
+  })
+
+  it('trusts an untrusted client after confirming that it applies to everyone (no signed request from the admin screen)', async () => {
+    spyList()
+    const trustSpy = vi.spyOn(oauthClientsApi, 'trustOAuthClient').mockResolvedValue({ data: state({ trusted: true }) })
+    const user = userEvent.setup()
+    renderPage()
+    await screen.findByText('Claude Desktop')
+
+    await openRowAction(user, '消えたアプリ', '信頼する')
+    const dialog = await screen.findByRole('dialog')
+    expect(within(dialog).getByText('この設定は、このOAuth2クライアントを使う全員に適用されます。')).toBeInTheDocument()
+    await user.click(within(dialog).getByRole('button', { name: '信頼する' }))
+
+    await waitFor(() => expect(trustSpy).toHaveBeenCalledWith('client-orphan-3', {}))
+  })
+
+  it('untrusts a trusted client after confirmation', async () => {
+    spyList()
+    const untrustSpy = vi.spyOn(oauthClientsApi, 'untrustOAuthClient').mockResolvedValue({ data: state({ trusted: false }) })
+    const user = userEvent.setup()
+    renderPage()
+    await screen.findByText('Claude Desktop')
+
+    await openRowAction(user, 'Claude Desktop', '信頼を解除')
+    const dialog = await screen.findByRole('dialog')
+    expect(within(dialog).getByText(/すでにある連携は残ります/)).toBeInTheDocument()
+    await user.click(within(dialog).getByRole('button', { name: '信頼を解除する' }))
+
+    await waitFor(() => expect(untrustSpy).toHaveBeenCalledWith('client-public-1', {}))
+    expect(notify.success).toHaveBeenCalledWith('信頼を解除しました')
+  })
+
+  it('changes the refresh key policy and warns when 入れ替えない is chosen', async () => {
+    spyList()
+    const policySpy = vi
+      .spyOn(oauthClientsApi, 'changeOAuthClientRefreshPolicy')
+      .mockResolvedValue({ data: state({ refresh_token_policy: 'reuse' }) })
+    const user = userEvent.setup()
+    renderPage()
+    await screen.findByText('Claude Desktop')
+
+    await openRowAction(user, 'Claude Desktop', '更新用の鍵の扱いを変える')
+    const dialog = await screen.findByRole('dialog')
+    expect(within(dialog).queryByText(/鍵が漏れると/)).not.toBeInTheDocument()
+    await user.click(within(dialog).getByRole('radio', { name: '入れ替えない' }))
+    expect(within(dialog).getByText(/鍵が漏れると、30日間/)).toBeInTheDocument()
+    await user.click(within(dialog).getByRole('button', { name: '変更する' }))
+
+    await waitFor(() => expect(policySpy).toHaveBeenCalledWith('client-public-1', { refresh_token_policy: 'reuse' }))
+    expect(notify.success).toHaveBeenCalledWith('更新用の鍵の扱いを変えました', { description: '次の更新から反映されます。' })
+  })
+
+  it('shows the empty state when no OAuth2 client is registered', async () => {
+    spyList([])
+    renderPage()
+
+    expect(await screen.findByText('OAuth2クライアントはまだありません。')).toBeInTheDocument()
+  })
+
+  it('shows the backend message when the MCP server is not available', async () => {
+    vi.spyOn(oauthClientsApi, 'fetchOAuthClients').mockRejectedValue(
+      new ApiError(422, 'OAuth2クライアントの管理サーバー(MCP)に接続できませんでした。'),
+    )
+    renderPage()
+
+    expect(await screen.findByText('OAuth2クライアントの管理サーバー(MCP)に接続できませんでした。')).toBeInTheDocument()
   })
 
   it('copies the full client id from the table', async () => {
@@ -163,23 +473,7 @@ describe('OAuthClientAdminPage', () => {
     expect(await screen.findByText('コピーしました')).toBeInTheDocument()
   })
 
-  it('shows the empty state when no OAuth app is registered', async () => {
-    spyList([])
-    renderPage()
-
-    expect(await screen.findByText('OAuthアプリはまだありません。')).toBeInTheDocument()
-  })
-
-  it('shows the backend message when the MCP server is not available', async () => {
-    vi.spyOn(oauthClientsApi, 'fetchOAuthClients').mockRejectedValue(
-      new ApiError(422, 'OAuthアプリの管理サーバー(MCP)に接続できませんでした。'),
-    )
-    renderPage()
-
-    expect(await screen.findByText('OAuthアプリの管理サーバー(MCP)に接続できませんでした。')).toBeInTheDocument()
-  })
-
-  it('registers a public client without showing a secret and refreshes the list', async () => {
+  it('registers a public client trusted by default (the 信頼する checkbox is on) without showing a secret and refreshes the list', async () => {
     const fetchSpy = spyList()
     const createSpy = vi
       .spyOn(oauthClientsApi, 'createOAuthClient')
@@ -189,28 +483,47 @@ describe('OAuthClientAdminPage', () => {
     await screen.findByText('Claude Desktop')
     const listCallsBefore = fetchSpy.mock.calls.length
 
-    await user.click(screen.getByRole('button', { name: '新規作成' }))
+    await user.click(screen.getByRole('button', { name: '登録' }))
     const dialog = await screen.findByRole('dialog')
+    expect(within(dialog).getByRole('checkbox', { name: '信頼する' })).toBeChecked()
+    expect(within(dialog).queryByText(/認定/)).not.toBeInTheDocument()
     await user.type(within(dialog).getByLabelText('名前'), 'テストアプリ')
     await user.type(
-      within(dialog).getByLabelText('redirect URI'),
+      within(dialog).getByLabelText('リダイレクトURL'),
       'https://example.com/callback{enter}{enter}https://example.com/other',
     )
-    await user.click(within(dialog).getByRole('button', { name: '作成' }))
+    await user.click(within(dialog).getByRole('button', { name: '登録' }))
 
     await waitFor(() => {
       expect(createSpy).toHaveBeenCalledWith({
         name: 'テストアプリ',
         redirect_uris: ['https://example.com/callback', 'https://example.com/other'],
         is_confidential: false,
-        is_certified: false,
+        is_trusted: true,
       })
     })
-    expect(await within(dialog).findByText('OAuthアプリを作成しました')).toBeInTheDocument()
+    expect(await within(dialog).findByText('OAuth2クライアントを登録しました')).toBeInTheDocument()
     expect(within(dialog).getByText('new-client-id')).toBeInTheDocument()
     expect(within(dialog).queryByText('クライアントシークレット')).not.toBeInTheDocument()
-    expect(notify.success).toHaveBeenCalledWith('テストアプリを作成しました')
+    expect(notify.success).toHaveBeenCalledWith('テストアプリを登録しました')
     await waitFor(() => expect(fetchSpy.mock.calls.length).toBeGreaterThan(listCallsBefore))
+  })
+
+  it('registers an untrusted client when the 信頼する checkbox is turned off', async () => {
+    spyList()
+    const createSpy = vi.spyOn(oauthClientsApi, 'createOAuthClient').mockResolvedValue(createdResult())
+    const user = userEvent.setup()
+    renderPage()
+    await screen.findByText('Claude Desktop')
+
+    await user.click(screen.getByRole('button', { name: '登録' }))
+    const dialog = await screen.findByRole('dialog')
+    await user.type(within(dialog).getByLabelText('名前'), 'テスト')
+    await user.type(within(dialog).getByLabelText('リダイレクトURL'), 'https://example.com/cb')
+    await user.click(within(dialog).getByRole('checkbox', { name: '信頼する' }))
+    await user.click(within(dialog).getByRole('button', { name: '登録' }))
+
+    await waitFor(() => expect(createSpy).toHaveBeenCalledWith(expect.objectContaining({ is_trusted: false })))
   })
 
   it('shows the client secret once for a confidential client and discards it on close without caching it', async () => {
@@ -227,12 +540,12 @@ describe('OAuthClientAdminPage', () => {
     const queryClient = renderPage()
     await screen.findByText('Claude Desktop')
 
-    await user.click(screen.getByRole('button', { name: '新規作成' }))
+    await user.click(screen.getByRole('button', { name: '登録' }))
     const dialog = await screen.findByRole('dialog')
     await user.type(within(dialog).getByLabelText('名前'), '機密アプリ')
-    await user.type(within(dialog).getByLabelText('redirect URI'), 'https://example.com/callback')
+    await user.type(within(dialog).getByLabelText('リダイレクトURL'), 'https://example.com/callback')
     await user.click(within(dialog).getByRole('radio', { name: /機密/ }))
-    await user.click(within(dialog).getByRole('button', { name: '作成' }))
+    await user.click(within(dialog).getByRole('button', { name: '登録' }))
 
     expect(await within(dialog).findByText('secret-value-once')).toBeInTheDocument()
     expect(within(dialog).getByText(/この1回しか表示されません/)).toBeInTheDocument()
@@ -254,19 +567,19 @@ describe('OAuthClientAdminPage', () => {
     )
   })
 
-  it('validates name and redirect URI on the client before calling the API', async () => {
+  it('validates name and redirect URL on the client before calling the API', async () => {
     spyList()
     const createSpy = vi.spyOn(oauthClientsApi, 'createOAuthClient')
     const user = userEvent.setup()
     renderPage()
     await screen.findByText('Claude Desktop')
 
-    await user.click(screen.getByRole('button', { name: '新規作成' }))
+    await user.click(screen.getByRole('button', { name: '登録' }))
     const dialog = await screen.findByRole('dialog')
-    await user.click(within(dialog).getByRole('button', { name: '作成' }))
+    await user.click(within(dialog).getByRole('button', { name: '登録' }))
 
     expect(within(dialog).getByText('名前を入力してください。')).toBeInTheDocument()
-    expect(within(dialog).getByText('redirect URIを1件以上入力してください。')).toBeInTheDocument()
+    expect(within(dialog).getByText('リダイレクトURLを1件以上入力してください。')).toBeInTheDocument()
     expect(createSpy).not.toHaveBeenCalled()
   })
 
@@ -276,59 +589,40 @@ describe('OAuthClientAdminPage', () => {
     renderPage()
     await screen.findByText('Claude Desktop')
 
-    await user.click(screen.getByRole('button', { name: '新規作成' }))
+    await user.click(screen.getByRole('button', { name: '登録' }))
     const dialog = await screen.findByRole('dialog')
     await user.type(within(dialog).getByLabelText('名前'), 'Claude Desktop')
 
-    expect(within(dialog).getByText('同じ名前のOAuthアプリが既にあります。別のアプリとして作成されます。')).toBeInTheDocument()
-    expect(within(dialog).getByRole('button', { name: '作成' })).toBeEnabled()
+    expect(
+      within(dialog).getByText('同じ名前のOAuth2クライアントが既にあります。別のOAuth2クライアントとして登録されます。'),
+    ).toBeInTheDocument()
+    expect(within(dialog).getByRole('button', { name: '登録' })).toBeEnabled()
   })
 
-  it('shows a redirect URI error from the backend under the field', async () => {
+  it('shows a redirect URL error from the backend under the field', async () => {
     spyList()
     vi.spyOn(oauthClientsApi, 'createOAuthClient').mockRejectedValue(
       new ApiError(422, '入力内容を確認してください。', {
-        'redirect_uris.0': ['redirect URIはhttps、またはlocalhostのURLで指定してください。'],
+        'redirect_uris.0': ['リダイレクトURLはhttps、またはlocalhostのURLで指定してください。'],
       }),
     )
     const user = userEvent.setup()
     renderPage()
     await screen.findByText('Claude Desktop')
 
-    await user.click(screen.getByRole('button', { name: '新規作成' }))
+    await user.click(screen.getByRole('button', { name: '登録' }))
     const dialog = await screen.findByRole('dialog')
     await user.type(within(dialog).getByLabelText('名前'), 'テスト')
-    await user.type(within(dialog).getByLabelText('redirect URI'), 'http://example.com/cb')
-    await user.click(within(dialog).getByRole('button', { name: '作成' }))
+    await user.type(within(dialog).getByLabelText('リダイレクトURL'), 'http://example.com/cb')
+    await user.click(within(dialog).getByRole('button', { name: '登録' }))
 
     expect(
-      await within(dialog).findByText('redirect URIはhttps、またはlocalhostのURLで指定してください。'),
+      await within(dialog).findByText('リダイレクトURLはhttps、またはlocalhostのURLで指定してください。'),
     ).toBeInTheDocument()
     expect(within(dialog).queryByText('入力内容を確認してください。')).not.toBeInTheDocument()
   })
 
-  it('shows the backend message when the certification is not permitted', async () => {
-    spyList()
-    vi.spyOn(oauthClientsApi, 'createOAuthClient').mockRejectedValue(
-      new ApiError(422, 'このアプリを認定するには、認定の権限(mcp_client.trust)が必要です。'),
-    )
-    const user = userEvent.setup()
-    renderPage()
-    await screen.findByText('Claude Desktop')
-
-    await user.click(screen.getByRole('button', { name: '新規作成' }))
-    const dialog = await screen.findByRole('dialog')
-    await user.type(within(dialog).getByLabelText('名前'), 'テスト')
-    await user.type(within(dialog).getByLabelText('redirect URI'), 'https://example.com/cb')
-    await user.click(within(dialog).getByRole('checkbox', { name: '認定アプリにする' }))
-    await user.click(within(dialog).getByRole('button', { name: '作成' }))
-
-    expect(
-      await within(dialog).findByText('このアプリを認定するには、認定の権限(mcp_client.trust)が必要です。'),
-    ).toBeInTheDocument()
-  })
-
-  it('edits the name and redirect URIs only', async () => {
+  it('edits the name and redirect URLs only', async () => {
     spyList()
     const updateSpy = vi.spyOn(oauthClientsApi, 'updateOAuthClient').mockResolvedValue(clients[0])
     const user = userEvent.setup()
@@ -337,7 +631,9 @@ describe('OAuthClientAdminPage', () => {
 
     await openRowAction(user, 'Claude Desktop', '編集')
     const dialog = await screen.findByRole('dialog')
-    expect(within(dialog).getByText('redirect URIを変えても、発行済みのトークンは有効です。新しい認可から新しいURIになります。')).toBeInTheDocument()
+    expect(
+      within(dialog).getByText('リダイレクトURLを変えても、発行済みのトークンは有効です。新しい許可から新しいURLになります。'),
+    ).toBeInTheDocument()
     expect(within(dialog).getByLabelText('名前')).toHaveValue('Claude Desktop')
     await user.clear(within(dialog).getByLabelText('名前'))
     await user.type(within(dialog).getByLabelText('名前'), 'Claude Desktop 新')
@@ -362,8 +658,8 @@ describe('OAuthClientAdminPage', () => {
 
     await openRowAction(user, 'Claude Desktop', '削除する')
     const dialog = await screen.findByRole('dialog')
-    expect(within(dialog).getByText('OAuthアプリを削除しますか?')).toBeInTheDocument()
-    expect(within(dialog).getByText(/このアプリで連携中の2件の連携も全て削除され、元に戻せません。/)).toBeInTheDocument()
+    expect(within(dialog).getByText('OAuth2クライアントを削除しますか?')).toBeInTheDocument()
+    expect(within(dialog).getByText(/連携中の2件の連携も全て削除され、元に戻せません。/)).toBeInTheDocument()
     expect(deleteSpy).not.toHaveBeenCalled()
 
     await user.click(within(dialog).getByRole('button', { name: '削除する' }))
@@ -382,7 +678,15 @@ describe('OAuthClientAdminPage', () => {
     await openRowAction(user, '消えたアプリ', '削除する')
     const dialog = await screen.findByRole('dialog')
 
-    expect(within(dialog).getByText(/残っている連携・認定を片付けます。/)).toBeInTheDocument()
+    expect(within(dialog).getByText(/残っている連携を片付けます。/)).toBeInTheDocument()
+  })
+
+  it('does not use the retired words 認定・検証済み・接続先 on the screen', async () => {
+    spyList()
+    renderPage()
+    await screen.findByText('Claude Desktop')
+
+    expect(document.body.textContent).not.toMatch(/認定|検証済み|接続先/)
   })
 })
 
@@ -405,7 +709,7 @@ describe('OAuthClient form helpers', () => {
   it('requires a non-blank name and at least one redirect URI', () => {
     expect(validateOAuthClientName('  ')).toBe('名前を入力してください。')
     expect(validateOAuthClientName('アプリ')).toBeNull()
-    expect(validateRedirectUris('\n')).toBe('redirect URIを1件以上入力してください。')
+    expect(validateRedirectUris('\n')).toBe('リダイレクトURLを1件以上入力してください。')
     expect(validateRedirectUris('https://a.example/cb')).toBeNull()
   })
 
@@ -421,20 +725,31 @@ describe('OAuthClient form helpers', () => {
     expect(canEditOAuthClient(clients[2])).toBe(false)
   })
 
-  it('describes the deletion result for zero connections, orphans and certified clients', () => {
-    expect(deleteConfirmDescription({ ...clients[1], is_certified: true })).toBe(
-      '「自動登録アプリ」を削除します。このアプリで連携中の連携はありません。削除すると元に戻せません。認定も解除されます。',
+  it('describes the deletion result for zero connections and orphans, and says it is separate from blocking', () => {
+    expect(deleteConfirmDescription(clients[1])).toBe(
+      '「自動登録アプリ」を削除します。このOAuth2クライアントで連携中の連携はありません。削除すると元に戻せません。ブロックとは別の操作です。',
     )
-    expect(deleteConfirmDescription(clients[2])).toContain('MCPに存在しないアプリです。')
+    expect(deleteConfirmDescription(clients[2])).toContain('MCPに存在しないOAuth2クライアントです。')
+  })
+
+  it('validates the rule redirect URL on the client (https only, localhost http allowed, no query, fragment or wildcard)', () => {
+    expect(validateRuleRedirectUrl('')).toBe('リダイレクトURLを入力してください。')
+    expect(validateRuleRedirectUrl('https://agent.meta.ai/api/hatch/oauth/callback')).toBeNull()
+    expect(validateRuleRedirectUrl('http://localhost:3000/cb')).toBeNull()
+    expect(validateRuleRedirectUrl('http://example.com/cb')).toMatch(/https:\/\/ で始まるURL/)
+    expect(validateRuleRedirectUrl('https://example.com/*')).toMatch(/ワイルドカード/)
+    expect(validateRuleRedirectUrl('https://example.com/cb?x=1')).toMatch(/クエリ/)
+    expect(validateRuleLabel('  ')).toBe('名前を入力してください。')
+    expect(validateRuleLabel('Muse')).toBeNull()
   })
 })
 
-describe('OAuthアプリ管理メニュー', () => {
+describe('OAuth2クライアント管理メニュー', () => {
   const item = adminNavGroups.flatMap((group) => group.items).find((candidate) => candidate.to === '/admin/oauth-clients')
 
   it('is in the system group and gated by mcp_client.manage with the integration feature', () => {
     expect(item).toBeDefined()
-    expect(item?.label).toBe('OAuthアプリ')
+    expect(item?.label).toBe('OAuth2クライアント')
     expect(item?.permission).toBe('mcp_client.manage')
     expect(item?.feature).toBe('administration.settings')
     expect(adminNavGroups.find((group) => group.label === 'システム')?.items).toContain(item)

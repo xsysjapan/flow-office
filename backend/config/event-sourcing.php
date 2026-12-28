@@ -152,15 +152,18 @@ use App\Domain\Integration\Events\ApplicationIntegrationRegistered;
 use App\Domain\Integration\Events\ApplicationIntegrationRevoked;
 use App\Domain\Integration\Events\ApplicationIntegrationScopesChanged;
 use App\Domain\Integration\Events\ApplicationIntegrationTokenReissued;
-use App\Domain\Integration\Events\McpClientDeleted;
-use App\Domain\Integration\Events\McpClientRegistered;
-use App\Domain\Integration\Events\McpClientTrusted;
-use App\Domain\Integration\Events\McpDestinationRefreshPolicyChanged;
-use App\Domain\Integration\Events\McpDestinationTrusted;
-use App\Domain\Integration\Events\McpDestinationUntrusted;
-use App\Domain\Integration\Events\McpClientTrustRequested;
-use App\Domain\Integration\Events\McpClientUntrusted;
-use App\Domain\Integration\Events\McpClientUpdated;
+use App\Domain\Integration\Events\OAuthAutoTrustRuleDeleted;
+use App\Domain\Integration\Events\OAuthAutoTrustRuleInitialStateChanged;
+use App\Domain\Integration\Events\OAuthAutoTrustRuleRegistered;
+use App\Domain\Integration\Events\OAuthClientBlocked;
+use App\Domain\Integration\Events\OAuthClientDeleted;
+use App\Domain\Integration\Events\OAuthClientRecorded;
+use App\Domain\Integration\Events\OAuthClientRefreshPolicyChanged;
+use App\Domain\Integration\Events\OAuthClientRegistered;
+use App\Domain\Integration\Events\OAuthClientTrusted;
+use App\Domain\Integration\Events\OAuthClientUnblocked;
+use App\Domain\Integration\Events\OAuthClientUntrusted;
+use App\Domain\Integration\Events\OAuthClientUpdated;
 use App\Domain\Notification\Events\NotificationConfirmed;
 use App\Domain\Notification\Events\NotificationQueued;
 use App\Domain\Notification\Events\NotificationSent;
@@ -507,15 +510,18 @@ return [
         'application_integration.disabled' => ApplicationIntegrationDisabled::class,
         'application_integration.enabled' => ApplicationIntegrationEnabled::class,
 
-        'mcp_client.trusted' => McpClientTrusted::class,
-        'mcp_destination.trusted' => McpDestinationTrusted::class,
-        'mcp_destination.untrusted' => McpDestinationUntrusted::class,
-        'mcp_destination.refresh_policy_changed' => McpDestinationRefreshPolicyChanged::class,
-        'mcp_client.trust_requested' => McpClientTrustRequested::class,
-        'mcp_client.untrusted' => McpClientUntrusted::class,
-        'mcp_client.registered' => McpClientRegistered::class,
-        'mcp_client.updated' => McpClientUpdated::class,
-        'mcp_client.deleted' => McpClientDeleted::class,
+        'oauth_client.recorded' => OAuthClientRecorded::class,
+        'oauth_client.registered' => OAuthClientRegistered::class,
+        'oauth_client.updated' => OAuthClientUpdated::class,
+        'oauth_client.deleted' => OAuthClientDeleted::class,
+        'oauth_client.trusted' => OAuthClientTrusted::class,
+        'oauth_client.untrusted' => OAuthClientUntrusted::class,
+        'oauth_client.blocked' => OAuthClientBlocked::class,
+        'oauth_client.unblocked' => OAuthClientUnblocked::class,
+        'oauth_client.refresh_policy_changed' => OAuthClientRefreshPolicyChanged::class,
+        'oauth_auto_trust_rule.registered' => OAuthAutoTrustRuleRegistered::class,
+        'oauth_auto_trust_rule.initial_state_changed' => OAuthAutoTrustRuleInitialStateChanged::class,
+        'oauth_auto_trust_rule.deleted' => OAuthAutoTrustRuleDeleted::class,
 
         'authentication_key.issued' => AuthenticationKeyIssued::class,
         'authentication_key.disabled' => AuthenticationKeyDisabled::class,

@@ -38,7 +38,7 @@ class IntegrationDisabledRevocationTest extends TestCase
             registeredByUserId: $owner->id,
             operationRoute: $isMcp ? 'mcp' : null,
             clientId: $isMcp ? 'client-'.Str::random(6) : null,
-            isClientVerified: $isMcp ? true : null,
+            preRegistered: $isMcp ? true : null,
             claimScopes: $isMcp ? [IntegrationScopeType::PROFILE_SELF_READ] : null,
         ))['integration'];
     }

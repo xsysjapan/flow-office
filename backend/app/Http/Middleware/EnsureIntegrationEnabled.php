@@ -2,7 +2,9 @@
 
 namespace App\Http\Middleware;
 
+use App\Domain\Integration\Exceptions\OAuthClientBlockedException;
 use App\Models\ApplicationIntegration;
+use App\Models\OAuthClientState;
 use App\Models\User;
 use Closure;
 use Illuminate\Http\Request;
@@ -10,6 +12,12 @@ use Laravel\Sanctum\PersonalAccessToken;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
+ * ブロック中のOAuth2クライアントの連携のトークンによる呼び出しを403(`error_code=client_blocked`)で拒否する
+ * (docs/changesets/20261227-oauth-client-trust 仕様確定事項10)。連携の無効化(下記`integration_disabled`)と同じ位置・同じ形の応答で、
+ * トークンは失効させない(ブロック解除で即時に戻る)。`client_blocked`と`integration_disabled`が両方あるときは`client_blocked`を優先する。
+ * 判定は、連携のclient_id(`application_integrations.client_id`)の`oauth_client_states.blocked`を主キーで引く1クエリ。
+ * client_idの無い連携(個人トークン・旧い連携)はブロックの対象外。
+ *
  * 無効化された連携(`application_integrations.status='disabled'`)のトークンによる呼び出しを403で拒否する
  * (changeset 20261224-integration-disable-enable-delete 決定5)。
  *
@@ -25,19 +33,35 @@ final class EnsureIntegrationEnabled
         $user = $request->user();
         if ($user instanceof User) {
             $token = $user->currentAccessToken();
-            if ($token instanceof PersonalAccessToken && $this->isDisabledIntegrationToken($token)) {
-                return response()->json(['message' => 'この連携は無効化されています。', 'error_code' => 'integration_disabled'], 403);
+            $integration = $token instanceof PersonalAccessToken ? $this->integrationOf($token) : null;
+
+            if ($integration !== null) {
+                if ($this->isBlockedClient($integration->client_id)) {
+                    return response()->json(['message' => 'このOAuth2クライアントはブロックされています。管理者に確認してください。', 'error_code' => OAuthClientBlockedException::ERROR_CODE], 403);
+                }
+
+                if ($integration->status === 'disabled') {
+                    return response()->json(['message' => 'この連携は無効化されています。', 'error_code' => 'integration_disabled'], 403);
+                }
             }
         }
 
         return $next($request);
     }
 
-    private function isDisabledIntegrationToken(PersonalAccessToken $token): bool
+    private function integrationOf(PersonalAccessToken $token): ?ApplicationIntegration
     {
         return ApplicationIntegration::query()
             ->where('personal_access_token_id', $token->getKey())
-            ->where('status', 'disabled')
-            ->exists();
+            ->first(['id', 'status', 'client_id']);
+    }
+
+    private function isBlockedClient(?string $clientId): bool
+    {
+        if ($clientId === null || $clientId === '') {
+            return false;
+        }
+
+        return OAuthClientState::query()->whereKey($clientId)->where('blocked', true)->exists();
     }
 }

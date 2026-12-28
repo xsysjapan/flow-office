@@ -3,6 +3,7 @@
 namespace Tests\Feature\Integration;
 
 use App\Domain\Integration\Services\McpLinkScopePolicy;
+use App\Domain\Integration\Support\ApplicationClientState;
 use App\Models\IntegrationScopeType;
 use App\Models\Role;
 use App\Models\User;
@@ -15,7 +16,7 @@ use Tests\TestCase;
 
 /**
  * 承認・打刻訂正のスコープ(変更セット 20261224-mcp-approvals 決定2、20261224-punch-time-specified 決定9)の登録と、
- * 未検証のクライアントには更新系を許可しない既存規則(McpLinkScopePolicy::violations)への従い方を確かめる。
+ * 信頼していないOAuth2クライアントには更新系を許可しない既存規則(McpLinkScopePolicy::violations)への従い方を確かめる。
  */
 class McpNewScopesVerificationTest extends TestCase
 {
@@ -23,9 +24,14 @@ class McpNewScopesVerificationTest extends TestCase
     use RefreshDatabase;
 
     /** @return list<string> */
+    private function client(bool $trusted): ApplicationClientState
+    {
+        return new ApplicationClientState('client-1', 'Claude', [], false, $trusted, $trusted ? 'rule' : 'none', [], false, 'rotate');
+    }
+
     private function unverifiedMessages(array $messages): array
     {
-        return array_values(array_filter($messages, fn (string $message) => str_contains($message, '未検証')));
+        return array_values(array_filter($messages, fn (string $message) => str_contains($message, '信頼していない')));
     }
 
     public function test_the_three_new_scopes_are_in_the_catalog(): void
@@ -90,10 +96,10 @@ class McpNewScopesVerificationTest extends TestCase
         $policy = app(McpLinkScopePolicy::class);
 
         foreach (['approvals:self:decide', 'attendance:self:punch_correct'] as $scope) {
-            $messages = $policy->violations($approver, ['profile:self:read', $scope], ['profile:self:read', $scope], false);
+            $messages = $policy->violations($approver, ['profile:self:read', $scope], ['profile:self:read', $scope], $this->client(false));
 
             $this->assertSame(
-                ["未検証のクライアントには更新系のスコープを許可できません: {$scope}"],
+                ["信頼していないOAuth2クライアントには更新系のスコープを許可できません: {$scope}"],
                 $this->unverifiedMessages($messages),
                 $scope,
             );
@@ -108,7 +114,7 @@ class McpNewScopesVerificationTest extends TestCase
             $approver,
             ['profile:self:read', 'approvals:self:read'],
             ['profile:self:read', 'approvals:self:read'],
-            false,
+            $this->client(false),
         );
 
         $this->assertSame([], $this->unverifiedMessages($messages));
@@ -122,7 +128,7 @@ class McpNewScopesVerificationTest extends TestCase
             $approver,
             ['profile:self:read', 'approvals:self:read', 'approvals:self:decide'],
             ['profile:self:read', 'approvals:self:read', 'approvals:self:decide'],
-            true,
+            $this->client(true),
         ));
     }
 
@@ -134,7 +140,7 @@ class McpNewScopesVerificationTest extends TestCase
             $user,
             ['profile:self:read', 'approvals:self:decide'],
             ['profile:self:read', 'approvals:self:decide'],
-            true,
+            $this->client(true),
         );
 
         $this->assertNotEmpty($messages);

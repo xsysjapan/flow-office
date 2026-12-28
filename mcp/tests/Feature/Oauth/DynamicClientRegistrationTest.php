@@ -9,7 +9,7 @@ use Tests\TestCase;
 
 /**
  * T15: DCRは既定で無効(registration_endpointを広告せず /oauth/register は404)。有効にした場合は
- * redirect URIの許可リスト・レート制限・「未検証」扱い・拒否の記録が働く。routes は起動時に決まるため
+ * redirect URIの許可リスト・レート制限・DCR(未信頼の候補)扱い・拒否の記録が働く。routes は起動時に決まるため
  * 環境変数をアプリ起動前に設定する(setUp で振り分け。dcrEnvFor を参照)。
  *
  * MCP_REDIRECT_DOMAINS の意味: 未設定(null)なら既定のオリジン、設定されていればその値だけ(空文字=許可なし)。

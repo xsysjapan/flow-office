@@ -2,10 +2,28 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { userEvent, within } from 'storybook/test'
 import { MemoryRouter } from 'react-router-dom'
-import type { ApplicationIntegration, IntegrationScopeType, User } from '../../api/types'
+import type { ApplicationIntegration, IntegrationScopeType, OAuthClientState, User } from '../../api/types'
 import { AuthContext, type AuthContextValue } from '../../auth/AuthContext'
 import { MyIntegrationsPage } from './MyIntegrationsPage'
 import { SELECTABLE_SCOPES } from './integrationScopes'
+
+const oauthClient: OAuthClientState = {
+  client_id: 'client-claude',
+  client_name: 'Claude Desktop',
+  redirect_uris: ['https://claude.ai/api/mcp/auth_callback'],
+  recorded: true,
+  trusted: true,
+  trust_basis: 'rule',
+  rule_snapshots: [],
+  blocked: false,
+  refresh_token_policy: 'rotate',
+  is_confidential: false,
+  trusted_changed_by_name: null,
+  trusted_changed_at: null,
+  blocked_changed_by_name: null,
+  blocked_changed_at: null,
+  rule_match: null,
+}
 
 const integrations: ApplicationIntegration[] = [
   {
@@ -18,9 +36,10 @@ const integrations: ApplicationIntegration[] = [
     status: 'active',
     last_used_at: '2026-07-18T09:00:00+09:00',
     scopes: ['profile:self:read', 'attendance:self:read', 'attendance:self:draft'],
-    allows_write_scopes: false,
+    allows_write_scopes: true,
     revoked_reason: null,
     created_at: '2026-07-01T09:00:00+09:00',
+    oauth_client: oauthClient,
   },
   {
     id: 'integration-2',
@@ -89,6 +108,15 @@ type Story = StoryObj<typeof meta>
 
 export const Default: Story = {
   render: withSeeded(integrations),
+}
+
+/** MCP連携の行に、OAuth2クライアントの信頼・ブロック・更新用の鍵の扱い(入れ替えない=注意の色)が出る。 */
+export const ReuseAndBlocked: Story = {
+  render: withSeeded([
+    { ...integrations[0], oauth_client: { ...oauthClient, trusted: false, blocked: true, refresh_token_policy: 'reuse' } },
+    { ...integrations[0], id: 'integration-9', client_name: 'Claude(機密)', oauth_client: { ...oauthClient, is_confidential: true } },
+    integrations[1],
+  ]),
 }
 
 export const Empty: Story = {

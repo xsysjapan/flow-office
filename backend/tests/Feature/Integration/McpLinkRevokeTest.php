@@ -43,7 +43,7 @@ class McpLinkRevokeTest extends TestCase
             registeredByUserId: $owner->id,
             operationRoute: 'mcp',
             clientId: 'client-'.$name,
-            isClientVerified: true,
+            preRegistered: true,
             claimScopes: [IntegrationScopeType::PROFILE_SELF_READ],
         ))['integration'];
     }

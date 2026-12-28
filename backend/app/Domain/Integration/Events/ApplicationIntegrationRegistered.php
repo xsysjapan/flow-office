@@ -25,8 +25,8 @@ class ApplicationIntegrationRegistered extends ShouldBeStored
         public readonly ?string $operationRoute = null,
         /** MCP連携の署名のclient_id。個人トークン・旧イベントはnull(docs/changesets/20261220-integration-scope-edit 決定8)。 */
         public readonly ?string $clientId = null,
-        /** MCP連携の署名のverified(登録時点のmcpの印)。 */
-        public readonly ?bool $isClientVerified = null,
+        /** MCP連携の署名のverified=事前登録のクライアント(DCRでない)か。OAuth2クライアントの初回の記録の入力(ルールに関係なく信頼済み)。 */
+        public readonly ?bool $preRegistered = null,
         /**
          * MCP連携がクライアントの要求した範囲(claims.scopes)。null=旧イベント・個人トークン。
          *
@@ -34,7 +34,7 @@ class ApplicationIntegrationRegistered extends ShouldBeStored
          */
         public readonly ?array $claimScopes = null,
         /**
-         * MCP連携の署名のリダイレクトURI(redirect_uris)。個人トークン・旧イベントはnull(接続先の記録なし)。
+         * MCP連携の署名のリダイレクトURL(redirect_uris)。OAuth2クライアントの初回の記録で、自動信頼ルールを評価する入力(Reactorが読む唯一の取得元)。個人トークン・旧イベントはnull。
          *
          * @var array<int, string>|null
          */

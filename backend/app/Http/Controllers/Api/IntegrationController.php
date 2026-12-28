@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Domain\AccessControl\Services\EffectiveAccessResolver;
 use App\Domain\EventSourcing\CommandBus;
+use App\Domain\Integration\Services\ApplicationClientTrustPolicy;
 use App\Domain\Integration\Services\IntegrationScopeChangePolicy;
 use App\Domain\Integration\Commands\ChangeIntegrationScopes;
 use App\Domain\Integration\Commands\DisableIntegration;
@@ -99,7 +100,7 @@ class IntegrationController extends Controller
         tags: ['API・MCP連携'],
         responses: [new OA\Response(response: 200, description: 'Successful response')],
     )]
-    public function indexMine(Request $request, IntegrationScopeChangePolicy $policy): AnonymousResourceCollection
+    public function indexMine(Request $request, IntegrationScopeChangePolicy $policy, ApplicationClientTrustPolicy $trustPolicy): AnonymousResourceCollection
     {
         $integrations = ApplicationIntegration::query()
             ->where('owner_user_id', $request->user()->id)
@@ -109,7 +110,7 @@ class IntegrationController extends Controller
             ->orderByDesc('created_at')
             ->get();
 
-        $this->annotateCanGrantWrite($integrations, $policy);
+        $this->annotateClientState($integrations, $policy, $trustPolicy);
 
         return ApplicationIntegrationResource::collection($integrations);
     }
@@ -155,23 +156,26 @@ class IntegrationController extends Controller
     }
 
     /**
-     * 各連携に`allows_write_scopes`(その連携で更新系の許可する操作を拡大できるか)を付ける。組織認定のclient_idは1回のクエリで引く。
-     * 接続先(リダイレクトURI)の認定は連携ごとに判定する(`McpClientTrustPolicy`)。
+     * 各連携に、`allows_write_scopes`(その連携で更新系の許可する操作を拡大できるか)と`oauth_client`(MCP連携のOAuth2クライアントの状態。
+     * 個人トークン・client_idの無い連携はnull)を付ける。記録済みのクライアントの状態は1回のクエリでまとめて引く。
+     * 判定は`ApplicationClientTrustPolicy::stateOf`の状態(信頼済みで、ブロックされていない)だけを使う。
      *
      * @param  Collection<int, ApplicationIntegration>  $integrations
      */
-    private function annotateCanGrantWrite(Collection $integrations, IntegrationScopeChangePolicy $policy): void
+    private function annotateClientState(Collection $integrations, IntegrationScopeChangePolicy $policy, ApplicationClientTrustPolicy $trustPolicy): void
     {
-        $certified = $policy->certifiedClientIds($integrations->pluck('client_id')->filter()->unique()->values()->all());
+        $recorded = $trustPolicy->recordedStates($integrations->pluck('client_id')->filter()->unique()->values()->all());
 
         foreach ($integrations as $integration) {
-            $integration->setAttribute('allows_write_scopes', $policy->clientMayGrantWrite(
-                $integration->client_type,
-                $integration->is_client_verified,
-                $integration->client_id,
-                in_array($integration->client_id, $certified, true),
-                $integration->redirect_uris,
-            ));
+            $client = null;
+            if ($integration->client_type === IntegrationClientType::MCP_CLIENT && $integration->client_id !== null) {
+                // 未記録の旧い連携は予測の状態(自動信頼ルールの評価。リダイレクトURLの記録が無いため空で評価する)。
+                $client = $recorded[$integration->client_id]
+                    ?? $trustPolicy->stateOf($integration->client_id, [], false, (string) $integration->client_name);
+            }
+
+            $integration->setAttribute('allows_write_scopes', $policy->clientMayGrantWrite($integration->client_type, $client));
+            $integration->setAttribute('oauth_client', $client?->toArray());
         }
     }
 
@@ -249,7 +253,7 @@ class IntegrationController extends Controller
             new OA\Response(response: 422, description: '停止済み・未知のスコープ・検査違反(項目scopes)'),
         ],
     )]
-    public function updateScopes(Request $request, ApplicationIntegration $integration, CommandBus $commandBus, IntegrationScopeChangePolicy $policy): JsonResponse
+    public function updateScopes(Request $request, ApplicationIntegration $integration, CommandBus $commandBus, IntegrationScopeChangePolicy $policy, ApplicationClientTrustPolicy $trustPolicy): JsonResponse
     {
         $this->abortUnlessOwnerOrAdmin($request, $integration->owner_user_id, '他の社員の連携を操作する権限がありません。');
 
@@ -264,7 +268,7 @@ class IntegrationController extends Controller
             changedByUserId: $request->user()->id,
         ));
 
-        $this->annotateCanGrantWrite(new Collection([$updated]), $policy);
+        $this->annotateClientState(new Collection([$updated]), $policy, $trustPolicy);
 
         return response()->json(['data' => (new ApplicationIntegrationResource($updated))->resolve($request)]);
     }

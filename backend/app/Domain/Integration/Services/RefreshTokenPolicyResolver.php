@@ -3,35 +3,25 @@
 namespace App\Domain\Integration\Services;
 
 use App\Domain\Integration\Support\McpRefreshTokenPolicy;
+use App\Models\OAuthClientState;
 
 /**
- * MCP連携のリフレッシュトークンの扱い(`rotate`・`reuse`)を導出する(docs/changesets/20261227-trusted-destination 決定10)。
+ * MCP連携の更新用の鍵(リフレッシュトークン)の扱い(`rotate`・`reuse`)を導出する(docs/changesets/20261227-oauth-client-trust 論点6・仕様確定事項D.13)。
  *
- * - 連携にリダイレクトURIの記録が無い(null・空配列)→ null(接続先の記録なし。mcp側は入れ替える)。
- * - 全てのURIが認定済みの接続先に完全一致し、そのうち全てが`reuse`→ `reuse`。
- * - それ以外(一部が未認定・一部が`rotate`)→ `rotate`。
- * 毎回、接続先のReadModelから導出する(設定変更・解除が次の更新から即時に効く。連携側には保存しない)。
+ * - 連携にclient_idの記録が無い(null。個人トークン・旧い連携)→ null(mcp側は入れ替える)。
+ * - 記録済みのOAuth2クライアントは、その`refresh_token_policy`。未記録は`rotate`。
+ * 毎回、OAuth2クライアントの状態から導出する(変更が次の更新から即時に効く。連携側には保存しない)。機密クライアントは、mcp側が常に入れ替えない。
  */
 class RefreshTokenPolicyResolver
 {
-    public function __construct(private readonly McpClientTrustPolicy $trustPolicy) {}
-
-    /**
-     * @param  array<int, string>|null  $redirectUris  連携の署名のredirect_uris(記録が無ければnull)
-     */
-    public function resolve(?array $redirectUris): ?string
+    public function resolve(?string $clientId): ?string
     {
-        if ($redirectUris === null || $redirectUris === []) {
+        if ($clientId === null || $clientId === '') {
             return null;
         }
 
-        $rows = $this->trustPolicy->matchedDestinations($redirectUris);
-        if ($rows === null) {
-            return McpRefreshTokenPolicy::ROTATE;
-        }
+        $policy = OAuthClientState::query()->whereKey($clientId)->value('refresh_token_policy');
 
-        return $rows->every(fn ($row) => $row->refresh_token_policy === McpRefreshTokenPolicy::REUSE)
-            ? McpRefreshTokenPolicy::REUSE
-            : McpRefreshTokenPolicy::ROTATE;
+        return $policy === McpRefreshTokenPolicy::REUSE ? McpRefreshTokenPolicy::REUSE : McpRefreshTokenPolicy::ROTATE;
     }
 }

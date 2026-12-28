@@ -1009,7 +1009,7 @@ mcp/はbackend/とは別データベースを使う(独立したLaravelアプリ
    - 本番では`setup-mcp-env`ワークフローの`set_shared_secret`が`MCP_ADMIN_SHARED_SECRET`を生成・両方へ配り、一致を検査する。
      **デプロイ前に`setup-mcp-env`を1回実行する**(実行しないと管理画面からのOAuthアプリの操作は「MCPが設定されていません」になる)。
 2. **未設定・未到達のときの挙動**: backendは「MCPが設定されていません」(未設定)または「OAuthアプリの管理サーバー(MCP)に接続できませんでした。」(到達不能・非2xx)を422で返し、
-   何も記録しない。mcpの内部APIは未設定なら404・無効なら503・シークレットの誤りは401。既存の認定・連携の機能には影響しない。
+   何も記録しない。mcpの内部APIは未設定なら404・無効なら503・シークレットの誤りは401。既存の信頼・連携の機能には影響しない。
 3. **権限の付与(既存環境)**: 既存環境では、デプロイ後に管理画面のロール権限設定で管理者ロール(admin)へ`integration.manage`(連携管理)と`mcp_client.manage`(OAuthアプリ管理)を付与する(新規環境はシーダーが付与)。
 4. **既存のCLIクライアント**: `php artisan mcp:register-client`で作ったクライアントは、そのまま一覧に出る(`registration_type`=`pre_registered`)。
    管理画面からの変更・削除の対象になる。CLIは補助として残る。
@@ -1017,8 +1017,8 @@ mcp/はbackend/とは別データベースを使う(独立したLaravelアプリ
 
 #### 既知の限界(運用で知っておくこと)
 - 登録の記録が失敗すると、mcpの登録を取り消す補償を試みる。補償も失敗すると、mcpの一覧にクライアントが残る(ログに`client_id`が出る)。一覧で確認して削除する。
-- 削除の記録が失敗すると、mcpには無いがbackendに連携・認定が残る(孤児)。一覧に「孤児」として出るので、削除で掃除する。
-- 認定の名前・接続先は認定時点の値で、名前を変えても追随しない。mcpの監査ログ(`mcp_audit_logs`)には操作者が残らない(backendの`stored_events`が正)。
+- 削除の記録が失敗すると、mcpには無いがbackendに連携・OAuth2クライアントの状態が残る(孤児)。一覧に「孤児」として出るので、削除で掃除する。
+- 既存の連携の`client_name`は登録時点の値で、名前を変えても追随しない。mcpの監査ログ(`mcp_audit_logs`)には操作者が残らない(backendの`stored_events`が正)。
 
 ### Museを機密クライアントとして接続する(変更セット `20261227-confidential-client-refresh`)のリリース手順
 
@@ -1522,14 +1522,56 @@ cron設置後、`schedule:run`が実際に1分毎に発火しているか、DB�
   `phpunit.xml`の設定不備(存在しない`tests/Unit`参照)によりFeatureテストが一度も
   実行されていなかった問題は2026-07-19に修正済みだが、CI組み込みは別途対応が必要。
 
-## 10. 接続先の認定(変更セット 20261227-trusted-destination)のデプロイ後の手順
+## 10. OAuth2クライアントの信頼(変更セット 20261227-oauth-client-trust)のデプロイと運用
 
-backend の migration は3本(`mcp_trusted_destinations`の新設、`application_integrations.redirect_uris`・`mcp_trust_request_links.redirect_uris`の追加。いずれも`nullable`)。
-既存の行・既存の認定は変わらない(URIの記録が無い旧い連携は`rotate`のまま)。mcp/ のデプロイ(署名の`redirect_uris`・入れ替えなしの更新)と合わせて行う。
+信頼を、OAuth2クライアントの状態(`oauth_client_states`)と自動信頼ルール(`oauth_auto_trust_rules`)に一本化した(docs/25 UC-I005、docs/16、docs/17)。
+旧「認定」「接続先の認定」(`20261227-trusted-destination`)は置き換わった。
 
-1. 管理画面「AI連携の設定」→「接続先を認定する」で、Museの接続先を認定する: URL `https://agent.meta.ai/api/hatch/oauth/callback`・名前 `Muse`・「更新用の鍵を入れ替えない」にチェック。
-2. Museを再接続する(新しい連携ができ、接続先が記録される)。認定の依頼は不要。
-3. 確認SQL(`oauth_refresh_attempts`で、同じ`token_ref`の更新が続くこと):
+backend の migration は3本: `oauth_client_states`の新設(`2026_12_28_000010`)・`oauth_auto_trust_rules`の新設(`2026_12_28_000020`)・`application_integrations`の`is_client_verified`・`redirect_uris`の列の削除(`2026_12_28_000030`)。
+旧テーブル(`mcp_trusted_clients`・`mcp_trusted_destinations`・`mcp_trust_request_links`)は、移行の後に別のマイグレーションで削除する。
+
+### 10.1 移行(過去のイベント履歴の作り直し)のデプロイ前に確かめるSELECT
+
+(移行コマンドの実装後に追記)
+
+### 10.2 移行の使い方とデプロイの順
+
+(移行コマンドの実装後に追記)
+
+### 10.3 戻し方(バックアップの復元)
+
+(移行コマンドの実装後に追記)。移行は`stored_events`の旧イベントを書き換えるため、戻すにはバックアップの復元が要る。
+
+### 10.4 運用: 信頼の確認
+
+OAuth2クライアントの状態と自動信頼ルールは、管理画面「OAuth2クライアント」の2つのタブで確認する。SQLで確かめるときは次のとおり(読み取りのみ)。
+
+```sql
+-- OAuth2クライアントの信頼・ブロック・更新用の鍵の扱い(信頼の根拠は trust_basis)
+SELECT client_id, client_name, trusted, trust_basis, blocked, refresh_token_policy,
+       trusted_changed_by_user_name, trusted_changed_at, recorded_at
+FROM oauth_client_states
+ORDER BY recorded_at DESC
+LIMIT 50;
+
+-- 自動信頼ルール(source: admin=管理者の登録 / auto=新しいリダイレクトURLの自動作成 / migrated=移行)
+SELECT rule_id, redirect_url, label, initial_trusted, initial_refresh_token_policy, source, created_at
+FROM oauth_auto_trust_rules
+ORDER BY created_at;
+```
+
+- 新しいリダイレクトURLでOAuth2クライアントが初めて記録されると、そのURLの**未信頼のルール(`source=auto`)が自動で作られる**。管理者は、管理画面の「自動信頼ルール」で、この行を見つけて初期の信頼を決める(「信頼済み」にすると、以後そのURLで新しく登録されるOAuth2クライアントが信頼済みで作られる)。すでに記録されたOAuth2クライアントの信頼は変わらない。
+- 管理者以外の利用者も、許可画面・「API・MCP連携」画面から、自分が関わるOAuth2クライアントを信頼・信頼解除できる。変更した人・日時は`oauth_client_states`と監査ログ(`stored_events`の`oauth_client.trusted`・`oauth_client.untrusted`)に残る。
+- ブロックは管理者が管理画面から行う(`oauth_client.blocked`)。ブロックは`client_id`単位で、DCRで新しい`client_id`ができるAIアプリは止まらない。止めるには、自動信頼ルールを削除する(または初期の信頼を未信頼に戻す)・信頼済みで作られたOAuth2クライアントを信頼解除する・新しい`client_id`を個別にブロックする(docs/25 UC-I005)。
+
+### 10.5 Museの設定の手順
+
+Museは接続のたびに新しい`client_id`ができる(DCR)。次の順で設定する。
+
+1. Museを接続する。初めての接続で、リダイレクトURL `https://agent.meta.ai/api/hatch/oauth/callback` の未信頼のルールが自動で作られる(最初に作られたOAuth2クライアントは未信頼)。
+2. 管理画面「OAuth2クライアント」→「自動信頼ルール」で、そのルールの初期の信頼を「信頼済み」、初期の更新用の鍵を「入れ替えない」に変える。
+3. Museを再接続する。新しく登録されたOAuth2クライアントが、信頼済み・入れ替えないで作られる(最初のOAuth2クライアントは、利用者または管理者が個別に信頼する)。
+4. 次の確認SQLで、同じ`token_ref`の更新が続くことを確かめる(mcpのDB)。
 
 ```sql
 SELECT created_at, token_ref, presented_state, new_token_ref
@@ -1539,23 +1581,4 @@ LIMIT 10;
 -- 期待: 同じ token_ref で presented_state=active・new_token_ref=NULL の行が続く(入れ替えなし)
 ```
 
-4. 接続先の確認SQL(認定中の接続先と更新の扱い):
-
-```sql
-SELECT destination_id, redirect_uri, label, refresh_token_policy, trusted_by_user_name, trusted_at
-FROM mcp_trusted_destinations
-ORDER BY trusted_at;
-```
-
-5. 連携の記録の確認SQL(接続先が記録されたか。旧い連携は NULL のまま):
-
-```sql
-SELECT id, client_name, client_id, redirect_uris, created_at
-FROM application_integrations
-WHERE client_type = 'mcp_client'
-ORDER BY created_at DESC
-LIMIT 10;
-```
-
-**戻し方**: 管理画面の「更新の扱いを変える」で「入れ替える」に戻す(次の更新から入れ替わる)。または「認定を解除」(既定の入れ替えに戻る。既存の連携は止まらない)。
-migration の戻し(down)は、列と表を削除するため、認定の記録が失われる(イベントからは作り直せる)。
+**戻し方**: 該当のOAuth2クライアントの「更新用の鍵の扱い」を「入れ替える」に戻す(次の更新から入れ替わる)。自動信頼ルールの初期の更新用の鍵も「入れ替える」に戻すと、以後の新しいOAuth2クライアントも入れ替えになる。既存の連携は止まらない。
