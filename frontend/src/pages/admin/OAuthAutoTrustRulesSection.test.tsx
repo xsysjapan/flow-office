@@ -109,10 +109,14 @@ describe('OAuthAutoTrustRulesSection', () => {
     renderSection()
     await screen.findByText('https://r1.example/cb')
 
-    expect(within(rowOf('https://r1.example/cb')).getByText('きっかけ: 名前1(管理者)')).toBeInTheDocument()
-    expect(within(rowOf('https://r2.example/cb')).getByText('きっかけ: 名前2(事前登録)')).toBeInTheDocument()
-    expect(within(rowOf('https://r3.example/cb')).getByText('きっかけ: 名前3(自動(DCR))')).toBeInTheDocument()
+    expect(within(rowOf('https://r1.example/cb')).getByText('きっかけ: 名前1')).toBeInTheDocument()
+    expect(within(rowOf('https://r1.example/cb')).getByText('登録経路: 管理者')).toBeInTheDocument()
+    expect(within(rowOf('https://r2.example/cb')).getByText('きっかけ: 名前2')).toBeInTheDocument()
+    expect(within(rowOf('https://r2.example/cb')).getByText('登録経路: 事前登録')).toBeInTheDocument()
+    expect(within(rowOf('https://r3.example/cb')).getByText('きっかけ: 名前3')).toBeInTheDocument()
+    expect(within(rowOf('https://r3.example/cb')).getByText('登録経路: 自動(DCR)')).toBeInTheDocument()
     expect(within(rowOf('https://r4.example/cb')).getByText('きっかけ: 不明のクライアント')).toBeInTheDocument()
+    expect(within(rowOf('https://r4.example/cb')).queryByText(/登録経路/)).not.toBeInTheDocument()
     expect(within(rowOf(museRule.redirect_url)).queryByText(/きっかけ/)).not.toBeInTheDocument()
   })
 

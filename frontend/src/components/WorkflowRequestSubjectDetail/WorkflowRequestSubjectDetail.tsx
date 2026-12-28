@@ -1,4 +1,5 @@
 import type {
+  WorkflowRequestStatus,
   WorkflowRequest,
   WorkflowRequestAttendanceMonthSubject,
   WorkflowRequestCompensatoryLeaveCancellationSubject,
@@ -311,14 +312,27 @@ export function ShiftSwapRequestSubjectView({ subject }: { subject: WorkflowRequ
  * 利用目的を確認する。名前は接続先が自己申告した名称である旨を添える。承認すると組織で認定される
  * ことを注意として出す(「信頼」は画面の語として使わない)。
  */
-export function McpClientSubjectView({ subject }: { subject: WorkflowRequestMcpClientSubject }) {
+export function McpClientSubjectView({
+  subject,
+  status,
+}: {
+  subject: WorkflowRequestMcpClientSubject
+  status: WorkflowRequestStatus
+}) {
   return (
     <div className="flex flex-col gap-4">
       <SectionHeading>アプリの利用の依頼</SectionHeading>
 
-      <div className="rounded-md border border-warning/40 bg-warning/10 p-3 text-sm text-foreground">
-        承認するとこのアプリが組織で認定され、全社員が打刻・下書き作成などの更新操作を許可できるようになります。
-      </div>
+      {status === 'submitted' && (
+        <div className="rounded-md border border-warning/40 bg-warning/10 p-3 text-sm text-foreground">
+          承認するとこのアプリが組織で認定され、全社員が打刻・下書き作成などの更新操作を許可できるようになります。
+        </div>
+      )}
+      {status === 'approved' && (
+        <p className="text-sm text-muted-foreground">
+          この申請は完了しています。認定の仕組みは廃止され、現在は誰でも信頼を変更できます。
+        </p>
+      )}
 
       <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 text-sm">
         <dt className="font-medium text-muted-foreground">名前</dt>
@@ -365,7 +379,7 @@ export function WorkflowRequestSubjectDetail({ request }: WorkflowRequestSubject
     return <ShiftSwapRequestSubjectView subject={request.subject} />
   }
   if (request.subject_type === 'mcp_client' && request.subject?.type === 'mcp_client') {
-    return <McpClientSubjectView subject={request.subject} />
+    return <McpClientSubjectView subject={request.subject} status={request.status} />
   }
   if (request.subject_type === 'compensatory_leave_request' && request.subject?.type === 'compensatory_leave_request') {
     return <CompensatoryLeaveRequestSubjectView subject={request.subject} />

@@ -399,31 +399,32 @@ export function OAuthAutoTrustRulesSection({ canManage }: { canManage: boolean }
         ) : (
           <>
             {/*
-            表全体の最小幅。列の最小幅の合計(リダイレクトURL 200 + 初期の信頼 88 + 初期の更新用の鍵 112 + 登録 144 + クライアント数 96 + 操作 56 = 696px)を
-            表の最小幅にした。本文幅(約702px)に収まり、狭い画面では表内を横スクロールにする(表のカード表示は作らない)。
+            表は table-fixed で、列の幅(セルの左右の padding px-2 = 16px を含む)を th の w-[..px] で決める。
+            リダイレクトURL 196 + 初期の信頼 84 + 初期の更新用の鍵 112 + 登録 144 + クライアント数 100 + 操作 56 = 692px。
+            本文幅(約702px)に収まり、狭い画面では表内を横スクロールにする(表のカード表示は作らない)。
           */}
-            <Table className="min-w-[696px]">
+            <Table className="table-fixed min-w-[692px]">
               <TableHeader>
                 <TableRow>
-                  <TableHead className="min-w-[200px] whitespace-normal">リダイレクトURL(完全一致)</TableHead>
-                  <TableHead className="min-w-[88px] whitespace-nowrap">初期の信頼</TableHead>
-                  <TableHead className="min-w-[112px] whitespace-nowrap">初期の更新用の鍵</TableHead>
-                  <TableHead className="min-w-[144px] whitespace-nowrap">登録</TableHead>
-                  <TableHead className="min-w-[96px] whitespace-nowrap text-right">クライアント数</TableHead>
-                  <TableHead className="min-w-[56px] whitespace-nowrap">操作</TableHead>
+                  <TableHead className="w-[196px] whitespace-normal px-2">リダイレクトURL(完全一致)</TableHead>
+                  <TableHead className="w-[84px] whitespace-nowrap px-2">初期の信頼</TableHead>
+                  <TableHead className="w-[112px] whitespace-nowrap px-2">初期の更新用の鍵</TableHead>
+                  <TableHead className="w-[144px] whitespace-nowrap px-2">登録</TableHead>
+                  <TableHead className="w-[100px] whitespace-nowrap px-2 text-right">クライアント数</TableHead>
+                  <TableHead className="w-[56px] whitespace-nowrap px-2">操作</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {list.map((rule) => (
                   <TableRow key={rule.rule_id}>
-                    <TableCell className="min-w-[200px] whitespace-normal">
+                    <TableCell className="whitespace-normal px-2">
                       <RedirectUrlCell url={rule.redirect_url} />
                       <div className="mt-1 break-words text-xs text-muted-foreground">名前: {rule.label}</div>
                     </TableCell>
-                    <TableCell className="min-w-[88px] whitespace-nowrap">
+                    <TableCell className="whitespace-nowrap px-2">
                       <Badge tone={rule.initial_trusted ? 'success' : 'neutral'}>{trustLabel(rule.initial_trusted)}</Badge>
                     </TableCell>
-                    <TableCell className="min-w-[112px] whitespace-nowrap">
+                    <TableCell className="whitespace-nowrap px-2">
                       <Badge
                         tone={rule.initial_refresh_token_policy === 'reuse' ? 'warning' : 'neutral'}
                         className="whitespace-nowrap"
@@ -432,21 +433,26 @@ export function OAuthAutoTrustRulesSection({ canManage }: { canManage: boolean }
                       </Badge>
                     </TableCell>
                     <TableCell
-                      className="min-w-[144px] whitespace-normal"
+                      className="whitespace-normal px-2"
                       title={rule.created_by_user_name ? `登録者: ${rule.created_by_user_name}` : undefined}
                     >
                       <div>{SOURCE_LABELS[rule.source] ?? rule.source}</div>
                       <div className="text-xs text-muted-foreground">{formatShortDate(rule.created_at)}</div>
                       {rule.source === 'auto' && (
-                        <div className="mt-1 break-words text-xs text-muted-foreground">
-                          {rule.first_client
-                            ? `きっかけ: ${rule.first_client.name}(${registeredViaLabel(rule.first_client.registered_via)})`
-                            : 'きっかけ: 不明のクライアント'}
-                        </div>
+                        <>
+                          <div className="mt-1 break-words text-xs text-muted-foreground">
+                            きっかけ: {rule.first_client ? rule.first_client.name : '不明のクライアント'}
+                          </div>
+                          {rule.first_client && (
+                            <div className="break-words text-xs text-muted-foreground">
+                              登録経路: {registeredViaLabel(rule.first_client.registered_via)}
+                            </div>
+                          )}
+                        </>
                       )}
                     </TableCell>
-                    <TableCell className="min-w-[96px] text-right tabular-nums">{rule.client_count}</TableCell>
-                    <TableCell className="min-w-[56px] whitespace-nowrap">
+                    <TableCell className="px-2 text-right tabular-nums">{rule.client_count}</TableCell>
+                    <TableCell className="whitespace-nowrap px-2">
                       {canManage && (
                         <RuleRowMenu rule={rule} onEdit={() => setEditTarget(rule)} onDelete={() => setDeleteTarget(rule)} />
                       )}

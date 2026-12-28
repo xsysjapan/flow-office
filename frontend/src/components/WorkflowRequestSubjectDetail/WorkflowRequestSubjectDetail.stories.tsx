@@ -147,3 +147,12 @@ export const McpClientRequest: Story = {
     },
   },
 }
+
+export const McpClientRequestApproved: Story = {
+  args: {
+    request: {
+      ...(McpClientRequest.args!.request as WorkflowRequest),
+      status: 'approved',
+    },
+  },
+}
