@@ -5,7 +5,7 @@ use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Schema;
 
 /**
- * OAuth2クライアントの状態(信頼・ブロック・更新用の鍵の扱い。Projection。正は`oauth_client.*`イベント。
+ * OAuth2クライアントの状態(信頼・ブロック・リフレッシュトークンの更新方式。Projection。正は`oauth_client.*`イベント。
  * docs/changesets/20261227-oauth-client-trust 仕様確定事項A.4)。
  * 主キーはmcpが発番した`client_id`。外部キーは置かない(作り直しは全表を空にして再生するため)。
  * 旧`mcp_trusted_clients`・`mcp_trusted_destinations`は、移行(後続の運用コマンド)の後に別のマイグレーションで削除する。

@@ -72,7 +72,7 @@ export function useDeleteOAuthClient() {
   })
 }
 
-/** 信頼・ブロック・更新用の鍵の扱いの変更後に、状態を見せている全ての画面(管理画面の一覧・許可画面・API・MCP連携)を取り直す。 */
+/** 信頼・ブロック・リフレッシュトークンの更新方式の変更後に、状態を見せている全ての画面(管理画面の一覧・許可画面・API・MCP連携)を取り直す。 */
 function useInvalidateOAuthClientState() {
   const queryClient = useQueryClient()
   return () => {
@@ -99,7 +99,7 @@ export function useUntrustOAuthClient() {
   })
 }
 
-/** 一般ユーザー: 更新用の鍵の扱いを変える。 */
+/** 一般ユーザー: リフレッシュトークンの更新方式を変える。 */
 export function useChangeOAuthClientRefreshPolicy() {
   const invalidate = useInvalidateOAuthClientState()
   return useMutation({

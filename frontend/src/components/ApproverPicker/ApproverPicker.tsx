@@ -6,7 +6,7 @@ export const APPROVER_PERMISSION = 'approval.execute'
 export type ApproverPickerProps = Pick<UserPickerProps, 'id' | 'value' | 'onChange' | 'placeholder'> & {
   /**
    * 候補を絞る権限。省略時は`approval.execute`(承認を実行できる社員)。
-   * 承認者に別の権限が必要な申請(例: アプリ利用の依頼の承認者は`mcp_client.trust`保持者)だけ指定する。
+   * 承認者に別の権限が必要な申請(例: アプリ利用の依頼の承認者は`oauth_client.trust`保持者)だけ指定する。
    */
   permission?: string
 }

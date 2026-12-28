@@ -19,17 +19,17 @@ use OpenApi\Attributes as OA;
 
 /**
  * 管理画面「OAuth2クライアント」の自動信頼ルール(リダイレクトURL(完全一致)ごとの初期設定)の管理API
- * (docs/changesets/20261227-oauth-client-trust 仕様確定事項B・論点2)。一覧は`mcp_client.manage`、登録・初期設定の変更・削除は全社(global)の
- * `mcp_client.trust`(ルートで判定)。新しいリダイレクトURLの未信頼のルールは、システムが自動作成する(`EnsureAutoTrustRulesOnOAuthClientRecorded`)。
+ * (docs/changesets/20261227-oauth-client-trust 仕様確定事項B・論点2)。一覧は`oauth_client.manage`、登録・初期設定の変更・削除は全社(global)の
+ * `oauth_client.trust`(ルートで判定)。新しいリダイレクトURLの未信頼のルールは、システムが自動作成する(`EnsureAutoTrustRulesOnOAuthClientRecorded`)。
  * ルールの登録・変更・削除は、すでに記録されたOAuth2クライアントに影響しない。1回の呼び出しで1つのCommandを発行する(原則17)。
  */
-#[OA\Tag(name: 'OAuth2クライアント', description: 'OAuth2クライアントの信頼・更新用の鍵の扱い(ログイン済みの全ユーザー。自分が関わるクライアントに限る)')]
+#[OA\Tag(name: 'OAuth2クライアント', description: 'OAuth2クライアントの信頼・リフレッシュトークンの更新方式(ログイン済みの全ユーザー。自分が関わるクライアントに限る)')]
 class OAuthAutoTrustRuleController extends Controller
 {
     #[OA\Get(
         path: '/admin/oauth-auto-trust-rules',
         operationId: 'admin.oauthAutoTrustRules.index',
-        summary: '自動信頼ルールの一覧(権限 mcp_client.manage)',
+        summary: '自動信頼ルールの一覧(権限 oauth_client.manage)',
         description: '登録の古い順。client_count=そのリダイレクトURLを持つ、記録済みのOAuth2クライアントの数。source=admin(管理者の登録)・auto(新しいURLの自動作成)・migrated(移行)。first_client=自動作成のきっかけのクライアント({client_id, name, registered_via(admin/pre_registered/dcr)})。管理者の登録・移行のルール、記録が見つからないクライアントはnull。',
         tags: ['OAuth2クライアント'],
         responses: [new OA\Response(response: 200, description: 'data: ルールの配列(rule_id・redirect_url・label・initial_trusted・initial_refresh_token_policy・source・created_by_user_name・created_at・client_count・first_client)')],
@@ -47,7 +47,7 @@ class OAuthAutoTrustRuleController extends Controller
     #[OA\Post(
         path: '/admin/oauth-auto-trust-rules',
         operationId: 'admin.oauthAutoTrustRules.store',
-        summary: '自動信頼ルールを登録する(権限 mcp_client.trust)',
+        summary: '自動信頼ルールを登録する(権限 oauth_client.trust)',
         description: 'URLは https(localhost・127.0.0.1 の http は可)・クエリ・フラグメント・ワイルドカードなし・2048字以内で、完全一致で判定する。すでにあるURL(自動作成を含む)は422(一覧で初期設定を変える)。initial_trusted の既定は true、initial_refresh_token_policy の既定は rotate。',
         tags: ['OAuth2クライアント'],
         requestBody: new OA\RequestBody(required: true, content: new OA\JsonContent(required: ['redirect_url', 'label'], properties: [
@@ -58,7 +58,7 @@ class OAuthAutoTrustRuleController extends Controller
         ])),
         responses: [
             new OA\Response(response: 201, description: '登録した(data)'),
-            new OA\Response(response: 403, description: '権限 mcp_client.trust が無い'),
+            new OA\Response(response: 403, description: '権限 oauth_client.trust が無い'),
             new OA\Response(response: 422, description: 'URLの規則違反・すでにあるURL・入力の検証エラー'),
         ],
     )]
@@ -85,7 +85,7 @@ class OAuthAutoTrustRuleController extends Controller
     #[OA\Patch(
         path: '/admin/oauth-auto-trust-rules/{ruleId}',
         operationId: 'admin.oauthAutoTrustRules.update',
-        summary: '自動信頼ルールの初期設定を変える(権限 mcp_client.trust)',
+        summary: '自動信頼ルールの初期設定を変える(権限 oauth_client.trust)',
         description: '以後そのURLで新しく記録されるOAuth2クライアントに効く。すでに記録されたクライアントには影響しない。同じ値なら何もせず200。ルールが無ければ404。',
         tags: ['OAuth2クライアント'],
         parameters: [new OA\Parameter(name: 'ruleId', in: 'path', required: true, schema: new OA\Schema(type: 'string'))],
@@ -95,7 +95,7 @@ class OAuthAutoTrustRuleController extends Controller
         ])),
         responses: [
             new OA\Response(response: 200, description: '変更後(data)'),
-            new OA\Response(response: 403, description: '権限 mcp_client.trust が無い'),
+            new OA\Response(response: 403, description: '権限 oauth_client.trust が無い'),
             new OA\Response(response: 404, description: 'ルールが無い'),
             new OA\Response(response: 422, description: '入力の検証エラー'),
         ],
@@ -121,13 +121,13 @@ class OAuthAutoTrustRuleController extends Controller
     #[OA\Delete(
         path: '/admin/oauth-auto-trust-rules/{ruleId}',
         operationId: 'admin.oauthAutoTrustRules.destroy',
-        summary: '自動信頼ルールを削除する(権限 mcp_client.trust)',
+        summary: '自動信頼ルールを削除する(権限 oauth_client.trust)',
         description: 'すでに記録されたOAuth2クライアントには影響しない。同じURLを次に認識したときは、未信頼のルールが自動作成される。ルールが無ければ404。',
         tags: ['OAuth2クライアント'],
         parameters: [new OA\Parameter(name: 'ruleId', in: 'path', required: true, schema: new OA\Schema(type: 'string'))],
         responses: [
             new OA\Response(response: 204, description: '削除した'),
-            new OA\Response(response: 403, description: '権限 mcp_client.trust が無い'),
+            new OA\Response(response: 403, description: '権限 oauth_client.trust が無い'),
             new OA\Response(response: 404, description: 'ルールが無い'),
         ],
     )]

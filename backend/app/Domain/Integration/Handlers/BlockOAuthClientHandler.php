@@ -13,7 +13,7 @@ use App\Models\User;
 use Illuminate\Auth\Access\AuthorizationException;
 
 /**
- * 管理者がOAuth2クライアントをブロックする。権限(`mcp_client.trust`)は本人の全社の権限で判定する。
+ * 管理者がOAuth2クライアントをブロックする。権限(`oauth_client.trust`)は本人の全社の権限で判定する。
  * 同じ状態なら何もしない(冪等)。信頼とは独立(信頼の状態は変えない)。トークン・連携は失効させない(連携の呼び出しは403`client_blocked`で止まる)。
  * 未記録なら先に記録してからブロックする。
  *

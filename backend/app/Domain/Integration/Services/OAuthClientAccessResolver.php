@@ -15,9 +15,9 @@ use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
  * 「自分が関わるOAuth2クライアント」の判定と、未記録のクライアントを記録するときの名前・リダイレクトURLの取得元
  * (docs/changesets/20261227-oauth-client-trust 論点4-2・レビュー指摘H3)。入口(Controller)が使う。
  *
- * 一般ユーザーが信頼・解除・更新用の鍵の変更を行える範囲は、(i) 署名付きの許可リクエスト(`request`。client_idが一致するもの。名前・URLはクレーム)、
+ * 一般ユーザーが信頼・解除・リフレッシュトークンの更新方式の変更を行える範囲は、(i) 署名付きの許可リクエスト(`request`。client_idが一致するもの。名前・URLはクレーム)、
  * (ii) 本人の失効していない連携のclient_id(名前は連携の名前。記録済みならその状態)に限る。無関係な・存在しないclient_idは404
- * (ボディでclient_idを受けない・任意のclient_idでイベントを作らせない)。管理者(全社の`mcp_client.manage`または`mcp_client.trust`)は、
+ * (ボディでclient_idを受けない・任意のclient_idでイベントを作らせない)。管理者(全社の`oauth_client.manage`または`oauth_client.trust`)は、
  * 全てのclient_idを操作でき、未記録のクライアントの名前・URLはmcpの一覧から取る。
  */
 class OAuthClientAccessResolver
@@ -82,7 +82,7 @@ class OAuthClientAccessResolver
 
     public function isAdmin(User $user): bool
     {
-        return $this->access->hasGlobalPermission($user, McpClientManagePolicy::PERMISSION)
+        return $this->access->hasGlobalPermission($user, OAuthClientManagePolicy::PERMISSION)
             || $this->access->hasGlobalPermission($user, ApplicationClientTrustPolicy::PERMISSION);
     }
 

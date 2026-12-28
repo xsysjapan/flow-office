@@ -11,11 +11,11 @@ use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 
 /**
- * 新しい権限 mcp_client.trust を、導入前から存在する管理者ロールへ付与する運用コマンド
- * (`access-control:grant-mcp-client-trust-permission`。変更セット 20261220-trusted-mcp-clients 決定9)。
+ * 新しい権限 oauth_client.trust を、導入前から存在する管理者ロールへ付与する運用コマンド
+ * (`access-control:grant-oauth-client-trust-permission`。変更セット 20261220-trusted-mcp-clients 決定9)。
  * 付与は`ChangeRolePermissions`(`role.permissions_changed`)で行い、既存の権限は残す。
  */
-class GrantMcpClientTrustPermissionTest extends TestCase
+class GrantOAuthClientTrustPermissionTest extends TestCase
 {
     use RefreshDatabase;
 
@@ -28,7 +28,7 @@ class GrantMcpClientTrustPermissionTest extends TestCase
         // 権限カタログの同期(デプロイで走る access-control:sync-catalog と同じ処理)。
         (new SyncAccessControlCatalog)->sync();
 
-        // 導入前の環境の管理者ロール: mcp_client.trust を持たず、既存の権限(user.manage・attendance.read)だけを持つ。
+        // 導入前の環境の管理者ロール: oauth_client.trust を持たず、既存の権限(user.manage・attendance.read)だけを持つ。
         // user.manage は管理者ロールから外せない(ChangeRolePermissionsHandlerの規則)ため、本番と同じく含める。
         $this->adminRole = Role::query()->firstOrCreate(['code' => Role::ADMIN], ['name' => 'Admin']);
         $this->adminRole->update(['status' => 'active']);
@@ -58,7 +58,7 @@ class GrantMcpClientTrustPermissionTest extends TestCase
 
     public function test_the_trial_run_changes_nothing(): void
     {
-        $this->artisan('access-control:grant-mcp-client-trust-permission')
+        $this->artisan('access-control:grant-oauth-client-trust-permission')
             ->expectsOutputToContain('試し実行')
             ->assertSuccessful();
 
@@ -68,7 +68,7 @@ class GrantMcpClientTrustPermissionTest extends TestCase
 
     public function test_execute_grants_the_permission_to_the_existing_admin_role_and_keeps_the_others_as_an_event(): void
     {
-        $this->artisan('access-control:grant-mcp-client-trust-permission --execute')
+        $this->artisan('access-control:grant-oauth-client-trust-permission --execute')
             ->expectsOutputToContain('付与しました')
             ->assertSuccessful();
 
@@ -79,9 +79,9 @@ class GrantMcpClientTrustPermissionTest extends TestCase
 
     public function test_executing_again_changes_nothing(): void
     {
-        $this->artisan('access-control:grant-mcp-client-trust-permission --execute')->assertSuccessful();
+        $this->artisan('access-control:grant-oauth-client-trust-permission --execute')->assertSuccessful();
 
-        $this->artisan('access-control:grant-mcp-client-trust-permission --execute')
+        $this->artisan('access-control:grant-oauth-client-trust-permission --execute')
             ->expectsOutputToContain('既に付与されています')
             ->assertSuccessful();
 

@@ -6,7 +6,7 @@ use Spatie\EventSourcing\StoredEvents\ShouldBeStored;
 
 /**
  * oauth_client.updated。管理者がOAuth2クライアントの名前・redirect URIを変えた(種別・シークレットは変えられない)。
- * 信頼・ブロック・更新用の鍵の扱いは変わらない(ReadModelの名前・redirect_urisだけ変わる)。
+ * 信頼・ブロック・リフレッシュトークンの更新方式は変わらない(ReadModelの名前・redirect_urisだけ変わる)。
  */
 class OAuthClientUpdated extends ShouldBeStored
 {

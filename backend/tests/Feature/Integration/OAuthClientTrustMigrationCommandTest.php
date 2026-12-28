@@ -252,7 +252,7 @@ class OAuthClientTrustMigrationCommandTest extends TestCase
             $this->assertSame(range(1, count($versions)), $versions);
         }
 
-        // ルール: 認定された接続先は migrated(Museは更新用の鍵の最後の値)、T は解除されて自動作成(未信頼)、ルールの無いURLは自動作成。
+        // ルール: 認定された接続先は migrated(Museはリフレッシュトークンの更新方式の最後の値)、T は解除されて自動作成(未信頼)、ルールの無いURLは自動作成。
         $rules = OAuthAutoTrustRule::query()->get()->keyBy('redirect_url');
         $this->assertSame('migrated', $rules['https://muse.example/cb']->source);
         $this->assertTrue($rules['https://muse.example/cb']->initial_trusted);

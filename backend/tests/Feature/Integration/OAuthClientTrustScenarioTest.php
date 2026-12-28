@@ -260,7 +260,7 @@ class OAuthClientTrustScenarioTest extends TestCase
         $this->authorize($user, ['nonce' => str_repeat('e', 32)], [self::PROFILE, self::CLOCK])->assertStatus(422);
     }
 
-    // ------------------------------------------------------------ 利用者による信頼・更新用の鍵の扱い(受け入れ条件7〜10)
+    // ------------------------------------------------------------ 利用者による信頼・リフレッシュトークンの更新方式(受け入れ条件7〜10)
 
     public function test_a_user_trusts_untrusts_and_changes_the_refresh_policy_of_a_client_they_are_linked_to(): void
     {
@@ -280,7 +280,7 @@ class OAuthClientTrustScenarioTest extends TestCase
 
         $this->as($user)->deleteJson('/api/oauth-clients/client-1/trust')->assertOk()
             ->assertJsonPath('data.trusted', false)->assertJsonPath('data.trust_basis', 'manual');
-        $this->assertSame('reuse', $this->state()->refresh_token_policy, '信頼の解除は更新用の鍵の扱いを変えない');
+        $this->assertSame('reuse', $this->state()->refresh_token_policy, '信頼の解除はリフレッシュトークンの更新方式を変えない');
 
         // 関係のない一般ユーザーは404(存在も教えない)。
         $this->as($other)->postJson('/api/oauth-clients/client-1/trust')->assertNotFound();
@@ -428,7 +428,7 @@ class OAuthClientTrustScenarioTest extends TestCase
         $this->as($admin)->postJson('/api/admin/oauth-clients/client-1/block')->assertOk();
         $blocked = $this->callWith($linked['token'])->assertForbidden()->json();
         $this->assertEqualsCanonicalizing(['error_code', 'message', 'refresh_token_policy'], array_keys($blocked));
-        $this->assertSame('reuse', $blocked['refresh_token_policy'], 'ブロック中も更新用の鍵の扱いは変わらない');
+        $this->assertSame('reuse', $blocked['refresh_token_policy'], 'ブロック中もリフレッシュトークンの更新方式は変わらない');
 
         $this->as($admin)->deleteJson('/api/admin/oauth-clients/client-1/block')->assertOk();
         app(CommandBus::class)->dispatch(new DisableIntegration(integrationId: $linked['integration_id'], disabledByUserId: $user->id));

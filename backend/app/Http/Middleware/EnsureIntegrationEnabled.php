@@ -51,8 +51,8 @@ final class EnsureIntegrationEnabled
     }
 
     /**
-     * 停止中の応答にも更新用の鍵の扱いを載せる(`/access/me`の200と同じ値。クライアント不明は null)。
-     * mcpはこれを読んでリフレッシュの入れ替えを決めるため、ブロック・無効化の間も扱いを変えない(解除後に古い鍵が失効するのを防ぐ)。
+     * 停止中の応答にもリフレッシュトークンの更新方式を載せる(`/access/me`の200と同じ値。クライアント不明は null)。
+     * mcpはこれを読んでリフレッシュの毎回更新を決めるため、ブロック・無効化の間も扱いを変えない(解除後に古いリフレッシュトークンが失効するのを防ぐ)。
      */
     private function policyOf(ApplicationIntegration $integration): ?string
     {

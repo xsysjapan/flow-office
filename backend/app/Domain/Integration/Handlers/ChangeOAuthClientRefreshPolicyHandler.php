@@ -10,7 +10,7 @@ use App\Domain\Integration\Services\OAuthClientStateWriter;
 use App\Models\User;
 
 /**
- * OAuth2クライアントの更新用の鍵の扱いを変える。権限は要らない(ログイン済みの全ユーザー。入口で自分が関わるクライアントに限る)。
+ * OAuth2クライアントのリフレッシュトークンの更新方式を変える。権限は要らない(ログイン済みの全ユーザー。入口で自分が関わるクライアントに限る)。
  * 同じ値なら何もしない(冪等)。変更は次の更新から効く。未記録なら先に記録してから変更する。
  *
  * @implements CommandHandler<ChangeOAuthClientRefreshPolicy>

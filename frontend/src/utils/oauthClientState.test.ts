@@ -40,9 +40,9 @@ describe('oauthClientState', () => {
   })
 
   it('labels the refresh policy and marks confidential clients', () => {
-    expect(refreshPolicyLabel('rotate')).toBe('入れ替える')
-    expect(refreshPolicyLabel('reuse')).toBe('入れ替えない')
-    expect(refreshPolicyLabel('rotate', true)).toBe('入れ替えない(機密)')
+    expect(refreshPolicyLabel('rotate')).toBe('毎回更新')
+    expect(refreshPolicyLabel('reuse')).toBe('固定')
+    expect(refreshPolicyLabel('rotate', true)).toBe('固定(機密)')
     expect(isReusePolicy('reuse')).toBe(true)
     expect(isReusePolicy('rotate', true)).toBe(true)
     expect(isReusePolicy('rotate', false)).toBe(false)

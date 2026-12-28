@@ -878,7 +878,7 @@ UC-D006の管理者モード(社員証NFCの現地登録)専用のスコープ�
 
 ### oauth_client_states (OAuth2クライアントの状態。Projection)
 
-OAuth2クライアント(`client_id`を持つ登録情報)の信頼・ブロック・更新用の鍵の扱い(UC-I005。docs/25、changeset 20261227-oauth-client-trust)。
+OAuth2クライアント(`client_id`を持つ登録情報)の信頼・ブロック・リフレッシュトークンの更新方式(UC-I005。docs/25、changeset 20261227-oauth-client-trust)。
 正は`oauth_client.*`イベント(`OAuthClientProjector`が書く。作り直しで同じ行が再生成される)。マイグレーション`2026_12_28_000010`。
 `client_id`だけをキーにし、mcp側の`oauth_clients`とは結合しない。外部キーは置かない(作り直しで全表を空にして再生するため)。
 OAuth2クライアントが初めて記録されたとき(`oauth_client.recorded`・`oauth_client.registered`)に作られる。DCRのクライアントは、最初の許可(MCP連携の登録)の同じトランザクションで記録される。
@@ -890,7 +890,7 @@ OAuth2クライアントが初めて記録されたとき(`oauth_client.recorded
 - trust_basis (`rule`・`pre_registered`・`admin_registered`・`manual`・`migrated`・`none`。信頼の根拠。既定`none`)
 - rule_snapshots (json。記録のときに評価した自動信頼ルールのURL・名前の写し。ルールを削除しても「信頼の根拠: 自動信頼ルール「Muse」」を出せる)
 - blocked (boolean。ブロック中か。信頼とは別の軸。既定false)
-- refresh_token_policy (`rotate`(既定。更新のたびに入れ替える)・`reuse`(入れ替えない。規格から外れる例外。docs/25))
+- refresh_token_policy (`rotate`(既定。更新のたびに新しいリフレッシュトークンを発行する。画面では「毎回更新」)・`reuse`(固定。画面では「固定」。規格から外れる例外。docs/25))
 - is_confidential (nullable boolean。機密クライアントか。管理者の登録で記録。DCR・不明はnull)
 - recorded_at (記録の発生日時)
 - trusted_changed_by_user_id・trusted_changed_by_user_name・trusted_changed_at (最後に信頼・信頼解除した人と日時。nullable)
@@ -909,7 +909,7 @@ OAuth2クライアントが初めて記録されたとき(`oauth_client.recorded
 - label (管理用の名前(メモ)。自動作成のときは、そのクライアントが名乗った名前(自己申告))
 - initial_trusted (boolean。初期の信頼。既定false)
 - initial_refresh_token_policy (`rotate`(既定)・`reuse`)
-- source (`admin`(管理者の登録)・`auto`(新しいURLの自動作成。未信頼・入れ替える)・`migrated`(移行))
+- source (`admin`(管理者の登録)・`auto`(新しいURLの自動作成。未信頼・毎回更新)・`migrated`(移行))
 - created_by_user_id・created_by_user_name (登録した管理者。`auto`はnull)
 - first_client_id (string nullable。自動作成のきっかけのOAuth2クライアントのID。`registered`の`firstClientId`。管理者の登録はnull。マイグレーション`2026_12_28_000050`)
 - created_at
@@ -926,7 +926,7 @@ OAuth2クライアントが初めて記録されたとき(`oauth_client.recorded
 | 廃止するテーブル | 旧: 内容 | 置き換わり先 |
 |---|---|---|
 | `mcp_trusted_clients` | `client_id`単位の認定の一覧(`mcp_client.trusted`・`untrusted`) | `oauth_client_states.trusted` |
-| `mcp_trusted_destinations` | 認定した接続先(リダイレクトURI)と更新用の鍵の扱い(`mcp_destination.*`) | `oauth_auto_trust_rules`(初期の信頼・初期の更新用の鍵の扱い) |
+| `mcp_trusted_destinations` | 認定した接続先(リダイレクトURI)とリフレッシュトークンの更新方式(`mcp_destination.*`) | `oauth_auto_trust_rules`(初期の信頼・初期のリフレッシュトークンの更新方式) |
 | `mcp_trust_request_links` | 認定の依頼と申請の対応表(依頼のワークフロー) | なし(信頼の依頼を廃止) |
 
 ### mcp_link_codes (MCP連携のワンタイムコード。認証手続きの保持領域)
@@ -1834,7 +1834,7 @@ ReadModelの作り直し(`read-models:rebuild`)の実行の記録。運用の記
 | 正データ (書き込み対象) | `users`, `workflow_requests`, `backoffice_tasks`, `employee_calendar_entries`, `employee_rotation_assignments`, `calendar_bulk_operations`, `calendar_bulk_operation_targets`, `attendance_days`, `attendance_breaks`, `attendance_leave_segments`, `legal_holiday_designations`, `paid_leave_grants`, `attachments`, `authentication_keys`, `application_integrations`, `integration_scopes`, `monthly_attendance_drafts`, `attendance_import_sessions`, `attendance_import_items`, `field_provenances`, `expense_claims`, `expense_items` | Command経由でのみ更新。 |
 | 参考ログ (正ではない) | `attendance_punches` | 矛盾があっても記録される生ログ。矛盾なく組み立てられた場合のみ正データ (`attendance_days`) に反映される。 |
 | 観測値(直接書く。イベントを経ない) | `device_heartbeats` | 端末の疎通確認の状態(`POST /devices/heartbeat` が直接書く)。業務の事実ではなく、Projector も書かないため、作り直しの対象外(`ReadModelTableLister` に入らない)。 |
-| Projection (再生成可能) | `oauth_client_states`(OAuth2クライアントの信頼・ブロック・更新用の鍵の扱い。`oauth_client.*`イベントが正), `oauth_auto_trust_rules`(自動信頼ルール。`oauth_auto_trust_rule.*`イベントが正), `devices`(owner_type を問わない)・`paid_leave_usages`・`authentication_key_device_rules`(イベントが正。表はProjectorが書くReadModel。`authentication_key_device_rules`は書き手が無く読み取りのみ), `attendance_daily_calculations`, `attendance_months`, `notifications`, `paid_leave_requests`(休暇申請文脈のProjector)、`attendance_day_leaves`・`leave_request_workflow_links`・出勤率ビュー・代休の付与ビュー(下記「休暇まわりの新設テーブル」) | `stored_events` + 正データから再計算できる派生データ。`projections:rebuild`で再生成できる。 |
+| Projection (再生成可能) | `oauth_client_states`(OAuth2クライアントの信頼・ブロック・リフレッシュトークンの更新方式。`oauth_client.*`イベントが正), `oauth_auto_trust_rules`(自動信頼ルール。`oauth_auto_trust_rule.*`イベントが正), `devices`(owner_type を問わない)・`paid_leave_usages`・`authentication_key_device_rules`(イベントが正。表はProjectorが書くReadModel。`authentication_key_device_rules`は書き手が無く読み取りのみ), `attendance_daily_calculations`, `attendance_months`, `notifications`, `paid_leave_requests`(休暇申請文脈のProjector)、`attendance_day_leaves`・`leave_request_workflow_links`・出勤率ビュー・代休の付与ビュー(下記「休暇まわりの新設テーブル」) | `stored_events` + 正データから再計算できる派生データ。`projections:rebuild`で再生成できる。 |
 
 #### マスタの規約上の分類(CQRS・Event Sourcing 適用規約。docs/03 3.11)
 

@@ -296,7 +296,7 @@ class OAuthClientAdminTest extends TestCase
 
     public function test_a_manager_with_only_the_manage_permission_can_register_a_trusted_client(): void
     {
-        $manager = $this->userWithPermissions(['mcp_client.manage']);
+        $manager = $this->userWithPermissions(['oauth_client.manage']);
         $this->fakeMcp(['POST /mcp/internal/clients' => Http::response($this->mcpClient(['client_secret' => null]), 201)]);
 
         $this->actingAs($manager)->postJson('/api/admin/oauth-clients', $this->registerBody(['is_trusted' => true]))
@@ -532,7 +532,7 @@ class OAuthClientAdminTest extends TestCase
     {
         $admin = $this->admin();
         $this->trustClient($admin);
-        $manager = $this->userWithPermissions(['mcp_client.manage']);
+        $manager = $this->userWithPermissions(['oauth_client.manage']);
         $this->fakeMcp(['DELETE /mcp/internal/clients/'.self::CLIENT_ID => Http::response(null, 204)]);
 
         $this->actingAs($manager)->deleteJson('/api/admin/oauth-clients/'.self::CLIENT_ID)->assertNoContent();
@@ -671,7 +671,7 @@ class OAuthClientAdminTest extends TestCase
         $this->assignRole($employee, Role::query()->firstOrCreate(['code' => Role::EMPLOYEE], ['name' => 'Employee']));
         $adminFeatureOnly = User::factory()->create();
         $this->assignRole($adminFeatureOnly, Role::query()->firstOrCreate(['code' => Role::HR_STAFF], ['name' => 'HR']));
-        $trustOnly = $this->userWithPermissions(['mcp_client.trust']);
+        $trustOnly = $this->userWithPermissions(['oauth_client.trust']);
         Http::fake();
 
         foreach ([$employee, $adminFeatureOnly, $trustOnly] as $user) {

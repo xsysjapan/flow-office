@@ -6,7 +6,7 @@ use Spatie\EventSourcing\StoredEvents\ShouldBeStored;
 
 /**
  * oauth_client.recorded。DCRのOAuth2クライアントを、backendが初めて知った事実と初期状態(docs/changesets/20261227-oauth-client-trust 仕様確定事項A.2)。
- * 集約の単位はmcpが発番した`client_id`(aggregateRootUuid())。初期の信頼・根拠・更新用の鍵の扱いは、記録の時点の自動信頼ルールの評価結果
+ * 集約の単位はmcpが発番した`client_id`(aggregateRootUuid())。初期の信頼・根拠・リフレッシュトークンの更新方式は、記録の時点の自動信頼ルールの評価結果
  * (`AutoTrustRulePolicy::initialStateFor`)。`ruleIds`・`ruleSnapshots`は評価に使ったルール(キー・URLと名前の写し。ルールを後から
  * 削除・変更しても「信頼の根拠」を表示できる)。事前登録のクライアントは`trustBasis=pre_registered`で、ルールは使わない。
  */

@@ -570,7 +570,7 @@ Route::middleware(['auth:sanctum', 'account.active', 'integration.enabled', 'fea
     // UC-I004: AIクライアントのMCP連携(SSOログイン済みの本人の承認)。
     Route::get('/users/me/integrations/mcp-link-requests', [McpLinkController::class, 'show'])->middleware('throttle:30,1');
     Route::post('/users/me/integrations/mcp-link-codes', [McpLinkController::class, 'store'])->middleware('throttle:10,1');
-    // OAuth2クライアントの信頼・信頼解除・更新用の鍵の扱い(docs/changesets/20261227-oauth-client-trust 論点4)。ログイン済みの全ユーザー(権限は要らない)。
+    // OAuth2クライアントの信頼・信頼解除・リフレッシュトークンの更新方式(docs/changesets/20261227-oauth-client-trust 論点4)。ログイン済みの全ユーザー(権限は要らない)。
     // 操作できるclient_idは、自分が関わるもの(署名付きrequest・自分の失効していない連携)だけ。無関係・不存在は404(OAuthClientAccessResolver)。管理者は全て。
     Route::post('/oauth-clients/{clientId}/trust', [OAuthClientTrustController::class, 'trust'])->where('clientId', '[A-Za-z0-9\-_.]{1,255}')->middleware('throttle:10,1');
     Route::delete('/oauth-clients/{clientId}/trust', [OAuthClientTrustController::class, 'untrust'])->where('clientId', '[A-Za-z0-9\-_.]{1,255}')->middleware('throttle:10,1');
@@ -611,19 +611,19 @@ Route::middleware(['auth:sanctum', 'account.active', 'integration.enabled', 'fea
 
     // --- システム管理エンドポイント。旧ユーザーロールではなく管理Featureと実効Permissionで制御する。 ---
     Route::prefix('admin')->middleware('feature:administration')->group(function () {
-        // OAuth2クライアントの登録・変更・削除(docs/changesets/20261224-admin-oauth-client-management)。権限 mcp_client.manage。
+        // OAuth2クライアントの登録・変更・削除(docs/changesets/20261224-admin-oauth-client-management)。権限 oauth_client.manage。
         // clientIdはPassportのUUID(36文字以内)。
-        Route::get('/oauth-clients', [OAuthClientController::class, 'index'])->middleware('permission:mcp_client.manage,any');
-        Route::post('/oauth-clients', [OAuthClientController::class, 'store'])->middleware('permission:mcp_client.manage,any');
-        Route::patch('/oauth-clients/{clientId}', [OAuthClientController::class, 'update'])->where('clientId', '[A-Za-z0-9\-]{1,36}')->middleware('permission:mcp_client.manage,any');
-        Route::delete('/oauth-clients/{clientId}', [OAuthClientController::class, 'destroy'])->where('clientId', '[A-Za-z0-9\-]{1,36}')->middleware('permission:mcp_client.manage,any');
-        // OAuth2クライアントのブロック・解除と、自動信頼ルールの管理(docs/changesets/20261227-oauth-client-trust)。ブロック・ルールの登録/変更/削除は全社(global)の mcp_client.trust。ルールの一覧(閲覧)は mcp_client.manage。
-        Route::post('/oauth-clients/{clientId}/block', [OAuthClientBlockController::class, 'block'])->where('clientId', '[A-Za-z0-9\-_.]{1,255}')->middleware('permission:mcp_client.trust,global');
-        Route::delete('/oauth-clients/{clientId}/block', [OAuthClientBlockController::class, 'unblock'])->where('clientId', '[A-Za-z0-9\-_.]{1,255}')->middleware('permission:mcp_client.trust,global');
-        Route::get('/oauth-auto-trust-rules', [OAuthAutoTrustRuleController::class, 'index'])->middleware('permission:mcp_client.manage,any');
-        Route::post('/oauth-auto-trust-rules', [OAuthAutoTrustRuleController::class, 'store'])->middleware('permission:mcp_client.trust,global');
-        Route::patch('/oauth-auto-trust-rules/{ruleId}', [OAuthAutoTrustRuleController::class, 'update'])->middleware('permission:mcp_client.trust,global');
-        Route::delete('/oauth-auto-trust-rules/{ruleId}', [OAuthAutoTrustRuleController::class, 'destroy'])->middleware('permission:mcp_client.trust,global');
+        Route::get('/oauth-clients', [OAuthClientController::class, 'index'])->middleware('permission:oauth_client.manage,any');
+        Route::post('/oauth-clients', [OAuthClientController::class, 'store'])->middleware('permission:oauth_client.manage,any');
+        Route::patch('/oauth-clients/{clientId}', [OAuthClientController::class, 'update'])->where('clientId', '[A-Za-z0-9\-]{1,36}')->middleware('permission:oauth_client.manage,any');
+        Route::delete('/oauth-clients/{clientId}', [OAuthClientController::class, 'destroy'])->where('clientId', '[A-Za-z0-9\-]{1,36}')->middleware('permission:oauth_client.manage,any');
+        // OAuth2クライアントのブロック・解除と、自動信頼ルールの管理(docs/changesets/20261227-oauth-client-trust)。ブロック・ルールの登録/変更/削除は全社(global)の oauth_client.trust。ルールの一覧(閲覧)は oauth_client.manage。
+        Route::post('/oauth-clients/{clientId}/block', [OAuthClientBlockController::class, 'block'])->where('clientId', '[A-Za-z0-9\-_.]{1,255}')->middleware('permission:oauth_client.trust,global');
+        Route::delete('/oauth-clients/{clientId}/block', [OAuthClientBlockController::class, 'unblock'])->where('clientId', '[A-Za-z0-9\-_.]{1,255}')->middleware('permission:oauth_client.trust,global');
+        Route::get('/oauth-auto-trust-rules', [OAuthAutoTrustRuleController::class, 'index'])->middleware('permission:oauth_client.manage,any');
+        Route::post('/oauth-auto-trust-rules', [OAuthAutoTrustRuleController::class, 'store'])->middleware('permission:oauth_client.trust,global');
+        Route::patch('/oauth-auto-trust-rules/{ruleId}', [OAuthAutoTrustRuleController::class, 'update'])->middleware('permission:oauth_client.trust,global');
+        Route::delete('/oauth-auto-trust-rules/{ruleId}', [OAuthAutoTrustRuleController::class, 'destroy'])->middleware('permission:oauth_client.trust,global');
 
         // 申請種別マスタ (docs/10-usecases-workflow.md UC-W001, docs/15 UC-M002)
         Route::post('/request-types', [RequestTypeController::class, 'store'])->middleware('permission:request_type.manage,any');

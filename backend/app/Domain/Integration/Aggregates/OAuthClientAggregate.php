@@ -19,9 +19,9 @@ use Spatie\EventSourcing\AggregateRoots\AggregateRoot;
 /**
  * OAuth2クライアントの集約(docs/changesets/20261227-oauth-client-trust 仕様確定事項A)。単位はmcpが発番した`client_id`(このAggregateRootのuuid)。
  *
- * 状態は、信頼(`trusted`・根拠`trustBasis`)・ブロック(`blocked`。信頼とは別の軸)・更新用の鍵の扱い(`refreshTokenPolicy`)。
+ * 状態は、信頼(`trusted`・根拠`trustBasis`)・ブロック(`blocked`。信頼とは別の軸)・リフレッシュトークンの更新方式(`refreshTokenPolicy`)。
  * - 記録(`record`): 記録済み(登録済みを含む)なら何もしない(冪等)。初期状態は呼び出し側(Handler)がルールの評価で決めて渡す。
- * - 信頼・信頼解除・ブロック・ブロック解除・更新用の鍵の変更: 同じ状態への変更は何も記録しない(冪等)。削除済みへは DomainRuleException。
+ * - 信頼・信頼解除・ブロック・ブロック解除・リフレッシュトークンの更新方式の変更: 同じ状態への変更は何も記録しない(冪等)。削除済みへは DomainRuleException。
  *   未記録のクライアントへの操作は、Handlerが先に`record`を呼ぶ(記録と操作を1回の保存にする)。
  * - 保守(登録・変更・削除。docs/changesets/20261224-admin-oauth-client-management 決定9・R13): 削除後の登録・変更・信頼等はDomainRuleException。
  *   削除の2回目は何も記録しない(冪等)。OAuth2クライアントの正はmcp側(Passport)で、ここの名前は登録・変更時点の値。
@@ -238,7 +238,7 @@ class OAuthClientAggregate extends AggregateRoot
     public function changeRefreshTokenPolicy(string $refreshTokenPolicy, string $changedByUserId, string $changedByUserName): self
     {
         McpRefreshTokenPolicy::assertValid($refreshTokenPolicy);
-        $this->assertNotDeleted('このOAuth2クライアントは削除されているため、更新用の鍵の扱いを変えられません。');
+        $this->assertNotDeleted('このOAuth2クライアントは削除されているため、リフレッシュトークンの更新方式を変えられません。');
 
         if ($this->refreshTokenPolicy === $refreshTokenPolicy) {
             return $this;

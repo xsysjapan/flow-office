@@ -75,9 +75,9 @@ class AccessControlCatalog
         'asset.manage' => ['name' => '備品管理', 'scopes' => ['global']],
         // 自動信頼ルールとブロックの管理(OAuth2クライアントの自動信頼ルールの登録・変更・削除、ブロック・解除。docs/changesets/20261227-oauth-client-trust)。管理者ロールだけに付与する。
         // 権限キーは変えない(旧: MCPクライアントの認定)。OAuth2クライアントの信頼の変更は、権限を要らない(ログイン済みの全ユーザー)。
-        'mcp_client.trust' => ['name' => '自動信頼ルールとブロックの管理', 'scopes' => ['global']],
+        'oauth_client.trust' => ['name' => '自動信頼ルールとブロックの管理', 'scopes' => ['global']],
         // OAuth2クライアント(MCPクライアント)の登録・変更・削除(docs/changesets/20261224-admin-oauth-client-management 決定8)。管理者ロールに付与する。
-        'mcp_client.manage' => ['name' => 'OAuthアプリ管理', 'scopes' => ['global']],
+        'oauth_client.manage' => ['name' => 'OAuth2クライアントの管理', 'scopes' => ['global']],
     ];
 
     /** @var array<string, array{0: string, 1: int}> code => [name, display_order] */

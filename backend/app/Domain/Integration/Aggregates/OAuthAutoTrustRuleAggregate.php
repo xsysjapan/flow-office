@@ -69,7 +69,7 @@ class OAuthAutoTrustRuleAggregate extends AggregateRoot
     }
 
     /**
-     * 新しいURLの自動作成(システム。初期の信頼=未信頼・更新用の鍵=入れ替える)。すでにあるなら何も記録しない(冪等)。
+     * 新しいURLの自動作成(システム。初期の信頼=未信頼・リフレッシュトークンの更新方式=毎回更新)。すでにあるなら何も記録しない(冪等)。
      */
     public function registerIfAbsent(string $redirectUrl, string $label, string $firstClientId): self
     {

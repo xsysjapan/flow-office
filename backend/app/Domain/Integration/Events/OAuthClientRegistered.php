@@ -9,7 +9,7 @@ use Spatie\EventSourcing\StoredEvents\ShouldBeStored;
  * 集約の単位はmcpが発番した`client_id`(aggregateRootUuid())。
  *
  * クライアントシークレットは含めない(登録直後のレスポンスだけに返す。イベント・stored_events・ログに残さない)。
- * `trusted`は登録時の信頼(信頼のチェック。真なら信頼の根拠は`admin_registered`)。`refreshTokenPolicy`は登録時の更新用の鍵の扱い。
+ * `trusted`は登録時の信頼(信頼のチェック。真なら信頼の根拠は`admin_registered`)。`refreshTokenPolicy`は登録時のリフレッシュトークンの更新方式。
  */
 class OAuthClientRegistered extends ShouldBeStored
 {

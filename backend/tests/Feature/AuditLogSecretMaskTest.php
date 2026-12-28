@@ -173,7 +173,7 @@ class AuditLogSecretMaskTest extends TestCase
         $response->assertOk();
 
         $payload = $response->json('data.0.payload');
-        $this->assertSame('reuse', $payload['initialRefreshTokenPolicy'], '更新用の鍵の扱いの設定は見える');
+        $this->assertSame('reuse', $payload['initialRefreshTokenPolicy'], 'リフレッシュトークンの更新方式の設定は見える');
         $this->assertSame('[MASKED]', $payload['keyHash']);
         $this->assertSame('[MASKED]', $payload['qrToken']);
         $this->assertSame('[MASKED]', $payload['personalAccessToken']);

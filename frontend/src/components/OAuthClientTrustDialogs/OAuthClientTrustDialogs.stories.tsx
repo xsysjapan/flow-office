@@ -45,7 +45,7 @@ export const Untrust: Story = {
   render: (args) => <UntrustOAuthClientDialog {...args} state={{ ...state, trusted: true }} />,
 }
 
-/** 更新用の鍵の扱い。「入れ替えない」を選ぶと警告が出る。 */
+/** リフレッシュトークンの更新方式。「固定」を選ぶと警告が出る。 */
 export const RefreshPolicy: Story = {
   render: (args) => <RefreshPolicyDialog {...args} />,
 }

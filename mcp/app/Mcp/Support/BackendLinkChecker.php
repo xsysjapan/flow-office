@@ -47,7 +47,7 @@ class BackendLinkChecker
                 return ['valid' => false, 'reason' => 'backend_check_failed', 'status' => $e->status, 'path' => '/access/me', 'refresh_token_policy' => null];
             }
 
-            // 無効化・ブロック中の403は、本文のトップレベルの refresh_token_policy を読む(更新用の鍵の扱いは連携の停止と無関係に決まる)。
+            // 無効化・ブロック中の403は、本文のトップレベルの refresh_token_policy を読む(リフレッシュトークンの更新方式は連携の停止と無関係に決まる)。
             // それ以外の403・5xx・タイムアウトは確認できないため null。
             $policy = BackendSession::linkStopReason($e->status, $e->body) !== null ? $this->policyOf($e->body) : null;
 

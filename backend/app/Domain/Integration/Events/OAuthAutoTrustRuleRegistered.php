@@ -7,7 +7,7 @@ use Spatie\EventSourcing\StoredEvents\ShouldBeStored;
 /**
  * oauth_auto_trust_rule.registered。自動信頼ルール(リダイレクトURLごとの初期設定)が登録された。
  * 集約の単位は正規化したURLのUUIDv5(aggregateRootUuid()=ruleId)。`source`は`admin`(管理者の登録)・`auto`(新しいURLの自動作成。
- * 初期の信頼=未信頼・更新用の鍵=入れ替える・createdByなし)・`migrated`(移行)。`firstClientId`は自動作成のきっかけのOAuth2クライアント。
+ * 初期の信頼=未信頼・リフレッシュトークンの更新方式=毎回更新・createdByなし)・`migrated`(移行)。`firstClientId`は自動作成のきっかけのOAuth2クライアント。
  */
 class OAuthAutoTrustRuleRegistered extends ShouldBeStored
 {

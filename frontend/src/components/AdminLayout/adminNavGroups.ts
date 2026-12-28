@@ -220,7 +220,7 @@ export const adminNavGroups: AdminNavGroup[] = [
         label: "OAuth2クライアント",
         description: "OAuth2クライアント(AIアプリ・外部アプリ)の信頼・ブロックと自動信頼ルールを管理する",
         feature: "administration.settings",
-        permission: "mcp_client.manage",
+        permission: "oauth_client.manage",
       },
       {
         to: "/admin/audit-log",
@@ -233,13 +233,6 @@ export const adminNavGroups: AdminNavGroup[] = [
         to: "/admin/system-settings",
         label: "システム設定",
         description: "システム全体の設定を管理する",
-        feature: "administration.settings",
-        permission: "system_settings.read",
-      },
-      {
-        to: "/admin/ai-connect",
-        label: "AI連携の設定",
-        description: "AIアプリ(Claude・ChatGPT・Muse)への接続用情報と登録手順を確認する",
         feature: "administration.settings",
         permission: "system_settings.read",
       },

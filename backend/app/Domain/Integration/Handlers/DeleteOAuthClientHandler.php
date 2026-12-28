@@ -8,7 +8,7 @@ use App\Domain\EventSourcing\Contracts\CommandHandler;
 use App\Domain\Integration\Aggregates\OAuthClientAggregate;
 use App\Domain\Integration\Commands\DeleteOAuthClient;
 use App\Domain\Integration\Services\McpAdminClient;
-use App\Domain\Integration\Services\McpClientManagePolicy;
+use App\Domain\Integration\Services\OAuthClientManagePolicy;
 use App\Models\User;
 use Illuminate\Auth\Access\AuthorizationException;
 
@@ -31,8 +31,8 @@ class DeleteOAuthClientHandler implements CommandHandler
         assert($command instanceof DeleteOAuthClient);
 
         $actor = User::query()->findOrFail($command->deletedByUserId);
-        if (! $this->access->hasGlobalPermission($actor, McpClientManagePolicy::PERMISSION)) {
-            throw new AuthorizationException('OAuth2クライアントを削除するには、管理権限(mcp_client.manage)が必要です。');
+        if (! $this->access->hasGlobalPermission($actor, OAuthClientManagePolicy::PERMISSION)) {
+            throw new AuthorizationException('OAuth2クライアントを削除するには、管理権限(oauth_client.manage)が必要です。');
         }
 
         $aggregate = OAuthClientAggregate::retrieve($command->clientId);

@@ -14,7 +14,7 @@ use Illuminate\Auth\Access\AuthorizationException;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 
 /**
- * 自動信頼ルールの初期設定を変える。権限(`mcp_client.trust`)は本人の全社の権限で判定する。ルールが無ければ404。
+ * 自動信頼ルールの初期設定を変える。権限(`oauth_client.trust`)は本人の全社の権限で判定する。ルールが無ければ404。
  * 同じ値なら何もしない(冪等)。すでに記録されたOAuth2クライアントには影響しない。
  *
  * @implements CommandHandler<ChangeOAuthAutoTrustRuleInitialState>

@@ -12,7 +12,7 @@ use Tests\Feature\EventSourcing\Concerns\BuildsReadModelRebuildFixtures;
 use Tests\TestCase;
 
 /**
- * oauth_client_states(OAuth2クライアントの信頼・ブロック・更新用の鍵の扱い)と oauth_auto_trust_rules(自動信頼ルール)は、
+ * oauth_client_states(OAuth2クライアントの信頼・ブロック・リフレッシュトークンの更新方式)と oauth_auto_trust_rules(自動信頼ルール)は、
  * イベントから作り直せ、何度作り直しても同じ結果になる(docs/changesets/20261227-oauth-client-trust 受け入れ条件17)。
  * 作り直しは全表を空にするため`DatabaseMigrations`で行う(他の作り直しのテストと同じ)。
  */

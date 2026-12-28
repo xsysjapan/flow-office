@@ -13,8 +13,8 @@ use Tests\Concerns\DrivesOAuthFlow;
 use Tests\TestCase;
 
 /**
- * ブロック中・無効化中の連携のリフレッシュ。403の本文の refresh_token_policy(更新用の鍵の扱い)に従って
- * 鍵を入れ替える・入れ替えないを決める。reuse は同じ鍵で何度でも更新でき、rotate・項目なしは従来どおり入れ替える。
+ * ブロック中・無効化中の連携のリフレッシュ。403の本文の refresh_token_policy(リフレッシュトークンの更新方式)に従って
+ * リフレッシュトークンを毎回更新するか固定するかを決める。reuse は同じリフレッシュトークンで何度でも更新でき、rotate・項目なしは従来どおり毎回更新。
  * 停止の理由(client_blocked・integration_disabled)のどちらでも、更新自体は拒否しない。
  */
 class BlockedRefreshPolicyTest extends TestCase
@@ -57,7 +57,7 @@ class BlockedRefreshPolicyTest extends TestCase
 
         for ($i = 0; $i < 3; $i++) {
             $refreshed = $this->refresh($tokens['refresh_token'], $client)->assertOk();
-            // 鍵は入れ替えない: 応答の refresh_token は受け取った文字列と同じ。
+            // リフレッシュトークンは固定: 応答の refresh_token は受け取った文字列と同じ。
             $this->assertSame($tokens['refresh_token'], $refreshed->json('refresh_token'));
         }
 
@@ -88,7 +88,7 @@ class BlockedRefreshPolicyTest extends TestCase
         $refreshed = $this->refresh($tokens['refresh_token'], $client)->assertOk();
         $this->assertNotSame($tokens['refresh_token'], $refreshed->json('refresh_token'));
 
-        // 入れ替え済みの旧トークンの再送は再利用として拒否する(従来どおり)。
+        // 毎回更新済みの旧トークンの再送は再利用として拒否する(従来どおり)。
         $this->refresh($tokens['refresh_token'], $client)->assertStatus(400)->assertJsonPath('error', 'invalid_grant');
         $this->assertSame(0, Passport::refreshToken()->newQuery()->where('revoked', false)->count());
     }

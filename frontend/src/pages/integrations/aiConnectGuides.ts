@@ -24,7 +24,7 @@ const ADMIN_CONFIRM_STEP: GuideStep = {
   title: '会社でコネクターが登録済みか確認',
   body: [
     'あなたの会社で管理者がflow-officeのコネクターを登録済みか確認します。',
-    '未登録の場合は、管理者に「AI連携の設定」での登録を依頼してください。',
+    'まだの場合は、管理者に、flow-officeのコネクターの登録を依頼してください(管理者は、接続用URLをコネクターのMCP URLに入力するだけで登録できます)。',
   ],
 }
 
@@ -82,85 +82,8 @@ export function getEmployeeGuide(service: ServiceKey, { mcpUrl }: GuideOptions):
           ...finishStep,
           body: [
             ...finishStep.body,
-            'クライアントIDは通常不要です。接続画面でクライアントIDを求められた場合は、管理者に依頼してください(管理者は「管理者向け」の手順の注記で発行します)。',
+            'クライアントIDの入力は不要です。',
           ],
-        },
-      ]
-  }
-}
-
-/** 管理者向けの手順(組織へのコネクター登録。Museは社員が各自登録するため管理者の登録は無い)。 */
-export function getAdminGuide(service: ServiceKey, { mcpUrl }: GuideOptions): GuideStep[] {
-  switch (service) {
-    case 'claude':
-      return [
-        {
-          title: 'Claudeにコネクターを追加する',
-          body: [
-            'Organization settings → Connectors → Add → Custom → Web の順に進みます。',
-            'URLに接続用URL、名称に flow-office を設定します。Sign-in methodはOAuthを選びます。',
-          ],
-          copyValues: [{ label: '接続用URL', value: mcpUrl }],
-        },
-        {
-          title: 'OAuthクライアントを設定する',
-          body: [
-            'Your own OAuth clientに、運用担当者が「php artisan mcp:register-client」で発行したClient IDを入力します(値はこの画面に表示しません)。',
-            '次のredirect URIを、運用担当者に事前登録クライアントへ登録してもらいます。',
-          ],
-          copyValues: [{ label: 'redirect URI', value: CLAUDE_REDIRECT_URI }],
-        },
-        {
-          title: '登録の完了',
-          body: ['登録が済んだら、社員は「API・MCP連携」画面からClaudeに接続できます。'],
-        },
-      ]
-    case 'chatgpt':
-      return [
-        {
-          title: 'ChatGPTにMCPサーバーを追加する',
-          body: [
-            'Plugins → Add custom MCP server の順に進みます。',
-            '名称に flow-office、MCP URLに接続用URL、認証はOAuthを設定します。',
-          ],
-          copyValues: [{ label: '接続用URL', value: mcpUrl }],
-        },
-        {
-          title: 'OAuthコールバックURIを登録する',
-          body: [
-            '画面に表示されるOAuthコールバックURIを、運用担当者に伝えます。',
-            '運用担当者が事前登録クライアントのredirect URIに追加します。',
-          ],
-        },
-        {
-          title: 'テスト接続して公開する',
-          body: [
-            'テスト接続でツールが表示されることを確認し、ワークスペース内に公開します。',
-            'ツールの定義を変えたときは、再スキャン・承認・再公開が必要です。',
-          ],
-        },
-      ]
-    case 'muse':
-      return [
-        {
-          title: '組織への登録は不要',
-          body: [
-            'Museは管理者が組織に登録する必要はありません。社員が各自で「API・MCP連携」画面から登録します。',
-            'クライアントIDも不要です(DCRで社員が各自登録します)。',
-          ],
-        },
-        {
-          title: '社員への案内',
-          body: ['社員は「API・MCP連携」画面の「Muse」を選ぶと、登録手順を確認できます。'],
-        },
-        {
-          title: 'つながらない場合の注記',
-          body: [
-            'Museの接続画面でクライアントIDを求められた場合だけ、運用担当者が事前登録クライアントを発行します。',
-            '運用担当者は次のコマンドを実行し、表示されたクライアントIDを社員に伝えます。redirect URIは下の値をそのまま使います。',
-            'php artisan mcp:register-client "Muse" "<下のredirect URI>"',
-          ],
-          copyValues: [{ label: 'Museのredirect URI', value: MUSE_REDIRECT_URI }],
         },
       ]
   }

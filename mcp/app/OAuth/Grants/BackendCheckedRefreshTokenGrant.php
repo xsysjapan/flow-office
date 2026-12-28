@@ -29,7 +29,7 @@ use Throwable;
  * 1. バックエンド連携の確認: そのユーザー・クライアントの連携が今も有効かを確かめる(BackendLinkChecker)。
  *    backendが失効条件(401、または403+account_inactive、または/access/meの403)を返したら、Passportのトークンを
  *    失効(TokenRevoker)して invalid_grant で拒否する。5xx・タイムアウトでは拒否しない。
- * 2. 系列(family)とローテーション: 更新で旧トークンを使用済み(used_at・revoked_reason='rotated')にし、
+ * 2. 系列(family)と毎回更新: 更新で旧トークンを使用済み(used_at・revoked_reason='rotated')にし、
  *    同じ系列の後継(family_id を引き継ぎ、parent_id=親)を発行する。
  * 3. 再利用検知(猶予なし): 使用済みのトークンが再び提示されたら、同じ系列の全てのリフレッシュトークンと
  *    そのアクセストークンを失効し(revoked_reason='reuse_detected')、invalid_grant で拒否する。
@@ -43,17 +43,17 @@ use Throwable;
  * - 拒否のための例外は、トランザクションの外で投げる(失効のコミットをロールバックさせない)。
  *   トランザクション内の失敗は例外のまま全体をロールバックし、旧トークンは失効しない。
  *
- * 機密クライアント(isConfidential。client_secret を持つ)は、リフレッシュトークンを入れ替えない
+ * 機密クライアント(isConfidential。client_secret を持つ)は、リフレッシュトークンを固定
  * (docs/changesets/20261227-confidential-client-refresh)。更新は次のとおり:
  * - 行を排他ロックして新しいアクセストークンを発行し、行の access_token_id を新しいものへ更新する。
  *   旧アクセストークンは失効させず、有効期限まで有効のまま(並行・連続の更新で先の応答のトークンを失効させないため)。
  *   行の使用・失効・有効期限は変えず、応答の refresh_token は受け取った文字列をそのまま返す(後継は作らない)。
  *   連携の失効・クライアントの削除は、user+client の全アクセストークンを失効するので取りこぼさない。
- * - 入れ替え前の旧行(使用済み)を再送しても、系列は失効しない(拒否のみ)。
- * 公開クライアントは従来どおり(入れ替え・系列・再利用検知)。ただし接続先が認定され `reuse`(backendの /access/me の
- * refresh_token_policy。docs/changesets/20261227-trusted-destination)の公開クライアントは、機密と同じく入れ替えない
- * (クライアント認証はなし。再利用検知もしない)。入れ替え済みの初代の行を提示された場合は、従来どおり公開の再利用検知(系列の失効)。
- * 理由: RFC 9700 §4.14.2 は、公開クライアントに入れ替えか送信者の制約を求める。機密クライアントは、クライアント認証が保護にあたる。
+ * - 毎回更新前の旧行(使用済み)を再送しても、系列は失効しない(拒否のみ)。
+ * 公開クライアントは従来どおり(毎回更新・系列・再利用検知)。ただし接続先が認定され `reuse`(backendの /access/me の
+ * refresh_token_policy。docs/changesets/20261227-trusted-destination)の公開クライアントは、機密と同じく固定
+ * (クライアント認証はなし。再利用検知もしない)。毎回更新済みの初代の行を提示された場合は、従来どおり公開の再利用検知(系列の失効)。
+ * 理由: RFC 9700 §4.14.2 は、公開クライアントに毎回更新か送信者の制約を求める。機密クライアントは、クライアント認証が保護にあたる。
  *
  * 拒否の理由(監査の理由コード)は AuditRefreshGrant::remember で残す。応答(エラーの種類)は従来どおり。
  */
@@ -118,7 +118,7 @@ class BackendCheckedRefreshTokenGrant extends RefreshTokenGrant
 
         $scopes = $this->scopeRepository->finalizeScopes($scopes, $this->getIdentifier(), $client, $userId);
 
-        // 機密クライアント、または接続先が reuse(backendの /access/me の refresh_token_policy)のときは入れ替えない。
+        // 機密クライアント、または接続先が reuse(backendの /access/me の refresh_token_policy)のときは固定。
         $withoutRotation = $client->isConfidential() || $oldRefreshToken['refresh_token_policy'] === 'reuse';
         $result = $withoutRotation
             ? $this->refreshWithoutRotation($oldRefreshToken, $client, $userId, $scopes, $accessTokenTTL)
@@ -142,7 +142,7 @@ class BackendCheckedRefreshTokenGrant extends RefreshTokenGrant
 
         $refreshToken = $result['refresh_token'];
         if ($withoutRotation) {
-            // 入れ替えないので、新しいリフレッシュトークンは発行しない(発行イベント・new_token_ref は無い)。
+            // 固定なので、新しいリフレッシュトークンは発行しない(発行イベント・new_token_ref は無い)。
             // 応答の refresh_token は受け取った文字列と同じ値にする。
             $responseType->setRefreshToken($refreshToken);
             $responseType->setPresentedRefreshToken((string) $this->getRequestParameter('refresh_token', $request));
@@ -199,7 +199,7 @@ class BackendCheckedRefreshTokenGrant extends RefreshTokenGrant
             AuditRefreshGrant::remember(['user_id' => (int) $userId]);
         }
 
-        // 入れ替えの判定に使う接続先の扱い(backendの確認の結果。確認しなければ null=入れ替える)。
+        // 毎回更新の判定に使う接続先の扱い(backendの確認の結果。確認しなければ null=毎回更新)。
         $data['refresh_token_policy'] = null;
 
         // 同じトークンの処理中の要求を数える(受信時の件数を監査に残す。減らすのは respondToAccessTokenRequest の finally)。
@@ -217,7 +217,7 @@ class BackendCheckedRefreshTokenGrant extends RefreshTokenGrant
         $this->rememberRow($state, $row);
 
         if ($state === self::STATE_REUSED && $this->isConfidentialClient($clientId)) {
-            // 機密クライアントは入れ替えないので、使用済みの行は入れ替えを止める前のもの。系列は失効せず拒否のみ(決定8)。
+            // 機密クライアントは固定なので、使用済みの行は毎回更新を止める前のもの。系列は失効せず拒否のみ(決定8)。
             AuditRefreshGrant::remember(['reason' => 'refresh_token_revoked']);
 
             throw OAuthServerException::invalidRefreshToken('The refresh token is no longer valid.');
@@ -254,11 +254,11 @@ class BackendCheckedRefreshTokenGrant extends RefreshTokenGrant
     }
 
     /**
-     * 機密クライアントの更新(リフレッシュトークンを入れ替えない。決定1)。
+     * 機密クライアントの更新(リフレッシュトークンを固定。決定1)。
      * 対象の行を排他ロックし、状態を再検査してから、新しいアクセストークンを発行し、行の access_token_id を新しいものへ更新する。
      * 旧アクセストークンは失効させない(有効期限まで有効)。行の使用・失効・有効期限は変えない。
      * 同時の要求は、ロックを待った後続も有効なままの行を見て、どちらも成功する。
-     * 使用済みの行(入れ替え前の旧行)は再利用として扱わず、拒否のみ(決定8: 状態を revoked として返す)。
+     * 使用済みの行(毎回更新前の旧行)は再利用として扱わず、拒否のみ(決定8: 状態を revoked として返す)。
      *
      * @param  array<string, mixed>  $oldRefreshToken
      * @param  array<int, \League\OAuth2\Server\Entities\ScopeEntityInterface>  $scopes
@@ -463,7 +463,7 @@ class BackendCheckedRefreshTokenGrant extends RefreshTokenGrant
     }
 
     /**
-     * 行の状態。使用済み(used_at あり)を失効より先に判定する(ローテーションで失効した行は再利用とみなす)。
+     * 行の状態。使用済み(used_at あり)を失効より先に判定する(毎回更新で失効した行は再利用とみなす)。
      * アクセストークンが無い行は、リフレッシュできないので失効扱いにする(League の isRefreshTokenRevoked と同じ)。
      */
     private function stateOf(?object $row): string

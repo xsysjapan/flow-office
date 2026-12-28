@@ -100,7 +100,7 @@ class ClientRegistrar
      * @param  array<int, mixed>  $redirectUris
      * @return array<string, string[]> 項目名(redirect_uris.{番号})=>メッセージ
      */
-    private function validateRedirectUris(array $redirectUris): array
+    public function validateRedirectUris(array $redirectUris): array
     {
         $count = count($redirectUris);
         if ($count === 0) {

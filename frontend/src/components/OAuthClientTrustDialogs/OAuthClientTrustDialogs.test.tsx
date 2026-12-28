@@ -96,7 +96,7 @@ describe('OAuthClientTrustDialogs', () => {
     expect(spy).not.toHaveBeenCalled()
   })
 
-  it('refresh policy: warns for 入れ替えない and sends the policy with the signed request', async () => {
+  it('refresh policy: warns for 固定 and sends the policy with the signed request', async () => {
     const user = userEvent.setup()
     const spy = vi
       .spyOn(oauthClientsApi, 'changeOAuthClientRefreshPolicy')
@@ -104,9 +104,9 @@ describe('OAuthClientTrustDialogs', () => {
     renderWith(<RefreshPolicyDialog state={state} request="signed" onClose={vi.fn()} />)
 
     const dialog = await screen.findByRole('dialog')
-    expect(within(dialog).queryByText(/鍵が漏れると/)).not.toBeInTheDocument()
-    await user.click(within(dialog).getByRole('radio', { name: '入れ替えない' }))
-    expect(within(dialog).getByText(/鍵が漏れると、30日間/)).toBeInTheDocument()
+    expect(within(dialog).queryByText(/リフレッシュトークンが漏れると/)).not.toBeInTheDocument()
+    await user.click(within(dialog).getByRole('radio', { name: '固定' }))
+    expect(within(dialog).getByText(/リフレッシュトークンが漏れると、30日間/)).toBeInTheDocument()
     await user.click(within(dialog).getByRole('button', { name: '変更する' }))
 
     await waitFor(() => expect(spy).toHaveBeenCalledWith('client-1', { refresh_token_policy: 'reuse', request: 'signed' }))
@@ -115,6 +115,6 @@ describe('OAuthClientTrustDialogs', () => {
   it('refresh policy: tells that a confidential client always keeps the key', async () => {
     renderWith(<RefreshPolicyDialog state={{ ...state, is_confidential: true }} onClose={vi.fn()} />)
 
-    expect(await screen.findByText('機密のOAuth2クライアントは、設定にかかわらず常に入れ替えません。')).toBeInTheDocument()
+    expect(await screen.findByText('機密のOAuth2クライアントは、設定にかかわらず常に固定です。')).toBeInTheDocument()
   })
 })

@@ -76,15 +76,15 @@ const EDIT_FIELD_KEYS = ['name', 'redirect_uris', 'redirect_uris.*'] as const
 const COPIED_MESSAGE_MS = 2000
 
 /** 管理者がブロック・ルールを操作できる権限。キーは変えず、表示名は「自動信頼ルールとブロックの管理」。 */
-const TRUST_PERMISSION = 'mcp_client.trust'
+const TRUST_PERMISSION = 'oauth_client.trust'
 
 type ClientAction = 'trust' | 'untrust' | 'block' | 'unblock' | 'policy'
 
 /**
  * 管理者向けのOAuth2クライアントの管理画面。2つのタブ: [OAuth2クライアント] [自動信頼ルール]。
- * OAuth2クライアントのタブでは、信頼・ブロック・更新用の鍵の扱いの変更と、登録・編集・削除を行う。
- * ブロックと自動信頼ルールの操作は`mcp_client.trust`を持つ人にだけ出す(`mcp_client.manage`だけの人は閲覧のみ)。
- * 画面そのものの権限(`mcp_client.manage`)の判定はメニューと管理画面のルートガードで行う。
+ * OAuth2クライアントのタブでは、信頼・ブロック・リフレッシュトークンの更新方式の変更と、登録・編集・削除を行う。
+ * ブロックと自動信頼ルールの操作は`oauth_client.trust`を持つ人にだけ出す(`oauth_client.manage`だけの人は閲覧のみ)。
+ * 画面そのものの権限(`oauth_client.manage`)の判定はメニューと管理画面のルートガードで行う。
  */
 export function OAuthClientAdminPage() {
   const { user } = useAuth()
@@ -139,9 +139,9 @@ function OAuthClientsSection({ canTrust }: { canTrust: boolean }) {
           />
         ) : (
           /*
-            本文幅(約702px)の予算。列の最小幅の合計: 名前・登録・種別 176 + リダイレクトURL 160 + 信頼 160 + 更新用の鍵 112 + 操作 56 = 664px。
+            本文幅(約702px)の予算。列の最小幅の合計: 名前・登録・種別 176 + リダイレクトURL 160 + 信頼 160 + リフレッシュトークン 112 + 操作 56 = 664px。
             表全体にも最小幅(min-w-[664px])を付け、可変列が幅0につぶれないようにする。足りない幅では表内を横スクロールにする(表のカード表示は作らない)。
-            状態(ブロック中)は独立した列にせず、信頼の列に信頼のバッジと並べる。更新用の鍵のバッジは折り返さない(whitespace-nowrap)。
+            状態(ブロック中)は独立した列にせず、信頼の列に信頼のバッジと並べる。リフレッシュトークンのバッジは折り返さない(whitespace-nowrap)。
           */
           <Table className="min-w-[664px]">
             <TableHeader>
@@ -149,7 +149,7 @@ function OAuthClientsSection({ canTrust }: { canTrust: boolean }) {
                 <TableHead className="min-w-[176px] whitespace-normal">名前・登録・種別</TableHead>
                 <TableHead className="min-w-[160px] whitespace-normal">リダイレクトURL</TableHead>
                 <TableHead className="min-w-[160px] whitespace-normal">信頼</TableHead>
-                <TableHead className="min-w-[112px] whitespace-nowrap">更新用の鍵</TableHead>
+                <TableHead className="min-w-[112px] whitespace-nowrap">更新方式</TableHead>
                 <TableHead className="min-w-[56px] whitespace-nowrap">操作</TableHead>
               </TableRow>
             </TableHeader>
@@ -193,7 +193,7 @@ function OAuthClientsSection({ canTrust }: { canTrust: boolean }) {
   )
 }
 
-/** 一覧の1行。信頼・状態・更新用の鍵は`client_state`(未接続のときは記録がまだ無いことを表示する)を見る。 */
+/** 一覧の1行。信頼・状態・リフレッシュトークンは`client_state`(未接続のときは記録がまだ無いことを表示する)を見る。 */
 function ClientRow({
   client,
   canTrust,
@@ -263,7 +263,7 @@ function ClientRow({
               tone={isReusePolicy(state.refresh_token_policy, state.is_confidential) ? 'warning' : 'neutral'}
               className="whitespace-nowrap"
             >
-              {state.is_confidential === true ? '入れ替えない' : refreshPolicyLabel(state.refresh_token_policy)}
+              {state.is_confidential === true ? '固定' : refreshPolicyLabel(state.refresh_token_policy)}
             </Badge>
             {state.is_confidential === true && <div className="mt-0.5 text-xs text-muted-foreground">(機密)</div>}
           </>
@@ -285,8 +285,8 @@ function ClientRow({
 }
 
 /**
- * 行末の「⋯」メニュー。信頼する/信頼を解除・更新用の鍵の扱いを変えるは誰でも、ブロック/ブロックを解除は`mcp_client.trust`を持つ人にだけ出す。
- * 編集はDCR由来と孤児には出さない。機密のOAuth2クライアントは常に入れ替えないので、更新用の鍵の扱いの変更は出さない。
+ * 行末の「⋯」メニュー。信頼する/信頼を解除・リフレッシュトークンの更新方式を変えるは誰でも、ブロック/ブロックを解除は`oauth_client.trust`を持つ人にだけ出す。
+ * 編集はDCR由来と孤児には出さない。機密のOAuth2クライアントは常に固定ので、リフレッシュトークンの更新方式の変更は出さない。
  */
 function ClientRowMenu({
   client,
@@ -329,7 +329,7 @@ function ClientRowMenu({
             <DropdownMenuItem onSelect={runAfterClose(() => onStateAction('block'))}>ブロックする</DropdownMenuItem>
           ))}
         {state.is_confidential !== true && (
-          <DropdownMenuItem onSelect={runAfterClose(() => onStateAction('policy'))}>更新用の鍵の扱いを変える</DropdownMenuItem>
+          <DropdownMenuItem onSelect={runAfterClose(() => onStateAction('policy'))}>リフレッシュトークンの更新方式を変える</DropdownMenuItem>
         )}
         {canEditOAuthClient(client) && <DropdownMenuItem onSelect={runAfterClose(onEdit)}>編集</DropdownMenuItem>}
         <DropdownMenuItem variant="destructive" onSelect={runAfterClose(onDelete)}>

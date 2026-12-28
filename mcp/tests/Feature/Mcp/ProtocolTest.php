@@ -90,12 +90,6 @@ class ProtocolTest extends TestCase
     public function test_default_configuration_does_not_allow_any_origin(): void
     {
         $this->assertSame([], config('mcp.allowed_origins'));
-        // MCP_REDIRECT_DOMAINS 未設定時の既定(主要AIサービスの4オリジン)。'*' は含まない
-        $this->assertSame(
-            ['https://claude.ai', 'https://claude.com', 'https://chatgpt.com', 'https://agent.meta.ai'],
-            config('mcp.redirect_domains')
-        );
-        $this->assertNotContains('*', config('mcp.redirect_domains'));
     }
 
     public function test_notifications_get_no_body(): void

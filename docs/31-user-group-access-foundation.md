@@ -347,15 +347,15 @@ Permissionごとに利用可能なScopeを`PermissionScopeType`で定義する�
 し、`GROUP`では対象グループと配下を含むかを指定する。対象Group未指定を全社扱いにしない。
 システムRoleは削除不可・内部識別子変更不可、企業独自Roleは追加・編集・廃止可能とする。
 
-権限`mcp_client.trust`(表示名「自動信頼ルールとブロックの管理」。全社)は、自動信頼ルールの登録・初期設定の変更・削除と、OAuth2クライアントのブロック・ブロック解除の権限で、
-管理者ロールだけに付ける(docs/changesets/20261220-trusted-mcp-clients で作り、20261227-oauth-client-trust で意味と表示名を改めた。権限キーは変えない)。
-OAuth2クライアントの信頼・信頼解除・更新用の鍵の扱いの変更は、この権限を要らない(ログイン済みの全ユーザー)。新規環境は`AccessControlSeeder`が
+権限`oauth_client.trust`(表示名「自動信頼ルールとブロックの管理」。全社)は、自動信頼ルールの登録・初期設定の変更・削除と、OAuth2クライアントのブロック・ブロック解除の権限で、
+管理者ロールだけに付ける(docs/changesets/20261220-trusted-mcp-clients で作り、20261227-oauth-client-trust で意味と表示名を改めた。権限キーは旧`mcp_client.trust`から`oauth_client.trust`へ改名した(2026-12-28)。改名はIDを保つmigration `2026_12_28_000060_rename_mcp_client_permissions_to_oauth_client`で行う。イベント(`role.permissions_changed`など)は権限の整数IDで記録し、キーの文字列は参照マスタ`permissions`の行だけが持つため、イベントの作り直しは要らない)。
+OAuth2クライアントの信頼・信頼解除・リフレッシュトークンの更新方式の変更は、この権限を要らない(ログイン済みの全ユーザー)。新規環境は`AccessControlSeeder`が
 カタログの全権限を管理者ロールへ付けるが、導入前から存在する環境では`AccessControlSeeder`が既存ロールを上書きしないため、
-運用コマンド`access-control:grant-mcp-client-trust-permission`(試し実行が既定。`--execute`で実行)で、
+運用コマンド`access-control:grant-oauth-client-trust-permission`(Command `GrantOAuthClientTrustPermissionCommand`。試し実行が既定。`--execute`で実行)で、
 管理者ロールへ`ChangeRolePermissions`(`role.permissions_changed`)として付与する(既に付与済みなら何もしない)。
 
-権限`mcp_client.manage`(OAuthアプリ管理。全社。名称「OAuthアプリ管理」。画面の名前は「OAuth2クライアント」)は、OAuth2クライアント(MCPクライアント)の登録・変更・
-削除の権限で、管理者ロールだけに付ける(変更セット `20261224-admin-oauth-client-management` 決定8)。登録時の「信頼済みにする」は、追加の権限を要らない。既存環境では、デプロイ後に管理画面のロール権限設定で管理者ロール(admin)へ`integration.manage`(連携管理)と`mcp_client.manage`を付与する(新規環境はシーダーが付与)。
+権限`oauth_client.manage`(OAuth2クライアントの管理。全社。名称「OAuth2クライアントの管理」。画面の名前は「OAuth2クライアント」)は、OAuth2クライアント(MCPクライアント)の登録・変更・
+削除の権限で、管理者ロールだけに付ける(変更セット `20261224-admin-oauth-client-management` 決定8)。登録時の「信頼済みにする」は、追加の権限を要らない。既存環境では、デプロイ後に管理画面のロール権限設定で管理者ロール(admin)へ`integration.manage`(連携管理)と`oauth_client.manage`を付与する(新規環境はシーダーが付与)。
 
 「承認できるPermission」と実際の承認担当者は分離する。Permissionは承認操作の可否だけを表し、
 個々の申請の実担当者は申請時に生成される承認タスクで決定する。異動時には権限の付け替えではなく、

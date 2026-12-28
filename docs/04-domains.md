@@ -21,10 +21,10 @@
 - AuthenticationKey(認証キー。NFC・生体認証端末の外部ID・QR・FIDO等をユーザーに紐付ける。
   docs/24-usecases-authentication-keys.md)
 - Integration(個人/組織のAPI・MCP連携。MCPサーバーはこのドメインのクライアントとして
-  勤怠管理APIを呼び出す。docs/25-usecases-integrations-mcp.md)。OAuth2クライアントの信頼・ブロック・更新用の鍵の扱い
+  勤怠管理APIを呼び出す。docs/25-usecases-integrations-mcp.md)。OAuth2クライアントの信頼・ブロック・リフレッシュトークンの更新方式
   (`OAuthClient`集約。UC-I005)と、リダイレクトURL(完全一致)ごとの自動信頼ルール(`OAuthAutoTrustRule`集約。初回の登録のときだけ評価する初期設定)もこのドメインに置く
-  (changeset 20261227-oauth-client-trust)。権限は既存の`mcp_client.trust`(表示名「自動信頼ルールとブロックの管理」。自動信頼ルールの登録・変更・削除とブロックだけに必要)を流用し、新しい権限は作らない。
-  信頼・信頼解除・更新用の鍵の扱いの変更はログイン済みの全ユーザーが行える(自分が関わるOAuth2クライアントに限る)。連携の許可する操作(スコープ)の変更は
+  (changeset 20261227-oauth-client-trust)。権限は既存の`oauth_client.trust`(表示名「自動信頼ルールとブロックの管理」。自動信頼ルールの登録・変更・削除とブロックだけに必要)を流用し、新しい権限は作らない。
+  信頼・信頼解除・リフレッシュトークンの更新方式の変更はログイン済みの全ユーザーが行える(自分が関わるOAuth2クライアントに限る)。連携の許可する操作(スコープ)の変更は
   UC-I002・UC-I007(`ChangeIntegrationScopes`。拡大は本人のみ・管理者は縮小のみ)。信頼の依頼の申請(旧`subject_type=mcp_client`のワークフロー)は廃止した
   (完了済みの過去の申請の表示は残る)
 - AttendanceImport(作業報告書等から月次勤怠下書きを作成する。docs/26-usecases-monthly-import.md)

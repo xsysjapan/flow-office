@@ -13,7 +13,7 @@ use App\Models\User;
 use Illuminate\Auth\Access\AuthorizationException;
 
 /**
- * 管理者がOAuth2クライアントのブロックを解除する。権限(`mcp_client.trust`)は本人の全社の権限で判定する。
+ * 管理者がOAuth2クライアントのブロックを解除する。権限(`oauth_client.trust`)は本人の全社の権限で判定する。
  * ブロック中でなければ何もしない(冪等)。連携の無効化は解除しない(無効化はブロックとは別の状態)。
  *
  * @implements CommandHandler<UnblockOAuthClient>

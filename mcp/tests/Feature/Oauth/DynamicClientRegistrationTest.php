@@ -8,90 +8,12 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
 /**
- * T15: DCRは既定で無効(registration_endpointを広告せず /oauth/register は404)。有効にした場合は
- * redirect URIの許可リスト・レート制限・DCR(未信頼の候補)扱い・拒否の記録が働く。routes は起動時に決まるため
- * 環境変数をアプリ起動前に設定する(setUp で振り分け。dcrEnvFor を参照)。
- *
- * MCP_REDIRECT_DOMAINS の意味: 未設定(null)なら既定のオリジン、設定されていればその値だけ(空文字=許可なし)。
+ * T15: DCRは常に有効(registration_endpointを常に広告し、/oauth/register は常に受け付ける)。
+ * redirect URIの許可オリジンは設けず、形式の検証(ClientRegistrar の規則)・レート制限・DCR扱い・拒否の記録が働く。
  */
 class DynamicClientRegistrationTest extends TestCase
 {
     use RefreshDatabase;
-
-    private const ENV = ['MCP_DCR_ENABLED', 'MCP_REDIRECT_DOMAINS'];
-
-    private const DEFAULT_ORIGINS = [
-        'https://claude.ai',
-        'https://claude.com',
-        'https://chatgpt.com',
-        'https://agent.meta.ai',
-    ];
-
-    private array $original = [];
-
-    private function currentEnv(string $key): ?string
-    {
-        $value = getenv($key);
-
-        return $value === false ? null : $value;
-    }
-
-    /** $value が null のときは未設定(unset)にする。 */
-    private function setEnv(string $key, ?string $value): void
-    {
-        if ($value === null) {
-            putenv($key);
-            unset($_ENV[$key], $_SERVER[$key]);
-
-            return;
-        }
-        putenv("$key=$value");
-        $_ENV[$key] = $value;
-        $_SERVER[$key] = $value;
-    }
-
-    /**
-     * テスト名で起動時の環境変数を決める(routes は起動時に確定するため、parent::setUp() より前に設定する)。
-     * null は未設定を表す。
-     *
-     * @return array<string, string|null>
-     */
-    private function dcrEnvFor(string $test): array
-    {
-        if (str_contains($test, 'default_origins')) {
-            return ['MCP_DCR_ENABLED' => 'true', 'MCP_REDIRECT_DOMAINS' => null];
-        }
-        if (str_contains($test, 'env_override')) {
-            return ['MCP_DCR_ENABLED' => 'true', 'MCP_REDIRECT_DOMAINS' => 'https://muse.example'];
-        }
-        if (str_contains($test, 'empty_env')) {
-            return ['MCP_DCR_ENABLED' => 'true', 'MCP_REDIRECT_DOMAINS' => ''];
-        }
-        if (str_contains($test, 'dcr_enabled')) {
-            return ['MCP_DCR_ENABLED' => 'true', 'MCP_REDIRECT_DOMAINS' => 'https://claude.ai,https://muse.example'];
-        }
-
-        return [];
-    }
-
-    protected function setUp(): void
-    {
-        foreach (self::ENV as $key) {
-            $this->original[$key] = $this->currentEnv($key);
-        }
-        foreach ($this->dcrEnvFor($this->name()) as $key => $value) {
-            $this->setEnv($key, $value);
-        }
-        parent::setUp();
-    }
-
-    protected function tearDown(): void
-    {
-        parent::tearDown();
-        foreach ($this->original as $key => $value) {
-            $this->setEnv($key, $value);
-        }
-    }
 
     private function register(string $redirect, string $name = 'Muse'): \Illuminate\Testing\TestResponse
     {
@@ -103,23 +25,15 @@ class DynamicClientRegistrationTest extends TestCase
         ]);
     }
 
-    public function test_dcr_is_off_by_default(): void
+    public function test_dcr_is_always_enabled_and_advertised(): void
     {
-        $this->assertFalse(config('mcp.dcr_enabled'));
-        $this->assertSame(self::DEFAULT_ORIGINS, config('mcp.redirect_domains'));
-        $this->assertNotContains('*', config('mcp.redirect_domains'));
-
-        $this->register('https://claude.ai/cb')->assertNotFound();
         $as = $this->getJson('/.well-known/oauth-authorization-server')->assertOk();
-        $this->assertArrayNotHasKey('registration_endpoint', $as->json());
+        $this->assertSame(route('mcp.oauth.register'), $as->json('registration_endpoint'));
+        $this->assertSame(['*'], config('mcp.redirect_domains'));
     }
 
-    public function test_dcr_enabled_advertises_endpoint_and_registers_unverified_clients(): void
+    public function test_dcr_registers_unverified_clients(): void
     {
-        $this->assertTrue(config('mcp.dcr_enabled'));
-        $this->assertNotContains('*', config('mcp.redirect_domains'));
-        $this->assertArrayHasKey('registration_endpoint', $this->getJson('/.well-known/oauth-authorization-server')->json());
-
         $response = $this->register('https://claude.ai/api/mcp/auth_callback');
         $response->assertStatus(201);
 
@@ -128,65 +42,67 @@ class DynamicClientRegistrationTest extends TestCase
         $this->assertFalse($client->verified());
     }
 
-    public function test_dcr_enabled_rejects_redirect_hosts_outside_the_allow_list_and_records_them(): void
+    public function test_dcr_accepts_any_https_redirect_uri_without_an_allow_list(): void
     {
-        $this->register('https://evil.example/cb', 'Evil Client')->assertStatus(400);
+        $this->register('https://random.example/cb', 'Random')->assertStatus(201);
+        $this->register('https://muse.example:8443/cb?x=1', 'Muse')->assertStatus(201);
+        $this->register('https://claude.ai.evil.example/cb', 'Lookalike')->assertStatus(201);
+
+        $this->assertSame(3, McpClient::query()->count());
+    }
+
+    public function test_dcr_accepts_http_only_for_localhost(): void
+    {
+        $this->register('http://localhost:3000/cb', 'Local')->assertStatus(201);
+        $this->register('http://127.0.0.1/cb', 'Loopback')->assertStatus(201);
+        $this->register('http://[::1]:8080/cb', 'Loopback v6')->assertStatus(201);
+
+        $this->register('http://evil.example/cb', 'Plain http')->assertStatus(400)->assertJson(['error' => 'invalid_redirect_uri']);
+        $this->register('http://localhost.evil.example/cb', 'Lookalike')->assertStatus(400);
+        $this->assertSame(3, McpClient::query()->count());
+    }
+
+    public function test_dcr_rejects_invalid_redirect_uris_and_records_them(): void
+    {
+        $this->register('http://evil.example/cb', 'Evil Client')->assertStatus(400);
 
         $row = McpAuditLog::query()->where('tool_name', 'dcr_register')->firstOrFail();
+        $this->assertSame(McpAuditLog::RESULT_FORBIDDEN, $row->result);
         $this->assertSame('Evil Client', $row->client_name);
         $this->assertSame('evil.example', $row->redirect_host);
         $this->assertSame(0, McpClient::query()->count());
     }
 
-    public function test_dcr_enabled_registration_is_throttled(): void
+    public function test_dcr_rejects_fragment_custom_scheme_and_userinfo(): void
+    {
+        foreach (['https://a.example/cb#frag', 'myapp://callback', 'https://user:pw@a.example/cb', 'https://a.example/../cb', 'https://a.example/*'] as $uri) {
+            $this->register($uri)->assertStatus(400)->assertJson(['error' => 'invalid_redirect_uri']);
+        }
+        $this->assertSame(0, McpClient::query()->count());
+    }
+
+    public function test_dcr_rejects_more_than_ten_redirect_uris_and_accepts_ten(): void
+    {
+        $uris = fn (int $n) => array_map(fn ($i) => "https://a.example/cb{$i}", range(1, $n));
+
+        $this->postJson('/oauth/register', $this->registrationBody(['redirect_uris' => $uris(11)]))->assertStatus(400);
+        $this->postJson('/oauth/register', $this->registrationBody(['redirect_uris' => $uris(10)]))->assertStatus(201);
+    }
+
+    public function test_dcr_rejects_duplicate_redirect_uris_after_normalization(): void
+    {
+        $this->postJson('/oauth/register', $this->registrationBody([
+            'redirect_uris' => ['https://A.example/cb', 'https://a.example:443/cb'],
+        ]))->assertStatus(400)->assertJson(['error' => 'invalid_redirect_uri']);
+        $this->assertSame(0, McpClient::query()->count());
+    }
+
+    public function test_dcr_registration_is_throttled(): void
     {
         for ($i = 0; $i < 10; $i++) {
             $this->register('https://claude.ai/cb')->assertStatus(201);
         }
         $this->register('https://claude.ai/cb')->assertStatus(429);
-    }
-
-    public function test_dcr_enabled_default_origins_accept_the_redirect_uris_of_the_major_ai_services(): void
-    {
-        // MCP_REDIRECT_DOMAINS 未設定 → 既定の4オリジン。Claude・ChatGPTのコールバックは docs/25 の想定値(実機未確認)。
-        $this->assertSame(self::DEFAULT_ORIGINS, config('mcp.redirect_domains'));
-
-        $this->register('https://claude.ai/api/mcp/auth_callback', 'Claude')->assertStatus(201);
-        $this->register('https://claude.com/api/mcp/auth_callback', 'Claude 2')->assertStatus(201);
-        $this->register('https://chatgpt.com/connector_platform_oauth_redirect', 'ChatGPT')->assertStatus(201);
-        $this->register('https://agent.meta.ai/api/hatch/oauth/callback', 'Muse')->assertStatus(201);
-
-        $this->assertSame(4, McpClient::query()->count());
-    }
-
-    public function test_dcr_enabled_default_origins_reject_other_hosts_including_prefix_lookalikes(): void
-    {
-        $this->register('https://evil.example/cb', 'Evil')->assertStatus(400);
-        $this->register('https://claude.ai.evil.example/cb', 'Lookalike')->assertStatus(400);
-        $this->register('http://agent.meta.ai/api/hatch/oauth/callback', 'Plain http')->assertStatus(400);
-
-        $this->assertSame(0, McpClient::query()->count());
-    }
-
-    public function test_dcr_enabled_env_override_replaces_the_defaults(): void
-    {
-        // MCP_REDIRECT_DOMAINS=https://muse.example のみ → 既定(claude.ai等)は使われない
-        $this->assertSame(['https://muse.example'], config('mcp.redirect_domains'));
-
-        $this->register('https://claude.ai/api/mcp/auth_callback', 'Claude')->assertStatus(400);
-        $this->register('https://chatgpt.com/connector_platform_oauth_redirect', 'ChatGPT')->assertStatus(400);
-        $this->register('https://muse.example/cb', 'Muse')->assertStatus(201);
-    }
-
-    public function test_dcr_enabled_empty_env_allows_no_origin(): void
-    {
-        // MCP_REDIRECT_DOMAINS= (空文字) は「許可なし」。未設定(既定)とは区別する。
-        $this->assertSame([], config('mcp.redirect_domains'));
-
-        $this->register('https://claude.ai/api/mcp/auth_callback', 'Claude')->assertStatus(400);
-        $this->register('https://agent.meta.ai/api/hatch/oauth/callback', 'Muse')->assertStatus(400);
-
-        $this->assertSame(0, McpClient::query()->count());
     }
 
     /** @return array<string, mixed> */
@@ -206,7 +122,7 @@ class DynamicClientRegistrationTest extends TestCase
         return McpAuditLog::query()->where('tool_name', 'dcr_register')->latest('id')->firstOrFail();
     }
 
-    public function test_dcr_enabled_public_registration_is_stored_and_answered_as_none(): void
+    public function test_dcr_public_registration_is_stored_and_answered_as_none(): void
     {
         $response = $this->postJson('/oauth/register', $this->registrationBody())->assertStatus(201);
 
@@ -217,7 +133,7 @@ class DynamicClientRegistrationTest extends TestCase
         $this->assertNull($client->secret);
     }
 
-    public function test_dcr_enabled_replaces_a_requested_confidential_or_other_auth_method_with_none(): void
+    public function test_dcr_replaces_a_requested_confidential_or_other_auth_method_with_none(): void
     {
         foreach (['client_secret_basic', 'client_secret_post', 'private_key_jwt'] as $index => $requested) {
             $response = $this->postJson('/oauth/register', $this->registrationBody([
@@ -233,7 +149,7 @@ class DynamicClientRegistrationTest extends TestCase
         }
     }
 
-    public function test_dcr_enabled_accepts_unsupported_grant_types_and_answers_the_supported_ones(): void
+    public function test_dcr_accepts_unsupported_grant_types_and_answers_the_supported_ones(): void
     {
         $response = $this->postJson('/oauth/register', $this->registrationBody([
             'grant_types' => ['client_credentials', 'urn:ietf:params:oauth:grant-type:device_code', 'authorization_code', 'refresh_token'],
@@ -243,7 +159,7 @@ class DynamicClientRegistrationTest extends TestCase
         $this->assertSame(['authorization_code', 'refresh_token'], McpClient::query()->findOrFail($response->json('client_id'))->grant_types);
     }
 
-    public function test_dcr_enabled_success_is_recorded_with_the_requested_and_granted_values(): void
+    public function test_dcr_success_is_recorded_with_the_requested_and_granted_values(): void
     {
         $response = $this->postJson('/oauth/register', $this->registrationBody([
             'token_endpoint_auth_method' => 'client_secret_basic',
@@ -261,11 +177,11 @@ class DynamicClientRegistrationTest extends TestCase
         );
     }
 
-    public function test_dcr_enabled_rejection_is_recorded_with_the_requested_values(): void
+    public function test_dcr_rejection_is_recorded_with_the_requested_values(): void
     {
         $this->postJson('/oauth/register', $this->registrationBody([
             'client_name' => 'Evil Client',
-            'redirect_uris' => ['https://evil.example/cb'],
+            'redirect_uris' => ['http://evil.example/cb'],
             'token_endpoint_auth_method' => 'client_secret_post',
         ]))->assertStatus(400);
 
@@ -279,7 +195,7 @@ class DynamicClientRegistrationTest extends TestCase
         );
     }
 
-    public function test_dcr_enabled_audit_detail_keeps_only_safe_characters_and_never_the_secret_or_the_body(): void
+    public function test_dcr_audit_detail_keeps_only_safe_characters_and_never_the_secret_or_the_body(): void
     {
         $this->postJson('/oauth/register', $this->registrationBody([
             'token_endpoint_auth_method' => 'basic; granted_auth=evil',

@@ -74,21 +74,21 @@ describe('OAuthAutoTrustRulesSection', () => {
     expect(within(screen.getByRole('table')).getAllByRole('columnheader').map((header) => header.textContent)).toEqual([
       'リダイレクトURL(完全一致)',
       '初期の信頼',
-      '初期の更新用の鍵',
+      '初期の更新方式',
       '登録',
       'クライアント数',
       '操作',
     ])
     const muse = rowOf(museRule.redirect_url)
     expect(within(muse).getByText('信頼済み')).toBeInTheDocument()
-    expect(within(muse).getByText('入れ替えない')).toBeInTheDocument()
+    expect(within(muse).getByText('固定')).toBeInTheDocument()
     expect(within(muse).getByText('管理者')).toBeInTheDocument()
     expect(within(muse).getByText('管理者').closest('td')).toHaveAttribute('title', '登録者: 管理者 花子')
     expect(within(muse).getByText('12')).toBeInTheDocument()
     expect(within(muse).getByText('名前: Muse')).toBeInTheDocument()
     const foo = rowOf(fooRule.redirect_url)
     expect(within(foo).getByText('未信頼')).toBeInTheDocument()
-    expect(within(foo).getByText('入れ替える')).toBeInTheDocument()
+    expect(within(foo).getByText('毎回更新')).toBeInTheDocument()
     expect(within(foo).getByText('自動')).toBeInTheDocument()
   })
 
@@ -159,7 +159,7 @@ describe('OAuthAutoTrustRulesSection', () => {
     expect(screen.getByText(/必要な場合は管理者に付与を依頼してください/)).toBeInTheDocument()
   })
 
-  it('adds a rule trusted by default with 更新用の鍵を入れ替えない off, and refreshes the list', async () => {
+  it('adds a rule trusted by default with リフレッシュトークンを固定にする off, and refreshes the list', async () => {
     const fetchSpy = spyRules()
     const createSpy = vi
       .spyOn(oauthClientsApi, 'createOAuthAutoTrustRule')
@@ -172,8 +172,8 @@ describe('OAuthAutoTrustRulesSection', () => {
     await user.click(screen.getByRole('button', { name: 'ルールを追加' }))
     const dialog = await screen.findByRole('dialog')
     expect(within(dialog).getByRole('checkbox', { name: '最初から信頼済みにする' })).toBeChecked()
-    expect(within(dialog).getByRole('checkbox', { name: '更新用の鍵を入れ替えない' })).not.toBeChecked()
-    expect(within(dialog).queryByText(/鍵が漏れると/)).not.toBeInTheDocument()
+    expect(within(dialog).getByRole('checkbox', { name: 'リフレッシュトークンを固定にする' })).not.toBeChecked()
+    expect(within(dialog).queryByText(/リフレッシュトークンが漏れると/)).not.toBeInTheDocument()
     await user.type(within(dialog).getByLabelText('リダイレクトURL'), 'https://new.example/cb')
     await user.type(within(dialog).getByLabelText('名前'), 'New')
     await user.click(within(dialog).getByRole('button', { name: '追加' }))
@@ -192,7 +192,7 @@ describe('OAuthAutoTrustRulesSection', () => {
     await waitFor(() => expect(fetchSpy.mock.calls.length).toBeGreaterThan(callsBefore))
   })
 
-  it('warns when 更新用の鍵を入れ替えない is turned on and sends reuse', async () => {
+  it('warns when リフレッシュトークンを固定にする is turned on and sends reuse', async () => {
     spyRules()
     const createSpy = vi.spyOn(oauthClientsApi, 'createOAuthAutoTrustRule').mockResolvedValue({ data: museRule })
     const user = userEvent.setup()
@@ -201,8 +201,8 @@ describe('OAuthAutoTrustRulesSection', () => {
 
     await user.click(screen.getByRole('button', { name: 'ルールを追加' }))
     const dialog = await screen.findByRole('dialog')
-    await user.click(within(dialog).getByRole('checkbox', { name: '更新用の鍵を入れ替えない' }))
-    expect(within(dialog).getByText(/鍵が漏れると、30日間/)).toBeInTheDocument()
+    await user.click(within(dialog).getByRole('checkbox', { name: 'リフレッシュトークンを固定にする' }))
+    expect(within(dialog).getByText(/リフレッシュトークンが漏れると、30日間/)).toBeInTheDocument()
     await user.click(within(dialog).getByRole('checkbox', { name: '最初から信頼済みにする' }))
     await user.type(within(dialog).getByLabelText('リダイレクトURL'), 'https://new.example/cb')
     await user.type(within(dialog).getByLabelText('名前'), 'New')

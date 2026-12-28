@@ -6,7 +6,7 @@ use App\Domain\Integration\Support\ApplicationClientState;
 use App\Models\OAuthClientState;
 
 /**
- * OAuth2クライアントの状態(信頼・ブロック・更新用の鍵の扱い)の唯一の判定(docs/changesets/20261227-oauth-client-trust 仕様確定事項C.7)。
+ * OAuth2クライアントの状態(信頼・ブロック・リフレッシュトークンの更新方式)の唯一の判定(docs/changesets/20261227-oauth-client-trust 仕様確定事項C.7)。
  *
  * 記録済みのクライアントは、`oauth_client_states`のその状態。未記録のクライアントは、自動信頼ルールの評価結果(`AutoTrustRulePolicy`。
  * 表示用の予測。`recorded=false`)。許可画面の表示・許可(`McpLinkScopePolicy`)・許可する操作の拡大(`IntegrationScopeChangePolicy`)・
@@ -15,7 +15,7 @@ use App\Models\OAuthClientState;
 class ApplicationClientTrustPolicy
 {
     /** ブロック・自動信頼ルールの管理・管理者の全クライアント操作に必要な権限(全社の管理権限。管理者ロールだけに付与する)。 */
-    public const PERMISSION = 'mcp_client.trust';
+    public const PERMISSION = 'oauth_client.trust';
 
     public function __construct(private readonly AutoTrustRulePolicy $rules) {}
 

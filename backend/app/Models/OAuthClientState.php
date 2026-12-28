@@ -6,7 +6,7 @@ use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
 
 /**
- * OAuth2クライアントの状態(信頼・ブロック・更新用の鍵の扱い。Projection。docs/16-database-schema.md)。
+ * OAuth2クライアントの状態(信頼・ブロック・リフレッシュトークンの更新方式。Projection。docs/16-database-schema.md)。
  * 正は`oauth_client.*`イベント(OAuthClientAggregate。docs/changesets/20261227-oauth-client-trust)。行のキーはmcpが発番した`client_id`。
  * 削除されたクライアントの行は無い(`oauth_client.deleted`で行を消す)。`trusted_changed_*`は最後に信頼・解除した人と日時
  * (記録・登録のときは、その時点。自動の記録は変更者なし)。`blocked_changed_*`は最後にブロック・解除した人と日時。

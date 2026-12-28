@@ -93,7 +93,7 @@ export function UntrustOAuthClientDialog({ state, request, onClose }: OAuthClien
   )
 }
 
-/** 更新用の鍵の扱いを変えるダイアログ。「入れ替えない」を選ぶと警告を出す。変更は次の更新から反映される。 */
+/** リフレッシュトークンの更新方式を変えるダイアログ。「固定」を選ぶと警告を出す。変更は次の更新から反映される。 */
 export function RefreshPolicyDialog({ state, request, onClose }: OAuthClientTrustDialogProps) {
   const [selected, setSelected] = useState<OAuthRefreshTokenPolicy>(state.refresh_token_policy)
   const change = useChangeOAuthClientRefreshPolicy()
@@ -102,7 +102,7 @@ export function RefreshPolicyDialog({ state, request, onClose }: OAuthClientTrus
     // 同じ値なら何もせず閉じる。
     if (selected === state.refresh_token_policy) return Promise.resolve()
     return change.mutateAsync({ clientId: state.client_id, refresh_token_policy: selected, request }).then(() => {
-      notify.success('更新用の鍵の扱いを変えました', { description: '次の更新から反映されます。' })
+      notify.success('リフレッシュトークンの更新方式を変えました', { description: '次の更新から反映されます。' })
     })
   }
 
@@ -112,7 +112,7 @@ export function RefreshPolicyDialog({ state, request, onClose }: OAuthClientTrus
       onOpenChange={(open) => {
         if (!open) onClose()
       }}
-      title="更新用の鍵の扱いを変えますか?"
+      title="リフレッシュトークンの更新方式を変えますか?"
       description={
         <>
           <ClientSummary state={state} />
@@ -126,7 +126,7 @@ export function RefreshPolicyDialog({ state, request, onClose }: OAuthClientTrus
       error={change.error}
     >
       <RadioGroup
-        aria-label="更新用の鍵の扱い"
+        aria-label="リフレッシュトークンの更新方式"
         value={selected}
         onValueChange={(value) => setSelected(value as OAuthRefreshTokenPolicy)}
         className="flex flex-col gap-3"
@@ -134,15 +134,15 @@ export function RefreshPolicyDialog({ state, request, onClose }: OAuthClientTrus
         <div className="flex items-start gap-2">
           <RadioGroupItem id="oauth-client-policy-rotate" value="rotate" className="mt-1" />
           <div>
-            <Label htmlFor="oauth-client-policy-rotate">入れ替える</Label>
-            <p className="text-xs text-muted-foreground">更新のたびに、新しい更新用の鍵に入れ替えます。既定の扱いです。</p>
+            <Label htmlFor="oauth-client-policy-rotate">毎回更新</Label>
+            <p className="text-xs text-muted-foreground">更新のたびに、新しいリフレッシュトークンを発行します。既定の方式です。</p>
           </div>
         </div>
         <div className="flex items-start gap-2">
           <RadioGroupItem id="oauth-client-policy-reuse" value="reuse" className="mt-1" />
           <div>
-            <Label htmlFor="oauth-client-policy-reuse">入れ替えない</Label>
-            <p className="text-xs text-muted-foreground">更新用の鍵を入れ替えません。</p>
+            <Label htmlFor="oauth-client-policy-reuse">固定</Label>
+            <p className="text-xs text-muted-foreground">リフレッシュトークンを変えずに使い続けます。</p>
           </div>
         </div>
       </RadioGroup>
@@ -150,7 +150,7 @@ export function RefreshPolicyDialog({ state, request, onClose }: OAuthClientTrus
         <p className="mt-2 rounded-md border border-warning/40 bg-warning/10 p-3 text-sm text-foreground">{REUSE_POLICY_WARNING}</p>
       )}
       {state.is_confidential === true && (
-        <p className="mt-2 text-xs text-muted-foreground">機密のOAuth2クライアントは、設定にかかわらず常に入れ替えません。</p>
+        <p className="mt-2 text-xs text-muted-foreground">機密のOAuth2クライアントは、設定にかかわらず常に固定です。</p>
       )}
     </ConfirmActionDialog>
   )

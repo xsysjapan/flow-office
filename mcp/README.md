@@ -67,15 +67,11 @@ backend/ (Sanctum Bearer。Feature/Permission/業務ルールの判断はすべ�
   調査手順は`docs/27-release-runbook.md`の「MCP連携が401になったとき」。
 - PKCEは`S256`のみ(`plain`・method省略は拒否)。デバイスコード・client_credentials・password
   グラントは無効。
-- DCR(動的クライアント登録)は既定で無効(`MCP_DCR_ENABLED=false`)。有効にする場合は
-  `MCP_DCR_ENABLED=true`にする。`MCP_REDIRECT_DOMAINS`(前方一致・`*`禁止)は次のとおり扱う。
-  - **未設定**(この行を書かない・コメントアウト): 既定のオリジン `https://claude.ai`・`https://claude.com`・`https://chatgpt.com`・`https://agent.meta.ai`(定数は`config/mcp.php`)。
-  - **空文字**(`MCP_REDIRECT_DOMAINS=`): 許可なし(どのredirect URIも登録できない)。未設定とは別の意味になるため、既定を使うなら行ごと外す。
-  - **値あり**: その値だけを許可(既定は使われない。例 `https://agent.meta.ai,https://claude.ai`)。
-  Claude・ChatGPTの既定オリジンのコールバックURIは想定値で実機未確認(`docs/25`の表)。
-  本番はGitHub Actionsの`setup-mcp-env`(`dcr_enabled=true`・`redirect_domains`は任意。docs/28 2.3.1)で設定する。
+- DCR(動的クライアント登録)は常に有効(環境変数なし)。`/oauth/register`は公開クライアント(`none`)だけを作り、`registration_endpoint`を常に広告する。
+  redirect URIの許可オリジンは設けない(任意のhttps URL。localhost・127.0.0.1・[::1]はhttpも可)。形式の検証(フラグメント不可・件数・重複等)は下の「redirect URIの検証規則」と同じ。
+  `throttle:10,1`・`mcp_audit_logs`への`dcr_register`記録・未使用クライアントの自動削除(`mcp:prune-clients`)は従来どおり。
   DCRで作られたクライアントの信頼の状態は、backend側の自動信頼ルール(リダイレクトURLごと。初期は未信頼)で決まり、同意は毎回表示される。
-  `mcp:register-client`で作る事前登録のクライアントは、初回の接続で自動的に信頼済みになり、DCR有効時も併用できる。DCR無効時は`registration_endpoint`を広告しない。
+  `mcp:register-client`で作る事前登録のクライアントは、初回の接続で自動的に信頼済みになり、DCRと併用できる。
   mcpは信頼の判定をせず、署名クレーム`verified`(事前登録かどうか)をbackendへの初回の記録の入力として渡すだけ。
 - `MCP_ENABLED=false`のとき、MCP・OAuthの全ルートが503。
 - 監査ログ`mcp_audit_logs`(ツール名・結果・プロトコルバージョン・backendの失敗のステータスとパス等。トークン・入力内容は記録しない)は
@@ -127,7 +123,6 @@ DCRに対応しないAIクライアントや、個人がアプリを登録して
 | `MCP_LINK_SHARED_SECRET` | backendの交換APIの共有シークレット(backend側と同じ値) |
 | `MCP_LINK_REQUEST_KEY` | 承認ページへ渡す署名付きrequest(HS256)の鍵(フロントエンドの検証側と同じ値)。上と別の値にする |
 | `MCP_ADMIN_SHARED_SECRET` | OAuthクライアントの管理内部API(`/internal/clients`)の共有シークレット(backend側の`MCP_ADMIN_SHARED_SECRET`と同じ値)。`MCP_LINK_SHARED_SECRET`とは別の値。未設定なら内部APIは404 |
-| `MCP_DCR_ENABLED` / `MCP_REDIRECT_DOMAINS` | DCRの有効化(既定無効)と許可するredirect URIのオリジン(カンマ区切り)。未設定=既定の4オリジン、空文字=許可なし、値あり=その値だけ |
 | `MCP_ALLOWED_ORIGINS` | MCPエンドポイントが許可するOrigin(カンマ区切り。APP_URL・localhostは常に許可) |
 | `MCP_CONFIRM_SUBMIT` | 月次勤怠の申請時の確認フロー。`direct`(既定: 未確認のAI推定値で申請を止めない)か`draft_confirm`(未確認の重要項目が残る間は申請を拒否)。docs/26参照 |
 | `MCP_OAUTH_ACCESS_TOKEN_TTL_MINUTES` / `MCP_OAUTH_REFRESH_TOKEN_TTL_DAYS` | 既定15分 / 30日 |

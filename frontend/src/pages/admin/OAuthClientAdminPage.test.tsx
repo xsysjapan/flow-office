@@ -142,7 +142,7 @@ const blockedClient: OAuthClient = {
   }),
 }
 
-const ADMIN_PERMISSIONS = ['mcp_client.manage', 'mcp_client.trust']
+const ADMIN_PERMISSIONS = ['oauth_client.manage', 'oauth_client.trust']
 
 function authValue(permissions: string[]): AuthContextValue {
   const user: User = {
@@ -236,7 +236,7 @@ describe('OAuthClientAdminPage', () => {
       '名前・登録・種別',
       'リダイレクトURL',
       '信頼',
-      '更新用の鍵',
+      '更新方式',
       '操作',
     ])
     const row = rowOf('Claude Desktop')
@@ -245,13 +245,13 @@ describe('OAuthClientAdminPage', () => {
     expect(within(row).getByText('信頼済み')).toBeInTheDocument()
     expect(within(row).getByText(/信頼の根拠: 事前登録/)).toBeInTheDocument()
     expect(within(row).queryByText('通常')).not.toBeInTheDocument()
-    expect(within(row).getByText('入れ替える')).toBeInTheDocument()
+    expect(within(row).getByText('毎回更新')).toBeInTheDocument()
     expect(within(row).getByText('client-public-1')).toBeInTheDocument()
 
     const dcr = rowOf('自動登録アプリ')
     expect(within(dcr).getByText('自動(DCR)・公開・連携 0件')).toBeInTheDocument()
     expect(within(dcr).getByText(/信頼の根拠: 自動信頼ルール「Muse」/)).toBeInTheDocument()
-    expect(within(dcr).getByText('入れ替えない')).toBeInTheDocument()
+    expect(within(dcr).getByText('固定')).toBeInTheDocument()
     expect(screen.queryByText('認定済み')).not.toBeInTheDocument()
   })
 
@@ -268,14 +268,14 @@ describe('OAuthClientAdminPage', () => {
     expect(within(rowOf('未接続の別アプリ')).getByText('ルールに不一致')).toBeInTheDocument()
   })
 
-  it('shows the blocked badge next to the trust badge (no separate state column) and 入れ替えない with (機密) for a confidential client', async () => {
+  it('shows the blocked badge next to the trust badge (no separate state column) and 固定 with (機密) for a confidential client', async () => {
     spyList([blockedClient])
     renderPage()
 
     await screen.findByText('ブロックされたアプリ')
     const row = rowOf('ブロックされたアプリ')
     expect(await within(row).findByText('ブロック中')).toBeInTheDocument()
-    expect(within(row).getByText('入れ替えない')).toHaveClass('whitespace-nowrap')
+    expect(within(row).getByText('固定')).toHaveClass('whitespace-nowrap')
     expect(within(row).getByText('(機密)')).toBeInTheDocument()
   })
 
@@ -317,15 +317,15 @@ describe('OAuthClientAdminPage', () => {
     expect(await screen.findByRole('menuitem', { name: '信頼する' })).toBeInTheDocument()
   })
 
-  it('hides the block operations and keeps trust and refresh-key operations for a user without mcp_client.trust', async () => {
+  it('hides the block operations and keeps trust and refresh-key operations for a user without oauth_client.trust', async () => {
     spyList()
     const user = userEvent.setup()
-    renderPage(['mcp_client.manage'])
+    renderPage(['oauth_client.manage'])
     await screen.findByText('Claude Desktop')
 
     await user.click(within(rowOf('Claude Desktop')).getByRole('button', { name: 'Claude Desktopの操作' }))
     expect(await screen.findByRole('menuitem', { name: '信頼を解除' })).toBeInTheDocument()
-    expect(screen.getByRole('menuitem', { name: '更新用の鍵の扱いを変える' })).toBeInTheDocument()
+    expect(screen.getByRole('menuitem', { name: 'リフレッシュトークンの更新方式を変える' })).toBeInTheDocument()
     expect(screen.queryByRole('menuitem', { name: 'ブロックする' })).not.toBeInTheDocument()
     expect(screen.queryByRole('menuitem', { name: 'ブロックを解除' })).not.toBeInTheDocument()
   })
@@ -338,7 +338,7 @@ describe('OAuthClientAdminPage', () => {
 
     await user.click(within(rowOf('ブロックされたアプリ')).getByRole('button', { name: 'ブロックされたアプリの操作' }))
     expect(await screen.findByRole('menuitem', { name: 'ブロックを解除' })).toBeInTheDocument()
-    expect(screen.queryByRole('menuitem', { name: '更新用の鍵の扱いを変える' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('menuitem', { name: 'リフレッシュトークンの更新方式を変える' })).not.toBeInTheDocument()
   })
 
   it('confirms the block with the impact and its separation from disable and delete, then blocks and refreshes the list', async () => {
@@ -434,7 +434,7 @@ describe('OAuthClientAdminPage', () => {
     expect(notify.success).toHaveBeenCalledWith('信頼を解除しました')
   })
 
-  it('changes the refresh key policy and warns when 入れ替えない is chosen', async () => {
+  it('changes the refresh key policy and warns when 固定 is chosen', async () => {
     spyList()
     const policySpy = vi
       .spyOn(oauthClientsApi, 'changeOAuthClientRefreshPolicy')
@@ -443,15 +443,15 @@ describe('OAuthClientAdminPage', () => {
     renderPage()
     await screen.findByText('Claude Desktop')
 
-    await openRowAction(user, 'Claude Desktop', '更新用の鍵の扱いを変える')
+    await openRowAction(user, 'Claude Desktop', 'リフレッシュトークンの更新方式を変える')
     const dialog = await screen.findByRole('dialog')
-    expect(within(dialog).queryByText(/鍵が漏れると/)).not.toBeInTheDocument()
-    await user.click(within(dialog).getByRole('radio', { name: '入れ替えない' }))
-    expect(within(dialog).getByText(/鍵が漏れると、30日間/)).toBeInTheDocument()
+    expect(within(dialog).queryByText(/リフレッシュトークンが漏れると/)).not.toBeInTheDocument()
+    await user.click(within(dialog).getByRole('radio', { name: '固定' }))
+    expect(within(dialog).getByText(/リフレッシュトークンが漏れると、30日間/)).toBeInTheDocument()
     await user.click(within(dialog).getByRole('button', { name: '変更する' }))
 
     await waitFor(() => expect(policySpy).toHaveBeenCalledWith('client-public-1', { refresh_token_policy: 'reuse' }))
-    expect(notify.success).toHaveBeenCalledWith('更新用の鍵の扱いを変えました', { description: '次の更新から反映されます。' })
+    expect(notify.success).toHaveBeenCalledWith('リフレッシュトークンの更新方式を変えました', { description: '次の更新から反映されます。' })
   })
 
   it('shows the empty state when no OAuth2 client is registered', async () => {
@@ -767,10 +767,10 @@ describe('registrationLabel', () => {
 describe('OAuth2クライアント管理メニュー', () => {
   const item = adminNavGroups.flatMap((group) => group.items).find((candidate) => candidate.to === '/admin/oauth-clients')
 
-  it('is in the system group and gated by mcp_client.manage with the integration feature', () => {
+  it('is in the system group and gated by oauth_client.manage with the integration feature', () => {
     expect(item).toBeDefined()
     expect(item?.label).toBe('OAuth2クライアント')
-    expect(item?.permission).toBe('mcp_client.manage')
+    expect(item?.permission).toBe('oauth_client.manage')
     expect(item?.feature).toBe('administration.settings')
     expect(adminNavGroups.find((group) => group.label === 'システム')?.items).toContain(item)
   })
@@ -779,7 +779,7 @@ describe('OAuth2クライアント管理メニュー', () => {
     if (!item) throw new Error('menu item not found')
     const withPermission = {
       effective_features: ['administration.settings'],
-      effective_permissions: ['mcp_client.manage'],
+      effective_permissions: ['oauth_client.manage'],
     } as unknown as User
     const withoutPermission = {
       effective_features: ['administration.settings'],

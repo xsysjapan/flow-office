@@ -13,9 +13,9 @@ use Tests\Concerns\DrivesOAuthFlow;
 use Tests\TestCase;
 
 /**
- * 接続先の更新の扱い(backendの /access/me の refresh_token_policy)による、公開クライアントの入れ替えの有無
+ * 接続先のリフレッシュトークンの更新方式(backendの /access/me の refresh_token_policy)による、公開クライアントの毎回更新の有無
  * (docs/changesets/20261227-trusted-destination の決定事項12・受け入れ条件12・13)。
- * reuse の公開クライアントは機密と同じく入れ替えない。rotate・null・不明な値は従来どおり入れ替えて再利用を検知する。
+ * reuse の公開クライアントは機密と同じく固定。rotate・null・不明な値は従来どおり毎回更新して再利用を検知する。
  */
 class RefreshReusePolicyTest extends TestCase
 {
@@ -106,7 +106,7 @@ class RefreshReusePolicyTest extends TestCase
         $accessTokens = [$tokens['access_token']];
         for ($i = 0; $i < 3; $i++) {
             $refreshed = $this->refresh($tokens['refresh_token'], $clientId)->assertOk();
-            // 応答の refresh_token は受け取った文字列と同じ(入れ替えない)。
+            // 応答の refresh_token は受け取った文字列と同じ(固定)。
             $this->assertSame($tokens['refresh_token'], $refreshed->json('refresh_token'));
             $accessTokens[] = $refreshed->json('access_token');
         }
@@ -161,7 +161,7 @@ class RefreshReusePolicyTest extends TestCase
         $this->mcpCall($tokens['access_token'], ['jsonrpc' => '2.0', 'id' => 1, 'method' => 'tools/list'])->assertOk();
     }
 
-    /** @return array<string, array{?string}> 入れ替える扱い(rotate・項目なし・不明な値) */
+    /** @return array<string, array{?string}> 毎回更新の扱い(rotate・項目なし・不明な値) */
     public static function rotatingPolicies(): array
     {
         return [
@@ -184,7 +184,7 @@ class RefreshReusePolicyTest extends TestCase
         $this->assertNotSame($tokens['refresh_token'], $refreshed->json('refresh_token'));
         $this->assertSame('rotated', $this->rowOf($first->id)->revoked_reason);
 
-        // 入れ替え済みの旧トークンの再送は再利用として系列を失効する(従来どおり)。
+        // 毎回更新済みの旧トークンの再送は再利用として系列を失効する(従来どおり)。
         $this->refresh($tokens['refresh_token'], $clientId)->assertStatus(400)->assertJsonPath('error', 'invalid_grant');
         $this->assertSame(0, Passport::refreshToken()->newQuery()->where('revoked', false)->count());
         $this->refresh($refreshed->json('refresh_token'), $clientId)->assertStatus(400);
@@ -215,7 +215,7 @@ class RefreshReusePolicyTest extends TestCase
 
         $this->refresh($tokens['refresh_token'], $clientId)->assertStatus(400)->assertJsonPath('error', 'invalid_grant');
 
-        // 連携の失効(TokenRevoker)で行は失効するが、入れ替えはしていない(使用済みにしない・後継を作らない・アクセストークンはそのまま)。
+        // 連携の失効(TokenRevoker)で行は失効するが、毎回更新はしていない(使用済みにしない・後継を作らない・アクセストークンはそのまま)。
         $row = $this->rowOf($first->id);
         $this->assertNull($row->used_at);
         $this->assertSame($first->access_token_id, $row->access_token_id);
@@ -276,11 +276,11 @@ class RefreshReusePolicyTest extends TestCase
         $clientId = (string) $client->getKey();
         $first = $this->firstRowOf($clientId);
 
-        // 接続先の設定が reuse になる前に、初代を入れ替えた状態を作る(従来どおり rotate で更新)。
+        // 接続先の設定が reuse になる前に、初代を毎回更新した状態を作る(従来どおり rotate で更新)。
         $this->fakeAccessWithPolicy('rotate');
         $refreshed = $this->refresh($tokens['refresh_token'], $clientId)->assertOk();
 
-        // その後 reuse に変わり、入れ替え済みの初代を提示する。reuse の既定の扱いは適用せず、従来どおり系列を失効する。
+        // その後 reuse に変わり、毎回更新済みの初代を提示する。reuse の既定の扱いは適用せず、従来どおり系列を失効する。
         $this->fakeAccessWithPolicy('reuse');
         $this->refresh($tokens['refresh_token'], $clientId)->assertStatus(400)->assertJsonPath('error', 'invalid_grant');
 

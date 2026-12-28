@@ -11,7 +11,7 @@ use Tests\TestCase;
 
 /**
  * OAuth2クライアントの集約の業務ルール(docs/changesets/20261227-oauth-client-trust 仕様確定事項A)。
- * 記録・信頼・解除・ブロック・更新用の鍵は、同じ状態への変更は何も記録しない(冪等)。削除後の操作は DomainRuleException。
+ * 記録・信頼・解除・ブロック・リフレッシュトークンは、同じ状態への変更は何も記録しない(冪等)。削除後の操作は DomainRuleException。
  * 登録・変更・削除の保守(docs/changesets/20261224-admin-oauth-client-management 決定9・R13)も同じ集約。
  */
 class OAuthClientAggregateTest extends TestCase

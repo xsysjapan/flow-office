@@ -16,14 +16,14 @@ use Illuminate\Http\Request;
 use OpenApi\Attributes as OA;
 
 /**
- * OAuth2クライアントの信頼・信頼解除・更新用の鍵の扱いの変更(ログイン済みの全ユーザー。権限は要らない。
+ * OAuth2クライアントの信頼・信頼解除・リフレッシュトークンの更新方式の変更(ログイン済みの全ユーザー。権限は要らない。
  * docs/changesets/20261227-oauth-client-trust 論点4・4-2)。
  *
  * 操作できるclient_idは、自分が関わるものだけ(署名付き`request`のclient_id、または自分の失効していない連携のclient_id)。無関係な・存在しない
- * client_idは404。管理者(`mcp_client.manage`/`mcp_client.trust`)は全てのclient_idを操作できる。1回の呼び出しで1つのCommandを発行する(原則17)。
+ * client_idは404。管理者(`oauth_client.manage`/`oauth_client.trust`)は全てのclient_idを操作できる。1回の呼び出しで1つのCommandを発行する(原則17)。
  * ブロックは管理者のみ(`OAuthClientBlockController`)。
  */
-#[OA\Tag(name: 'OAuth2クライアント', description: 'OAuth2クライアントの信頼・更新用の鍵の扱い(ログイン済みの全ユーザー。自分が関わるクライアントに限る)')]
+#[OA\Tag(name: 'OAuth2クライアント', description: 'OAuth2クライアントの信頼・リフレッシュトークンの更新方式(ログイン済みの全ユーザー。自分が関わるクライアントに限る)')]
 class OAuthClientTrustController extends Controller
 {
     #[OA\Post(
@@ -79,8 +79,8 @@ class OAuthClientTrustController extends Controller
     #[OA\Patch(
         path: '/oauth-clients/{clientId}/refresh-policy',
         operationId: 'oauthClients.refreshPolicy',
-        summary: 'OAuth2クライアントの更新用の鍵(リフレッシュトークン)の扱いを変える(ログイン済みの全ユーザー。自分が関わるクライアントに限る)',
-        description: 'rotate=更新のたびに入れ替える・reuse=入れ替えない(規格から外れる例外)。同じ値なら何もせず200。変更は次の更新から効く。機密クライアントは、この値にかかわらずmcp側が常に入れ替えない。client_idの範囲・404・スロットルは信頼と同じ。',
+        summary: 'OAuth2クライアントのリフレッシュトークンの更新方式を変える(ログイン済みの全ユーザー。自分が関わるクライアントに限る)',
+        description: 'rotate=更新のたびに新しいリフレッシュトークンを発行・reuse=固定(規格から外れる例外)。同じ値なら何もせず200。変更は次の更新から効く。機密クライアントは、この値にかかわらずmcp側が常に固定。client_idの範囲・404・スロットルは信頼と同じ。',
         tags: ['OAuth2クライアント'],
         parameters: [new OA\Parameter(name: 'clientId', in: 'path', required: true, schema: new OA\Schema(type: 'string'))],
         requestBody: new OA\RequestBody(required: true, content: new OA\JsonContent(required: ['refresh_token_policy'], properties: [

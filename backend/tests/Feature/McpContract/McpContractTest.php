@@ -392,7 +392,7 @@ class McpContractTest extends TestCase
         $request = ['method' => 'GET', 'path' => '/access/me', 'query' => [], 'body' => []];
         $response = $this->send($token, $request);
 
-        // ブロック中も更新用の鍵の扱い(reuse)は変わらず、本文に載る(mcpのリフレッシュが読む)。
+        // ブロック中もリフレッシュトークンの更新方式(reuse)は変わらず、本文に載る(mcpのリフレッシュが読む)。
         $response->assertForbidden()->assertJsonPath('error_code', 'client_blocked')->assertJsonPath('refresh_token_policy', 'reuse');
         $this->record('access_me__client_blocked', $request, $response);
     }

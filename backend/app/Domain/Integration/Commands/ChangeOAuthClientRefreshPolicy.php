@@ -6,7 +6,7 @@ use App\Domain\EventSourcing\Contracts\Command;
 use App\Domain\Integration\Support\OAuthClientContext;
 
 /**
- * OAuth2クライアントの更新用の鍵(リフレッシュトークン)の扱いを変える(ログイン済みの全ユーザー。自分が関わるクライアントに限る=入口の検査)。
+ * OAuth2クライアントのリフレッシュトークンの更新方式を変える(ログイン済みの全ユーザー。自分が関わるクライアントに限る=入口の検査)。
  * 同じ値なら何もしない(冪等)。
  */
 class ChangeOAuthClientRefreshPolicy implements Command

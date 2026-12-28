@@ -5,7 +5,7 @@ namespace App\Domain\Integration\Commands;
 use App\Domain\EventSourcing\Contracts\Command;
 
 /**
- * 管理者が自動信頼ルールを削除する(権限`mcp_client.trust`)。すでに記録されたOAuth2クライアントには影響しない。
+ * 管理者が自動信頼ルールを削除する(権限`oauth_client.trust`)。すでに記録されたOAuth2クライアントには影響しない。
  */
 class DeleteOAuthAutoTrustRule implements Command
 {

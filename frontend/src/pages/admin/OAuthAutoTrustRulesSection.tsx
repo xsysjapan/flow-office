@@ -97,7 +97,7 @@ function RuleRowMenu({ rule, onEdit, onDelete }: { rule: OAuthAutoTrustRule; onE
   )
 }
 
-/** 「最初から信頼済みにする」「更新用の鍵を入れ替えない」の2つのチェック(追加と初期設定の変更で共通)。 */
+/** 「最初から信頼済みにする」「リフレッシュトークンを固定にする」の2つのチェック(追加と初期設定の変更で共通)。 */
 function InitialStateFields({
   trusted,
   onTrustedChange,
@@ -140,9 +140,9 @@ function InitialStateFields({
             checked={reuse}
             onCheckedChange={(checked) => onReuseChange(checked === true)}
           />
-          更新用の鍵を入れ替えない
+          リフレッシュトークンを固定にする
         </label>
-        <p className="mt-1 text-xs text-muted-foreground">オフのとき、更新のたびに更新用の鍵を入れ替えます。</p>
+        <p className="mt-1 text-xs text-muted-foreground">オフのとき、更新のたびにリフレッシュトークンを毎回更新します。</p>
         {reuse && (
           <p className="mt-2 rounded-md border border-warning/40 bg-warning/10 p-3 text-sm text-foreground">
             {RULE_REUSE_POLICY_WARNING}
@@ -154,7 +154,7 @@ function InitialStateFields({
   )
 }
 
-/** 「ルールを追加」ダイアログ。リダイレクトURL・名前・最初から信頼済みにする(既定オン)・更新用の鍵を入れ替えない(既定オフ)。 */
+/** 「ルールを追加」ダイアログ。リダイレクトURL・名前・最初から信頼済みにする(既定オン)・リフレッシュトークンを固定にする(既定オフ)。 */
 function AddRuleDialog({ onClose }: { onClose: () => void }) {
   const [url, setUrl] = useState('')
   const [label, setLabel] = useState('')
@@ -200,7 +200,7 @@ function AddRuleDialog({ onClose }: { onClose: () => void }) {
         <DialogHeader>
           <DialogTitle>自動信頼ルールを追加</DialogTitle>
           <DialogDescription>
-            リダイレクトURL(完全一致)ごとに、新しく登録されるOAuth2クライアントの初期の信頼と更新用の鍵の扱いを決めます。
+            リダイレクトURL(完全一致)ごとに、新しく登録されるOAuth2クライアントの初期の信頼とリフレッシュトークンの更新方式を決めます。
           </DialogDescription>
         </DialogHeader>
 
@@ -365,8 +365,8 @@ function DeleteRuleDialog({ target, onClose }: { target: OAuthAutoTrustRule | nu
 }
 
 /**
- * 「自動信頼ルール」タブ。リダイレクトURL(完全一致)ごとの初期の信頼・初期の更新用の鍵と、登録(管理者/自動)・クライアント数。
- * `canManage`(`mcp_client.trust`)が無い人には、追加・初期設定の変更・削除を出さず、一覧だけを見せる。
+ * 「自動信頼ルール」タブ。リダイレクトURL(完全一致)ごとの初期の信頼・初期の更新方式と、登録(管理者/自動)・クライアント数。
+ * `canManage`(`oauth_client.trust`)が無い人には、追加・初期設定の変更・削除を出さず、一覧だけを見せる。
  */
 export function OAuthAutoTrustRulesSection({ canManage }: { canManage: boolean }) {
   const { data, isLoading, error } = useOAuthAutoTrustRules()
@@ -400,7 +400,7 @@ export function OAuthAutoTrustRulesSection({ canManage }: { canManage: boolean }
           <>
             {/*
             表は table-fixed で、列の幅(セルの左右の padding px-2 = 16px を含む)を th の w-[..px] で決める。
-            リダイレクトURL 196 + 初期の信頼 84 + 初期の更新用の鍵 112 + 登録 144 + クライアント数 100 + 操作 56 = 692px。
+            リダイレクトURL 196 + 初期の信頼 84 + 初期の更新方式 112 + 登録 144 + クライアント数 100 + 操作 56 = 692px。
             本文幅(約702px)に収まり、狭い画面では表内を横スクロールにする(表のカード表示は作らない)。
           */}
             <Table className="table-fixed min-w-[692px]">
@@ -408,7 +408,7 @@ export function OAuthAutoTrustRulesSection({ canManage }: { canManage: boolean }
                 <TableRow>
                   <TableHead className="w-[196px] whitespace-normal px-2">リダイレクトURL(完全一致)</TableHead>
                   <TableHead className="w-[84px] whitespace-nowrap px-2">初期の信頼</TableHead>
-                  <TableHead className="w-[112px] whitespace-nowrap px-2">初期の更新用の鍵</TableHead>
+                  <TableHead className="w-[112px] whitespace-nowrap px-2">初期の更新方式</TableHead>
                   <TableHead className="w-[144px] whitespace-nowrap px-2">登録</TableHead>
                   <TableHead className="w-[100px] whitespace-nowrap px-2 text-right">クライアント数</TableHead>
                   <TableHead className="w-[56px] whitespace-nowrap px-2">操作</TableHead>

@@ -6,7 +6,7 @@ use App\Domain\Integration\Aggregates\OAuthClientAggregate;
 use App\Domain\Integration\Support\OAuthClientContext;
 
 /**
- * OAuth2クライアントの状態を変える書き込み(信頼・解除・ブロック・更新用の鍵)。未記録のクライアントは、先に自動信頼ルールの評価結果で
+ * OAuth2クライアントの状態を変える書き込み(信頼・解除・ブロック・リフレッシュトークンの更新方式)。未記録のクライアントは、先に自動信頼ルールの評価結果で
  * 記録(`oauth_client.recorded`)してから操作する(記録と操作を1回の保存にする)。同時の要求の版の衝突は`AggregateWriter`が再取得する。
  */
 class OAuthClientStateWriter

@@ -10,7 +10,7 @@ use App\Domain\Integration\Aggregates\OAuthClientAggregate;
 use App\Domain\Integration\Commands\UpdateOAuthClient;
 use App\Domain\Integration\Services\McpAdminClient;
 use App\Domain\Integration\Services\McpAdminException;
-use App\Domain\Integration\Services\McpClientManagePolicy;
+use App\Domain\Integration\Services\OAuthClientManagePolicy;
 use App\Models\User;
 use Illuminate\Auth\Access\AuthorizationException;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
@@ -37,8 +37,8 @@ class UpdateOAuthClientHandler implements CommandHandler
         assert($command instanceof UpdateOAuthClient);
 
         $actor = User::query()->findOrFail($command->updatedByUserId);
-        if (! $this->access->hasGlobalPermission($actor, McpClientManagePolicy::PERMISSION)) {
-            throw new AuthorizationException('OAuth2クライアントを変更するには、管理権限(mcp_client.manage)が必要です。');
+        if (! $this->access->hasGlobalPermission($actor, OAuthClientManagePolicy::PERMISSION)) {
+            throw new AuthorizationException('OAuth2クライアントを変更するには、管理権限(oauth_client.manage)が必要です。');
         }
 
         $aggregate = OAuthClientAggregate::retrieve($command->clientId);

@@ -11,7 +11,7 @@ use App\Models\OAuthClientState;
 /**
  * 管理画面の「OAuth2クライアント」一覧・登録/変更の応答の項目を作る(docs/changesets/20261224-admin-oauth-client-management 決定10・R10・R12)。
  *
- * クライアントの一覧はmcpの内部APIの結果を正とし、backendのOAuth2クライアントの状態(`client_state`。信頼・ブロック・更新用の鍵の扱い。
+ * クライアントの一覧はmcpの内部APIの結果を正とし、backendのOAuth2クライアントの状態(`client_state`。信頼・ブロック・リフレッシュトークンの更新方式。
  * 記録済みはその状態、未記録は自動信頼ルールの評価の予測=`recorded:false`・`rule_match`)と連携数(`integration_count`=
  * `active`・`disabled`の連携でclient_idが一致する件数)を付ける。件数・状態・ルールはまとめて引く(N+1なし)。
  * mcpに無く、backendに連携または記録だけが残るclient_idは孤児(`is_orphan`=true)として出す(削除で掃除できる)。

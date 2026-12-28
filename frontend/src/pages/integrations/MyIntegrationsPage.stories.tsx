@@ -110,7 +110,7 @@ export const Default: Story = {
   render: withSeeded(integrations),
 }
 
-/** MCP連携の行に、OAuth2クライアントの信頼・ブロック・更新用の鍵の扱い(入れ替えない=注意の色)が出る。 */
+/** MCP連携の行に、OAuth2クライアントの信頼・ブロック・リフレッシュトークンの更新方式(固定=注意の色)が出る。 */
 export const ReuseAndBlocked: Story = {
   render: withSeeded([
     { ...integrations[0], oauth_client: { ...oauthClient, trusted: false, blocked: true, refresh_token_policy: 'reuse' } },

@@ -297,7 +297,7 @@
 
 ### OAuth2クライアントの信頼・ブロック(UC-I005。docs/25 UC-I005、changeset 20261227-oauth-client-trust)
 
-集約はOAuth2クライアントの`client_id`単位(`OAuthClientAggregate`)。同じ状態への変更(信頼済みへの信頼・通常へのブロック解除・同じ更新用の鍵の扱い)は記録しない(冪等)。
+集約はOAuth2クライアントの`client_id`単位(`OAuthClientAggregate`)。同じ状態への変更(信頼済みへの信頼・通常へのブロック解除・同じリフレッシュトークンの更新方式)は記録しない(冪等)。
 `trustBasis`(信頼の根拠)は`rule`(自動信頼ルール)・`pre_registered`(事前登録のクライアント)・`admin_registered`(管理者の登録)・`manual`(利用者・管理者が信頼した)・`migrated`(移行)・`none`(信頼していない)。
 - `oauth_client.recorded` (backendがDCRのクライアントを初めて知った事実と初期状態。最初のMCP連携の許可のとき、同期Reactor `RecordOAuthClientOnIntegrationRegistered`が`RecordOAuthClient`を発行して記録する。未記録のときだけ。冪等)
   - `clientId`・`clientName`・`redirectUris`(配列)・`trusted`・`trustBasis`・`ruleIds`(評価に使った自動信頼ルールのID)・`ruleSnapshots`(ルールのURL・名前の写し。ルール削除後も根拠を出せる)・`refreshTokenPolicy`(`rotate`・`reuse`)
@@ -307,9 +307,9 @@
   - クライアントシークレットは含めない(登録の応答にだけ返す。再表示不可)
 - `oauth_client.trusted` / `oauth_client.untrusted` (OAuth2クライアントを信頼した/信頼を解除した。ログイン済みの全ユーザー。未記録なら先に`recorded`を作る=記録と信頼を1回で)
   - `clientId`・`trustBasis`(変更後の根拠。`manual`・`migrated`)・`changedByUserId`・`changedByUserName`
-- `oauth_client.blocked` / `oauth_client.unblocked` (ブロック・ブロック解除。管理者のみ(`mcp_client.trust`)。信頼とは別の状態で、連携の無効化・クライアントの削除とも別)
+- `oauth_client.blocked` / `oauth_client.unblocked` (ブロック・ブロック解除。管理者のみ(`oauth_client.trust`)。信頼とは別の状態で、連携の無効化・クライアントの削除とも別)
   - `clientId`・`changedByUserId`・`changedByUserName`・`note`(nullable)
-- `oauth_client.refresh_policy_changed` (更新用の鍵の扱いの変更。ログイン済みの全ユーザー。同じ値なら記録しない)
+- `oauth_client.refresh_policy_changed` (リフレッシュトークンの更新方式の変更。ログイン済みの全ユーザー。同じ値なら記録しない)
   - `clientId`・`previousRefreshTokenPolicy`・`refreshTokenPolicy`・`changedByUserId`・`changedByUserName`
 - `oauth_client.updated` (OAuth2クライアントの名前・リダイレクトURLを変えた。管理者。DCR由来は変えられない(422)。旧`mcp_client.updated`を改名)
   - `clientId`・`clientName`・`redirectUris`・`updatedByUserId`
@@ -320,10 +320,10 @@
 
 集約は正規化したリダイレクトURLのキー(`OAuthRedirectUrl`。UUIDv5。1URL=1ルール)単位(`OAuthAutoTrustRuleAggregate`)。
 ルールは、OAuth2クライアントが初めて記録されたときだけ評価する(`AutoTrustRulePolicy::initialStateFor`)。ルールの登録・変更・削除は、すでに記録されたクライアントに影響しない。
-- `oauth_auto_trust_rule.registered` (ルールを登録した。管理者の登録、または新しいリダイレクトURLの自動作成(同期Reactor `EnsureAutoTrustRulesOnOAuthClientRecorded`。`oauth_client.recorded`・`registered`を購読。未信頼・入れ替える。冪等))
+- `oauth_auto_trust_rule.registered` (ルールを登録した。管理者の登録、または新しいリダイレクトURLの自動作成(同期Reactor `EnsureAutoTrustRulesOnOAuthClientRecorded`。`oauth_client.recorded`・`registered`を購読。未信頼・毎回更新。冪等))
   - `ruleId`・`redirectUrl`(正規化済み)・`label`・`initialTrusted`・`initialRefreshTokenPolicy`(`rotate`・`reuse`)
   - `source`(`admin`・`auto`・`migrated`)・`createdByUserId`・`createdByUserName`(`auto`はnull)・`firstClientId`(nullable。自動作成のきっかけのクライアント)
-- `oauth_auto_trust_rule.initial_state_changed` (初期の信頼・初期の更新用の鍵の扱いを変えた。管理者のみ。同じ値なら記録しない)
+- `oauth_auto_trust_rule.initial_state_changed` (初期の信頼・初期のリフレッシュトークンの更新方式を変えた。管理者のみ。同じ値なら記録しない)
   - `ruleId`・`previousInitialTrusted`・`previousInitialRefreshTokenPolicy`・`initialTrusted`・`initialRefreshTokenPolicy`・`changedByUserId`・`changedByUserName`
 - `oauth_auto_trust_rule.deleted` (ルールを削除した。管理者のみ。同じURLを次に認識したときは、未信頼のルールが自動作成される)
   - `ruleId`・`redirectUrl`・`deletedByUserId`・`deletedByUserName`
@@ -339,7 +339,7 @@
 | `mcp_client.deleted` | `oauth_client.deleted`(改名) |
 | `mcp_client.trusted` / `mcp_client.untrusted` | `oauth_client.trusted` / `oauth_client.untrusted`(`client_id`単位の認定を移した。根拠=`migrated`。元の認定者・日時を引き継ぐ) |
 | `mcp_client.trust_requested` | 廃止(信頼の依頼を廃止。docs/10) |
-| `mcp_destination.trusted` / `mcp_destination.refresh_policy_changed` | `oauth_auto_trust_rule.registered`(`initialTrusted=true`・`source=migrated`。更新用の鍵の扱いは最後の値) |
+| `mcp_destination.trusted` / `mcp_destination.refresh_policy_changed` | `oauth_auto_trust_rule.registered`(`initialTrusted=true`・`source=migrated`。リフレッシュトークンの更新方式は最後の値) |
 | `mcp_destination.untrusted` | `oauth_auto_trust_rule.deleted` |
 | (無し。新しいURLの未信頼のルール) | `oauth_auto_trust_rule.registered`(`initialTrusted=false`・`source=auto`) |
 | (無し。DCRのクライアントを初めて知ったとき) | `oauth_client.recorded` |

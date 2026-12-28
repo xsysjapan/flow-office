@@ -1,6 +1,4 @@
-import { Fragment, useState, type ReactNode } from 'react'
-import { Link } from 'react-router-dom'
-import { useAuth } from '../../auth/useAuth'
+import { Fragment, useState } from 'react'
 import { Badge } from '../../components/Badge/Badge'
 import { Button } from '../../components/Button/Button'
 import { Card } from '../../components/Card/Card'
@@ -67,9 +65,6 @@ const ENTRY_OPTIONS: Array<{ value: EntryKey; label: string; dialogTitle: string
 /** 複数行で表示するコピー値(依頼文)。aiConnectGuides.tsのcopyValuesのlabelで指定する。 */
 const MULTILINE_COPY_LABELS: readonly string[] = ['Museに送る依頼文']
 
-/** 管理者向け「AI連携の設定」を開ける権限。 */
-const ADMIN_SETTINGS_PERMISSION = 'system_settings.read'
-
 const INTEGRATION_STATUS_TONE: Record<'active' | 'disabled', 'success' | 'neutral'> = {
   active: 'success',
   disabled: 'neutral',
@@ -93,7 +88,6 @@ function formatConnectedDate(value: string | null): string {
  * 「削除」は内部の失効(revoke)で、元に戻せず一覧から消える。「無効」は有効化で元に戻せる。
  */
 export function MyIntegrationsPage() {
-  const { user } = useAuth()
   const { data: integrations, isLoading, error } = useMyIntegrations()
   const reissueToken = useReissueIntegrationToken()
   // 削除(画面上の名称)= 内部の失効(revoke)。hook名は内部名のまま。
@@ -110,7 +104,7 @@ export function MyIntegrationsPage() {
   const [deleteTarget, setDeleteTarget] = useState<ApplicationIntegration | null>(null)
   // 行内の「⋯」メニューから開く「許可する操作を変更」ダイアログの対象
   const [scopeTarget, setScopeTarget] = useState<ApplicationIntegration | null>(null)
-  // 行内の「⋯」メニューから開く「信頼を変える」「更新用の鍵の扱いを変える」ダイアログの対象(OAuth2クライアントの状態)
+  // 行内の「⋯」メニューから開く「信頼を変える」「リフレッシュトークンの更新方式を変える」ダイアログの対象(OAuth2クライアントの状態)
   const [clientAction, setClientAction] = useState<{ kind: 'trust' | 'policy'; state: OAuthClientState } | null>(null)
 
   const closeReissueDialog = () => {
@@ -292,7 +286,6 @@ export function MyIntegrationsPage() {
               ) : (
                 <ServiceWizard
                   service={wizardEntry}
-                  canOpenAdminSettings={user?.effective_permissions?.includes(ADMIN_SETTINGS_PERMISSION) ?? false}
                   onFinish={closeWizard}
                 />
               )}
@@ -357,13 +350,12 @@ export function MyIntegrationsPage() {
 }
 
 /** 手順1つ分の本文。段落・コピーできる値(接続用URL・redirect URI・依頼文)を並べる。 */
-function GuideStepContent({ step, extra }: { step: GuideStep; extra?: ReactNode }) {
+function GuideStepContent({ step }: { step: GuideStep }) {
   return (
     <div className="flex flex-col gap-3">
       {step.body.map((paragraph, index) => (
         <p key={index}>{paragraph}</p>
       ))}
-      {extra}
       {step.copyValues?.map((copy) => (
         <CopyableValue
           key={copy.label}
@@ -379,29 +371,15 @@ function GuideStepContent({ step, extra }: { step: GuideStep; extra?: ReactNode 
 /** Claude・ChatGPT・Museの社員向け開通ウィザード。手順の文言はaiConnectGuides.tsから取る。 */
 function ServiceWizard({
   service,
-  canOpenAdminSettings,
   onFinish,
 }: {
   service: ServiceKey
-  canOpenAdminSettings: boolean
   onFinish: () => void
 }) {
   const guide = getEmployeeGuide(service, { mcpUrl: getMcpEndpointUrl() })
-  // 管理者ページへの導線は、管理者が組織にコネクターを登録する前提のサービス(Claude・ChatGPT)の最初の手順だけに出す。
-  const steps: WizardStep[] = guide.map((step, index) => ({
+  const steps: WizardStep[] = guide.map((step) => ({
     title: step.title,
-    content: (
-      <GuideStepContent
-        step={step}
-        extra={
-          index === 0 && canOpenAdminSettings && service !== 'muse' ? (
-            <Link to="/admin/ai-connect" className="text-sm font-medium text-primary underline-offset-4 hover:underline">
-              AI連携の設定を開く
-            </Link>
-          ) : undefined
-        }
-      />
-    ),
+    content: <GuideStepContent step={step} />,
   }))
 
   return (
@@ -621,9 +599,9 @@ function PersonalTokenWizard({ onFinish }: { onFinish: () => void }) {
 }
 
 /**
- * MCP連携の行の名称の下に出す、OAuth2クライアントの状態(信頼・ブロック・更新用の鍵の扱い)。
+ * MCP連携の行の名称の下に出す、OAuth2クライアントの状態(信頼・ブロック・リフレッシュトークンの更新方式)。
  * 列を増やさず、名称の列の中に縦に並べる(本文幅を使わない)。
- * 「入れ替えない」は注意の色で、鍵が漏れたときのリスクを短く添える。機密は「入れ替えない(機密)」。
+ * 「固定」は注意の色で、リフレッシュトークンが漏れたときのリスクを短く添える。機密は「固定(機密)」。
  */
 function OAuthClientStateSummary({ state }: { state: OAuthClientState }) {
   const reuse = isReusePolicy(state.refresh_token_policy, state.is_confidential)
@@ -637,10 +615,10 @@ function OAuthClientStateSummary({ state }: { state: OAuthClientState }) {
         <span className="text-destructive">このOAuth2クライアントはブロックされているため、呼び出しできません。管理者に連絡してください。</span>
       )}
       <span className={reuse ? 'text-warning' : 'text-muted-foreground'}>
-        更新用の鍵: {refreshPolicyLabel(state.refresh_token_policy, state.is_confidential)}
+        リフレッシュトークンの更新方式: {refreshPolicyLabel(state.refresh_token_policy, state.is_confidential)}
       </span>
       {reuse && (
-        <span className="text-warning">鍵が漏れると気づかれない恐れがあります。</span>
+        <span className="text-warning">リフレッシュトークンが漏れると気づかれない恐れがあります。</span>
       )}
     </div>
   )
@@ -648,7 +626,7 @@ function OAuthClientStateSummary({ state }: { state: OAuthClientState }) {
 
 /**
  * 行末の「⋯」メニュー。有効な行は無効化・許可する操作の変更・トークン再発行・削除、
- * 無効な行は有効化・削除だけを出す。MCP連携の行には、どちらも「信頼を変える」「更新用の鍵の扱いを変える」を足す(誰でも変更できる)。項目を選ぶとメニューを閉じてから実行する
+ * 無効な行は有効化・削除だけを出す。MCP連携の行には、どちらも「信頼を変える」「リフレッシュトークンの更新方式を変える」を足す(誰でも変更できる)。項目を選ぶとメニューを閉じてから実行する
  * (削除・再発行の確認ダイアログをメニュー内に残さない)。
  */
 function IntegrationRowMenu({
@@ -665,7 +643,7 @@ function IntegrationRowMenu({
 }: {
   integration: ApplicationIntegration
   canReissue: boolean
-  /** MCP連携のOAuth2クライアントの状態。無ければ(個人トークン・client_id不明)信頼・更新用の鍵の項目は出さない。 */
+  /** MCP連携のOAuth2クライアントの状態。無ければ(個人トークン・client_id不明)信頼・リフレッシュトークンの項目は出さない。 */
   clientState: OAuthClientState | null
   onChangeTrust: (state: OAuthClientState) => void
   onChangePolicy: (state: OAuthClientState) => void
@@ -704,7 +682,7 @@ function IntegrationRowMenu({
           <DropdownMenuItem onSelect={runAfterClose(() => onChangeTrust(clientState))}>信頼を変える</DropdownMenuItem>
         )}
         {clientState && clientState.is_confidential !== true && (
-          <DropdownMenuItem onSelect={runAfterClose(() => onChangePolicy(clientState))}>更新用の鍵の扱いを変える</DropdownMenuItem>
+          <DropdownMenuItem onSelect={runAfterClose(() => onChangePolicy(clientState))}>リフレッシュトークンの更新方式を変える</DropdownMenuItem>
         )}
         <DropdownMenuItem variant="destructive" onSelect={runAfterClose(onDelete)}>
           削除する

@@ -944,8 +944,7 @@ MCP_ENABLED=true                       # falseでMCP・OAuthの全エンドポ�
 MCP_FRONTEND_LINK_URL=https://example.com/flow-office/mcp-link   # フロントの許可画面
 MCP_LINK_REQUEST_KEY=...               # 署名付きrequest(JWT HS256)の鍵。32バイト以上。backendと同じ値
 MCP_LINK_SHARED_SECRET=...             # ワンタイムコード交換のシークレット。上の鍵とは別の値。backendと同じ値
-MCP_DCR_ENABLED=false                  # DCR(動的クライアント登録)。既定は無効。変更はsetup-mcp-envの dcr_enabled(true/false)で行う(docs/28 2.3.1)
-# MCP_REDIRECT_DOMAINS=                # DCR有効時のみ使用。未設定(この行を書かない)なら既定(claude.ai・claude.com・chatgpt.com・agent.meta.ai)。空文字(`MCP_REDIRECT_DOMAINS=`)は許可なし。値を入れるとその値だけ(例 https://agent.meta.ai)。`*`・http://・パス付きは不可
+# DCR(動的クライアント登録)は常に有効で、許可オリジンも設けない(設定キーは無い)。旧の MCP_DCR_ENABLED・MCP_REDIRECT_DOMAINS が既存の本番の .env に残っていても無害(読まれない。消さなくてよい)
 ```
 
 backend/の`.env`にも`MCP_LINK_REQUEST_KEY`・`MCP_LINK_SHARED_SECRET`(mcp/と同じ値)と`MCP_LINK_CALLBACK_ALLOWED`
@@ -955,15 +954,13 @@ backend/の`.env`にも`MCP_LINK_REQUEST_KEY`・`MCP_LINK_SHARED_SECRET`(mcp/と
 
 1. **発行済みトークンは全て失効する**: 認可サーバーが自前実装からPassportへ変わるため、既存のOAuthトークン・クライアントは使えなくなる。
    全社員がAIサービスで再接続する。事前に周知する(本機能は未展開のため影響は限定的)
-2. **事前登録クライアントを作る**: `php artisan mcp:register-client "<名前>" "<redirect URI>"`をClaude・ChatGPT(・Muse)ごとに実行する。
-   redirect URIは各サービスの画面に表示される値と完全一致させる(Claudeは`https://claude.ai/api/mcp/auth_callback`。
-   Museは`https://agent.meta.ai/api/hatch/oauth/callback`。DCR有効時はMuseのクライアントIDは不要で、DCR無効の環境でだけ発行する)。
-   発行されたClient IDだけを管理者がAIサービスの管理画面に入力する(Secretは扱わない。公開クライアント+PKCE)
-3. **`mcp.redirect_domains`の既定は`*`(全開放)にしない**: `laravel/mcp`の既定は`*`のため、`config/mcp.php`で必ず上書きする(現在は主要AIサービスの4オリジンを既定とする定数。`MCP_REDIRECT_DOMAINS`が未設定のときだけ使う)。
-   本番の`MCP_REDIRECT_DOMAINS`は「未設定」「空文字(許可なし)」「値あり(その値だけ)」の3通りで意味が違うため、設定の変更時は確認する。
-   DCRは既定で無効(`MCP_DCR_ENABLED=false`)。有効にする場合は`setup-mcp-env`の`dcr_enabled=true`(`redirect_domains`は任意)で設定し、
-   無効にする場合は`dcr_enabled=false`で設定する(docs/28 2.3.1)。DCRの設定は`overwrite`と無関係に入力値で更新され、共有シークレットは再生成されない。
-   前方一致・末尾`/`付与で比較される仕様に注意する
+2. **管理者は、接続用URLをコネクターのMCP URLに入力するだけ**: Claude・ChatGPT・MuseはDCRで自動登録されるため、事前登録・Client IDの入力は不要。
+   DCRを使えないアプリ向けの補助として、`php artisan mcp:register-client "<名前>" "<redirect URI>"`(または管理画面「OAuth2クライアント」の「登録」)で事前登録できる。
+   redirect URIは各サービスの画面に表示される値と完全一致させ、発行されたClient IDだけを管理者がそのアプリに入力する(Secretは扱わない。公開クライアント+PKCE)
+3. **DCRは常に有効で、許可オリジンを設けない**(変更セット `20261227-oauth-client-trust` の追補。2026-12-28): `MCP_DCR_ENABLED`・`MCP_REDIRECT_DOMAINS`・`mcp.redirect_domains`・`setup-mcp-env`の`dcr_enabled`・`redirect_domains`入力は廃止した。
+   `registration_endpoint`は常に広告する。DCRで受け付けるのは公開クライアントだけで、リダイレクトURLは形式の検証(https・loopbackのhttp・フラグメント不可など)だけを行う。`POST /oauth/register`は`throttle:10,1`で、成功・拒否は`mcp_audit_logs`(`dcr_register`)に記録される(下記「DCRの登録要求の確認」)。
+   **既存の本番の`.env`に`MCP_DCR_ENABLED`・`MCP_REDIRECT_DOMAINS`が残っていても無害**(どちらも読まれない)。消さなくてよい。
+   **リスク**(ユーザーが承知の上で選んだ。2026-12-28): 任意のhttps URLでクライアントを登録でき、悪意あるアプリが許可画面を出せる。防御は、許可画面のリダイレクトURLの主表示と「心当たりがなければキャンセル」の案内・未信頼は参照のみ・利用者ごとの同意・管理者のブロックと自動信頼ルールの削除・throttle・監査ログ(docs/25 MCP認可)。
 4. **well-knownの転送**: OAuthのメタデータ(RFC 9728のパス付き形式)は、ホストルート直下の
    `https://example.com/.well-known/oauth-protected-resource/flow-office/mcp`と`.../oauth-authorization-server/flow-office/mcp`に置く必要がある。
    これらを`mcp/`のwell-knownへ転送する設定を、Apache(ドキュメントルート直下の`.htaccess`等)・リバースプロキシに入れる
@@ -1010,7 +1007,7 @@ mcp/はbackend/とは別データベースを使う(独立したLaravelアプリ
      **デプロイ前に`setup-mcp-env`を1回実行する**(実行しないと管理画面からのOAuthアプリの操作は「MCPが設定されていません」になる)。
 2. **未設定・未到達のときの挙動**: backendは「MCPが設定されていません」(未設定)または「OAuthアプリの管理サーバー(MCP)に接続できませんでした。」(到達不能・非2xx)を422で返し、
    何も記録しない。mcpの内部APIは未設定なら404・無効なら503・シークレットの誤りは401。既存の信頼・連携の機能には影響しない。
-3. **権限の付与(既存環境)**: 既存環境では、デプロイ後に管理画面のロール権限設定で管理者ロール(admin)へ`integration.manage`(連携管理)と`mcp_client.manage`(OAuthアプリ管理)を付与する(新規環境はシーダーが付与)。
+3. **権限の付与(既存環境)**: 既存環境では、デプロイ後に管理画面のロール権限設定で管理者ロール(admin)へ`integration.manage`(連携管理)と`oauth_client.manage`(OAuth2クライアントの管理)を付与する(新規環境はシーダーが付与)。
 4. **既存のCLIクライアント**: `php artisan mcp:register-client`で作ったクライアントは、そのまま一覧に出る(`registration_type`=`pre_registered`)。
    管理画面からの変更・削除の対象になる。CLIは補助として残る。
 5. **確認**: 管理者で「OAuthアプリ」を開き、一覧が出ること(未設定ならMCP未設定の案内)、試しに公開クライアントを登録して削除できること。
@@ -1028,7 +1025,7 @@ mcp/はbackend/とは別データベースを使う(独立したLaravelアプリ
    `client_secret` は作成時の1回だけ表示されるので、控える。
 2. Museの接続設定に `client_id` と `client_secret` を入力する。
 3. 旧Museの(公開)クライアントの連携を失効させ、Museで接続し直す。
-4. 切り分け: 接続後の更新が続くことを確認する。機密クライアントの更新は入れ替えないので、`oauth_refresh_attempts` の `presented_state` が `active`(`new_token_ref` は NULL・`token_ref` は同じ値が続く)になる。
+4. 切り分け: 接続後の更新が続くことを確認する。機密クライアントの更新は固定なので、`oauth_refresh_attempts` の `presented_state` が `active`(`new_token_ref` は NULL・`token_ref` は同じ値が続く)になる。
    ```sql
    SELECT received_at, client_id, outcome, presented_state, new_token_ref, token_ref
    FROM oauth_refresh_attempts ORDER BY id DESC LIMIT 20;
@@ -1137,7 +1134,7 @@ WHERE subject_id = ?;
 | `client_id_missing` | 400 | invalid_request | リクエストに`client_id`が無い | AIサービスの設定を確認する(再接続は不要) |
 | `invalid_request` | 400 | invalid_request | その他の形式の誤り(`refresh_token`が無い等) | AIサービスのリクエストを確認する(再接続は不要) |
 | `invalid_target` | 400 | invalid_target | `resource`(RFC 8707)が接続先と一致しない | 接続先のURLの設定を確認する(再接続は不要) |
-| `refresh_token_reuse_detected` | 400 | invalid_grant | 使用済みのリフレッシュトークン(更新で入れ替えた旧トークン)を再送した(再利用の検知)。同じ系列の全てのリフレッシュトークンと、紐づくアクセストークンを失効した。監査は`result='revoked'`・`detail`に`revoked_rows=N`(失効した行数) | 再接続(利用者がAIサービスで承認し直す)。猶予は設けない(直後の再送・並行更新の後続も同じ)。繰り返すなら、AIサービスがリフレッシュ後に古いトークンを使っていないかを確認する(下のローテーション) |
+| `refresh_token_reuse_detected` | 400 | invalid_grant | 使用済みのリフレッシュトークン(毎回更新で替わった旧トークン)を再送した(再利用の検知)。同じ系列の全てのリフレッシュトークンと、紐づくアクセストークンを失効した。監査は`result='revoked'`・`detail`に`revoked_rows=N`(失効した行数) | 再接続(利用者がAIサービスで承認し直す)。猶予は設けない(直後の再送・並行更新の後続も同じ)。繰り返すなら、AIサービスがリフレッシュ後に古いトークンを使っていないかを確認する(下のローテーション) |
 | `refresh_token_expired` | 400 | invalid_grant | リフレッシュトークンの有効期限切れ | 再接続 |
 | `refresh_token_revoked` | 400 | invalid_grant | 失効済み(backendの失効・再利用の検知による系列の失効・クライアントの削除など。`revoked_reason`で区別できる) | 再接続。直前に`refresh_token_reuse_detected`・`backend_check_failed`があれば、その原因を先に見る |
 | `refresh_token_client_mismatch` | 400 | invalid_grant | 別のクライアントのリフレッシュトークンで更新した | AIサービスが`client_id`を取り違えていないか確認する(再接続は不要) |
@@ -1148,13 +1145,13 @@ WHERE subject_id = ?;
 | `invalid_scope` | 400 | invalid_scope | 要求したスコープが許可されていない | AIサービスのスコープの指定を確認する(再接続は不要) |
 | (その他) | 他 | error の値 | 想定外の応答。`reason`に`error`の値が入る(本文が無いときは`unknown`) | mcpのログを確認する |
 
-**リフレッシュトークンのローテーション**(正常な動作)
+**リフレッシュトークンの毎回更新**(正常な動作)
 
 - リフレッシュのたびに新しいアクセストークン・リフレッシュトークンが発行され、使った側は使えなくなる(`revoked=1`)。古い行が増えるのは正常。
-  (公開クライアントの場合。機密クライアントはリフレッシュトークンを入れ替えないため、行は増えず、アクセストークンだけが新しくなる。変更セット `20261227-confidential-client-refresh`)
+  (公開クライアントの場合。機密クライアントはリフレッシュトークンを固定のため、行は増えず、アクセストークンだけが新しくなる。変更セット `20261227-confidential-client-refresh`)
 - 使用済みのリフレッシュトークンを再び使うと`refresh_token_reuse_detected`(400・invalid_grant)になり、**同じ系列(その接続)の全てのリフレッシュトークンとアクセストークンが失効する**。猶予期間は設けない(変更セット `20261226-refresh-token-reuse-detection`)。
   - AIサービスが並列にリフレッシュした場合、後続は再利用として扱われ、先行で発行された新しいトークンも失効する。成功した側の結果を続けて使うことはできないので、利用者の再接続が必要になる。
-  - 更新の数秒後に古いトークンを再送するクライアント(Muse等)は、公開クライアントとして接続していると、再送のたびに系列が失効する。Museを機密クライアントとして接続すると、入れ替えないため再送は成功する(「Museを機密クライアントとして接続する」の手順)。
+  - 更新の数秒後に古いトークンを再送するクライアント(Muse等)は、公開クライアントとして接続していると、再送のたびに系列が失効する。Museを機密クライアントとして接続すると、固定のため再送は成功する(「Museを機密クライアントとして接続する」の手順)。
 - 失効の後の再試行は、失効済みのトークンのため`refresh_token_revoked`(失効の理由は`revoked_reason`)になる。最初の失敗(`refresh_token_reuse_detected`・`backend_check_failed`・`backend_link_missing`など)を時刻順に見て原因を特定する。
 - 失効済みのリフレッシュトークンの行は、再利用の検知のため削除しない。`php artisan passport:purge`(失効・期限切れの行を削除する)はスケジュールしない。手動で実行すると、再利用の検知の対象を失うので実行しない。
 
@@ -1281,7 +1278,7 @@ ORDER BY next_attempt_at;
 | token_ref | char(16)・null可 | 提示されたリフレッシュトークンのIDのSHA-256の先頭16桁(一方向の短い印。同じトークンの要求を突き合わせる。索引あり) |
 | new_token_ref | char(16)・null可 | 成功時に発行した後継の印(次の要求の`token_ref`と一致する) |
 | presented_state | varchar(16)・null可 | 提示された行の状態。`active`・`rotated`(使用済み)・`revoked`・`expired`(期限切れ。行は見ていない)・`unknown`(行が無い) |
-| seconds_since_used | decimal(12,3)・null可 | `rotated`のとき、その行が入れ替えられてから経った秒。`used_at`は秒精度のため、小数部は目安 |
+| seconds_since_used | decimal(12,3)・null可 | `rotated`のとき、その行が毎回更新で替わってから経った秒。`used_at`は秒精度のため、小数部は目安 |
 | inflight_same_token | smallint・null可 | 受信時に、同じ`token_ref`の処理中の要求の数(自分を除く。60秒のキャッシュで数える。取れなければnull) |
 | remote_ip | varchar(45)・null可 | 接続元のアドレス(`REMOTE_ADDR`) |
 | forwarded_for | varchar(255)・null可 | `X-Forwarded-For` の先頭1つ |
@@ -1349,6 +1346,7 @@ DCR(`POST /oauth/register`)の成功(201)と拒否(400)は、`mcp_audit_logs` �
 - `requested_*` は要求された値(英字・数字・`_,:.-` 以外の文字は捨てる。`requested_auth` は40文字、`requested_grants` は80文字まで)。
   `granted_*` は応答で付与した値(DCRは公開クライアントだけを作るため、`granted_auth` は常に `none`)。拒否のときの `granted_*` は付与する予定の値で、クライアントは作られていない。
 - シークレット・リクエスト本文・redirect URIの全体は残さない。`client_name`・`redirect_host`・成功のときの `client_id` は、既存の列に入る。
+- リダイレクトURLが形式の検証に違反する要求は拒否される(許可オリジンの判定は無い)。
 - 要求が `client_secret_basic`・`client_secret_post`・`private_key_jwt` でも登録は通る(RFC 7591 §3.2.1。応答は `none`)。要求と応答が違うのは正常。
 
 ```sql
@@ -1387,7 +1385,7 @@ curl -I https://example.com/flow-office/                                  # 200 
 curl    https://example.com/flow-office/api/onboarding/status             # 200 JSON (backend)
 curl -I https://example.com/flow-office/api/api-docs                      # 200 (Swagger UI)
 curl    https://example.com/.well-known/oauth-protected-resource/flow-office/mcp   # 200 JSON(resourceがMCP URLと一致すること)
-curl    https://example.com/.well-known/oauth-authorization-server/flow-office/mcp # 200 JSON(S256のみ。DCR無効: registration_endpointが無い / DCR有効: registration_endpointがある)
+curl    https://example.com/.well-known/oauth-authorization-server/flow-office/mcp # 200 JSON(S256のみ。`registration_endpoint`がある。DCRは常に有効)
 curl -I -X POST https://example.com/flow-office/mcp/                      # 401 + WWW-Authenticate(トークン無し。404/405/500ではないこと)
 ```
 
@@ -1552,6 +1550,11 @@ SELECT COUNT(*) FROM stored_events
 WHERE event_class = 'application_integration.registered' AND event_properties NOT LIKE '%"clientId":"%';
 ```
 
+```sql
+-- 旧の権限キーの行(参照マスタ permissions。デプロイ後はmigrationで改名され0件になる)
+SELECT code FROM permissions WHERE code LIKE 'mcp\\_client.%';
+```
+
 あわせて、デプロイ前(旧コード)に、管理画面の運用コマンド「データの作り直し」(`read-models:rebuild`)を試し実行し、差分が0であることを基準として記録しておく
 (移行コマンドは、リビルド後に他の表が変わると停止するため、既存のドリフトがあると止まる)。
 
@@ -1563,11 +1566,12 @@ WHERE event_class = 'application_integration.registered' AND event_properties NO
 - **本実行**(`--execute`): 試し実行のスナップショットを使い(mcpには接続しない)、実行前にバックアップ表 `stored_events_backup_oauth_trust_YYYYmmddHHMMSS` を作り、1トランザクションで旧イベントを新イベントへ作り直し、Projectorをリビルドする。成功後にスナップショットを消す。対象が無い(移行済み)場合は「対象なし」で何も変えない(冪等)。**本番の本実行は、ユーザーの許可を得てから行う**。
 - 移行の方針は「現在の状態をそのまま引き継ぐ」: 旧で実効信頼済み(事前登録・クライアントの認定・全URLが認定済み接続先のどれか)なら新も信頼済み、そうでなければ未信頼。移行前後の判定は検証で突き合わされ、一致しなければ停止する。旧で解除されたが接続先の認定などで信頼済みのままだったクライアントは、解除の記録を移さない。
 - 停止条件(何も変更しない): mcpに接続できない・スナップショットが無い(本実行)・スナップショット後に関係イベントが増えた・未知の旧イベントがある・新旧のイベントが混在している・リビルド後に`oauth_client_states`・`oauth_auto_trust_rules`以外の表が変わる・移行後の判定が旧の実効判定と一致しない。mcpに居ない孤児のクライアントは、件数を診断に出して続行する。
+- 権限キーの改名(`mcp_client.manage`→`oauth_client.manage`・`mcp_client.trust`→`oauth_client.trust`)は、この移行コマンドでは行わない。権限キーの文字列はイベントに無く(`role.permissions_changed`などは権限の整数IDで記録する)、カタログの参照マスタ`permissions`の行だけが持つため、IDを保つmigration `2026_12_28_000060_rename_mcp_client_permissions_to_oauth_client`が、デプロイの`migrate`で自動的に改名する(`access-control:sync-catalog`はmigrateのあと)。付与イベントの作り直しは不要。デプロイ後は10.1の`SELECT code FROM permissions WHERE code LIKE 'mcp\\_client.%'`が0件になることを確かめる。
 - 実行中は全APIがメンテナンス扱い(503)になる。
 
 デプロイの順:
 
-1. 配備する(新コードと migration `2026_12_28_000010`〜`000040`。`000040` が旧3表を削除するが、移行は旧イベントだけを読み旧表は読まない)。
+1. 配備する(新コードと migration `2026_12_28_000010`〜`000040`・`000060`(権限キーの改名)。`000040` が旧3表を削除するが、移行は旧イベントだけを読み旧表は読まない)。
 2. 管理画面で試し実行し、件数と停止条件を確認する。
 3. ユーザーの許可を得て本実行する。
 4. 管理画面の「データの作り直し」(`read-models:rebuild`)を試し実行し、差分が0であることを確認する。
@@ -1587,7 +1591,7 @@ WHERE event_class = 'application_integration.registered' AND event_properties NO
 OAuth2クライアントの状態と自動信頼ルールは、管理画面「OAuth2クライアント」の2つのタブで確認する。SQLで確かめるときは次のとおり(読み取りのみ)。
 
 ```sql
--- OAuth2クライアントの信頼・ブロック・更新用の鍵の扱い(信頼の根拠は trust_basis)
+-- OAuth2クライアントの信頼・ブロック・リフレッシュトークンの更新方式(信頼の根拠は trust_basis)
 SELECT client_id, client_name, trusted, trust_basis, blocked, refresh_token_policy,
        trusted_changed_by_user_name, trusted_changed_at, recorded_at
 FROM oauth_client_states
@@ -1602,15 +1606,15 @@ ORDER BY created_at;
 
 - 新しいリダイレクトURLでOAuth2クライアントが初めて記録されると、そのURLの**未信頼のルール(`source=auto`)が自動で作られる**。管理者は、管理画面の「自動信頼ルール」で、この行を見つけて初期の信頼を決める(「信頼済み」にすると、以後そのURLで新しく登録されるOAuth2クライアントが信頼済みで作られる)。すでに記録されたOAuth2クライアントの信頼は変わらない。
 - 管理者以外の利用者も、許可画面・「API・MCP連携」画面から、自分が関わるOAuth2クライアントを信頼・信頼解除できる。変更した人・日時は`oauth_client_states`と監査ログ(`stored_events`の`oauth_client.trusted`・`oauth_client.untrusted`)に残る。
-- ブロックは管理者が管理画面から行う(`oauth_client.blocked`)。ブロックは`client_id`単位で、DCRで新しい`client_id`ができるAIアプリは止まらない。止めるには、自動信頼ルールを削除する(または初期の信頼を未信頼に戻す)・信頼済みで作られたOAuth2クライアントを信頼解除する・新しい`client_id`を個別にブロックする(docs/25 UC-I005)。
+- ブロックは管理者が管理画面から行う(`oauth_client.blocked`)。ブロックは`client_id`単位で、DCRは常に有効で、新しい`client_id`ができるAIアプリは止まらない。止めるには、自動信頼ルールを削除する(または初期の信頼を未信頼に戻す)・信頼済みで作られたOAuth2クライアントを信頼解除する・新しい`client_id`を個別にブロックする(docs/25 UC-I005)。
 
 ### 10.5 Museの設定の手順
 
 Museは接続のたびに新しい`client_id`ができる(DCR)。次の順で設定する。
 
 1. Museを接続する。初めての接続で、リダイレクトURL `https://agent.meta.ai/api/hatch/oauth/callback` の未信頼のルールが自動で作られる(最初に作られたOAuth2クライアントは未信頼)。
-2. 管理画面「OAuth2クライアント」→「自動信頼ルール」で、そのルールの初期の信頼を「信頼済み」、初期の更新用の鍵を「入れ替えない」に変える。
-3. Museを再接続する。新しく登録されたOAuth2クライアントが、信頼済み・入れ替えないで作られる(最初のOAuth2クライアントは、利用者または管理者が個別に信頼する)。
+2. 管理画面「OAuth2クライアント」→「自動信頼ルール」で、そのルールの初期の信頼を「信頼済み」、初期のリフレッシュトークンの更新方式を「固定」に変える。
+3. Museを再接続する。新しく登録されたOAuth2クライアントが、信頼済み・固定で作られる(最初のOAuth2クライアントは、利用者または管理者が個別に信頼する)。
 4. 次の確認SQLで、同じ`token_ref`の更新が続くことを確かめる(mcpのDB)。
 
 ```sql
@@ -1618,7 +1622,7 @@ SELECT created_at, token_ref, presented_state, new_token_ref
 FROM oauth_refresh_attempts
 ORDER BY id DESC
 LIMIT 10;
--- 期待: 同じ token_ref で presented_state=active・new_token_ref=NULL の行が続く(入れ替えなし)
+-- 期待: 同じ token_ref で presented_state=active・new_token_ref=NULL の行が続く(固定)
 ```
 
-**戻し方**: 該当のOAuth2クライアントの「更新用の鍵の扱い」を「入れ替える」に戻す(次の更新から入れ替わる)。自動信頼ルールの初期の更新用の鍵も「入れ替える」に戻すと、以後の新しいOAuth2クライアントも入れ替えになる。既存の連携は止まらない。
+**戻し方**: 該当のOAuth2クライアントの「リフレッシュトークンの更新方式」を「毎回更新」に戻す(次の更新から毎回更新になる)。自動信頼ルールの初期のリフレッシュトークンの更新方式も「毎回更新」に戻すと、以後の新しいOAuth2クライアントも毎回更新になる。既存の連携は止まらない。

@@ -191,7 +191,7 @@ function authValue(permissions: string[]): AuthContextValue {
   return { user, status: 'authenticated', login: fn(), completeLogin: fn(), applySession: fn(), logout: fn() }
 }
 
-function withSeeded(data: OAuthClient[], ruleList: OAuthAutoTrustRule[], permissions = ['mcp_client.manage', 'mcp_client.trust']) {
+function withSeeded(data: OAuthClient[], ruleList: OAuthAutoTrustRule[], permissions = ['oauth_client.manage', 'oauth_client.trust']) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } })
   queryClient.setQueryData(['oauth-clients'], { data })
   queryClient.setQueryData(['oauth-auto-trust-rules'], { data: ruleList })
@@ -226,9 +226,9 @@ export const Empty: Story = {
   render: withSeeded([], []),
 }
 
-/** mcp_client.manage のみ: ブロックの操作は出ない。 */
+/** oauth_client.manage のみ: ブロックの操作は出ない。 */
 export const WithoutTrustPermission: Story = {
-  render: withSeeded(clients, rules, ['mcp_client.manage']),
+  render: withSeeded(clients, rules, ['oauth_client.manage']),
 }
 
 /** 自動信頼ルールのタブ。 */

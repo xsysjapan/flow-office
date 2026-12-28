@@ -124,24 +124,6 @@ describe("AdminLayout", () => {
     expect(screen.getByRole("link", { name: "採番ルール設定" })).toBeInTheDocument();
   });
 
-  it("shows AI連携の設定 for a user with system_settings.read", () => {
-    renderLayout({ ...mockUser, effective_features: ["administration.settings"], effective_permissions: ["system_settings.read"] });
-
-    expect(screen.getByRole("link", { name: "AI連携の設定" })).toBeInTheDocument();
-  });
-
-  it("shows AI連携の設定 without the mcp_client.manage permission (the link to the OAuth2 client screen is page-level only)", () => {
-    renderLayout({ ...mockUser, effective_features: ["administration.settings"], effective_permissions: ["system_settings.read", "audit_log.view"] });
-
-    expect(screen.getByRole("link", { name: "AI連携の設定" })).toBeInTheDocument();
-  });
-
-  it("hides AI連携の設定 without the system_settings.read permission", () => {
-    renderLayout({ ...mockUser, effective_features: ["administration.settings"], effective_permissions: ["audit_log.view", "mcp_client.trust"] });
-
-    expect(screen.queryByRole("link", { name: "AI連携の設定" })).not.toBeInTheDocument();
-  });
-
   it("shows 連携管理 for a user with the integration.manage permission", () => {
     renderLayout({ ...mockUser, effective_features: ["administration.settings"], effective_permissions: ["integration.manage"] });
 

@@ -20,7 +20,7 @@ class AutoTrustRulePolicyTest extends TestCase
     private const B = 'https://agent.meta.ai/api/other/callback';
 
     /**
-     * @param  array<string, array{0: bool, 1: string}>  $spec  URL => [初期の信頼, 初期の更新用の鍵]
+     * @param  array<string, array{0: bool, 1: string}>  $spec  URL => [初期の信頼, 初期のリフレッシュトークンの更新方式]
      * @return Collection<string, OAuthAutoTrustRule>
      */
     private function rules(array $spec): Collection

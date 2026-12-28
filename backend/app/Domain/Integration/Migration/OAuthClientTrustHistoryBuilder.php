@@ -24,14 +24,14 @@ use Illuminate\Support\Collection;
  * 行は `['id' => int, 'aggregate_uuid' => ?string, 'event_class' => string, 'properties' => array, 'created_at' => string, 'meta_created_at' => ?string]`。
  *
  * 変換規則(旧→新):
- * - mcp_client.registered -> oauth_client.registered(certify -> trusted。更新用の鍵は移行後のルールの評価)
+ * - mcp_client.registered -> oauth_client.registered(certify -> trusted。リフレッシュトークンの更新方式は移行後のルールの評価)
  * - (registeredが無いクライアントの最初の旧イベントの位置) -> oauth_client.recorded(事前登録=pre_registered信頼済み。それ以外は移行後のルールの評価)
  * - mcp_client.updated -> oauth_client.updated / mcp_client.deleted -> oauth_client.deleted
  * - mcp_client.trusted / untrusted -> oauth_client.trusted / untrusted(basis=migrated。状態が変わらないものは作らない)
  * - 移行後の信頼が旧い規則の実効判定(事前登録 または クライアントの認定 または 全URLが認定済みの接続先)と違うクライアントには、
  *   差を埋める oauth_client.trusted / untrusted(basis=migrated)を、そのクライアントの集約の最後に足す(現在の状態をそのまま引き継ぐ)
  * - mcp_client.trust_requested -> 作らない(取り下げはワークフロー側)
- * - mcp_destination.trusted -> oauth_auto_trust_rule.registered(initialTrusted=true・source=migrated。更新用の鍵は同じ信頼の期間の最後の値)
+ * - mcp_destination.trusted -> oauth_auto_trust_rule.registered(initialTrusted=true・source=migrated。リフレッシュトークンの更新方式は同じ信頼の期間の最後の値)
  * - mcp_destination.untrusted -> oauth_auto_trust_rule.deleted / mcp_destination.refresh_policy_changed -> registeredに畳む
  * - ルールの無いクライアントのURL -> oauth_auto_trust_rule.registered(initialTrusted=false・source=auto)
  * - application_integration.registered: isClientVerified -> preRegistered(payloadの書き換え)
@@ -398,7 +398,7 @@ final class OAuthClientTrustHistoryBuilder
     }
 
     /**
-     * 接続先の履歴をルールに畳む。信頼のたびに registered、解除で deleted。更新用の鍵は、同じ信頼の期間の最後の値。
+     * 接続先の履歴をルールに畳む。信頼のたびに registered、解除で deleted。リフレッシュトークンの更新方式は、同じ信頼の期間の最後の値。
      *
      * @param  list<array<string, mixed>>  $destinationRows
      * @param  list<PlannedEvent>  $planned

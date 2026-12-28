@@ -12,7 +12,7 @@ use Spatie\EventSourcing\EventHandlers\Reactors\Reactor;
 
 /**
  * OAuth2クライアントが記録・登録されたとき(`oauth_client.recorded`・`oauth_client.registered`)、そのリダイレクトURLの各々に自動信頼ルールが
- * 無ければ、未信頼(初期の信頼=未信頼・更新用の鍵=入れ替える)のルールを自動作成する(`EnsureOAuthAutoTrustRule`。source=`auto`。
+ * 無ければ、未信頼(初期の信頼=未信頼・リフレッシュトークンの更新方式=毎回更新)のルールを自動作成する(`EnsureOAuthAutoTrustRule`。source=`auto`。
  * docs/changesets/20261227-oauth-client-trust 論点2)。同期・1トランザクション(原則15・17)。すでにルールのあるURLは何もしない(冪等)。
  *
  * ルールの名前はクライアントが名乗った名前(自己申告)。規則に合わないURL(検証に失敗するもの)はルールを作らず飛ばす

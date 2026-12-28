@@ -15,7 +15,7 @@ use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Validation\ValidationException;
 
 /**
- * 自動信頼ルールを登録する。権限(`mcp_client.trust`)は本人の全社の権限で判定する。URLは検証して正規化し、キー(rule_id)を決めてから記録する。
+ * 自動信頼ルールを登録する。権限(`oauth_client.trust`)は本人の全社の権限で判定する。URLは検証して正規化し、キー(rule_id)を決めてから記録する。
  * すでにあるURL(自動作成を含む)は422(項目`redirect_url`。一覧で初期設定を変えてもらう)。
  *
  * 戻り値は登録したルールのキー(rule_id)。

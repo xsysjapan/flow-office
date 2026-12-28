@@ -19,7 +19,7 @@ class EffectiveAccessController extends Controller
         path: '/access/me',
         operationId: 'access.me',
         summary: '自分の実効Feature・Permission・現在のトークンのスコープを取得する',
-        description: '`token_scopes`は現在のトークンのability。通常のログイン(フルアクセス)は`["*"]`、連携の限定トークンはその許可する操作の配列。MCPは実行時にこれで許可を照合する。`refresh_token_policy`は、MCP連携のトークンのときだけ値が入る(それ以外は null)。`rotate`=更新のたびにリフレッシュトークンを入れ替える(既定)、`reuse`=入れ替えない(OAuth2クライアントの更新用の鍵の扱い。規格から外れる例外。設定の変更は次の更新から効く。クライアントが未記録のものは`rotate`。client_idが無い旧い連携は null。機密クライアントは、mcp側が常に入れ替えない)。',
+        description: '`token_scopes`は現在のトークンのability。通常のログイン(フルアクセス)は`["*"]`、連携の限定トークンはその許可する操作の配列。MCPは実行時にこれで許可を照合する。`refresh_token_policy`は、MCP連携のトークンのときだけ値が入る(それ以外は null)。`rotate`=更新のたびにリフレッシュトークンを毎回更新(既定)、`reuse`=固定(OAuth2クライアントのリフレッシュトークンの更新方式。規格から外れる例外。設定の変更は次の更新から効く。クライアントが未記録のものは`rotate`。client_idが無い旧い連携は null。機密クライアントは、mcp側が常に固定)。',
         tags: ['認証'],
         responses: [
             new OA\Response(response: 200, description: 'features・permissions・global_permissions・explanation・token_scopes・refresh_token_policy(rotate|reuse|null)'),

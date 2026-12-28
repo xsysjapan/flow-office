@@ -63,29 +63,12 @@ return [
     ],
 
     /*
-     * DCR(動的クライアント登録, RFC 7591)。既定は無効。
-     * redirect_domains は DCR で許可するredirect URIのオリジン。前方一致で、各エントリの末尾に'/'が付けて比較される。
-     * 環境変数 MCP_REDIRECT_DOMAINS が「未設定(null)」のときは既定のオリジン(主要AIサービス)を使い、
-     * 設定されているとき(空文字を含む)はその値だけを使う(空文字=許可なし)。'*'・http://(localhost除く)・パス付きは
-     * 運用の入力(setup-mcp-env)で拒否する。laravel/mcp の既定は '*' (全開放)のため、ここで必ず上書きする。
-     * env() は config ファイル内でのみ使う(config:cache 後は config ファイル以外の env() が null を返すため)。
+     * DCR(動的クライアント登録, RFC 7591)は常に有効で、許可するredirect URIのオリジンは設けない(任意のhttps URL)。
+     * redirect URIの形式の検証は RegisterClientController が ClientRegistrar の規則(https・localhostのみhttp・
+     * フラグメント不可・件数・重複)で行う。laravel/mcp の標準コントローラは redirect_domains に '*' があると
+     * オリジンの照合を省くので、ここは固定の '*' とする(設定・環境変数では変えない)。
      */
-    'dcr_enabled' => (bool) env('MCP_DCR_ENABLED', false),
-    'redirect_domains' => (function (): array {
-        $defaults = [
-            'https://claude.ai',
-            'https://claude.com',
-            'https://chatgpt.com',
-            'https://agent.meta.ai',
-        ];
-        $configured = env('MCP_REDIRECT_DOMAINS');
-
-        if ($configured === null) {
-            return $defaults;
-        }
-
-        return array_values(array_filter(array_map('trim', explode(',', (string) $configured))));
-    })(),
+    'redirect_domains' => ['*'],
     'custom_schemes' => [],
 
     /*

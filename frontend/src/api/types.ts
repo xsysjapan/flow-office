@@ -1826,13 +1826,13 @@ export interface McpLinkRequest {
   cancel_url: string;
 }
 
-/** 更新用の鍵(リフレッシュトークン)の扱い。rotate=入れ替える(既定)、reuse=入れ替えない。 */
+/** リフレッシュトークンの更新方式。rotate=毎回更新(既定)、reuse=固定。 */
 export type OAuthRefreshTokenPolicy = 'rotate' | 'reuse';
 
 /** 信頼の根拠。rule=自動信頼ルール、pre_registered=事前登録、admin_registered=管理者の登録、manual=人の操作、migrated=移行、none=根拠なし(未信頼)。 */
 export type OAuthTrustBasis = 'rule' | 'pre_registered' | 'admin_registered' | 'manual' | 'migrated' | 'none';
 
-/** OAuth2クライアントの状態(信頼・ブロック・更新用の鍵の扱い)。 */
+/** OAuth2クライアントの状態(信頼・ブロック・リフレッシュトークンの更新方式)。 */
 export interface OAuthClientState {
   client_id: string;
   client_name: string;
@@ -1845,7 +1845,7 @@ export interface OAuthClientState {
   rule_snapshots: { redirect_url: string; label: string }[];
   blocked: boolean;
   refresh_token_policy: OAuthRefreshTokenPolicy;
-  /** 機密クライアントは常に入れ替えない。不明はnull。 */
+  /** 機密クライアントは常に固定。不明はnull。 */
   is_confidential: boolean | null;
   trusted_changed_by_name: string | null;
   trusted_changed_at: string | null;
@@ -1893,7 +1893,7 @@ export interface OAuthClient {
   registration_type: OAuthClientRegistrationType;
   /** 登録の経路。dcr=自動(DCR)、admin=管理画面の登録、pre_registered=事前登録(CLI等)。 */
   registered_via: OAuthClientRegisteredVia;
-  /** 信頼・ブロック・更新用の鍵の扱い。 */
+  /** 信頼・ブロック・リフレッシュトークンの更新方式。 */
   client_state: OAuthClientState;
   /** このアプリで連携中(有効・無効)の連携数。 */
   integration_count: number;

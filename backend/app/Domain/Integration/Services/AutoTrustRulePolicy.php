@@ -12,9 +12,9 @@ use Illuminate\Support\Collection;
 /**
  * 自動信頼ルールの評価(docs/changesets/20261227-oauth-client-trust 仕様確定事項B.6)。OAuth2クライアントを初めて記録するときの初期状態を決める。
  *
- * - 事前登録のクライアント(mcpの署名クレームverified)は、ルールに関係なく信頼済み(根拠`pre_registered`・更新用の鍵は入れ替える)。
+ * - 事前登録のクライアント(mcpの署名クレームverified)は、ルールに関係なく信頼済み(根拠`pre_registered`・リフレッシュトークンの更新方式は毎回更新)。
  * - そうでなく、リダイレクトURLが空でなく、全てのURLに、初期の信頼=信頼済みのルールがあれば信頼済み(根拠`rule`)。
- *   更新用の鍵は、全てのURLのルールが`reuse`のときだけ`reuse`、それ以外は`rotate`。
+ *   リフレッシュトークンの更新方式は、全てのURLのルールが`reuse`のときだけ`reuse`、それ以外は`rotate`。
  * - それ以外(ルールなし・一部のURLが未信頼のルール・規則に合わないURLを含む)は未信頼(根拠`none`・`rotate`)。
  *
  * 評価(`evaluate`)は、ルール一覧を渡せば何も読まない純粋関数。`initialStateFor`はルールのReadModelを読むだけで、何も書かない

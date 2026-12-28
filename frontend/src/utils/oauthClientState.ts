@@ -1,12 +1,12 @@
 import type { OAuthClientState, OAuthRefreshTokenPolicy, OAuthTrustBasis } from '../api/types'
 
-/** 「入れ替えない」を選んだとき・表示するときの警告。管理画面・許可画面・API・MCP連携で同じ文言を使う。 */
+/** 「固定」を選んだとき・表示するときの警告。管理画面・許可画面・API・MCP連携で同じ文言を使う。 */
 export const REUSE_POLICY_WARNING =
-  'このOAuth2クライアントを使う全員に適用されます。アプリが新しい更新用の鍵を保存しない場合にだけ使ってください。鍵が漏れると、30日間、気づかずに使われる恐れがあります。'
+  'このOAuth2クライアントを使う全員に適用されます。アプリが新しいリフレッシュトークンを保存しない場合にだけ「固定」を使ってください。リフレッシュトークンが漏れると、30日間、気づかずに使われる恐れがあります。'
 
-/** 自動信頼ルールの初期の更新用の鍵を「入れ替えない」にするときの警告。 */
+/** 自動信頼ルールの初期の更新方式を「固定」にするときの警告。 */
 export const RULE_REUSE_POLICY_WARNING =
-  'このリダイレクトURLで新しく登録される全てのOAuth2クライアントに適用されます。アプリが新しい更新用の鍵を保存しない場合にだけ使ってください。鍵が漏れると、30日間、気づかずに使われる恐れがあります。'
+  'このリダイレクトURLで新しく登録される全てのOAuth2クライアントに適用されます。アプリが新しいリフレッシュトークンを保存しない場合にだけ「固定」を使ってください。リフレッシュトークンが漏れると、30日間、気づかずに使われる恐れがあります。'
 
 /** 自動信頼ルールの注意書き。ルールが使われるタイミングと、すでに登録されたOAuth2クライアントに影響しないことを書く。 */
 export const RULE_NOTICE =
@@ -31,17 +31,17 @@ export function blockLabel(blocked: boolean): 'ブロック中' | '通常' {
 }
 
 /**
- * 更新用の鍵の扱いの表示名。機密クライアントは常に入れ替えない(設定は変えられない)ので「入れ替えない(機密)」。
+ * リフレッシュトークンの更新方式の表示名。機密クライアントは常に固定(設定は変えられない)ので「固定(機密)」。
  * 値が不明なときはそのまま返す(新しい値がAPIに増えても画面が壊れない)。
  */
 export function refreshPolicyLabel(policy: OAuthRefreshTokenPolicy, isConfidential: boolean | null = null): string {
-  if (isConfidential === true) return '入れ替えない(機密)'
-  if (policy === 'reuse') return '入れ替えない'
-  if (policy === 'rotate') return '入れ替える'
+  if (isConfidential === true) return '固定(機密)'
+  if (policy === 'reuse') return '固定'
+  if (policy === 'rotate') return '毎回更新'
   return String(policy)
 }
 
-/** 更新用の鍵の扱いを注意の色で見せるか(入れ替えない)。 */
+/** リフレッシュトークンの更新方式を注意の色で見せるか(固定)。 */
 export function isReusePolicy(policy: OAuthRefreshTokenPolicy, isConfidential: boolean | null = null): boolean {
   return policy === 'reuse' || isConfidential === true
 }
