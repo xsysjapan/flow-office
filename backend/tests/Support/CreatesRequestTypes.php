@@ -70,8 +70,8 @@ trait CreatesRequestTypes
     }
 
     /**
-     * 移行前の旧形式(連番の整数ID・作成イベントなし)の申請種別の行を直接書く。events:migrate-request-types を確かめる
-     * テストだけで使う(通常のテストは createRequestType を使う)。
+     * 移行前の旧形式(連番の整数ID・作成イベントなし)の申請種別の行を直接書く。作り直しの保護の検査
+     * (RequestTypeRebuildTest)だけで使う(通常のテストは createRequestType を使う)。
      *
      * @param  array<string, mixed>  $attributes
      */

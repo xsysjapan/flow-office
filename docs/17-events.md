@@ -71,7 +71,7 @@
 
 - `request_type.created` → `RequestTypeCreated`(code・name・description・formSchema・requiresAttachment・attachmentMaxSizeKb・attachmentAllowedExtensions・eligibleRoleCodes・requiresBackofficeTask・backofficeTaskType・backofficeDepartment・allowedStatusTransitions・isActive の全項目。`export_amount_field`は持たない)。集約IDは`uuid5(NAMESPACE_URL, 'request-type:'.code)`(Handlerが`RequestTypeIds::uuid(code)`で決める)。同じ`code`の再作成は`DomainRuleException`(API 422)。
 - `request_type.updated` → `RequestTypeUpdated`(同じ全項目。省略された項目は集約の現在値を書く。差分にしない。無効化・有効化は`isActive`の更新)。`code`は変更できない(変更は拒否される)。`RequestTypeProjector`が`request_types`を作る。
-- `workflow_request.drafted` (`requestTypeId`は申請種別のUUID文字列(`uuid5(code)`)。過去のイベントの整数は運用コマンド`events:migrate-request-types`でUUIDに書き換える(docs/27 3.17)。任意項目`resubmissionOf`: 「申請し直す」で作った新しい申請の元(差戻しされたワークフローID)。
+- `workflow_request.drafted` (`requestTypeId`は申請種別のUUID文字列(`uuid5(code)`)。過去のイベントの整数はUUIDに書き換え済み(運用コマンド`events:migrate-request-types`。実行済みのため廃止。docs/27 3.17)。任意項目`resubmissionOf`: 「申請し直す」で作った新しい申請の元(差戻しされたワークフローID)。
   既定null。差戻しは最終の結果で同じワークフローは提出し直せないため、再申請は新しいワークフローになる。
   過去の「差戻し→同じワークフローで`workflow_request.submitted`」の並びは旧イベントとして読み続ける。10章 UC-W004)
   任意項目`backofficeTaskSettings`(既定null): 申請種別マスタを持つ申請の、バックオフィスの設定の**申請時点**の値
@@ -183,7 +183,7 @@
   汎用的な除外リストとして持つ)
 - `attendance_punch.recorded` (payloadに`isTimeSpecified`(?bool。既定null。時刻指定の区別。
   入口ごとの値は docs/07 UC-A012。過去イベントの`null`は旧データで判別できないこと。変更セット
-  20261224-punch-time-specified。過去の`recorded`は運用コマンド`attendance:backfill-punch-time-specified`で
+  20261224-punch-time-specified。過去の`recorded`は(運用コマンド`attendance:backfill-punch-time-specified`。実行済みのため廃止)
   `device:*`・`system`・`integration*`を`false`に作り直す。`source=web`は`punchedAt`の秒以下が全て0なら`true`、
   0でなければ`false`に作り直す)を追加。
   旧移行で、訂正の打刻に同じ内容の記録が重複して付いたもの(変更セット20261226-punch-duplicate-recorded-event)は、
@@ -282,7 +282,7 @@
 - `application_integration.token_reissued` (アクセストークンの再発行)
 - `application_integration.revoked` (連携の停止。`revokedByUserId`(操作者)と`reason`(nullable。停止の理由。
   `IntegrationRevocationReason`の許可値: `user`(本人)・`admin`(管理者)・`account_inactive`(利用者の退職・無効化。Reactor
-  `RevokeIntegrationsOnAccountDeactivatedReactor`と運用コマンド`integrations:revoke-for-inactive-accounts`)・`mcp_token_revoked`
+  `RevokeIntegrationsOnAccountDeactivatedReactor`。導入前の退職者の連携を停止した運用コマンド`integrations:revoke-for-inactive-accounts`は実行済みのため廃止)・`mcp_token_revoked`
   (mcpが連携を失効したことの通知)・`replaced`(再接続で旧連携を置き換え)・`unlinked`(期限切れまで交換されなかった)・
   `revoke_all`(運用コマンド`integrations:revoke-all-mcp`)・`client_deleted`(OAuth2クライアントの削除。`oauth_client.deleted`のReactor。
   変更セット 20261224-admin-oauth-client-management 決定6・R4)。以前のイベントにはこの項目が無くnullとして扱う。
@@ -507,8 +507,8 @@ AggregateIdは特別休暇の口座と同じく種類ごとの派生IDを使う�
   付与の確定後の未充当の消化の再計画(口座単位で1回の再計画につき1件)。承認済み(confirmed)で未充当が残る消化へ、
   確定済みの付与を利用日の昇順・同日は登録順・失効日の近い順(無期限は最後)に部分充当する。`usages`は充当できた消化ごとの内訳と、
   再計画後の残りの未充当(代入で反映)。Reactor(`AllocateUnallocatedUsagesOnCompensatoryGrantConfirmedReactor`)が
-  `compensatory_leave_account.grant_confirmed`を購読して発行する(`viaReactor`・冪等)。運用コマンド
-  `compensatory-leave:allocate-unallocated-usages`(試し実行が既定)からも発行する。
+  `compensatory_leave_account.grant_confirmed`を購読して発行する(`viaReactor`・冪等)。既存の未充当の再計画に使った運用コマンド
+  `compensatory-leave:allocate-unallocated-usages`は実行済みのため廃止した。
   `compensatory_leave_account.usage_designated`(申請時)・`usage_confirmed`(承認時)の項目は変更しない(申請中の消化は再計画の対象外)。
 - (`compensatory_leave_account.migrated`は削除。既存の付与・消化は作り直しで`compensatory_leave_account.*`に変換済み)
 

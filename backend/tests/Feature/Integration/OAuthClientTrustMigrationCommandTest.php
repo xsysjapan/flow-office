@@ -4,6 +4,7 @@ namespace Tests\Feature\Integration;
 
 use App\Domain\EventSourcing\CommandBus;
 use App\Domain\EventSourcing\Rebuild\ReadModelRebuilder;
+use App\Domain\Integration\Migration\OAuthClientTrustMigrator;
 use App\Domain\Integration\Services\ApplicationClientTrustPolicy;
 use App\Domain\Workflow\Commands\CancelWorkflowRequest;
 use App\Domain\Workflow\Commands\DraftWorkflowRequest;
@@ -304,26 +305,84 @@ class OAuthClientTrustMigrationCommandTest extends TestCase
 
         $this->assertSame($old, $this->oldCount());
         $this->assertSame($before, DB::table('stored_events')->orderBy('id')->get()->map(fn ($r) => (array) $r)->all());
+        // 続く本実行は(保存できなくても)取得した一覧で続けて成功し、警告が出る
         $this->artisan(self::COMMAND, ['--execute' => true])
-            ->expectsOutputToContain('スナップショットがありません')
-            ->assertFailed();
-        $this->assertSame($old, $this->oldCount());
+            ->expectsOutputToContain('本実行は取得した一覧で続けます')
+            ->assertSuccessful();
+        $this->assertSame(0, $this->oldCount());
     }
 
-    public function test_execute_requires_a_dry_run_snapshot_and_stops_when_events_increased(): void
+    public function test_execute_without_dry_run_fetches_the_list_and_succeeds(): void
     {
         $this->buildLegacyWorld();
         $this->fakeMcp();
-        $old = $this->oldCount();
+        Storage::disk('local')->assertMissing(OAuthClientTrustMigrator::SNAPSHOT_PATH);
 
-        $this->artisan(self::COMMAND, ['--execute' => true])->assertFailed();
-        $this->assertSame($old, $this->oldCount());
+        $this->artisan(self::COMMAND, ['--execute' => true])
+            ->expectsOutputToContain('試し実行がなかったため、実行時のmcpの一覧(6件)を使いました')
+            ->assertSuccessful();
+
+        $this->assertSame(0, $this->oldCount());
+        $this->assertTrue(OAuthClientState::query()->find(self::T)->trusted);
+        $this->assertNotNull(DB::table('stored_events')->where('event_class', 'oauth_client.recorded')->first());
+        Http::assertSentCount(1);
+    }
+
+    public function test_execute_refetches_the_list_when_events_increased_after_the_dry_run(): void
+    {
+        $this->buildLegacyWorld();
+        $this->fakeMcp();
 
         $this->artisan(self::COMMAND)->assertSuccessful();
         $this->old('mcp_client.trusted', self::U, ['clientId' => self::U, 'clientName' => 'U', 'redirectHost' => 'h', 'trustedByUserId' => $this->admin->id, 'trustedByUserName' => 'Admin'], '2026-12-11 09:00:00');
+        $this->artisan(self::COMMAND, ['--execute' => true])
+            ->expectsOutputToContain('試し実行のあとに関係するイベントが増えたため、実行時のmcpの一覧を取り直しました')
+            ->assertSuccessful();
+
+        $this->assertSame(0, $this->oldCount());
+        $this->assertTrue(OAuthClientState::query()->find(self::U)->trusted);
+        Http::assertSentCount(2);
+    }
+
+    public function test_execute_does_not_contact_mcp_when_the_snapshot_matches(): void
+    {
+        $this->buildLegacyWorld();
+        $this->fakeMcp();
+
+        $this->artisan(self::COMMAND)->assertSuccessful();
+        Http::assertSentCount(1);
+        $this->artisan(self::COMMAND, ['--execute' => true])->assertSuccessful();
+
+        Http::assertSentCount(1);
+        $this->assertSame(0, $this->oldCount());
+    }
+
+    public function test_execute_without_snapshot_stops_when_mcp_is_unreachable_without_changing_anything(): void
+    {
+        $this->buildLegacyWorld();
+        Http::fake(fn () => throw new ConnectionException('down'));
+        $old = $this->oldCount();
+        $before = DB::table('stored_events')->orderBy('id')->get()->map(fn ($r) => (array) $r)->all();
+
         $this->artisan(self::COMMAND, ['--execute' => true])->assertFailed();
-        $this->assertSame($old + 1, $this->oldCount());
+
+        $this->assertSame($old, $this->oldCount());
+        $this->assertSame($before, DB::table('stored_events')->orderBy('id')->get()->map(fn ($r) => (array) $r)->all());
         $this->assertSame(0, OAuthClientState::query()->count());
+    }
+
+    public function test_execute_continues_with_a_warning_when_the_snapshot_cannot_be_saved(): void
+    {
+        $this->buildLegacyWorld();
+        $this->fakeMcp();
+        Storage::disk('local')->put('oauth-client-trust-migration', 'blocker');
+
+        $this->artisan(self::COMMAND, ['--execute' => true])
+            ->expectsOutputToContain('スナップショットを保存できませんでした(保存先: ')
+            ->assertSuccessful();
+
+        $this->assertSame(0, $this->oldCount());
+        $this->assertTrue(OAuthClientState::query()->find(self::T)->trusted);
     }
 
     public function test_untrust_that_did_not_change_the_old_judgment_is_not_migrated(): void

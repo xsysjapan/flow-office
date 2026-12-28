@@ -95,20 +95,6 @@ class IntegrationDisabledRevocationTest extends TestCase
             ->count());
     }
 
-    public function test_the_inactive_account_command_revokes_disabled_integrations_of_retired_users(): void
-    {
-        $retired = User::factory()->create(['account_status' => 'active']);
-        $disabled = $this->register($retired, IntegrationClientType::API_CLIENT, '退職者の無効化中');
-        $this->disable($disabled, $retired);
-        $retired->update(['account_status' => 'retired']);
-
-        Artisan::call('integrations:revoke-for-inactive-accounts');
-        $this->assertSame('disabled', $this->rowOf($disabled)['status'], '試し実行では変えない');
-
-        Artisan::call('integrations:revoke-for-inactive-accounts', ['--execute' => true]);
-        $this->assertSame(['status' => 'revoked', 'revoked_reason' => IntegrationRevocationReason::ACCOUNT_INACTIVE], $this->rowOf($disabled));
-    }
-
     public function test_revoke_all_mcp_revokes_active_and_disabled_mcp_clients_but_not_api_clients(): void
     {
         $owner = User::factory()->create(['account_status' => 'active']);

@@ -658,8 +658,7 @@ A勤・B勤・C勤・休のような繰り返し周期を1つの働き方の中�
   `true`=利用者が時刻を指定して記録した打刻(`POST /attendance-punches`・訂正後の行・MCPの時刻指定)、
   `false`=押した瞬間の時刻の打刻(`/attendance/clock-in`等の打刻ボタン・端末・system)。
   `null`=旧データで判別できない(旧い自由記述の`source`の行)。`source=web`の過去の打刻は、`punchedAt`の秒以下が
-  全て0なら`true`、0でなければ`false`として運用コマンド`attendance:backfill-punch-time-specified`で
-  イベントを作り直して反映する。nullable にするのは、このNULLが「判別できない過去の行」を
+  全て0なら`true`、0でなければ`false`としてイベントを作り直して反映した(運用コマンド`attendance:backfill-punch-time-specified`。実行済みのため廃止)。nullable にするのは、このNULLが「判別できない過去の行」を
   表すため(推測で埋めない)。`is_offline`・`source`とは独立。画面は`true`の行だけに「時刻指定」を出す)
 - status (`active` / `corrected` / `deleted`。既定値 `active`。
   docs/07-usecases-attendance.md UC-A013/UC-A014)

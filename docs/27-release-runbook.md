@@ -800,40 +800,9 @@ V5(画面。1件ずつ): 有給の指定・承認・取消、年5日取得義務
 
 ### 3.17 申請種別のイベント化とIDのUUID化(変更セット `20261205-request-type-events`)のリリース手順
 
-申請種別(`request_types`)を、1種別=1集約のイベント(`request_type.created`・`.updated`)にし、IDを`uuid5(code)`のUUIDにする。
-スキーマ(マイグレーション)とデータ(運用コマンド)を分ける。**backendとfrontendは同じリリースで配置する**(APIの`id`が文字列になる)。
-
-1. **デプロイ前の確認(記録のため。0でも止まらない)**: 起票イベントのうち、`requestTypeId`が非nullで`requestTypeCode`がnullの件数。
-   `SELECT COUNT(*) FROM stored_events WHERE event_class='workflow_request.drafted' AND JSON_EXTRACT(event_properties,'$.requestTypeId') IS NOT NULL AND JSON_EXTRACT(event_properties,'$.requestTypeCode') IS NULL;`
-   (0でなくても、運用コマンドが`request_types`の「旧ID→code」で書き換えるので止まらない。)
-2. **マイグレーション**(`php artisan migrate --force`。`2026_12_05_000020_change_request_type_ids_to_uuid`): `request_types.id`・`workflow_requests.request_type_id`を
-   char(36)にし(外部キーは外して付け直す)、`export_amount_field`列を削除する。**行の値は変えない**(`request_types.id`は '1','2'… のまま。運用コマンドが対応に使う)。
-   `down()`は、UUIDの値が入った行があると失敗してよい(データが無い状態の往復はCI(`migrate-mysql`・`migrate-mysql57`)で通る)。
-3. **作り直しの保護**: 作成イベントの無い`request_types`の行がある間は、`read-models:rebuild`(試し実行を含む)が拒否される
-   (`ReadModelRebuilder::REQUEST_TYPES_GUARD_MESSAGE`。`request_types`を書くProjectorが配備された状態で作り直すと行が消えるため)。
-   ステップ4の実行の記録の後に、この検査・`MIGRATE_REQUEST_TYPES_COMMAND_NAME`・移行の実装(`RequestTypeEventMigrator`・`MigrateRequestTypesCommand`)を削除する。
-4. **運用コマンド`events:migrate-request-types`(管理画面の運用コマンド「申請種別のイベント化(移行)」)**:
-   - 本番の実行は**ユーザーの明示的な許可を得てから**行う。先に**試し実行**(既定。何も書き換えない)の結果(対象件数・旧ID→code→新しいIDの対応・問題)をユーザーに示す。
-   - 問題(`code`の欠落・重複、`request_types`に無い整数の`requestTypeId`、起票イベントの`requestTypeCode`と現在の`code`の食い違い)があれば、何も書かずに止まる(推測で補わない。原因を確認する)。
-   - 実行(`--execute`。実行中は全API 503のメンテナンス。日次バッチの時刻(1:00〜2:20)を避ける): (a) 過去の`workflow_request.drafted`の`requestTypeId`(整数)を、
-     `StoredEventCorrector`のREWRITEでUUIDに書き換える(バックアップ表`stored_events_backup_reqtypes_*`を作る)。(b) 1トランザクションで、作成イベントの無い行に
-     `request_type.created`を`RequestTypeAggregate`経由で末尾に追記し、ReadModelを作り直し、移行前後の`request_types`の内容(`id`・日時以外)と
-     `workflow_requests.request_type_id`の対応(旧整数→UUID)を検証する(合わなければ(b)を全て戻す)。(a)は(b)より前に確定するが、再実行しても同じ結果になる(2回目は「対象なし」)。
-     注意: 作成イベントの発生時刻は追記時刻になるため、`request_types.created_at`・`updated_at`は移行時刻になる(過去には挿入できない)。
-   - 実行の後に`read-models:rebuild --dry-run`で変更のあるテーブルが0件(差分0)であることを確かめる。
-5. **本番SQL(過去の手順)の注記**: 旧手順の`t.id = w.request_type_id`の結合は、この変更の前の形(整数のID)の履歴として残す。移行後は`request_types.id`・`workflow_requests.request_type_id`はともにUUID。
-
-#### 実行記録(本番)
-
-| 項目 | 記録 |
-|---|---|
-| 実行日時 | (未実施。ユーザーの明示的な許可の後に記入) |
-| 許可を得た日時・方法 | |
-| 試し実行の結果(対象件数・対応・問題) | |
-| 起票イベントの`requestTypeCode`がnullの件数(確認SQL) | |
-| 本実行の結果(書き換え件数・追記件数・バックアップ表の名前) | |
-| 実行後の`read-models:rebuild --dry-run`(変更のあるテーブル数) | |
-| 保護の検査・移行の実装を削除した日・コミット | |
+実施済み(本番で実行済み)。移行の運用コマンド`events:migrate-request-types`と、作り直しの保護(`REQUEST_TYPES_GUARD_MESSAGE`)は削除した
+(変更セット`20261227-oauth-client-trust`の追補「不要になったコマンドの削除」)。申請種別は、1種別=1集約のイベント(`request_type.created`・`.updated`)で、
+IDは`uuid5(code)`のUUIDである。旧手順の`t.id = w.request_type_id`の結合は、この変更の前の形(整数のID)の履歴であり、移行後はともにUUIDである。
 
 ### 3.18 承認・差戻しを共通の承認APIに統一する(変更セット `20261205-approval-api-unification`)のリリース手順
 
@@ -876,29 +845,6 @@ WHERE m.status = 'submitted'
 | 配置の日時(backend・frontend の同時配置) | |
 | 作り直しの実行日時・`--dry-run` の結果 | |
 | 作り直し後の2つのSQLの件数(経費・月次) | |
-
-### 3.19 打刻の時刻指定の区別(変更セット `20261224-punch-time-specified`)のリリース手順
-
-- 手順: マイグレーション(`attendance_punches.is_time_specified` の列追加。データは補正しない)→ 配備 →
-  管理画面の運用コマンド「打刻の時刻指定の区別(過去データの作り直し)」(`attendance:backfill-punch-time-specified`)で
-  試し実行 → 結果の確認と本番実行の許可 → 管理画面で実行 → 2回目の試し実行で「対象なし」。
-- 試し実行の出力: 訂正=true・web の記録(秒0なら true、秒ありなら false)・端末/system/integration=false・判別できない旧値
-  (`ic_card`・`mobile`等)は変更しない、の件数と、入力元(source)別の一覧、`web` で秒0の件数。判別できない旧値の一覧を確認してから本実行する。
-- 本実行: バックアップ表(`stored_events_backup_punch_time_<日時>`)を作り、`stored_events` の対象イベントに `isTimeSpecified` を書き込み、
-  ReadModel を作り直して検証する(打刻以外のテーブルが変わらないこと、打刻の行の内容が変わらないことを確かめる)。
-  実行中は全利用者がメンテナンス中(全API 503)になる。日次バッチの時刻(1:00〜2:20)を避けること。
-- 本番の実行はユーザーの明示的な許可を得てから。実行の記録は管理画面の `admin_command_runs` に残る。
-- 検査で止まったとき: 出力の診断(変わったテーブル・行ID・違った列の名前。値は出ない)を確認する。`stored_events` は書き換え済み
-  (バックアップ表あり)のままで、再実行すると書き換えは行わず、作り直しと検証だけが行われる。
-- 重複して記録された打刻のイベントの取り除き(変更セット `20261226-punch-duplicate-recorded-event`): 訂正(`attendance_punch.corrected`)が
-  作る打刻に、同じ利用者・打刻種別・打刻日時の記録(版1・その打刻のイベントがこの1件だけ)が後から付いている場合は、その記録を
-  `stored_events` から取り除く(バックアップ表と補正ログ `stored_event_corrections` に残る。訂正と元の記録は残す)。条件の一部だけ
-  合うものは取り除かず、イベントidと打刻IDを示して止める。取り除くのはこの補正だけ。
-- 試し実行の出力: 「重複して記録された打刻のイベント(取り除く): N件」と、対象のイベントidと打刻ID・訂正のイベントid。
-  0件のときも出る。試し実行は補正後の構成を仮定して作り直してからロールバックするため、データは変わらない。
-  「本実行すると、操作した利用者が想定と違う打刻があるため止まります。」が出たら、打刻ID・期待値(訂正した利用者)・実際の値を確認する。
-  本実行は、作り直し後に行が無ければ「打刻 {id} が作り直し後に見つかりません」、行はあるが利用者が違えば
-  「…actor_user_id が想定と違います(期待: …、実際: …)」で止まる(作り直しは戻る)。
 
 ## 4. frontend/ のデプロイ手順
 
@@ -987,8 +933,7 @@ backend/の`.env`にも`MCP_LINK_REQUEST_KEY`・`MCP_LINK_SHARED_SECRET`(mcp/と
     - **デプロイ順序は backend を先**にする。mcpの失効通知(`POST /integrations/mcp-link/revoke`)は、backendが未デプロイだと404になるが、
       mcp側は404を再送対象として`pending_integration_revocations`に残すため失効自体は止まらない。ただし通知が届くまで連携一覧は「有効」のままになる。
       backendのデプロイ後にmcpをデプロイし、§7の疎通確認で通知が届くことを確かめる。
-    - **backendの運用コマンド(初回のみ・管理画面の運用コマンドから実行)**: `integrations:revoke-for-inactive-accounts`。既定は試し実行(何も変えない)。
-      内容を確認してから`--execute`で実行する。退職・無効化済みで連携が`active`のまま残るものだけを停止する。再実行しても変化しない(冪等)。
+    - 退職・無効化済みで連携が`active`のまま残るものを停止する初回のみの運用コマンド(`integrations:revoke-for-inactive-accounts`)は、実行済みのため廃止した。
     - **mcpの再送コマンド**: `mcp:retry-revocation-notices`(5分ごとにスケジュール)。送れなかった通知は12回まで再送し、上限で破棄してログに残す。
     - **既知の限界**: (a) 通知の欠落(mcpのDBの消失・破棄後)、(b) リフレッシュトークンの自然失効(失効の判定をしないまま期限が切れた連携は通知されない)、
       (c) `PruneClients`・`cascadeOnDelete`で`mcp_user_backend_tokens`の行が消えた場合は、backendの連携が`active`のまま残りうる。
@@ -1197,7 +1142,7 @@ mcpを先に上げると、backendがまだ`error_code`を返さず、退職者�
 退職・無効化(`account_status`が`active`・`leave`以外)は、backendのReactor(`RevokeIntegrationsOnAccountDeactivatedReactor`)が
 その利用者の連携を`account_inactive`で停止する(同じトランザクション)。mcp側は`mcp_user_backend_tokens`を、失効時の通知と合わせて削除する。
 以前の暫定手順(mcp側の`mcp_user_backend_tokens`とトークンを手で削除する)は、通常は不要になった。
-backendの連携が残っている場合だけ、§10の`integrations:revoke-for-inactive-accounts`(試し実行→`--execute`)で整理する。
+backendの連携が残っている場合は、管理画面の連携の一覧から無効化する(整理用の運用コマンドは実行済みのため廃止した)。
 mcpのDBを手で直す必要がある場合は、トークンの失効だけを行う(連携の停止はbackendの画面・運用コマンドで行う)。
 
 ```sql
@@ -1563,9 +1508,9 @@ SELECT code FROM permissions WHERE code LIKE 'mcp\\_client.%';
 移行は、管理画面の運用コマンド「OAuth2クライアントの信頼への一本化(過去データの作り直し)」(CLI: `php artisan integrations:migrate-oauth-client-trust`)で行う。
 
 - **試し実行**(既定): mcpの内部API(`GET /internal/clients`)の一覧をスナップショットとして保存し(`storage/app/private/oauth-client-trust-migration/mcp-clients-snapshot.json`。client_id・name・redirect_uris・registration_type・is_confidential だけ)、全てをトランザクション内で仮に当て、リビルドと検証をしてから戻す。件数と停止条件だけが診断に出る(値・秘密は出さない)。
-- **本実行**(`--execute`): 試し実行のスナップショットを使い(mcpには接続しない)、実行前にバックアップ表 `stored_events_backup_oauth_trust_YYYYmmddHHMMSS` を作り、1トランザクションで旧イベントを新イベントへ作り直し、Projectorをリビルドする。成功後にスナップショットを消す。対象が無い(移行済み)場合は「対象なし」で何も変えない(冪等)。**本番の本実行は、ユーザーの許可を得てから行う**。
+- **本実行**(`--execute`): 試し実行のスナップショットが有り、関係イベントが増えていなければそれを使う(mcpには接続しない)。**試し実行なしでも実行できる**: スナップショットが無い、または試し実行のあとに関係イベントが増えたときは、その場でmcpの一覧を取得して続行し、出力に理由を出す(保存に失敗しても本実行は取得した一覧で続け、警告を出す。試し実行は保存に失敗すると停止する)。実行前にバックアップ表 `stored_events_backup_oauth_trust_YYYYmmddHHMMSS` を作り、1トランザクションで旧イベントを新イベントへ作り直し、Projectorをリビルドする。成功後にスナップショットを消す。対象が無い(移行済み)場合は「対象なし」で何も変えない(冪等)。**本番の本実行は、ユーザーの許可を得てから行う**。
 - 移行の方針は「現在の状態をそのまま引き継ぐ」: 旧で実効信頼済み(事前登録・クライアントの認定・全URLが認定済み接続先のどれか)なら新も信頼済み、そうでなければ未信頼。移行前後の判定は検証で突き合わされ、一致しなければ停止する。旧で解除されたが接続先の認定などで信頼済みのままだったクライアントは、解除の記録を移さない。
-- 停止条件(何も変更しない): mcpに接続できない・スナップショットが無い(本実行)・スナップショット後に関係イベントが増えた・未知の旧イベントがある・新旧のイベントが混在している・リビルド後に`oauth_client_states`・`oauth_auto_trust_rules`以外の表が変わる・移行後の判定が旧の実効判定と一致しない。mcpに居ない孤児のクライアントは、件数を診断に出して続行する。
+- 停止条件(何も変更しない): mcpに接続できない(本実行で一覧を取得できない場合を含む)・未知の旧イベントがある・新旧のイベントが混在している・リビルド後に`oauth_client_states`・`oauth_auto_trust_rules`以外の表が変わる・移行後の判定が旧の実効判定と一致しない。mcpに居ない孤児のクライアントは、件数を診断に出して続行する。
 - 権限キーの改名(`mcp_client.manage`→`oauth_client.manage`・`mcp_client.trust`→`oauth_client.trust`)は、この移行コマンドでは行わない。権限キーの文字列はイベントに無く(`role.permissions_changed`などは権限の整数IDで記録する)、カタログの参照マスタ`permissions`の行だけが持つため、IDを保つmigration `2026_12_28_000060_rename_mcp_client_permissions_to_oauth_client`が、デプロイの`migrate`で自動的に改名する(`access-control:sync-catalog`はmigrateのあと)。付与イベントの作り直しは不要。デプロイ後は10.1の`SELECT code FROM permissions WHERE code LIKE 'mcp\\_client.%'`が0件になることを確かめる。
 - 実行中は全APIがメンテナンス扱い(503)になる。
 

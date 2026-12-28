@@ -423,8 +423,7 @@ ICカード端末で打刻した場合、その現地時刻がそのまま保持
 **未来時刻は拒否しない**: 利用者が指定した時刻(`POST /attendance-punches` の `punched_at`、UC-A013 の訂正後の時刻)が
 未来でも記録する(利用者の指示 2026-12-24。手動の記録か正しい記録かが分かれば足りる)。
 
-**過去データ**: 旧コードの書き手で決められる分は運用コマンド `attendance:backfill-punch-time-specified`で
-過去のイベントを作り直す(訂正=`true`、端末・system・integration=`false`)。旧コードで `source=web` として
+**過去データ**: 旧コードの書き手で決められる分は、過去のイベントを作り直した(運用コマンド `attendance:backfill-punch-time-specified`。実行済みのため廃止)(訂正=`true`、端末・system・integration=`false`)。旧コードで `source=web` として
 記録された打刻は、`punchedAt` の秒以下(ミリ秒・マイクロ秒を含む)が全て0なら `true`(日次画面は分単位で入力する)、
 0でなければ `false`(打刻ボタンは押した瞬間の秒を持つ)とする。旧い自由記述の入力元(`mobile`等)は推測せず `null` のまま残す。
 

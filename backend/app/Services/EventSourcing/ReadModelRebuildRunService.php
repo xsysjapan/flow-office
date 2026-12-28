@@ -21,16 +21,10 @@ class ReadModelRebuildRunService
     public const COMMAND_NAME = 'read-models:rebuild';
 
     /** メンテナンス(全API 503)を要するコマンド名。いずれかが`running`の間はメンテナンスで、互いに同時には開始しない。 */
-    /** 申請種別のイベント化の移行(events:migrate-request-types)。本番の実行の記録の後に、この定数と移行の実装を削除する(docs/27 3.16)。 */
-    public const MIGRATE_REQUEST_TYPES_COMMAND_NAME = 'events:migrate-request-types';
-
-    /** 打刻の時刻指定の区別の過去データ作り直し(attendance:backfill-punch-time-specified。変更セット 20261224-punch-time-specified)。 */
-    public const BACKFILL_PUNCH_TIME_SPECIFIED_COMMAND_NAME = 'attendance:backfill-punch-time-specified';
-
     /** 認定の一本化(OAuth2クライアントの信頼)のイベント作り直し(integrations:migrate-oauth-client-trust。変更セット 20261227-oauth-client-trust 仕様確定事項F)。 */
     public const MIGRATE_OAUTH_CLIENT_TRUST_COMMAND_NAME = 'integrations:migrate-oauth-client-trust';
 
-    public const MAINTENANCE_COMMANDS = [self::COMMAND_NAME, self::MIGRATE_REQUEST_TYPES_COMMAND_NAME, self::BACKFILL_PUNCH_TIME_SPECIFIED_COMMAND_NAME, self::MIGRATE_OAUTH_CLIENT_TRUST_COMMAND_NAME];
+    public const MAINTENANCE_COMMANDS = [self::COMMAND_NAME, self::MIGRATE_OAUTH_CLIENT_TRUST_COMMAND_NAME];
 
     public const LOCK_NAME = 'read-model-rebuild-run';
 

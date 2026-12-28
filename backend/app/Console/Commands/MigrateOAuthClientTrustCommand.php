@@ -95,6 +95,18 @@ class MigrateOAuthClientTrustCommand extends Command
             $this->line('mcpの一覧のスナップショット: '.$summary['snapshot_clients'].' 件('.($summary['snapshot_taken_at'] ?? '-').')');
         }
 
+        $count = $summary['snapshot_clients'];
+        if ($summary['status'] === 'blocked') {
+            // 止めたときは「使いました」とは言わない
+        } elseif ($summary['snapshot_source'] === 'live_no_snapshot') {
+            $this->line("試し実行がなかったため、実行時のmcpの一覧({$count}件)を使いました。");
+        } elseif ($summary['snapshot_source'] === 'live_fingerprint_changed') {
+            $this->line('試し実行のあとに関係するイベントが増えたため、実行時のmcpの一覧を取り直しました。');
+        }
+        foreach ($summary['warnings'] as $warning) {
+            $this->warn('警告: '.$warning);
+        }
+
         if ($summary['status'] === 'blocked') {
             $this->error('問題があるため止めました(何も変更していません)。');
             foreach ($summary['problems'] as $problem) {

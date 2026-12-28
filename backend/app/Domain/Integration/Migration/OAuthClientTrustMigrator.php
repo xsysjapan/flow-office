@@ -28,7 +28,8 @@ use Throwable;
  * - 旧イベントは生の行として読む(クラスは無い)。旧3表(`mcp_trusted_*`・`mcp_trust_request_links`)は読まない(イベントから導ける)。
  * - 試し実行: mcpの一覧を取得してスナップショットに保存し、計画を作り、トランザクションの中で全てを仮に当てて作り直しと検証をしてからロールバックする。
  *   mcpに接続できなければ止める。
- * - 本実行: 同じスナップショットを使う(mcpには接続しない)。関係するイベントの件数・最大IDがスナップショット時から変わっていれば止める。
+ * - 本実行: 保存済みのスナップショットがあり、関係するイベントの件数・最大IDが変わっていなければそれを使う(mcpには接続しない)。
+ *   無い・合わないときは、試し実行と同じ方法でmcpの一覧を取得して続ける(保存に失敗しても警告だけで続ける。mcpに接続できなければ止める)。
  *   バックアップ表を作ってから、1トランザクションで 未完了の認定依頼の取り下げ・旧イベントの削除・新イベントの挿入・連携の書き換え・
  *   ReadModelの作り直し・検証 を行う。検証が合わなければ全て戻る。
  * - 新しいイベントの`stored_events.id`は末尾から採番する(新しいイベント同士は元の発生順。`created_at`は元の旧イベントの値)。版は集約ごとに1から振り直す。
@@ -59,6 +60,7 @@ final class OAuthClientTrustMigrator
         $summary = [
             'status' => 'nothing', 'dry_run' => $dryRun, 'problems' => [], 'counts' => [], 'old_events' => [], 'new_events' => [],
             'backup_table' => null, 'tables' => [], 'changed_tables' => 0, 'snapshot_taken_at' => null, 'snapshot_clients' => 0,
+            'snapshot_source' => $dryRun ? 'live_dry_run' : null, 'warnings' => [],
         ];
 
         $workflows = $this->unfinishedTrustRequests();
@@ -67,38 +69,34 @@ final class OAuthClientTrustMigrator
         }
 
         $fingerprint = $this->fingerprint();
-        if ($dryRun) {
+        $snapshot = null;
+        if (! $dryRun) {
+            $raw = Storage::disk('local')->exists(self::SNAPSHOT_PATH) ? Storage::disk('local')->get(self::SNAPSHOT_PATH) : null;
+            $saved = $raw === null ? null : json_decode($raw, true);
+            if (is_array($saved) && isset($saved['clients'], $saved['fingerprint'])) {
+                if ($saved['fingerprint'] === $fingerprint) {
+                    $snapshot = $saved;
+                    $summary['snapshot_source'] = 'saved';
+                } else {
+                    $summary['snapshot_source'] = 'live_fingerprint_changed';
+                }
+            } else {
+                $summary['snapshot_source'] = 'live_no_snapshot';
+            }
+        }
+        if ($snapshot === null) {
             try {
-                $clients = $this->whitelist($this->mcp->list());
+                $snapshot = $this->takeSnapshot($fingerprint);
             } catch (McpAdminException) {
                 return $this->blocked($summary, ['mcpに接続できませんでした。mcpの設定(MCP_ADMIN_BASE_URL・MCP_ADMIN_SHARED_SECRET)と起動を確かめてください。何も変更していません。']);
             }
-            $snapshot = ['taken_at' => now()->toIso8601String(), 'fingerprint' => $fingerprint, 'clients' => $clients];
-            $json = json_encode($snapshot, JSON_THROW_ON_ERROR);
-            $failure = null;
-            try {
-                $disk = Storage::disk('local');
-                if ($disk->put(self::SNAPSHOT_PATH, $json) !== true) {
-                    $failure = '';
-                } elseif (! $disk->exists(self::SNAPSHOT_PATH) || $disk->get(self::SNAPSHOT_PATH) !== $json) {
-                    $failure = '';
-                }
-            } catch (Throwable $e) {
-                $failure = '原因: '.$e::class.': '.$e->getMessage().'。';
-            }
+            $failure = $this->saveSnapshot($snapshot);
             if ($failure !== null) {
                 $path = Storage::disk('local')->path(self::SNAPSHOT_PATH);
-
-                return $this->blocked($summary, ['スナップショットを保存できませんでした。保存先: '.$path.'(storage/app/private が書き込めるか確かめてください)。'.$failure.'何も変更していません。']);
-            }
-        } else {
-            $raw = Storage::disk('local')->exists(self::SNAPSHOT_PATH) ? Storage::disk('local')->get(self::SNAPSHOT_PATH) : null;
-            $snapshot = $raw === null ? null : json_decode($raw, true);
-            if (! is_array($snapshot) || ! isset($snapshot['clients'], $snapshot['fingerprint'])) {
-                return $this->blocked($summary, ['mcpの一覧のスナップショットがありません。先に試し実行をしてください。何も変更していません。']);
-            }
-            if ($snapshot['fingerprint'] !== $fingerprint) {
-                return $this->blocked($summary, ['試し実行のあとに、関係するイベントが増えました。もう一度試し実行をしてから実行してください。何も変更していません。']);
+                if ($dryRun) {
+                    return $this->blocked($summary, ['スナップショットを保存できませんでした。保存先: '.$path.'(storage/app/private が書き込めるか確かめてください)。'.$failure.'何も変更していません。']);
+                }
+                $summary['warnings'][] = 'スナップショットを保存できませんでした(保存先: '.$path.')。本実行は取得した一覧で続けます。'.$failure;
             }
         }
         $summary['snapshot_taken_at'] = $snapshot['taken_at'] ?? null;
@@ -154,6 +152,36 @@ final class OAuthClientTrustMigrator
         }
 
         return $summary;
+    }
+
+    /**
+     * mcpの一覧を取得してスナップショットの配列にする(試し実行・本実行で共通)。取得に失敗したら McpAdminException。
+     *
+     * @param  array<string, int|null>  $fingerprint
+     * @return array<string, mixed>
+     */
+    private function takeSnapshot(array $fingerprint): array
+    {
+        return ['taken_at' => now()->toIso8601String(), 'fingerprint' => $fingerprint, 'clients' => $this->whitelist($this->mcp->list())];
+    }
+
+    /** スナップショットを保存して読み直す。成功なら null、失敗なら診断用の原因(空文字のこともある)を返す。 */
+    private function saveSnapshot(array $snapshot): ?string
+    {
+        $json = json_encode($snapshot, JSON_THROW_ON_ERROR);
+        try {
+            $disk = Storage::disk('local');
+            if ($disk->put(self::SNAPSHOT_PATH, $json) !== true) {
+                return '';
+            }
+            if (! $disk->exists(self::SNAPSHOT_PATH) || $disk->get(self::SNAPSHOT_PATH) !== $json) {
+                return '';
+            }
+        } catch (Throwable $e) {
+            return '原因: '.$e::class.': '.$e->getMessage().'。';
+        }
+
+        return null;
     }
 
     /**
