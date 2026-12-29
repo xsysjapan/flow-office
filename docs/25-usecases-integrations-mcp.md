@@ -171,8 +171,7 @@ mcpは、この403(`integration_disabled`)では連携を失効させない(`doc
 - **利用者の退職・無効化**: `account_status`が`active`・`leave`以外へ変わったら(`user.profile_updated`・`external_hr.import_applied`)、
   その利用者の`status != 'revoked'`(有効・無効化中)の連携を全て削除(失効)する(同期Reactor `RevokeIntegrationsOnAccountDeactivatedReactor`。
   `reason=account_inactive`。同じトランザクション)。復帰(`active`・`leave`へ戻す)では連携を復活させず、再接続が必要。
-- **既存データ**: 導入前に退職・無効化された利用者の残っている連携は、管理画面の運用コマンド
-  `integrations:revoke-for-inactive-accounts`(試し実行が既定。`--execute`で実行。冪等。無効化中の連携も対象)で停止する。
+- **既存データ**: 導入前に退職・無効化された利用者の残っていた連携は、運用コマンド`integrations:revoke-for-inactive-accounts`で停止した(実行済みのため廃止)。
 - **mcpの失効の通知**: mcpが`TokenRevoker`で連携を失効させたら、backendへ`POST /integrations/mcp-link/revoke`で通知する
   (`X-Mcp-Link-Secret`の共有シークレット。本文 `integration_id`・`reason`(`token_revoked`|`replaced`)・`owner_email`・
   `replaced_by`(`replaced`のとき必須)。`reason`は`mcp_token_revoked`・`replaced`へ写像して保存する)。
@@ -344,7 +343,7 @@ mcpは、この403(`integration_disabled`)では連携を失効させない(`doc
 
 関連イベント: `oauth_client.recorded`・`registered`・`updated`・`deleted`・`trusted`・`untrusted`・`blocked`・`unblocked`・`refresh_policy_changed`、`oauth_auto_trust_rule.registered`・`initial_state_changed`・`deleted`(docs/17。旧→新の対応表も同所)
 関連テーブル: `oauth_client_states`(OAuth2クライアントの状態)、`oauth_auto_trust_rules`(自動信頼ルール)。いずれも正は上記イベント(docs/16)
-関連権限: `oauth_client.trust`(全社。表示名「自動信頼ルールとブロックの管理」。管理者ロールに付与。既存環境は`access-control:grant-oauth-client-trust-permission`(Command `GrantOAuthClientTrustPermissionCommand`)で付与する。権限キーの改名は、IDを保つmigrationで行う(イベントには権限の整数IDが記録され、キーは参照マスタ`permissions`だけが持つ))。信頼・信頼解除・リフレッシュトークンの更新方式の変更に権限は要らない
+関連権限: `oauth_client.trust`(全社。表示名「自動信頼ルールとブロックの管理」。管理者ロールに付与。既存の管理者ロールの付与は、権限キーの改名(IDを保つマイグレーション)で引き継がれる。新規の付与コマンドはない(新しい環境は`access-control:sync-catalog`と管理画面のロール設定で付与する)。権限キーの改名は、IDを保つmigrationで行う(イベントには権限の整数IDが記録され、キーは参照マスタ`permissions`だけが持つ))。信頼・信頼解除・リフレッシュトークンの更新方式の変更に権限は要らない
 
 ## UC-I007: 連携の許可する操作を変更する(画面「API・MCP連携」)
 

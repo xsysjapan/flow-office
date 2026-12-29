@@ -33,7 +33,7 @@ class ReadModelRebuilder
     public const TIME_LIMIT_MESSAGE = '時間の上限を超えたため中止しました。';
 
     public const REQUEST_TYPES_GUARD_MESSAGE = 'request_types に行がありますが、申請種別の作成イベント(request_type.created)が1件もありません。作り直すと申請種別の行が消えるため中止しました。'
-        .'先に運用コマンド events:migrate-request-types を実行してください(docs/27-release-runbook.md 3.16)。';
+        .'申請種別の作成イベントを作ってから実行してください。';
 
     /**
      * @param  float|null  $startedAt  時間の上限の起点(`microtime(true)`)。外側の処理からの合計で上限を適用するときに渡す。既定は呼び出した時点
@@ -122,8 +122,7 @@ class ReadModelRebuilder
     /**
      * 保護の検査(一時的): request_types に行があるのに request_type.created が1件も無ければ拒否する。
      * 申請種別の作成イベントが無い旧い行を、request_types を書く Projector が配備された状態で作り直すと、行が消えるため。
-     * 運用コマンド events:migrate-request-types の本番の実行の記録の後に、この検査と定数を削除する
-     * (docs/27-release-runbook.md 3.16、docs/changesets/release-order-20261205.md「再生成の保護」)。
+     * (docs/changesets/release-order-20261205.md「再生成の保護」)。
      */
     private function assertRequestTypesAreMigrated(): void
     {

@@ -351,8 +351,7 @@ Permissionごとに利用可能なScopeを`PermissionScopeType`で定義する�
 管理者ロールだけに付ける(docs/changesets/20261220-trusted-mcp-clients で作り、20261227-oauth-client-trust で意味と表示名を改めた。権限キーは旧`mcp_client.trust`から`oauth_client.trust`へ改名した(2026-12-28)。改名はIDを保つmigration `2026_12_28_000060_rename_mcp_client_permissions_to_oauth_client`で行う。イベント(`role.permissions_changed`など)は権限の整数IDで記録し、キーの文字列は参照マスタ`permissions`の行だけが持つため、イベントの作り直しは要らない)。
 OAuth2クライアントの信頼・信頼解除・リフレッシュトークンの更新方式の変更は、この権限を要らない(ログイン済みの全ユーザー)。新規環境は`AccessControlSeeder`が
 カタログの全権限を管理者ロールへ付けるが、導入前から存在する環境では`AccessControlSeeder`が既存ロールを上書きしないため、
-運用コマンド`access-control:grant-oauth-client-trust-permission`(Command `GrantOAuthClientTrustPermissionCommand`。試し実行が既定。`--execute`で実行)で、
-管理者ロールへ`ChangeRolePermissions`(`role.permissions_changed`)として付与する(既に付与済みなら何もしない)。
+既存の管理者ロールの付与は、権限キーの改名(IDを保つマイグレーション)で引き継がれる。新規の付与コマンドはない(新しい環境は`access-control:sync-catalog`と管理画面のロール設定で付与する。付与コマンド`access-control:grant-oauth-client-trust-permission`は廃止した)。
 
 権限`oauth_client.manage`(OAuth2クライアントの管理。全社。名称「OAuth2クライアントの管理」。画面の名前は「OAuth2クライアント」)は、OAuth2クライアント(MCPクライアント)の登録・変更・
 削除の権限で、管理者ロールだけに付ける(変更セット `20261224-admin-oauth-client-management` 決定8)。登録時の「信頼済みにする」は、追加の権限を要らない。既存環境では、デプロイ後に管理画面のロール権限設定で管理者ロール(admin)へ`integration.manage`(連携管理)と`oauth_client.manage`を付与する(新規環境はシーダーが付与)。

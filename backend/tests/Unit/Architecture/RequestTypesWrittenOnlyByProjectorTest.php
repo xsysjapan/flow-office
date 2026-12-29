@@ -11,8 +11,7 @@ use PHPUnit\Framework\TestCase;
  *
  * 許可リスト(理由つき):
  * - Projector: 派生データの唯一の書き手。
- * - tests/Support/CreatesRequestTypes.php: 移行前の旧形式の行(イベント無し)を作る専用ヘルパー。
- * - MigrateRequestTypesCommandTest: 旧形式のデータを再現するため、request_types の id を整数へ戻す(一回限りの移行のテスト)。
+ * - tests/Support/CreatesRequestTypes.php: 作り直しの保護の検査(RequestTypeRebuildTest)のため、イベント無しの旧い行を作る専用ヘルパー。
  * - この検査自身。
  */
 class RequestTypesWrittenOnlyByProjectorTest extends TestCase
@@ -20,7 +19,6 @@ class RequestTypesWrittenOnlyByProjectorTest extends TestCase
     private const ALLOWED = [
         'app/Domain/Workflow/Projectors/RequestTypeProjector.php',
         'tests/Support/CreatesRequestTypes.php',
-        'tests/Feature/EventSourcing/MigrateRequestTypesCommandTest.php',
         'tests/Unit/Architecture/RequestTypesWrittenOnlyByProjectorTest.php',
     ];
 

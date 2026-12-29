@@ -336,7 +336,7 @@ Commandの処理がシステムの外(別アプリのHTTP API等)の状態を変
   - 申請種別マスタ(`request_types`)の直接書き込み(是正済み。変更セット `20261205-request-type-events`、2026-12-05。元の記述はこの節に無く、是正の記録として足す): 以前は`RequestTypeController::store/update`・
     `RequestTypeSeeder`・テストが`request_types`を直接書いていた(イベントなし。3.11の規約違反)。今は`CreateRequestType`・`UpdateRequestType`のCommand
     (`RequestTypeAggregate`・`request_type.created/updated`)を1つだけdispatchし、`RequestTypeProjector`だけが表を書く。IDは`code`から決まるUUID(`uuid5`)。
-    アーキテクチャテスト`RequestTypesWrittenOnlyByProjectorTest`が、Controller・Seeder・テストの直接の書き込みが無いことを検査する。移行は運用コマンド`events:migrate-request-types`(docs/27 3.17)。
+    アーキテクチャテスト`RequestTypesWrittenOnlyByProjectorTest`が、Controller・Seeder・テストの直接の書き込みが無いことを検査する。移行(運用コマンド`events:migrate-request-types`)は実行済みのため廃止した(docs/27 3.17)。
   - **一括操作の同期・非同期**(ユーザーの指示 2026-11-28): 一括操作は、対象を画面で選んで(IDを指定して)行うのを基本とし、
     同期で処理する。非同期(DBキュー・cron)にするのは、IDを指定せず条件で数千件を処理するような一括処理を作るときだけ
     (現状は該当なし)。期間の休暇の申請は1つの申請として扱い、どれか1日でも拒否されたら全部申請しない。
