@@ -21,10 +21,7 @@ class ReadModelRebuildRunService
     public const COMMAND_NAME = 'read-models:rebuild';
 
     /** メンテナンス(全API 503)を要するコマンド名。いずれかが`running`の間はメンテナンスで、互いに同時には開始しない。 */
-    /** 認定の一本化(OAuth2クライアントの信頼)のイベント作り直し(integrations:migrate-oauth-client-trust。変更セット 20261227-oauth-client-trust 仕様確定事項F)。 */
-    public const MIGRATE_OAUTH_CLIENT_TRUST_COMMAND_NAME = 'integrations:migrate-oauth-client-trust';
-
-    public const MAINTENANCE_COMMANDS = [self::COMMAND_NAME, self::MIGRATE_OAUTH_CLIENT_TRUST_COMMAND_NAME];
+    public const MAINTENANCE_COMMANDS = [self::COMMAND_NAME];
 
     public const LOCK_NAME = 'read-model-rebuild-run';
 

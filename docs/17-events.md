@@ -275,7 +275,7 @@
   - `clientId`・`preRegistered`・`claimScopes`(nullable。MCP連携の署名のclient_id・verified(事前登録のクライアント=DCRでないか。旧称`isClientVerified`)・要求範囲。個人トークンはnull。
     docs/changesets/20261220-integration-scope-edit 決定8)
   - `redirectUris`(nullable。MCP連携の署名のリダイレクトURL。個人トークンはnull)。`clientId`・`preRegistered`・`redirectUris`は、OAuth2クライアントの初回の記録で自動信頼ルールを評価する入力(同期Reactor `RecordOAuthClientOnIntegrationRegistered`が読む。信頼の判定には使わない)
-  - 旧イベントの`isClientVerified`は`preRegistered`へ作り直した(移行。docs/27。changeset 20261227-oauth-client-trust)
+  - 旧イベントの`isClientVerified`は`preRegistered`へ作り直した(移行。実行済みのため移行コマンドは廃止。docs/27 10.1。changeset 20261227-oauth-client-trust)
 - `application_integration.scopes_changed` (連携の許可する操作(スコープ)の変更。`previousScopes`・`scopes`(変更後の全体)・
   `changedByUserId`(本人または管理者)・`operationRoute`(nullable)。差分が無ければ記録しない。トークンの`abilities`を同じトランザクションで更新する。
   docs/25 UC-I002・UC-I007)

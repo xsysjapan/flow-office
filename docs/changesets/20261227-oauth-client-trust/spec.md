@@ -235,6 +235,12 @@ https://foo.example/cb                          未信頼     毎回更新      
 - 削除しないもの: 今回の移行コマンド `integrations:migrate-oauth-client-trust`(本番の本実行が済んだあとに削除する。別の作業)・定期実行・運用で使い続けるコマンド・実行状況が不明なもの。
 - 過去の変更セット(`docs/changesets/` の過去分)・`docs/delegation-reviews/` は履歴なので書き換えない。docs/27 の該当手順は削除し、docs/17・docs/03・docs/07・docs/09・docs/16・docs/25・docs/31 の言及は、コマンドを使う記述を外す(履歴としての説明は『廃止済み』と注記)。前例: `20261124-remove-finished-migration-commands`。
 
+### 追補(2026-12-29 ユーザーの指示): 移行コマンドの削除
+- 本番の本実行が正常に終了したため(ユーザーの報告)、ユーザーの指示「削除してください」で `integrations:migrate-oauth-client-trust` を削除する。
+- 削除するもの: `MigrateOAuthClientTrustCommand`、`app/Domain/Integration/Migration/`(`OAuthClientTrustHistoryBuilder`・`OAuthClientTrustMigrator`・`PlannedEvent`・`OAuthClientTrustMigrationPlan` ほか、移行だけが使うもの)、専用テスト、`ReadModelRebuildRunService::MAINTENANCE_COMMANDS` の項目、管理画面の運用コマンド一覧の期待、移行専用のフィクスチャ・設定。
+- 削除しないもの: 新イベント・Aggregate・Projector・Reactor・Handler・ReadModel・マイグレーション(スキーマの履歴)。mcpの `/internal/clients`(管理画面の一覧でも使う)と `McpAdminClient`。移行専用でない他のクラスは、`grep` で他に参照が無いことを確かめてから削除する。
+- docs/27 の10章は、手順を削除し『実施済み(本番で実行済み)。移行コマンドは削除した』と結果の要点(件数・判断)だけを残す。他のdocsの言及は『実行済みのため廃止』と注記する。バックアップ表 `stored_events_backup_oauth_trust_*` は本番のDBに残るため、手動で削除する旨を10章に残す。
+
 ## 受け入れ条件
 [acceptance.md](./acceptance.md)
 
